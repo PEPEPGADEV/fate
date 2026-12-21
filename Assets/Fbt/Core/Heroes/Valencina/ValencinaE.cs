@@ -167,7 +167,7 @@ namespace Fbt.Core
             if (!sim.IsAuthority || !(ValencinaD.Of(caster) is ValencinaD d)) return;
             d.Cue(sim, caster, ValencinaCue.ReadMiss);
             if (chain != ValencinaRhythmChain.None && !d.Overheated) d.CutChain(sim, caster, chain);
-            d.LoseEye(sim, caster, MissEye);
+            d.LoseEyeInFight(sim, caster, MissEye);
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)

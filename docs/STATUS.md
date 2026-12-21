@@ -43,6 +43,8 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
   `StatusEffects.cs`, `SkillFxLayer.cs`, `ValencinaLoadoutView.cs`, `ValencinaAudio.cs`): merged PR #1 onto `main` with
   `TohnoEvolution.TrueTohno` + `TohnoEvolution.PureNanaya`, fixing P0/P1 combo/Master/ReactionCharm/Vespa/Stand/Duel/VFX/HUD/audio issues;
   added `ValencinaCue.TremorBurst` audio (`eomcapo_1_1-0` / `eomcapo_3_3-2`) and `CombatCalloutKind.TremorBurst` on every burst part (E Read Slash, W2, D3, F3, R4, G5).
+  Playtest fixes: W2 runs toward the cursor; her own mistakes cost eye only near a visible enemy (`ValencinaD.InFight`);
+  her theme starts when G opens, only with the relic; Candela: the hunt shades the candle (`ValencinaD.CandleShade`).
 - **Pure Nanaya & True Tohno forms** (`PureNanayaCombo.cs`, `TrueTohnoCombo.cs`, `TohnoShikiD.cs`, `SatsujinkiF.cs`,
   `TohnoShikiModifiers.cs`, `HudBars.cs`, `TrueTohnoGComboView.cs`, `TohnoQteDirectorView.cs`): WC3 QY_G2 / YY_GYC (live over Fuyuki),
   grey deferred-damage HP overlay, True Tohno D Eyes + smooth F-F, 18 `jo_fbt` HUD icons, Nanaya R/F pinball & 12-act QTE overhaul.

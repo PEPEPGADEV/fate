@@ -60,6 +60,10 @@ namespace Fbt.Core
 
         /// <summary>Eye a missed press costs under Candela, instead of <see cref="ValencinaD.MissEye"/>.</summary>
         public const int CandelaMissEye = 5;
+        /// <summary>Candela on the hunt: a won or tied clash with the prey, or a golden hit on it, stops the burning eye this long…</summary>
+        public const float CandelaShadeSeconds = 1.5f;
+        /// <summary>…adding up to this much. The eye does not come back, it only stops burning.</summary>
+        public const float CandelaShadeMax = 3f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.Valencina && unit.HasTalent(index);

@@ -884,6 +884,8 @@ The whole kit and all 14 talents are playable. Damage is magical, `multiplier ×
   - The scale is the window of the press (`ValencinaD.ChainSeconds`): a chain not pressed closes with it, for free.
   - A press outside the zone (`ValencinaD.PayMiss`) still strikes, as an ordinary one; then the series is cut, AF falls by half (rounded down), −3 eye and a `0.4` s open stance.
     It costs nothing if control breaks the strike's windup. A press before the scale is there is dropped.
+  - Her own mistakes (a missed press, an empty E read, Foresight) cost eye only with a visible enemy hero within `1400` u
+    (`ValencinaD.FightRange`, `ValencinaD.LoseEyeInFight`): alone she cannot burn herself into overheat before a fight.
 - **Overheat** at 0 eye, at any AF (after the end of a running D or G): no evasion, rhythm, E, Foresight or G, no Burn or Scorch, −50% damage; her strikes are unbreakable
   (`IUnbreakableAttack`) and a lost clash does not weaken them, shots spend no rounds, stuns still stop her. The chains have plain windows without a price: `2.5` s for Q
   and W, `1.5` s for D, F and R. The exit counter runs to 30 (2 a second, +3 per clash), the AF bar shows it as heat going out (`ValencinaD.Heat`).
@@ -900,7 +902,6 @@ The whole kit and all 14 talents are playable. Damage is magical, `multiplier ×
 - **Q — Colpi di Taglio** (`ValencinaQ`): LVL 1, `8` s CD, `0.23` s windup, `120` u step, `260` u spin, `1.1×`. Opens the scale of
   **Colpo di Punta** (`ValencinaQRecast`): `0.15` s cast, `350` u pass through enemies, `1.5×`.
 - **W — Sezionatura di Coniglio** (`ValencinaW`): LVL 1, `12` s CD, `0.2` s windup, a `450` u pass through enemies (`1.2×`). Opens the scale of
-  the pass back (`ValencinaWRecast`, golden zone `0.31`–`0.51` s): `0.15` s cast, she turns round, the cursor steers up to 45° off the way back,
   `450` u, `1.7×` and a Tremor Burst on every enemy hit.
 - **F — I'll Gladly Blast a Hole Through You** (`ValencinaF`): LVL 1, `14` s CD, always forward. `0.25` s windup, an `800` u thrust that stops
   at the first enemy; the shot spends a round on any press (golden in the zone, still one round), `1.0×` and a `150` u push. Empty drum: the blade only,
@@ -945,6 +946,7 @@ The whole kit and all 14 talents are playable. Damage is magical, `multiplier ×
   - **Contrappunto**: E in the golden zone of an open Q, W, D, F or R chain makes its next strike, golden, and reads for `0.4` s while she strikes (`ValencinaE.Chain`). The press itself loads no rounds. A read passes the skill by, gives its usual AF and Poise but no free
     Coniglio, loads the drum (`ValencinaCue.Reload`), takes E off cooldown so the next scale of the same series may read again, and the series goes on; nothing read costs the 3 eye of E and the series ends with that strike (`ValencinaD.CutPending`). Outside the zone it is a missed press. E pressed inside a strike is dropped like any early press. She no longer evades LVL 0 or grazes LVL 1 by herself.
   - **Candela**: AF is 10 whenever she is not overheated. A missed press leaves it alone but costs 5 eye. From her first hit on an enemy hero, basic attacks included, the eye burns by 1 a second until overheat, in or out of combat (`ValencinaD.Lit`).
+    On the hunt the candle is shaded (`ValencinaD.CandleShade`): a won or tied clash with the prey of T, or a golden hit on it, stops the burn for `1.5` s, up to `3` s; the eye never comes back.
 
 ## Masters and Command Seals
 

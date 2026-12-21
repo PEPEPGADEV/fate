@@ -234,7 +234,11 @@ namespace Fbt.Core
                 LoseEye(sim, owner, DistractionEye);
                 return true;
             }
-            if (passiveOn) GainFuture(BeatGain + PreyBonus(owner, opponent));
+            if (passiveOn)
+            {
+                GainFuture(BeatGain + PreyBonus(owner, opponent));
+                ShadeCandle(owner, opponent);
+            }
             return false;
         }
 

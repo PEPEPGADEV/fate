@@ -103,6 +103,7 @@ namespace Fbt.Core
             DropSpada();
             CloseDuel();
             PressDoubled = false;
+            CandleShade = 0f;
         }
 
         internal void DropLostTalents(Unit owner)
@@ -113,7 +114,7 @@ namespace Fbt.Core
             if (!ValencinaTalents.Has(owner, ValencinaTalents.Duelist)) CloseDuel();
         }
 
-        bool HasTalentState => InStepRemaining != 0f || SpadaStacks != 0 || FuocoHits != 0 || DuelTargetId >= 0 || RhythmReversed || PressDoubled || candle;
+        bool HasTalentState => InStepRemaining != 0f || SpadaStacks != 0 || FuocoHits != 0 || DuelTargetId >= 0 || RhythmReversed || PressDoubled || candle || CandleShade != 0f;
 
         void WriteTalents(BinaryWriter w)
         {
@@ -124,6 +125,7 @@ namespace Fbt.Core
             w.Write((byte)FuocoHits);
             w.Write(DuelTargetId);
             w.Write(DuelRemaining);
+            w.Write(CandleShade);
         }
 
         void ReadTalents(BinaryReader r)
@@ -135,8 +137,10 @@ namespace Fbt.Core
             byte fuoco = r.ReadByte();
             int duel = r.ReadInt32();
             float duelLeft = r.ReadSingle();
+            float shade = r.ReadSingle();
             if (flags > 7 || !InRange(inStep, ValencinaTalents.InStepDuration) || spada > ValencinaTalents.SpadaMax || !InRange(spadaLeft, ValencinaTalents.SpadaDuration)
-                || fuoco >= ValencinaTalents.FuocoHits || duel < -1 || !InRange(duelLeft, ValencinaTalents.DuelistDuration))
+                || fuoco >= ValencinaTalents.FuocoHits || duel < -1 || !InRange(duelLeft, ValencinaTalents.DuelistDuration)
+                || !InRange(shade, ValencinaTalents.CandelaShadeMax))
                 throw new InvalidDataException("Bad Valencina talent snapshot state.");
             RhythmReversed = (flags & 1) != 0;
             PressDoubled = (flags & 2) != 0;
@@ -147,6 +151,7 @@ namespace Fbt.Core
             FuocoHits = fuoco;
             DuelTargetId = duel;
             DuelRemaining = duelLeft;
+            CandleShade = shade;
         }
 
         // ---- Candela ----
@@ -160,7 +165,11 @@ namespace Fbt.Core
         internal void SyncCandle(Unit owner)
         {
             candle = ValencinaTalents.HasCandela(owner);
-            if (!candle) Lit = false;
+            if (!candle)
+            {
+                Lit = false;
+                CandleShade = 0f;
+            }
             else if (!Overheated && !owner.ArePassivesDisabled)
             {
                 Future = FutureMax;
@@ -171,6 +180,16 @@ namespace Fbt.Core
         void LightCandle(Unit target)
         {
             if (candle && !Overheated && target.Kind == UnitKind.Hero) Lit = true;
+        }
+
+        /// <summary>Candela on the hunt: seconds the lit candle does not burn the eye.</summary>
+        public float CandleShade { get; internal set; }
+
+        /// <summary>The prey of her T was pressed (a won or tied clash, a golden hit): the candle stops burning a while.</summary>
+        void ShadeCandle(Unit owner, Unit target)
+        {
+            if (!candle || !Lit || Overheated || target == null || ValencinaT.Of(owner)?.PreyId != target.Id) return;
+            CandleShade = Math.Min(ValencinaTalents.CandelaShadeMax, CandleShade + ValencinaTalents.CandelaShadeSeconds);
         }
 
         // ---- Contrappunto ----

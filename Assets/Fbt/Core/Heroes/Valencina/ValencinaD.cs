@@ -65,6 +65,8 @@ namespace Fbt.Core
         public int HitTakenEye { get; private set; } = 1;
         public int EvadeEye { get; private set; } = 1;
         public int GrazeEye { get; private set; } = 2;
+        /// <summary>Her own mistakes cost eye only with a visible enemy hero this close: alone she cannot burn herself into overheat.</summary>
+        public float FightRange { get; private set; } = 1400f;
         public float GrazeDamageReductionPct { get; private set; } = 50f;
         public float ReadRepeatWindow { get; private set; } = 1f;
         public int FutureMax { get; private set; } = 10;
@@ -166,6 +168,7 @@ namespace Fbt.Core
                 HitTakenEye = (int)Kv1.Float(v, "hit_taken_eye", 1f),
                 EvadeEye = (int)Kv1.Float(v, "evade_eye", 1f),
                 GrazeEye = (int)Kv1.Float(v, "graze_eye", 2f),
+                FightRange = Math.Max(0f, Kv1.Float(v, "fight_range", 1400f)),
                 GrazeDamageReductionPct = Math.Clamp(Kv1.Float(v, "graze_damage_reduction_pct", 50f), 0f, 100f),
                 ReadRepeatWindow = Math.Max(0f, Kv1.Float(v, "read_repeat_window", 1f)),
                 FutureMax = Math.Clamp((int)Kv1.Float(v, "future_max", 10f), 1, 100),
@@ -238,6 +241,29 @@ namespace Fbt.Core
             TryOverheat(sim, owner);
         }
 
+        /// <summary>
+        /// The price of her own mistake (a missed press, an empty read, Foresight): paid only in a fight, so that she cannot
+        /// burn the eye alone before it and come into it with a full eye and G open.
+        /// </summary>
+        internal void LoseEyeInFight(Simulation sim, Unit owner, int amount)
+        {
+            if (InFight(sim, owner)) LoseEye(sim, owner, amount);
+        }
+
+        /// <summary>A living enemy hero her team sees is within <see cref="FightRange"/>.</summary>
+        internal bool InFight(Simulation sim, Unit owner)
+        {
+            if (sim == null || owner == null) return true;
+            float range2 = FightRange * FightRange;
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (u.Kind != UnitKind.Hero || u.Team == owner.Team || !u.IsAlive || !sim.IsVisibleToTeam(u, owner.Team)) continue;
+                if (Vector2.DistanceSquared(owner.Position, sim.SeenPosition(owner, u)) <= range2) return true;
+            }
+            return false;
+        }
+
         // An eye burnt out during Cervo or G, the draw of its blade included, overheats only after the series.
         internal void TryOverheat(Simulation sim, Unit owner)
         {
@@ -272,6 +298,13 @@ namespace Fbt.Core
             if (!AtPeak)
             {
                 PeakElapsed = 0f;
+                CandleShade = 0f;
+                return;
+            }
+            // Candela on the hunt: the candle is shaded, the eye does not burn (and does not come back either).
+            if (CandleShade > 0f)
+            {
+                CandleShade = CandleShade - dt <= TimeEps ? 0f : CandleShade - dt;
                 return;
             }
             PeakElapsed += dt;
@@ -424,7 +457,7 @@ namespace Fbt.Core
             if (Future == 0) DropFuture();
             if (Stage != ValencinaCervoStage.Stance) owner.LockRemaining = Math.Max(owner.LockRemaining, MissStance); // a Cervo hit has a stance of its own
             Cue(sim, owner, ValencinaCue.RhythmMiss);
-            LoseEye(sim, owner, candela ? ValencinaTalents.CandelaMissEye : MissEye);
+            LoseEyeInFight(sim, owner, candela ? ValencinaTalents.CandelaMissEye : MissEye);
             return true;
         }
 
@@ -472,6 +505,7 @@ namespace Fbt.Core
         {
             if (caster.ArePassivesDisabled) return;
             LightCandle(target);
+            if (strike.Golden) ShadeCandle(caster, target);
             if (futureGiven || target.Kind != UnitKind.Hero || !(strike.Golden || strike.Opener)) return;
             futureGiven = true;
             if (strike.Golden && ValencinaTalents.Has(caster, ValencinaTalents.Spada)) sim.Heal(caster, caster.MaxHealth * ValencinaTalents.SpadaHealPct * 0.01f);

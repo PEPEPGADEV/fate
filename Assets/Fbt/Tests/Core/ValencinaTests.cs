@@ -340,7 +340,8 @@ namespace Fbt.Core.Tests
             int goldens = 0;
             for (int press = Ticks(0.75); press <= Ticks(1.05); press++)
             {
-                var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(3000f, 0f));
+                // An enemy in sight but off her line: a miss costs eye only in a fight.
+                var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(0f, 1000f));
                 link.Idle(Ticks(0.5));
                 link.Tick(Order.Cast(Q, East));
                 link.Idle(press);
@@ -700,7 +701,8 @@ namespace Fbt.Core.Tests
         [Test]
         public void Cervo_IsPredictedThroughDelay()
         {
-            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(3000f, 0f));
+            // An enemy in sight but off her line: Foresight costs eye only in a fight.
+            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(0f, 1000f));
             link.Idle(Ticks(0.5));
             link.Tick(Order.Cast(D, East));
             link.Idle(3);

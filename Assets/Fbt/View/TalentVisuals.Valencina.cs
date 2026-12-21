@@ -124,6 +124,7 @@ namespace Fbt.View
                     .AbilityIcon("G", "Hud/valencina_g_ready", "Disposal")
                     .Summary("Разгон всегда максимальный, но глаз горит от первого попадания по герою до самого перегрева.")
                     .Stat("Цена промаха мимо ритма", $"{DescriptionBlocks.Ctrl($"−{ValencinaTalents.CandelaMissEye}")} {DescriptionBlocks.Muted("глаза, Разгон не снижается")}")
+                    .Stat("Свеча гаснет на добыче", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(ValencinaTalents.CandelaShadeSeconds, "0.#"))} {DescriptionBlocks.Muted($"без горения глаза за выигранное или ничейное столкновение с добычей T или золотой удар по ней (копится до {DescriptionBlocks.Sec(ValencinaTalents.CandelaShadeMax, "0.#")}; глаз не возвращается)")}")
                     .TalentPoints("red", "СВЕЧА", "Hud/valencina_d",
                         "Глаз загорается от первого попадания по вражескому герою (базовая атака тоже считается).",
                         "Горит и вне боя: остановит только перегрев или новый раунд.",

@@ -17,6 +17,8 @@
 			"graze_eye"						"2"
 			"graze_damage_reduction_pct"	"50"
 			"read_repeat_window"			"1.0"
+			// her own mistakes (missed press, empty read, Foresight) cost eye only with a visible enemy hero this close
+			"fight_range"					"1400"
 
 			"future_max"					"10"
 			"future_opener_gain"			"1"
@@ -175,7 +177,7 @@
 		}
 	}
 
-	// W2: turns round and passes back through the target, Tremor Burst.
+	// W2: a pass toward the cursor (turn_deg 180 = any way; less clamps it around the way back), Tremor Burst.
 	"valencina_w_recast"
 	{
 		"CombatLevel"				"1"
@@ -190,7 +192,7 @@
 			"damage_multiplier"				"1.7"
 			"tremor_bursts"					"1"
 			"scorch"						"1"
-			"turn_deg"						"45"
+			"turn_deg"						"180"
 		}
 	}
 

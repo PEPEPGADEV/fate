@@ -36,7 +36,7 @@ namespace Fbt.Core
         void Foresee(Simulation sim, Unit caster)
         {
             Foreseeing = true;
-            LoseEye(sim, caster, ForesightEye);
+            LoseEyeInFight(sim, caster, ForesightEye);
             Cue(sim, caster, ValencinaCue.Foresight);
         }
 

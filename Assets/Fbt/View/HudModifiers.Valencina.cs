@@ -161,10 +161,12 @@ namespace Fbt.View
                     Glyph = icon == null ? "РАЗГ" : null,
                     Badge = FormatTimes(d.Future),
                     Fraction = -1f,
-                    Title = candela ? d.Lit ? "Свеча горит" : "Свеча" : "Разгон",
+                    Title = candela ? d.CandleShade > 0f ? "Свеча прикрыта" : d.Lit ? "Свеча горит" : "Свеча" : "Разгон",
                     Description = !includeTooltipText ? null
                         : $"Перезарядка быстрее на {d.Future * d.FutureCooldownPct:0}%, подготовка на {d.Future * d.FutureCastSpeedPct:0}%, ритм на {d.Future * d.FutureRhythmPct:0}%, базовые атаки на {d.Future * d.FutureAttackSpeedPct:0}%, скорость передвижения +{d.Future * d.FutureMoveSpeed:0}. " +
-                          (candela ? (d.Lit ? $"Глаз горит по 1 за {d.PeakEyeInterval:0.#} с до самого перегрева, и вне боя тоже. " : "Глаз загорится от первого попадания по герою. ") +
+                          (candela ? (d.CandleShade > 0f ? $"Охота прикрывает свечу: глаз не горит ещё {d.CandleShade:0.#} с. "
+                                  : d.Lit ? $"Глаз горит по 1 за {d.PeakEyeInterval:0.#} с до самого перегрева, и вне боя тоже. " : "Глаз загорится от первого попадания по герою. ") +
+                              $"Выигранное или ничейное столкновение с добычей T и золотой удар по ней гасят горение на {ValencinaTalents.CandelaShadeSeconds:0.#} с (до {ValencinaTalents.CandelaShadeMax:0.#} с). " +
                               $"Нажатие мимо ритма не трогает Разгон, но стоит {ValencinaTalents.CandelaMissEye} глаза."
                           : (d.AtPeak ? "Полный Разгон сжигает глаз. " : "") +
                               $"Нажатие мимо ритма снимает {d.MissFuturePct:0}%. Через {d.FutureDecayDelay:0.#} с без столкновений и урона (своего или полученного) начинает снижаться."),

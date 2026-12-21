@@ -45,6 +45,25 @@ namespace Fbt.Core.Tests
             Assert.AreEqual((10, 30, false), (d.Future, d.Eye, d.Lit), "The next candle waits for its own first hit.");
         }
 
+        [Test]
+        public void Candela_TheHuntShadesTheCandle_ButTheEyeDoesNotComeBack()
+        {
+            Learn(sim, v, ValencinaTalents.Candela);
+            MarkPrey(enemy);
+            sim.Step();
+            OpenChain(Q);
+            Assert.IsTrue(d.Lit);
+            Assert.AreEqual(0f, d.CandleShade, "An ordinary hit on the prey shades nothing.");
+            PressGolden(Q);
+            Until(() => d.CandleShade > 0f);
+            int eye = d.Eye;
+            Assert.AreEqual(ValencinaTalents.CandelaShadeSeconds, d.CandleShade, 0.05f);
+            Run(1.4);
+            Assert.AreEqual(eye, d.Eye, "Shaded: the eye does not burn.");
+            Run(1.2);
+            Assert.Less(d.Eye, eye, "Then it burns on, and nothing came back.");
+        }
+
         [TestCase(false, 3, 5)]
         [TestCase(true, 5, 10)]
         public void Candela_AMissedPress_CostsMoreEye_AndNoFuture(bool candela, int eye, int future)
@@ -231,7 +250,8 @@ namespace Fbt.Core.Tests
         [Test]
         public void Contrappunto_IsPredictedThroughDelay()
         {
-            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(3000f, 0f));
+            // An enemy in sight but off her line: an empty read costs eye only in a fight.
+            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(0f, 1000f));
             Learn(link.Server, link.ServerUnit, ValencinaTalents.Contrappunto);
             link.Idle(Ticks(0.5));
             link.Tick(Order.Cast(D, East));
@@ -268,6 +288,8 @@ namespace Fbt.Core.Tests
             Learn(sim, v, ValencinaTalents.Candela);
             Press(R, enemy.Position);
             Until(() => d.Lit);
+            RoundTrip();
+            d.CandleShade = 1f;
             RoundTrip();
         }
 
