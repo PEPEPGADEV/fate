@@ -34,7 +34,9 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 - **Valencina playtest fixes & rework (`kazakh-drift`)** (`valencina_abilities.kv.txt`, `ValencinaD.cs`, `ValencinaW.cs`,
   `ValencinaF.cs`, `ValencinaG.cs`, `ValencinaTalents.cs`, `ValencinaLoadoutView.cs`, `AbilityRoles.cs`):
   removed drum, Foresight, T, and the unused dash target filter; folded hunt bonus into G (eye + AF scaling), W2 aims toward cursor & both W pass walls, free W after E auto-aims attacker, F continues on miss, mistakes cost eye only near visible enemies (`ValencinaD.InFight`), basic attack 4× weaker without statuses, Contrappunto reads whole strike, new whites `ValencinaTalents.Incendiary` & `ValencinaTalents.BorrowedBeat`.
-- **Tohno vs Nanaya pure non-QTE Last Arc movie** (`TohnoQteTrial.cs`, `TohnoShikiD.cs`, `QteTrialOverlay.cs`, `TohnoNanayaOpenerRig.cs`, `PureNanayaGComboView.cs`, `TohnoQteArenaView.cs`, `TohnoQteDirectorView.cs`, `TohnoLastArcMovieChoreography.cs`, `TohnoLastArcCanvas.shader`, `TohnoShikiTests.cs`):
+- **Rohan D top-bar, 150 u snap & `RohanTalents.DamageER` (`0.6.18`)** (`RohanStand.cs`, `RohanTalents.cs`, `RohanE.cs`, `RohanPaperStack.cs`, `RohanR.cs`, `PatchNotesPanel.cs`, `RohanTalentsTests.cs`):
+  base top-bar D (15 s global through fog on enemies, then visible in range; allies/self with `RohanTalents.BeneficialArt`), `150` u snap (`RohanStandController.ForgivingTargetRadius`), `RohanTalents.DamageER` switched from +20% to INT scaling (`+0.6` E, `+0.2`/`+0.6`/`+0.44` Paper Stack, `+0.4` R); Lei Heng base HP `2200 → 2000` (`lei_heng.kv.txt`).
+- **Tohno vs Nanaya Last Arc movie** (`TohnoQteTrial.cs`, `TohnoShikiD.cs`, `QteTrialOverlay.cs`, `TohnoNanayaOpenerRig.cs`, `PureNanayaGComboView.cs`, `TohnoQteArenaView.cs`, `TohnoQteDirectorView.cs`, `TohnoLastArcMovieChoreography.cs`, `TohnoLastArcCanvas.shader`, `TohnoShikiTests.cs`):
   added `TohnoQteOpponent.TohnoLastArcMovie` (`12.20` s + `0.45` s fade, zero QTE prompts/rings, F10 preset `Мувик: Тоно vs Наная`).
 - **Token-budget & rule hygiene** (`AGENTS.md`, `.agents/rules/*.md`, `.agents/skills/handoff/SKILL.md`):
   compact `rg` search & filtered `git status`, `unityMCP` arg cheat sheet (no schema re-reads / `editor/state` polling),
@@ -43,9 +45,6 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
   `SimulationCombat.cs`, `HeiTalents.cs`, `HeiQ.cs`, `HeiW.cs`, `HeiE.cs`, `HeiD.cs`, `HeiR.cs`, `HeiCombo.cs`, `PatchNotesPanel.cs`):
   Illya F `+15%/+35%` dmg, `+50%` resource, `+1` LVL capped at `IlyasvielBlessingModifier.UpgradedLevelCap` (`2`), no item scaling;
   Hei `Unit.HullRadius` `40`, Q `14` s / `HeiQ.TargetsProps` `false`, W `15` s, E wall-pass Y1 & `2.5` s invis (`+2` s max), `4` daggers (`9`/`6` s), G `+1` W / `0.5×` CD, surge `600` MS, `HeiTAirDrop` `3.50×`/`0.20×`.
-- **Wave 1–2 perf & Pure Nanaya / True Tohno** (`Simulation.cs`, `NetPackets.cs`, `SnapshotCompression.cs`, `VfxPlayer.cs`,
-  `PureNanayaCombo.cs`, `TrueTohnoCombo.cs`, `SatsujinkiF.cs`, `TohnoQteDirectorView.cs`):
-  60 Hz pools/bitmasks, 4v4 snapshot compression, audio/BC7 texture compression, WC3 QY_G2/YY_GYC over Fuyuki, grey deferred-damage bar, and `VfxPlayer.Effect.Scale`.
 
 ## Not committed
 

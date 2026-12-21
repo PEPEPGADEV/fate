@@ -867,7 +867,7 @@ namespace Fbt.Core
             bool canFallbackToPoint = target.Unit != null
                 && ability.AllowsOptionalUnitTarget(unit) && ability.AllowsPointTarget(unit);
             bool topBarBookCast = ability is ICommandBookAbility topBarBook
-                && topBarBook.CanCastViaTopBar(this, unit)
+                && topBarBook.CanCastGloballyViaTopBar(this, unit)
                 && target.Unit != null && target.Unit.Kind == UnitKind.Hero && unit.IsSkillOpponent(target.Unit);
             bool invalidUnitTarget = target.Unit != null && (
                 (!topBarBookCast && target.Unit != unit && IsCamouflagedFrom(target.Unit, unit))

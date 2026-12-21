@@ -69,7 +69,7 @@ namespace Fbt.Core.Tests
         {
             var sim = new Simulation();
             var kv = HeroData.Hero(Loadouts.LeiHengHero);
-            var lh = sim.Spawn(0, Vector2.Zero, Kv1.Float(kv, "StatusHealth", 2200f), Kv1.Float(kv, "MovementSpeed", 315f), Loadouts.LeiHeng);
+            var lh = sim.Spawn(0, Vector2.Zero, Kv1.Float(kv, "StatusHealth", 2000f), Kv1.Float(kv, "MovementSpeed", 315f), Loadouts.LeiHeng);
             var whole = SpawnDummy(sim, 1, new Vector2(300f, 0f));
             var split = SpawnDummy(sim, 1, new Vector2(300f, 300f));
             sim.AddTalentCurrency(lh, TalentTier.Yellow, 1);
@@ -150,7 +150,7 @@ namespace Fbt.Core.Tests
         {
             var sim = new Simulation();
             var kv = HeroData.Hero(Loadouts.LeiHengHero);
-            var lh = sim.Spawn(0, Vector2.Zero, Kv1.Float(kv, "StatusHealth", 2200f), Kv1.Float(kv, "MovementSpeed", 315f), Loadouts.LeiHeng);
+            var lh = sim.Spawn(0, Vector2.Zero, Kv1.Float(kv, "StatusHealth", 2000f), Kv1.Float(kv, "MovementSpeed", 315f), Loadouts.LeiHeng);
             var allyBurster = SpawnDummy(sim, 0, new Vector2(0f, 200f));
             var whole = SpawnDummy(sim, 1, new Vector2(300f, 0f));
             var split = SpawnDummy(sim, 1, new Vector2(300f, 300f));

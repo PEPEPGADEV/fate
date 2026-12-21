@@ -12,7 +12,7 @@ namespace Fbt.Core.Tests
         static Unit SpawnLeiHeng(Simulation sim, int team, Vector2 pos)
         {
             var kv = HeroData.Hero(Loadouts.LeiHengHero);
-            return sim.Spawn(team, pos, Kv1.Float(kv, "StatusHealth", 2200f), Kv1.Float(kv, "MovementSpeed", 315f), Loadouts.LeiHeng);
+            return sim.Spawn(team, pos, Kv1.Float(kv, "StatusHealth", 2000f), Kv1.Float(kv, "MovementSpeed", 315f), Loadouts.LeiHeng);
         }
 
         static byte[] Snapshot(Simulation sim)

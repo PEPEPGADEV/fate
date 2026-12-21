@@ -65,9 +65,12 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(600f, standCtrl.EffectiveLeashRange(rohan), 1e-3f);
 
             Unlock(sim, rohan, RohanTalents.DamageER);
-            Assert.AreEqual(1.20f, RohanTalents.DamageMultiplierER(rohan), 1e-4f);
-            Assert.AreEqual(12f, RohanE.Of(rohan).EffectiveEMaxHealthPercent(rohan), 1e-3f);
-            Assert.AreEqual(r.DamageMultiplier * 1.20f, r.EffectiveDamageMultiplier(rohan), 1e-3f);
+            Assert.AreEqual(RohanTalents.DamageEIntBonus, RohanE.Of(rohan).EffectiveEBonusIntMultiplier(rohan), 1e-4f);
+            Assert.AreEqual(RohanQ.Of(rohan).DamageMultiplier + RohanTalents.DamagePaperStackIntBonus,
+                RohanPaperStack.Of(rohan).EffectiveSheetDamageMultiplier(rohan), 1e-4f);
+            Assert.AreEqual(RohanTalents.ManuscriptDamageMultiplier + RohanTalents.DamageManuscriptIntBonus,
+                RohanPaperStack.Of(rohan).EffectiveDetonationDamageMultiplier(rohan), 1e-4f);
+            Assert.AreEqual(r.DamageMultiplier + RohanTalents.DamageRIntBonus, r.EffectiveDamageMultiplier(rohan), 1e-3f);
             Assert.AreEqual(10f, standCtrl.GetPowerDuration((byte)RohanBookPower.Ink, rohan), 1e-3f);
 
             Unlock(sim, rohan, RohanTalents.SeeEnemyGold);
@@ -638,7 +641,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void WhiteTalent_DamageER_BoostsE_PaperStack_And_R_By20Percent()
+        public void WhiteTalent_DamageER_BoostsE_PaperStack_And_R_IntScaling()
         {
             var simBase = new Simulation();
             var rBase = SpawnRohan(simBase, 0, Vector2.Zero);
@@ -651,7 +654,7 @@ namespace Fbt.Core.Tests
             eBuff.MagicResistance = 0f;
             Unlock(simBuff, rBuff, RohanTalents.DamageER);
 
-            // Unit-targeted E damage: 10% -> 12% max HP
+            // Unit-targeted E damage: 10% max HP -> 10% max HP + 0.6 x INT
             var eb1 = RohanE.Of(rBase);
             var eb2 = RohanE.Of(rBuff);
             Assert.IsTrue(simBase.Apply(rBase, Order.CastOn(AbilityIndexOf(rBase, eb1), eBase.Id, eBase.Position)));
@@ -661,9 +664,33 @@ namespace Fbt.Core.Tests
             float dmgEBase = 2000f - eBase.Health;
             float dmgEBuff = 2000f - eBuff.Health;
             Assert.AreEqual(200f, dmgEBase, 1f);
-            Assert.AreEqual(240f, dmgEBuff, 1f);
+            Assert.AreEqual(200f + rBuff.Intelligence * RohanTalents.DamageEIntBonus, dmgEBuff, 1f);
 
-            // R damage: 1.60x INT -> 1.92x INT
+            // Extra INT (+10 from Intelligence talent) scales E bonus further
+            Unlock(simBuff, rBuff, RohanTalents.Intelligence);
+            eb2.CooldownRemaining = 0f;
+            eBuff.Health = 2000f;
+            eBuff.Position = new Vector2(120f, 0f);
+            Assert.IsTrue(simBuff.Apply(rBuff, Order.CastOn(AbilityIndexOf(rBuff, eb2), eBuff.Id, eBuff.Position)));
+            StepSeconds(simBuff, eb2.CastTime + eb2.StunDuration + 0.10f);
+            Assert.AreEqual(200f + rBuff.Intelligence * RohanTalents.DamageEIntBonus, 2000f - eBuff.Health, 1f);
+
+            // Paper Stack contact damage: 1.0 x INT -> 1.2 x INT
+            var stackBase = RohanPaperStack.Of(rBase);
+            var stackBuff = RohanPaperStack.Of(rBuff);
+            eBase.Health = 2000f;
+            eBuff.Health = 2000f;
+            eBase.Position = new Vector2(300f, 0f);
+            eBuff.Position = new Vector2(300f, 0f);
+            Assert.IsTrue(simBase.Apply(rBase, Order.Cast(AbilityIndexOf(rBase, eb1), eBase.Position)));
+            Assert.IsTrue(simBuff.Apply(rBuff, Order.Cast(AbilityIndexOf(rBuff, eb2), eBuff.Position)));
+            StepSeconds(simBase, stackBase.CastTime + 0.08f);
+            StepSeconds(simBuff, stackBuff.CastTime + 0.08f);
+            Assert.AreEqual(rBase.Intelligence * RohanQ.Of(rBase).DamageMultiplier, 2000f - eBase.Health, 1f);
+            Assert.AreEqual(rBuff.Intelligence * (RohanQ.Of(rBuff).DamageMultiplier + RohanTalents.DamagePaperStackIntBonus),
+                2000f - eBuff.Health, 1f);
+
+            // R damage: 2.00 x INT -> 2.40 x INT
             eBase.Health = 2000f;
             eBuff.Health = 2000f;
             eBase.Position = new Vector2(200f, 0f);
@@ -677,7 +704,7 @@ namespace Fbt.Core.Tests
             float dmgRBase = 2000f - eBase.Health;
             float dmgRBuff = 2000f - eBuff.Health;
             Assert.AreEqual(rBase.Intelligence * rb1.DamageMultiplier, dmgRBase, 1f);
-            Assert.AreEqual(dmgRBase * 1.20f, dmgRBuff, 1f);
+            Assert.AreEqual(rBuff.Intelligence * (rb2.DamageMultiplier + RohanTalents.DamageRIntBonus), dmgRBuff, 1f);
         }
 
         [Test]
@@ -911,7 +938,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void RedTalent_HarmfulArt_TopBarGlobalCast_WorksFirst15sAndClosesAfter()
+        public void BaseD_TopBarGlobalCast_WorksFirst15sWithoutTalent_AndSwitchesToInRangeAfter()
         {
             var sim = new Simulation { Nav = CreateOpenNavGrid() };
             var rohan = SpawnRohan(sim, 0, Vector2.Zero);
@@ -920,6 +947,7 @@ namespace Fbt.Core.Tests
 
             var d = RohanStandController.Of(rohan);
             int dIdx = AbilityIndexOf(rohan, d);
+            Assert.AreEqual(150f, d.CursorSnapRadius, 1e-4f, "Rohan D must expose 150 u forgiving cursor radius.");
             d.SetBookHandForTest(
                 RohanBookCondition.UsePig, RohanBookCondition.ShowBack, RohanBookCondition.WatchRohan,
                 RohanBookEffect.Cursors, RohanBookEffect.Health, RohanBookEffect.Cooldowns,
@@ -927,27 +955,29 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(d.TryPrepareBookCommand(sim, rohan, 0, 0, 0, 0));
             Assert.IsTrue(d.TryPrepareBookCommand(sim, rohan, 1, 1, 1, 1));
 
-            // Finish buy phase -> round combat starts.
+            // During buy phase top-bar casting is closed.
+            Assert.IsTrue(sim.Rounds.InBuyPhase);
+            Assert.IsFalse(d.CanCastViaTopBar(sim, rohan));
+            Assert.IsFalse(d.CanCastGloballyViaTopBar(sim, rohan));
+
+            // Finish buy phase -> round combat starts; base Rohan (no HarmfulArt) gets 15 s global top-bar window.
             StepSeconds(sim, 1.1f);
             Assert.IsFalse(sim.Rounds.InBuyPhase);
+            Assert.IsFalse(RohanTalents.HasHarmfulArt(rohan));
             rohan.Position = Vector2.Zero;
             enemy.Position = new Vector2(3600f, 0f);
             Assert.IsFalse(sim.IsVisibleTo(enemy, rohan), "Enemy at 3600 u must be in fog of war.");
 
-            // Without HarmfulArt, top-bar global cast is unavailable and fogged distant cast fails.
-            Assert.IsFalse(d.CanCastViaTopBar(sim, rohan));
-            Assert.IsFalse(sim.Apply(rohan, Order.CastOn(dIdx, enemy.Id, enemy.Position)));
-
-            // Unlock HarmfulArt -> top-bar global cast opens for the first 15 s of the round.
-            Unlock(sim, rohan, RohanTalents.HarmfulArt);
             Assert.IsTrue(d.CanCastViaTopBar(sim, rohan));
-            Assert.AreEqual(0f, d.UnitCastRangeFor(sim, rohan, enemy), 1e-4f, "Top-bar D cast must ignore range.");
+            Assert.IsTrue(d.CanCastGloballyViaTopBar(sim, rohan));
+            Assert.IsTrue(d.CanCastViaTopBarOn(sim, rohan, enemy));
+            Assert.AreEqual(0f, d.UnitCastRangeFor(sim, rohan, enemy), 1e-4f, "Global top-bar D window must ignore range.");
             Simulation.Face(rohan, Vector2.UnitY, instant: true);
             Vector2 startPos = rohan.Position;
             Assert.IsTrue(sim.Apply(rohan, Order.CastOn(dIdx, enemy.Id, enemy.Position)));
             StepSeconds(sim, d.CastTime + 0.05f);
 
-            Assert.IsNotNull(RohanWrittenRuleModifier.Of(enemy, rohan), "HarmfulArt top-bar D must inscribe rule globally through fog.");
+            Assert.IsNotNull(RohanWrittenRuleModifier.Of(enemy, rohan), "Base top-bar D must inscribe rule globally through fog in first 15 s.");
             Assert.AreEqual(startPos, rohan.Position, "Global top-bar cast must not make Rohan walk toward the fogged enemy.");
             Assert.Greater(rohan.Facing.Y, 0.9f, "Casting on a fogged enemy via top bar must not leak direction by snapping facing.");
 
@@ -966,11 +996,68 @@ namespace Fbt.Core.Tests
             var mRohan = mirror.GetUnit(rohan.Id);
             Assert.AreEqual(d.TopBarWindowRemaining(sim, rohan), RohanStandController.Of(mRohan).TopBarWindowRemaining(mirror, mRohan), 0.05f);
 
-            // Advance past 15 s -> top-bar window closes and distant fogged cast is rejected again.
+            // Advance past 15 s -> global window closes, top-bar remains available only for visible enemies in range.
             StepSeconds(sim, 15.2f);
             d.ClearTargetCooldowns();
-            Assert.IsFalse(d.CanCastViaTopBar(sim, rohan), "Top-bar window must close after 15 s of round combat.");
+            Assert.IsTrue(d.CanCastViaTopBar(sim, rohan), "Base top-bar D remains available after 15 s for in-range targets.");
+            Assert.IsFalse(d.CanCastGloballyViaTopBar(sim, rohan), "Global top-bar window must close after 15 s of round combat.");
+            Assert.AreEqual(d.EffectiveCastRange(rohan), d.UnitCastRangeFor(sim, rohan, enemy), 1e-4f);
+            Assert.IsFalse(d.CanCastViaTopBarOn(sim, rohan, enemy), "Fogged distant enemy must not be top-bar targetable after 15 s.");
             Assert.IsFalse(sim.Apply(rohan, Order.CastOn(dIdx, enemy.Id, enemy.Position)));
+
+            // Visible enemy beyond CastRange (1000 u) is still blocked from top-bar cast.
+            enemy.Position = new Vector2(1250f, 0f);
+            Assert.IsTrue(sim.IsVisibleTo(enemy, rohan), "Enemy at 1250 u should be within hero vision.");
+            Assert.IsFalse(d.IsTopBarTargetInRange(sim, rohan, enemy));
+            Assert.IsFalse(d.CanCastViaTopBarOn(sim, rohan, enemy), "Enemy outside cast range must not be top-bar targetable after 15 s.");
+
+            // Visible enemy inside CastRange (1000 u) IS top-bar targetable after 15 s.
+            enemy.Position = new Vector2(850f, 0f);
+            Assert.IsTrue(d.IsTopBarTargetInRange(sim, rohan, enemy));
+            Assert.IsTrue(d.CanCastViaTopBarOn(sim, rohan, enemy), "Visible enemy inside cast range must be top-bar targetable after 15 s.");
+            Assert.IsTrue(sim.Apply(rohan, Order.CastOn(dIdx, enemy.Id, enemy.Position)));
+            StepSeconds(sim, d.CastTime + 0.05f);
+            Assert.IsNotNull(RohanWrittenRuleModifier.Of(enemy, rohan));
+        }
+
+        [Test]
+        public void BeneficialArt_TopBarCast_WorksAnytimeForInRangeAlliesOnly()
+        {
+            var sim = new Simulation { Nav = CreateOpenNavGrid() };
+            var rohan = SpawnRohan(sim, 0, Vector2.Zero);
+            var ally = sim.Spawn(0, new Vector2(1400f, 0f), 2000f, 320f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 320f, Loadouts.Ikki);
+            sim.StartMatch(Vector2.Zero, new Vector2(600f, 0f), buyTime: 1.0f);
+
+            Unlock(sim, rohan, RohanTalents.BeneficialArt);
+            var d = RohanStandController.Of(rohan);
+            int dIdx = AbilityIndexOf(rohan, d);
+            d.SetAllyBookHandForTest(
+                RohanAllyCondition.UnderFire, RohanAllyCondition.OnTheBrink, RohanAllyCondition.DiveIn,
+                RohanAllyEffect.PlotArmor, RohanAllyEffect.Protagonist, RohanAllyEffect.Montage);
+            Assert.IsTrue(d.TryPrepareBookCommand(sim, rohan, 0, 0, 0, 0));
+            Assert.IsTrue(d.TryPrepareBookCommand(sim, rohan, 1, 1, 1, 1));
+
+            StepSeconds(sim, 1.1f);
+            rohan.Position = Vector2.Zero;
+            ally.Position = new Vector2(1400f, 0f);
+            enemy.Position = new Vector2(600f, 0f);
+
+            // Even in the first 15 s, BeneficialArt is never global: out-of-range ally is rejected, enemies are rejected.
+            Assert.IsTrue(d.CanCastViaTopBar(sim, rohan));
+            Assert.IsFalse(d.CanCastGloballyViaTopBar(sim, rohan));
+            Assert.IsFalse(d.CanCastViaTopBarOn(sim, rohan, ally), "Out-of-range ally must not be top-bar targetable.");
+            Assert.IsFalse(d.CanCastViaTopBarOn(sim, rohan, enemy), "Enemy must not be top-bar targetable in BeneficialArt mode.");
+            Assert.IsTrue(d.CanCastViaTopBarOn(sim, rohan, rohan), "Rohan himself is in range and self-targetable in BeneficialArt mode.");
+
+            // Advance well past 15 s -> in-range ally is still top-bar targetable anytime.
+            StepSeconds(sim, 20.0f);
+            ally.Position = new Vector2(800f, 0f);
+            Assert.IsTrue(d.CanCastViaTopBar(sim, rohan));
+            Assert.IsTrue(d.CanCastViaTopBarOn(sim, rohan, ally), "In-range ally must be top-bar targetable even after 15 s.");
+            Assert.IsTrue(sim.Apply(rohan, Order.CastOn(dIdx, ally.Id, ally.Position)));
+            StepSeconds(sim, d.CastTime + 0.05f);
+            Assert.IsNotNull(RohanAllyRuleModifier.Of(ally, rohan), "BeneficialArt top-bar D must inscribe blessing on in-range ally.");
         }
     }
 }

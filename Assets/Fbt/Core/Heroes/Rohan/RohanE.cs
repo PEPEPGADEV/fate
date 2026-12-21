@@ -53,11 +53,16 @@ namespace Fbt.Core
         public float EffectivePageMaxHealthPercent(Unit caster) =>
             RohanTalents.HasHarmfulArt(caster) ? RohanTalents.HarmfulArtPageMaxHealthPercent : MaxHealthPercent;
 
-        public float EffectiveEMaxHealthPercent(Unit caster) =>
-            EffectivePageMaxHealthPercent(caster) * RohanTalents.DamageMultiplierER(caster);
+        public float EffectiveEBonusIntMultiplier(Unit caster) =>
+            RohanTalents.DamageEIntBonusFor(caster);
 
-        internal float PageDamage(Unit caster, Unit victim, bool fromE = false) =>
-            victim.MaxHealth * (fromE ? EffectiveEMaxHealthPercent(caster) : EffectivePageMaxHealthPercent(caster)) * 0.01f;
+        internal float PageDamage(Unit caster, Unit victim, bool fromE = false)
+        {
+            float dmg = victim.MaxHealth * EffectivePageMaxHealthPercent(caster) * 0.01f;
+            if (fromE && caster != null)
+                dmg += caster.Intelligence * EffectiveEBonusIntMultiplier(caster);
+            return dmg;
+        }
 
         public float EffectiveDisableDuration(Unit caster) => RohanTalents.RippedPageDurationFor(caster, DisableDuration);
 

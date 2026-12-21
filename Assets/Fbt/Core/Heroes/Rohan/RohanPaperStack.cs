@@ -100,6 +100,10 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public int EffectiveMaxStacks(Unit caster) =>
             Math.Clamp(MaxStacks + (RohanTalents.HasManuscriptDetonation(caster) ? RohanTalents.ManuscriptBonusMaxStacks : 0), 1, MaxHardStacks);
+        public float EffectiveSheetDamageMultiplier(Unit caster, RohanQ q = null) =>
+            ((q ?? RohanQ.Of(caster))?.DamageMultiplier ?? 1.0f) + RohanTalents.PaperStackIntBonusFor(caster);
+        public float EffectiveDetonationDamageMultiplier(Unit caster) =>
+            RohanTalents.ManuscriptDamageMultiplier + RohanTalents.ManuscriptIntBonusFor(caster);
         public float EffectiveStackDuration(Unit caster) =>
             StackDuration + (RohanTalents.HasManuscriptDetonation(caster) ? RohanTalents.ManuscriptDurationBonus : 0f);
         public override float EffectiveCooldown(Unit caster)
@@ -338,10 +342,9 @@ namespace Fbt.Core
             var q = RohanQ.Of(caster);
             var e = CastFrom as RohanE ?? RohanE.Of(caster);
             int effLevel = EffectiveCombatLevel(caster);
-            float erMult = RohanTalents.DamageMultiplierER(caster);
-            float qMult = q != null ? q.DamageMultiplier : 1.0f;
-            float explosionRawDmg = caster.Intelligence * RohanTalents.ManuscriptDamageMultiplier * erMult;
-            float knockedRawDmg = caster.Intelligence * qMult * erMult * KnockbackDamageMultiplier;
+            float sheetMult = EffectiveSheetDamageMultiplier(caster, q);
+            float explosionRawDmg = caster.Intelligence * EffectiveDetonationDamageMultiplier(caster);
+            float knockedRawDmg = caster.Intelligence * sheetMult * KnockbackDamageMultiplier;
             float radius = RohanTalents.ManuscriptExplosionRadius;
             float radiusSq = radius * radius;
             var fallbackDir = Simulation.SafeForwardOr(aimDir,
@@ -448,7 +451,7 @@ namespace Fbt.Core
             var q = RohanQ.Of(caster);
             var e = CastFrom as RohanE ?? RohanE.Of(caster);
             int effLevel = EffectiveCombatLevel(caster);
-            float baseDmg = caster.Intelligence * (q != null ? q.DamageMultiplier : 1.0f) * RohanTalents.DamageMultiplierER(caster);
+            float baseDmg = caster.Intelligence * EffectiveSheetDamageMultiplier(caster, q);
             float rawDmg = knockedIn ? baseDmg * KnockbackDamageMultiplier : baseDmg;
             var hitDir = Simulation.SafeDirection(stack.Position, victim.Position,
                 new Vector2(MathF.Cos(stack.FacingAngle), MathF.Sin(stack.FacingAngle)), out _);
@@ -530,7 +533,7 @@ namespace Fbt.Core
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
-            float mult = (RohanQ.Of(source)?.DamageMultiplier ?? 1.0f) * RohanTalents.DamageMultiplierER(source);
+            float mult = EffectiveSheetDamageMultiplier(source);
             return sim.EstimateHitDamage(attacker, target, attacker.Intelligence * mult, magical: !RohanCombo.IsAwakened(attacker));
         }
 
@@ -544,7 +547,7 @@ namespace Fbt.Core
 
             var q = RohanQ.Of(source);
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
-            float mult = (q != null ? q.DamageMultiplier : 1.0f) * RohanTalents.DamageMultiplierER(source);
+            float mult = EffectiveSheetDamageMultiplier(source, q);
             float dealt = RohanCombo.ApplyRohanDamage(sim, attacker, target, attacker.Intelligence * mult, isDirect: false);
             if (sim.WasHitCountered(attacker, target, dealt)) return;
 

@@ -799,10 +799,18 @@ namespace Fbt.Core
         float GetPowerDuration(byte powerId, Unit owner) => GetPowerDuration(powerId);
         /// <summary>True when this command book inscribes beneficial rules onto allied heroes instead of curses onto enemies.</summary>
         bool TargetsAllies(Unit caster) => false;
-        /// <summary>True when this command book can currently target enemy heroes globally via the top bar (ignoring fog and range).</summary>
+        /// <summary>True when this command book can currently be cast via hero portraits in the top bar (globally or within cast range).</summary>
         bool CanCastViaTopBar(Simulation sim, Unit caster) => false;
-        /// <summary>Remaining seconds of the top-bar targeting window (&lt; 0 when unlimited in sandbox, 0 when closed).</summary>
+        /// <summary>True when this command book currently allows global top-bar casts on enemy heroes (ignoring fog and cast range).</summary>
+        bool CanCastGloballyViaTopBar(Simulation sim, Unit caster) => false;
+        /// <summary>True when <paramref name="target"/> is currently within top-bar cast range for this command book.</summary>
+        bool IsTopBarTargetInRange(Simulation sim, Unit caster, Unit target) => true;
+        /// <summary>True when <paramref name="target"/> can currently be targeted via the top bar (team, visibility, range unless global, cooldown).</summary>
+        bool CanCastViaTopBarOn(Simulation sim, Unit caster, Unit target) => false;
+        /// <summary>Remaining seconds of the global top-bar targeting window (0 when closed).</summary>
         float TopBarWindowRemaining(Simulation sim, Unit caster) => 0f;
+        /// <summary>Forgiving cursor radius in game units for snapping to a nearby hero instead of opening the command book (0 = exact ray only).</summary>
+        float CursorSnapRadius => 0f;
         /// <summary>True when casting the prepared command book applies to all valid targets around the caster rather than a single hovered unit.</summary>
         bool CastsAroundOwner(Unit caster) => false;
         /// <summary>True when at least one valid target is in area cast range and off per-target cooldown.</summary>

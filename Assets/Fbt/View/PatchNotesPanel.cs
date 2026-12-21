@@ -115,9 +115,45 @@ namespace Fbt.View
         static PatchVersion BuildLatestVersion() => new PatchVersion(
                 "0.6.18",
                 "2026-12-21",
-                "Баланс Хэя, переработка F Иллии, правки Истинного Тоно и оптимизация производительности",
+                "Удобство D Рохана, баланс Хэя, переработка F Иллии, правки Истинного Тоно и оптимизация производительности",
                 new[]
                 {
+                    new PatchGroup(
+                        "Кишибэ Рохан",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/rohan_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Heaven's Door (D): запись правил через верхнюю панель стала базовой (перенесена из таланта «Искусство во вред») — в первые 15 с раунда можно вешать правило на любого врага глобально сквозь туман войны, после 15 с — на видимых врагов в радиусе применения, а с «Искусством во благо» — на союзников и себя в радиусе в любое время.",
+                                "Hud/rohan_d"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Heaven's Door (D): добавлен щадящий радиус выбора цели 150 вокруг курсора — если подходящий герой находится в пределах 150 от курсора, правило применяется к нему вместо открытия книги.",
+                                "Hud/rohan_d"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Белый талант «Острое перо»: вместо +20% урона E и R теперь усиливает масштабирование от интеллекта — +0,6 × ИНТ к «Вырвать страницу» (E), +0,2 × ИНТ к листам «Пачки бумаги» (+0,6 × ИНТ при закидывании, +0,44 × ИНТ ко «Взрыву рукописи») и +0,4 × ИНТ к «Предохранителю» (R).",
+                                "Hud/rohan_e"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Rohan }),
+                    new PatchGroup(
+                        "Лэй Хэн",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/lei_heng_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Базовое здоровье снижено с 2200 до 2000.",
+                                "Hud/lei_heng_portrait"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.LeiHeng }),
                     new PatchGroup(
                         "Хэй",
                         "СЛУГА",
