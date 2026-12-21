@@ -35,22 +35,6 @@ namespace Fbt.View
             if (!(ValencinaD.Of(unit) is ValencinaD d)) return;
             bool ownSide = viewer == null || viewer.Team == unit.Team;
 
-            if (ownSide)
-            {
-                var icon = HudAssets.LoadTexture("Hud/valencina_round");
-                results.Add(new HudBuffInfo
-                {
-                    Key = "valencina-rounds",
-                    Kind = d.Drum > 0 ? HudBuffKind.Buff : HudBuffKind.Cooldown,
-                    Icon = icon,
-                    Glyph = icon == null ? "ПАТР" : null,
-                    Badge = FormatTimes(d.Drum),
-                    Fraction = -1f,
-                    Title = "Патроны",
-                    Description = !includeTooltipText ? null
-                        : $"В барабане {d.Drum} из {d.DrumMax}. Золотой удар тратит патрон: больше урона и Горение. Полный барабан дают E, окончание G и выход из перегрева. Нельзя развеять.",
-                });
-            }
             if (d.Overheated)
             {
                 var icon = HudAssets.LoadTexture("Hud/valencina_overheat");
@@ -64,8 +48,8 @@ namespace Fbt.View
                     Fraction = Mathf.Clamp01(d.ExitProgress / d.OverheatExit),
                     Title = "Перегрев",
                     Description = !includeTooltipText ? null
-                        : $"Глаз погас: нет уклонений, ритма, Горения, E и G, урон −{d.OverheatDamageReductionPct:0}%. Зато её удары несбиваемы, а выстрелы не тратят патроны. " +
-                          $"Выход при {d.OverheatExit:0}: +{d.OverheatGainPerSecond:0.#} в секунду, +{d.OverheatClashGain:0} за столкновение. По выходе глаз и барабан полные, Разгон с нуля, G открыт.",
+                        : $"Глаз погас: нет уклонений, ритма, Горения, E и G, урон −{d.OverheatDamageReductionPct:0}%. Зато её удары несбиваемы. " +
+                          $"Выход при {d.OverheatExit:0}: +{d.OverheatGainPerSecond:0.#} в секунду, +{d.OverheatClashGain:0} за столкновение. По выходе глаз полный, Разгон с нуля, G открыт.",
                 });
             }
             if (unit.FindAbility<ValencinaE>() is { SlashRemaining: > 0f } read)
@@ -82,22 +66,6 @@ namespace Fbt.View
                     Title = "Ответный разрез",
                     Description = !includeTooltipText ? null
                         : $"Следующая базовая атака бьёт с дистанции {read.SlashRange:0}: рывок сквозь цель и всех на пути, Тремор, Горение и Взрыв Тремора.",
-                });
-            }
-            if (d.Foreseeing)
-            {
-                var icon = HudAssets.LoadTexture("Hud/valencina_e");
-                results.Add(new HudBuffInfo
-                {
-                    Key = "valencina-foresight",
-                    Kind = HudBuffKind.Ready,
-                    Icon = icon,
-                    Glyph = icon == null ? "ПРОЗ" : null,
-                    Badge = $"{d.Slips}/{d.SlipMax}",
-                    Fraction = -1f,
-                    Title = "Прозрение",
-                    Description = !includeTooltipText ? null
-                        : $"До конца серии D проходит мимо вражеских способностей не выше LVL своего удара: они не задевают её и не прерываются. Каждое уклонение стоит {d.SlipEye} глаза и усиливает третий удар на +{d.SlipDamagePct:0}%, до {d.SlipMax} раз.",
                 });
             }
             if (d.SpadaStacks > 0)
@@ -161,15 +129,15 @@ namespace Fbt.View
                     Glyph = icon == null ? "РАЗГ" : null,
                     Badge = FormatTimes(d.Future),
                     Fraction = -1f,
-                    Title = candela ? d.CandleShade > 0f ? "Свеча прикрыта" : d.Lit ? "Свеча горит" : "Свеча" : "Разгон",
+                    Title = candela ? d.Lit ? "Свеча горит" : "Свеча" : "Разгон",
                     Description = !includeTooltipText ? null
                         : $"Перезарядка быстрее на {d.Future * d.FutureCooldownPct:0}%, подготовка на {d.Future * d.FutureCastSpeedPct:0}%, ритм на {d.Future * d.FutureRhythmPct:0}%, базовые атаки на {d.Future * d.FutureAttackSpeedPct:0}%, скорость передвижения +{d.Future * d.FutureMoveSpeed:0}. " +
-                          (candela ? (d.CandleShade > 0f ? $"Охота прикрывает свечу: глаз не горит ещё {d.CandleShade:0.#} с. "
-                                  : d.Lit ? $"Глаз горит по 1 за {d.PeakEyeInterval:0.#} с до самого перегрева, и вне боя тоже. " : "Глаз загорится от первого попадания по герою. ") +
-                              $"Выигранное или ничейное столкновение с добычей T и золотой удар по ней гасят горение на {ValencinaTalents.CandelaShadeSeconds:0.#} с (до {ValencinaTalents.CandelaShadeMax:0.#} с). " +
+                          (candela ? (d.Lit ? $"Глаз горит по 1 за {d.PeakEyeInterval:0.#} с до самого перегрева, и вне боя тоже. " : "Глаз загорится от первого попадания по герою. ") +
                               $"Нажатие мимо ритма не трогает Разгон, но стоит {ValencinaTalents.CandelaMissEye} глаза."
                           : (d.AtPeak ? "Полный Разгон сжигает глаз. " : "") +
-                              $"Нажатие мимо ритма снимает {d.MissFuturePct:0}%. Через {d.FutureDecayDelay:0.#} с без столкновений и урона (своего или полученного) начинает снижаться."),
+                              $"Нажатие мимо ритма снимает {d.MissFuturePct:0}%. Через {d.FutureDecayDelay:0.#} с без столкновений и урона (своего или полученного) начинает снижаться.") +
+                          (ValencinaTalents.Has(unit, ValencinaTalents.RedLine) ? $" На красной черте: пока полный Разгон жжёт глаз, удары способностей +{ValencinaTalents.RedLineDamagePct:0}% урона." : "") +
+                          (ValencinaTalents.Has(unit, ValencinaTalents.BorrowedBeat) ? $" Чужой такт: каждое удачное чтение E даёт ещё +{ValencinaTalents.BorrowedBeatFuture} Разгона." : ""),
                 });
             }
             if (d.Poise > 0)
@@ -186,7 +154,9 @@ namespace Fbt.View
                     Title = "Выдержка",
                     Description = !includeTooltipText ? null
                         : $"Шанс критического удара способностей {d.CritChance * 100f:0}%: {d.PoiseCritPct:0.#}% за стак, максимум {d.PoiseMax} стаков. Критический удар наносит +{d.CritDamagePct:0}% урона и снимает {d.PoiseCritLossPct:0}% стаков. " +
-                          $"+{d.PoisePerGolden} за золотой удар, +{d.PoisePerClash} за выигранное столкновение, ничью или удачное E. Через {d.PoiseDecayDelay:0.#} с без столкновений и урона начинает снижаться.",
+                          $"+{d.PoisePerGolden} за золотой удар, +{d.PoisePerClash} за выигранное столкновение, ничью или удачное E. Через {d.PoiseDecayDelay:0.#} с без столкновений и урона начинает снижаться." +
+                          (ValencinaTalents.Has(unit, ValencinaTalents.CoolHead) ? $" Холодная голова: проигранное столкновение даёт +{ValencinaTalents.CoolHeadPoise}." : "") +
+                          (ValencinaTalents.Has(unit, ValencinaTalents.Incendiary) ? $" Зажигательный: критический золотой удар добавляет {ValencinaTalents.IncendiaryBurn} Горения." : ""),
                 });
             }
         }

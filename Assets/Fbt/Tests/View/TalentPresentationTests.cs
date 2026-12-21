@@ -667,13 +667,13 @@ namespace Fbt.View.Tests
             StringAssert.Contains("Hud/valencina_d", deepCutDesc);
             StringAssert.Contains("Hud/valencina_r", deepCutDesc);
 
-            // Unlocking every Valencina talent renders dynamic callout cards on D.
+            // Unlocking every Valencina talent renders the callout cards that concern D (the resource ones live on the buff icons).
             var sim = new Simulation();
             var val = sim.Spawn(0, Vector2.Zero, 2000f, 310f, Loadouts.Valencina);
             val.TalentMask = (ushort)((1 << TalentCatalog.TotalCount) - 1);
             var d = ValencinaD.Of(val);
             string dDesc = AbilityVisual.For(d, val).GetDescription(d, val);
-            foreach (string heading in new[] { "ГИЛЬЗА", "ХОЛОДНАЯ ГОЛОВА", "НА КРАСНОЙ ЧЕРТЕ", "ЧУЖОЙ ТАКТ", "ШАГ В ТАКТ", "БЕЗ ПОКЛОНА", "ДУЭЛЯНТ", "ГЛУБОКИЙ НАДРЕЗ", "CONTRATTEMPO", "FUOCO A VOLONTÀ", "PREDA SEGNATA", "LA SPADA DI PALERMO", "КОНТРАПУНКТ", "СВЕЧА С ДВУХ КОНЦОВ" })
+            foreach (string heading in new[] { "БЕЗ ПОКЛОНА", "ГЛУБОКИЙ НАДРЕЗ", "LA SPADA DI PALERMO", "КОНТРАПУНКТ" })
                 StringAssert.Contains(heading, dDesc);
         }
 

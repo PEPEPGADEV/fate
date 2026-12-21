@@ -13,28 +13,27 @@ namespace Fbt.Core
         None, Spin, Pierce, Lunge, Cervo1, Cervo2, Cervo3, Evade, Graze,
         CounterWon, CounterTied, CounterLost, Read, ReadMiss, Foresight, Overheat, OverheatEnd, Stance, Coniglio1, Coniglio2,
         Blast1, Blast2, Blast3, Elefante1, Elefante2, Elefante3, Elefante4,
-        Hunt, Disposal1, Disposal2, Disposal3, Disposal4, Disposal5,
+        Hunt /* unused since T was removed; kept so the cue numbers stay */, Disposal1, Disposal2, Disposal3, Disposal4, Disposal5,
         Slash1, Slash2, // the two cuts of her basic attack
         ReadSlash, ReadSlashHit, // the basic attack after a read: the start of its dash, and the cut through the target
         Crit, // a Poise crit, at the target; comes after the hit itself
-        Overload, // a distraction (a clash with another hero during a hunt) that has no counter-hit cue of its own
+        Overload, // unused since the hunt lost its distraction; kept so the cue numbers stay
         // A basic cut did damage: after its own cue, at the target. A cue apart, because a wrong guess of the client must not repeat the cut.
         SlashMark1, SlashMark2, ReadSlashMark,
         RhythmMiss, // a press outside the golden zone is paid for: the series is cut, AF falls by half
-        Slip, // past an enemy skill under Foresight: it neither hits her nor is cancelled
+        Slip, // unused since Foresight is gone; kept so the cue numbers stay
         Incision, Tear, // the mark opens on an enemy, and the last hit of D or R tears it; both at the target
         Again, // Contrattempo: the second hit of a golden strike, at the target
-        Reload, // E loaded the drum: its cast, or with Contrappunto only a read inside a series
+        Reload, // unused since the drum is gone; kept so the cue numbers stay
         TremorBurst, // a Tremor Burst (or Scorch Burst) detonated on a target; encodes target id + part in upper bits
     }
 
     /// <summary>
-    /// Valencina D. Passive: Eye of Precognition (only falls), Accelerating Future (AF; its peak burns the eye), Acceleration
-    /// Round drum, golden presses and their price, counter-hits, evasion and overheat. Active: Sezionatura di Cervo, a lunge
-    /// and three rhythm hits; a second press early in the lunge burns eye for Foresight.
+    /// Valencina D. Passive: Eye of Precognition (only falls), Accelerating Future (AF; its peak burns the eye), golden presses
+    /// and their price, counter-hits, evasion and overheat. Active: Sezionatura di Cervo, a lunge and three rhythm hits.
     /// Every other Valencina skill reads and spends these resources through this class.
     /// </summary>
-    public sealed partial class ValencinaD : Ability, IClashOutcomeListener, IIncomingHitInterceptor, IIncomingControlInterceptor, IUnbreakableAttack, IDashTargetFilter, IRhythmScale, IPressTiming
+    public sealed partial class ValencinaD : Ability, IClashOutcomeListener, IIncomingHitInterceptor, IIncomingControlInterceptor, IUnbreakableAttack, IRhythmScale, IPressTiming
     {
         public const string Name = "valencina_d";
         const int CueMask = 0x3F, CueGolden = 0x40, CueSpent = 0x80;
@@ -45,7 +44,7 @@ namespace Fbt.Core
         internal struct Strike
         {
             public int Level, ClampDelta;
-            /// <summary>Opener = the first strike of a skill; Spent = a round went off with it.</summary>
+            /// <summary>Opener = the first strike of a skill; Spent = a shot went off with it (a golden strike or a shooting pass).</summary>
             public bool Opener, Golden, Spent, Unbreakable;
             /// <summary>The last hit of D or R: it tears an open Incision and never cuts one.</summary>
             public bool Tears;
@@ -59,8 +58,7 @@ namespace Fbt.Core
         public int EyeMax { get; private set; } = 30;
         public int EyeClear { get; private set; } = 20;
         public int EyeDim { get; private set; } = 10;
-        /// <summary>Price of a clash with another hero during a hunt.</summary>
-        public int DistractionEye { get; private set; } = 1;
+
         public int ClashLossEye { get; private set; } = 3;
         public int HitTakenEye { get; private set; } = 1;
         public int EvadeEye { get; private set; } = 1;
@@ -83,7 +81,6 @@ namespace Fbt.Core
         public float FutureCastSpeedPct { get; private set; } = 3f;
         public float FutureRhythmPct { get; private set; } = 5f;
         public int LevelCap { get; private set; } = 3;
-        public int DrumMax { get; private set; } = 10;
         public float RhythmLength { get; private set; } = 0.65f;
         public float RhythmZone { get; private set; } = 0.2f;
         /// <summary>Price of a press outside the golden zone, besides a share of AF and the rest of the series.</summary>
@@ -100,7 +97,7 @@ namespace Fbt.Core
         public float UnbreakableLossDamagePct { get; private set; } = 50f;
         public float CounterBefore { get; private set; } = 0.12f;
         public float CounterAfter { get; private set; } = 0.15f;
-        public int BurnStacksPerRound { get; private set; } = 1;
+        public int BurnStacksPerShot { get; private set; } = 1;
         public BurnParams Burn { get; private set; } = new BurnParams(12, 6f, 5f);
         public int TremorStacks { get; private set; } = 1;
         public TremorParams Tremor { get; private set; } = new TremorParams(10, 9f, 0.2f);
@@ -115,7 +112,6 @@ namespace Fbt.Core
         public float PeakElapsed { get; internal set; }
         /// <summary>The strike being made was pressed outside the zone: its price comes when it is over.</summary>
         internal bool MissPending { get; set; }
-        public int Drum { get; internal set; } = 10;
         public bool Overheated { get; internal set; }
         /// <summary>Overheat exit counter, 0..<see cref="OverheatExit"/>.</summary>
         public float ExitProgress { get; internal set; }
@@ -146,8 +142,7 @@ namespace Fbt.Core
         bool IPressTiming.IsPressBeforeItsTime(Unit owner, Ability pressed)
         {
             if (Overheated || Rhythm == ValencinaRhythmChain.None || RhythmElapsed - LagSeconds(owner) >= -TimeEps) return false;
-            if (pressed != SlotOf(owner, Rhythm) && pressed != SlotOf(owner, RhythmSecond) && !(pressed is ValencinaE && CounterpointChain(owner) != ValencinaRhythmChain.None)) return false;
-            return pressed != this || !CanForesee(owner);
+            return pressed == SlotOf(owner, Rhythm) || pressed == SlotOf(owner, RhythmSecond) || (pressed is ValencinaE && CounterpointChain(owner) != ValencinaRhythmChain.None);
         }
 
         public static ValencinaD Of(Unit unit) => unit?.FindAbility<ValencinaD>();
@@ -163,7 +158,6 @@ namespace Fbt.Core
                 EyeMax = Math.Clamp((int)Kv1.Float(v, "eye_max", 30f), 1, 200),
                 EyeClear = (int)Kv1.Float(v, "eye_clear", 20f),
                 EyeDim = (int)Kv1.Float(v, "eye_dim", 10f),
-                DistractionEye = (int)Kv1.Float(v, "distraction_eye", 1f),
                 ClashLossEye = (int)Kv1.Float(v, "clash_loss_eye", 3f),
                 HitTakenEye = (int)Kv1.Float(v, "hit_taken_eye", 1f),
                 EvadeEye = (int)Kv1.Float(v, "evade_eye", 1f),
@@ -182,7 +176,6 @@ namespace Fbt.Core
                 FutureCastSpeedPct = Math.Max(0f, Kv1.Float(v, "future_cast_speed_pct", 3f)),
                 FutureRhythmPct = Math.Max(0f, Kv1.Float(v, "future_rhythm_pct", 5f)),
                 LevelCap = Math.Clamp((int)Kv1.Float(v, "level_cap", 3f), 1, 5),
-                DrumMax = Math.Clamp((int)Kv1.Float(v, "drum_max", 10f), 1, 100),
                 RhythmLength = Math.Clamp(Kv1.Float(v, "rhythm_length", 0.65f), 0.1f, 10f),
                 RhythmZone = Math.Max(0.01f, Kv1.Float(v, "rhythm_zone", 0.2f)),
                 SkillBeat = Math.Clamp(Kv1.Float(v, "skill_beat", 0.2f), 0f, 10f),
@@ -198,7 +191,7 @@ namespace Fbt.Core
                 UnbreakableLossDamagePct = Math.Clamp(Kv1.Float(v, "unbreakable_loss_damage_pct", 50f), 0f, 100f),
                 CounterBefore = Math.Max(0f, Kv1.Float(v, "counter_before", 0.12f)),
                 CounterAfter = Math.Max(0f, Kv1.Float(v, "counter_after", 0.15f)),
-                BurnStacksPerRound = Math.Max(0, (int)Kv1.Float(v, "burn_stacks_per_round", 1f)),
+                BurnStacksPerShot = Math.Max(0, (int)Kv1.Float(v, "burn_stacks_per_golden", 1f)),
                 Burn = new BurnParams(Math.Max(1, (int)Kv1.Float(v, "burn_max_stacks", 12f)),
                     Kv1.Float(v, "burn_dps_per_stack", 6f), Math.Max(0.1f, Kv1.Float(v, "burn_duration", 5f))),
                 TremorStacks = Math.Max(0, (int)Kv1.Float(v, "tremor_stacks", 1f)),
@@ -218,13 +211,12 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => LungeDistance;
         public override bool AimOnHudClick => true;
-        public override (int current, int max) SlotCounter(Unit caster) => (Drum, DrumMax);
 
-        /// <summary>Value = eye (or the exit counter), Reserve = AF (or the heat left), thresholds = full AF, drum, drum size; StepTick 1 = overheated.</summary>
+        /// <summary>Value = eye (or the exit counter), Reserve = AF (or the heat left), threshold 1 = full AF; StepTick 1 = overheated.</summary>
         public override bool TryGetResourceBar(Unit caster, out ResourceBarState state)
         {
             state = new ResourceBarState(ResourceBarStyle.Eye, Overheated ? ExitProgress : Eye, Overheated ? Heat : Future,
-                Overheated ? OverheatExit : EyeMax, FutureMax, Drum, DrumMax, Overheated ? 1f : 0f);
+                Overheated ? OverheatExit : EyeMax, FutureMax, 0f, 0f, Overheated ? 1f : 0f);
             return true;
         }
 
@@ -242,7 +234,7 @@ namespace Fbt.Core
         }
 
         /// <summary>
-        /// The price of her own mistake (a missed press, an empty read, Foresight): paid only in a fight, so that she cannot
+        /// The price of her own mistake (a missed press, an empty read): paid only in a fight, so that she cannot
         /// burn the eye alone before it and come into it with a full eye and G open.
         /// </summary>
         internal void LoseEyeInFight(Simulation sim, Unit owner, int amount)
@@ -274,7 +266,6 @@ namespace Fbt.Core
             MissPending = Lit = false;
             StopRhythm();
             EndStreak();
-            ValencinaT.Of(owner)?.DropMark();
             owner.FindAbility<ValencinaE>()?.DropSlash();
             Cue(sim, owner, ValencinaCue.Overheat);
         }
@@ -298,29 +289,15 @@ namespace Fbt.Core
             if (!AtPeak)
             {
                 PeakElapsed = 0f;
-                CandleShade = 0f;
                 return;
             }
-            // Candela on the hunt: the candle is shaded, the eye does not burn (and does not come back either).
-            if (CandleShade > 0f)
-            {
-                CandleShade = CandleShade - dt <= TimeEps ? 0f : CandleShade - dt;
-                return;
-            }
+
             PeakElapsed += dt;
             if (PeakElapsed < PeakEyeInterval - TimeEps) return;
             PeakElapsed = 0f;
             LoseEye(sim, owner, 1);
         }
 
-        internal void ReloadDrum() => Drum = DrumMax;
-
-        /// <summary>E loads the drum, with its sound.</summary>
-        internal void Reload(Simulation sim, Unit owner)
-        {
-            ReloadDrum();
-            Cue(sim, owner, ValencinaCue.Reload);
-        }
 
         internal void Cue(Simulation sim, Unit owner, ValencinaCue cue, bool golden = false, bool spent = false, Vector2? at = null) =>
             sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, owner.abilities.IndexOf(this), position: at ?? owner.Position,
@@ -386,7 +363,7 @@ namespace Fbt.Core
 
         bool IRhythmScale.TryGetRhythmScale(Unit owner, out RhythmScaleState state)
         {
-            state = new RhythmScaleState(RhythmElapsed, RhythmZoneStart, RhythmZoneStart + RhythmZone, RhythmLength, InZone(Rhythm, RhythmZoneStart, RhythmElapsed), Drum > 0, Drum, Streak, RhythmReversed);
+            state = new RhythmScaleState(RhythmElapsed, RhythmZoneStart, RhythmZoneStart + RhythmZone, RhythmLength, InZone(Rhythm, RhythmZoneStart, RhythmElapsed), true, ScaleRounds, Streak, RhythmReversed);
             if (RhythmSecond != ValencinaRhythmChain.None)
                 state = state.WithSecond(SlotOf(owner, Rhythm), SlotOf(owner, RhythmSecond), RhythmSecondStart, RhythmSecondStart + RhythmZone, InZone(RhythmSecond, RhythmSecondStart, RhythmElapsed));
             return Rhythm != ValencinaRhythmChain.None && RhythmElapsed < RhythmLength - TimeEps;
@@ -469,15 +446,17 @@ namespace Fbt.Core
             return Simulation.BoostCombatLevel(caster, Math.Min(LevelCap, baseLevel + (golden ? 1 : 0)), out clampDelta);
         }
 
+        /// <summary>The revolver on the rhythm scale is a picture: always loaded, a golden hit fires one.</summary>
+        const int ScaleRounds = 10;
+
         /// <summary>
-        /// Starts a strike. A golden one and a shot spend a round if there is one; gold on an empty drum keeps its LVL, AF and
-        /// Poise but not its damage and Burn. In overheat every strike is unbreakable and shots cost no round.
+        /// Starts a strike. A golden one fires (more damage and Burn), so does a shooting pass on any press. In overheat every
+        /// strike is unbreakable and nothing is golden.
         /// </summary>
         internal Strike BeginStrike(Unit caster, int baseLevel, bool golden, bool shoots = false, bool opener = false)
         {
             golden &= !Overheated;
-            bool spent = Overheated ? shoots : Drum > 0 && (golden || shoots);
-            if (spent && !Overheated) Drum--;
+            bool spent = golden || shoots;
             critRoll = CritRoll.None;
             futureGiven = false;
             if (golden && !caster.ArePassivesDisabled)
@@ -494,7 +473,7 @@ namespace Fbt.Core
 
         internal float RawDamage(Unit caster, float multiplier, in Strike strike) =>
             caster.Agility * multiplier * strike.Scale * TalentDamage(caster)
-                * (strike.Golden && strike.Spent ? 1f + GoldenDamagePct * 0.01f : 1f)
+                * (strike.Golden ? 1f + GoldenDamagePct * 0.01f : 1f)
                 * (Overheated ? 1f - OverheatDamageReductionPct * 0.01f : 1f);
 
         // One strike gives its AF once, whoever else it hits. Predicted with the hit itself: the next scale already runs at
@@ -505,7 +484,6 @@ namespace Fbt.Core
         {
             if (caster.ArePassivesDisabled) return;
             LightCandle(target);
-            if (strike.Golden) ShadeCandle(caster, target);
             if (futureGiven || target.Kind != UnitKind.Hero || !(strike.Golden || strike.Opener)) return;
             futureGiven = true;
             if (strike.Golden && ValencinaTalents.Has(caster, ValencinaTalents.Spada)) sim.Heal(caster, caster.MaxHealth * ValencinaTalents.SpadaHealPct * 0.01f);
@@ -548,7 +526,7 @@ namespace Fbt.Core
                 if (target.IsAlive)
                 {
                     StatusEffects.AddTremor(sim, caster, target, TremorStacks, Tremor);
-                    if (strike.Spent && !Overheated) StatusEffects.ApplyBurn(sim, caster, target, BurnStacksPerRound, Burn, source: this);
+                    if (strike.Spent && !Overheated) StatusEffects.ApplyBurn(sim, caster, target, BurnStacksPerShot, Burn, source: this);
                     CutIncision(sim, caster, target, strike);
                 }
                 return true;
@@ -639,7 +617,6 @@ namespace Fbt.Core
             Overheated = false;
             ExitProgress = 0f;
             Eye = EyeMax;
-            ReloadDrum();
             ValencinaG.Of(caster)?.OnOverheatEnd(sim);
             Cue(sim, caster, ValencinaCue.OverheatEnd);
         }

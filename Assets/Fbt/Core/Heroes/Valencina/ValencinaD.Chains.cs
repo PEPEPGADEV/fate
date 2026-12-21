@@ -15,7 +15,7 @@ namespace Fbt.Core
         /// <summary>Until a streak out of combat ends, as long as Poise waits before it decays.</summary>
         public float StreakRemaining { get; internal set; }
 
-        // A press outside the zone ends it, a late one too. The drum does not matter.
+        // A press outside the zone ends it, a late one too.
         void CountStreak(bool golden)
         {
             if (!golden)
@@ -87,9 +87,9 @@ namespace Fbt.Core
             }
         }
 
-        // E answers an enemy skill, so it never waits, except where it is a chain press itself (Contrappunto). While a strike runs the usual busy rules apply (Foresight is a press inside the lunge).
+        // E answers an enemy skill, so it never waits, except where it is a chain press itself (Contrappunto). While a strike runs the usual busy rules apply.
         internal override bool DelaysCast(Unit caster, Ability cast) =>
-            BeatRemaining > 0f && !(cast is ValencinaE && CounterpointChain(caster) == ValencinaRhythmChain.None) && !(cast == this && CanForesee(caster)) && caster.Casting == null && caster.Dash == null
+            BeatRemaining > 0f && !(cast is ValencinaE && CounterpointChain(caster) == ValencinaRhythmChain.None) && caster.Casting == null && caster.Dash == null
             && (Stage == ValencinaCervoStage.None || Stage == ValencinaCervoStage.Open);
 
         protected internal override void PrepareCast(Simulation sim, Unit caster, CastTarget target) => OnSkillStart(sim, caster, this);

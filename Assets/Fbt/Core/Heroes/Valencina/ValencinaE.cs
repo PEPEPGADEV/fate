@@ -6,12 +6,12 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Valencina E, Precognition: for a short window reads one enemy skill, targeted ones included, up to a LVL set by the
-    /// eye. The cast itself reloads the drum; a window nobody hit costs eye. The read is decided in <see cref="ValencinaD"/>
-    /// and answered with a free first pass of <see cref="ValencinaW"/>; after it her next basic attack is a dash through
+    /// eye. A window nobody hit costs eye. The read is decided in <see cref="ValencinaD"/>
+    /// and answered with a free first pass of <see cref="ValencinaW"/>, aimed by itself at the attacker; after it her next basic attack is a dash through
     /// its target (<see cref="ValencinaD.StrikeReadSlash"/>), which this ability owns: it neither clashes nor meets a defense.
-    /// With Contrappunto a press on an open scale makes the next strike of that chain and reads meanwhile; a read there gives E back at once.
+    /// With Contrappunto a press on an open scale makes the next strike of that chain and reads until it ends; a read there gives E back at once.
     /// </summary>
-    public sealed class ValencinaE : Ability, IDashTargetFilter
+    public sealed class ValencinaE : Ability
     {
         public const string Name = "valencina_e";
 
@@ -35,6 +35,7 @@ namespace Fbt.Core
         public float SlashRemaining { get; internal set; }
         /// <summary>The unit the running slash was aimed at, or -1. Everyone else in its way is hit too.</summary>
         internal int SlashTargetId { get; private set; } = -1;
+
         public bool WindowOpen => WindowRemaining > 0f;
         public override bool IsDefensiveAbility(Unit caster) => true;
         public override float EmpoweredAttackRange => SlashRemaining > 0f ? SlashRange : 0f;
@@ -77,13 +78,14 @@ namespace Fbt.Core
         {
             var d = ValencinaD.Of(caster);
             var chain = d?.CounterpointChain(caster) ?? ValencinaRhythmChain.None;
-            // Contrappunto: the press inside a series loads nothing; only a read there does (ValencinaD.TryRead).
             if (chain != ValencinaRhythmChain.None && d.StrikeFromRead(sim, caster, chain, target, out bool golden))
             {
                 if (!golden) return; // a missed press has its own price and reads nothing
                 Chain = chain;
+                WindowRemaining = Window;
+                d.TakeReadCredit(sim, caster, this); // her last strike has already broken something: that is the read
+                return;
             }
-            else d?.Reload(sim, caster);
             WindowRemaining = Window;
         }
 
@@ -130,9 +132,6 @@ namespace Fbt.Core
 
         internal void DropSlash() => SlashRemaining = 0f;
 
-        // The hunt narrows it like her other dashes, but the named target is always hit.
-        bool IDashTargetFilter.DashCanHit(Simulation sim, Unit caster, DashState dash, Unit target) =>
-            target.Id == SlashTargetId || ValencinaT.CanPursue(caster, target);
         internal override bool IsDirectDashHitFor(DashState dash, int targetId) => targetId == SlashTargetId;
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target) => ValencinaD.Of(caster)?.StrikeReadSlash(sim, caster, target);
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) => SlashTargetId = -1;
@@ -155,7 +154,14 @@ namespace Fbt.Core
         void StepWindow(Simulation sim, Unit caster, float dt)
         {
             WindowRemaining -= dt;
-            if (WindowRemaining <= 1e-4f) Miss(sim, caster);
+            if (WindowRemaining > 1e-4f) return;
+            // Contrappunto: the read lasts as long as the strike it rides on.
+            if (Chain != ValencinaRhythmChain.None && ValencinaD.Of(caster)?.IsMakingStrike(caster) == true)
+            {
+                WindowRemaining = 1e-3f;
+                return;
+            }
+            Miss(sim, caster);
         }
 
         // Only the authority knows that nothing was read; the mirror waits for its snapshot.

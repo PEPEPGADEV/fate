@@ -45,25 +45,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual((10, 30, false), (d.Future, d.Eye, d.Lit), "The next candle waits for its own first hit.");
         }
 
-        [Test]
-        public void Candela_TheHuntShadesTheCandle_ButTheEyeDoesNotComeBack()
-        {
-            Learn(sim, v, ValencinaTalents.Candela);
-            MarkPrey(enemy);
-            sim.Step();
-            OpenChain(Q);
-            Assert.IsTrue(d.Lit);
-            Assert.AreEqual(0f, d.CandleShade, "An ordinary hit on the prey shades nothing.");
-            PressGolden(Q);
-            Until(() => d.CandleShade > 0f);
-            int eye = d.Eye;
-            Assert.AreEqual(ValencinaTalents.CandelaShadeSeconds, d.CandleShade, 0.05f);
-            Run(1.4);
-            Assert.AreEqual(eye, d.Eye, "Shaded: the eye does not burn.");
-            Run(1.2);
-            Assert.Less(d.Eye, eye, "Then it burns on, and nothing came back.");
-        }
-
         [TestCase(false, 3, 5)]
         [TestCase(true, 5, 10)]
         public void Candela_AMissedPress_CostsMoreEye_AndNoFuture(bool candela, int eye, int future)
@@ -112,18 +93,15 @@ namespace Fbt.Core.Tests
         {
             Learn(sim, v, ValencinaTalents.Contrappunto);
             OpenChain(skill);
-            d.Drum = 4;
             int poise = d.Poise;
             PressGolden(E, enemy.Position);
             Assert.IsTrue(Striking, "The strike starts with the press.");
             Assert.AreEqual(ChainOf(skill), Read.Chain);
             Assert.IsFalse(d.MissPending);
-            Assert.LessOrEqual(d.Drum, 4, "The press inside a series loads nothing.");
             sim.Step();
             enemy.CastRemaining = 0f;
             PokeNow(2);
             Assert.AreEqual(2000f, v.Health, 0.01f, "Read.");
-            Assert.AreEqual(d.DrumMax, d.Drum, "The read loads the drum.");
             Assert.IsFalse(Read.WindowOpen);
             Assert.AreEqual(30, d.Eye);
             Assert.AreEqual(0f, Read.CooldownRemaining, "A read inside a series gives E back.");
@@ -145,12 +123,11 @@ namespace Fbt.Core.Tests
         {
             Learn(sim, v, ValencinaTalents.Contrappunto);
             OpenChain(skill);
-            d.Drum = 4;
             PressGolden(E, enemy.Position);
             float health = enemy.Health;
-            Run(0.45);
+            Until(() => !Read.WindowOpen);
+            Run(0.02);
             Assert.AreEqual(27, d.Eye);
-            Assert.LessOrEqual(d.Drum, 4, "Nothing read: nothing loaded.");
             Assert.IsFalse(Read.WindowOpen);
             Assert.Greater(Read.CooldownRemaining, 0f, "Nothing read: E keeps its cooldown.");
             Until(() => !Striking);
@@ -160,10 +137,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual((ValencinaRhythmChain.None, false), (d.Rhythm, d.CutPending));
         }
 
-        // A slow strike outlives the window: the series ends after it, not in the middle.
+        // A slow strike outlives the 0.4 s: the read holds until it ends, then the series ends with it.
         [TestCase(F)]
         [TestCase(D)]
-        public void Contrappunto_TheWindowEndingInsideTheStrike_CutsTheSeriesAfterIt(int skill)
+        public void Contrappunto_TheReadLastsTheWholeStrike(int skill)
         {
             Learn(sim, v, ValencinaTalents.Contrappunto);
             OpenChain(skill);
@@ -171,11 +148,12 @@ namespace Fbt.Core.Tests
             sim.Step();
             Read.WindowRemaining = 0.01f;
             sim.Step();
-            Assert.IsTrue(d.CutPending && Striking);
+            Assert.IsTrue(Read.WindowOpen && Striking, "The read holds while she strikes.");
             float health = enemy.Health;
             Until(() => !Striking);
             Run(0.05);
             Assert.Less(enemy.Health, health);
+            Assert.IsFalse(Read.WindowOpen);
             Assert.IsFalse(ChainOpen(skill));
             Assert.IsFalse(d.CutPending);
             Assert.AreEqual(ValencinaRhythmChain.None, d.Rhythm);
@@ -199,17 +177,17 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Contrappunto_OutsideASeries_EStandsAndReads_AndNothingElseEvades()
+        public void Contrappunto_OutsideASeries_EStandsAndReads_AndTheEvasionStays()
         {
             Learn(sim, v, ValencinaTalents.Contrappunto);
             PokeNow(0);
-            Assert.AreEqual(1900f, v.Health, 0.01f, "No passive evasion.");
+            Assert.AreEqual(2000f, v.Health, 0.01f, "Her passive evasion stays.");
             enemy.Abilities[0].CooldownRemaining = 0f;
             Press(E);
             sim.Step();
             Assert.AreEqual((true, ValencinaRhythmChain.None), (Read.WindowOpen, Read.Chain));
             PokeNow(2);
-            Assert.AreEqual(1900f, v.Health, 0.01f);
+            Assert.AreEqual(2000f, v.Health, 0.01f);
             Assert.Greater(Read.CooldownRemaining, 0f, "Only a read inside a series gives E back.");
             Until(() => v.Dash != null); // the free Coniglio
         }
@@ -247,6 +225,74 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(30, d.Eye);
         }
 
+        sealed class Bolt : Ability
+        {
+            public int Level = 1;
+            public ProjectileEnd? Ended;
+            public override int BaseCombatLevel => Level;
+            public override bool HasCombatLevel => true;
+            protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) =>
+                sim.LaunchProjectile(caster, this, target.Point - caster.Position, 1500f, 1200f, 0.8f, ProjectileParams.Linear(64f, Level));
+            protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target) => sim.ApplyDamage(source, target, 100f);
+            protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason) => Ended = reason;
+        }
+
+        // Her strike meets a shot before the shot meets her body: the read must happen at that meeting.
+        [TestCase(Q)]
+        [TestCase(F)]
+        [TestCase(D)]
+        public void Contrappunto_ReadsAShotThatMeetsHerStrike(int skill)
+        {
+            Learn(sim, v, ValencinaTalents.Contrappunto);
+            OpenChain(skill);
+            enemy.Position = v.Position + new Vector2(700f, 0f);
+            var bolt = enemy.AddAbility(new Bolt { Level = 1 });
+            PressGolden(E, enemy.Position);
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(enemy.Abilities.Count - 1, v.Position)));
+            Until(() => bolt.Ended != null);
+            Run(0.05);
+            Assert.AreEqual(2000f, v.Health, "Not hit.");
+            Assert.AreEqual(30, d.Eye, "Read, not an empty E.");
+            Assert.AreEqual(0f, Read.CooldownRemaining, "A read inside a series gives E back.");
+        }
+
+        // Whatever the strike of an E clashes with is read, even a dash above the LVL the eye reads.
+        [Test]
+        public void Contrappunto_AnythingTheStrikeClashesWith_IsRead()
+        {
+            Learn(sim, v, ValencinaTalents.Contrappunto);
+            OpenChain(Q);
+            enemy.Position = v.Position + new Vector2(450f, 0f);
+            var rush = enemy.AddAbility(new Rush { Level = 3 });
+            PressGolden(E, enemy.Position);
+            Until(() => v.Dash != null);
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(enemy.Abilities.Count - 1, v.Position)));
+            Until(() => rush.Ended != null);
+            Assert.AreEqual(0f, Read.CooldownRemaining, "Read: E is back.");
+            Assert.IsFalse(Read.WindowOpen);
+        }
+
+        // A shot her strike broke never reaches the window of the E after it: it is that read.
+        [Test]
+        public void Contrappunto_AShotTheLastStrikeBroke_IsReadByTheNextE()
+        {
+            Learn(sim, v, ValencinaTalents.Contrappunto);
+            enemy.Position = v.Position + new Vector2(700f, 0f);
+            var bolt = enemy.AddAbility(new Bolt { Level = 1 });
+            Press(R, enemy.Position);
+            Until(() => v.Dash != null);
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(enemy.Abilities.Count - 1, v.Position)));
+            Until(() => bolt.Ended != null);
+            Assert.AreEqual(2000f, v.Health, "Broken by her lunge.");
+            Assert.Greater(d.ReadCredit, 0f);
+            Until(() => ChainOpen(R));
+            PressGolden(E, enemy.Position);
+            Assert.AreEqual(0f, d.ReadCredit);
+            Assert.AreEqual(0f, Read.CooldownRemaining, "Read at once: E is back.");
+            Assert.AreEqual(30, d.Eye);
+            Assert.IsFalse(Read.WindowOpen);
+        }
+
         [Test]
         public void Contrappunto_IsPredictedThroughDelay()
         {
@@ -281,7 +327,7 @@ namespace Fbt.Core.Tests
             RoundTrip();
             Read.WindowRemaining = 0.01f;
             sim.Step();
-            Assert.IsTrue(d.CutPending);
+            Assert.IsTrue(Read.WindowOpen && d.IsMakingStrike(v), "The read holds while she strikes.");
             RoundTrip();
             Run(2);
             Assert.IsTrue(sim.ResetTalents(v));
@@ -289,7 +335,7 @@ namespace Fbt.Core.Tests
             Press(R, enemy.Position);
             Until(() => d.Lit);
             RoundTrip();
-            d.CandleShade = 1f;
+            d.ReadCredit = 1f;
             RoundTrip();
         }
 

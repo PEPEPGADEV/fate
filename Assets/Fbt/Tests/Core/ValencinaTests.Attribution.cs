@@ -145,7 +145,7 @@ namespace Fbt.Core.Tests
             }
         }
 
-        /// <summary>Synthetic LVL 1 enemy G Combo dash for testing IClashEvader / Contrappunto / Foresight against combos.</summary>
+        /// <summary>Synthetic LVL 1 enemy G Combo dash for testing IClashEvader / Contrappunto against combos.</summary>
         sealed class ComboRush : Ability
         {
             public DashEnd? Ended;
@@ -190,7 +190,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void RegularSkills_CannotEvadeReadSlipCounterOrOutlast_EnemyGCombos()
+        public void RegularSkills_CannotEvadeReadCounterOrOutlast_EnemyGCombos()
         {
             // 1) Real VespaCombo vs ValencinaE (even with read tier bumped to 5).
             {
@@ -215,7 +215,7 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(0, d.Future, "E must not gain AF from an enemy G Combo.");
             }
 
-            // 2) Real LeiHengCombo vs D Foresight and unbreakable R.
+            // 2) Real LeiHengCombo vs the D lunge and unbreakable R.
             {
                 SetUp();
                 enemy.Position = new Vector2(0f, 4000f);
@@ -224,8 +224,6 @@ namespace Fbt.Core.Tests
                 Assert.GreaterOrEqual(gIdx, 0);
                 Press(D, lei.Position);
                 sim.Step();
-                Press(D, lei.Position);
-                Assert.IsTrue(d.Foreseeing);
                 Assert.IsTrue(sim.Apply(lei, Order.Cast(gIdx, v.Position)));
                 bool captured = false;
                 for (int i = 0; i < Ticks(1.5); i++)
@@ -233,8 +231,7 @@ namespace Fbt.Core.Tests
                     sim.Step();
                     if (LeiHengCombo.Of(lei).VictimId == v.Id) { captured = true; break; }
                 }
-                Assert.IsTrue(captured, "D Foresight must never slip past Lei Heng G Combo.");
-                Assert.AreEqual(0, d.Slips);
+                Assert.IsTrue(captured, "The D lunge must never pass Lei Heng G Combo.");
             }
 
             {
@@ -253,7 +250,7 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(captured, "Non-combo unbreakable R must not stay unbreakable against Lei Heng G Combo.");
             }
 
-            // 3) Synthetic LVL 1 enemy G Combo: passive graze, E read, D Foresight, active Counter, and Contrappunto all fail.
+            // 3) Synthetic LVL 1 enemy G Combo: passive graze, E read, active Counter, and Contrappunto all fail.
             {
                 // Passive graze must not reduce LVL 1 enemy combo.
                 SetUp();
@@ -275,15 +272,6 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(1900f, v.Health, 0.01f, "E must never read an enemy G Combo.");
                 Assert.AreEqual(0f, Read.SlashRemaining);
 
-                // D Foresight must not slip LVL 1 enemy combo.
-                SetUp();
-                enemy.AddAbility(new ComboPoke { Level = 1, Damage = 100f });
-                cpIdx = enemy.Abilities.Count - 1;
-                LungeForeseeing();
-                Assert.IsTrue(sim.Apply(enemy, Order.Cast(cpIdx, v.Position)));
-                sim.Step();
-                Assert.AreEqual(1900f, v.Health, 0.01f, "Foresight must never slip an enemy G Combo.");
-                Assert.AreEqual(0, d.Slips);
 
                 // Active Counter frames (Q windup) must not counter/tie LVL 1 enemy combo.
                 SetUp();
@@ -454,13 +442,10 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void DecodeCue_Reload_DecodesCleanly()
+        public void DecodeCue_LastCue_DecodesCleanly()
         {
             Assert.AreEqual(ValencinaCue.Reload, ValencinaD.DecodeCue((int)ValencinaCue.Reload, out bool g, out bool s));
             Assert.IsFalse(g || s);
-            d.Reload(sim, v);
-            var cue = sim.Events.Last(e => e.Kind == SimEventKind.AbilityCue && e.UnitId == v.Id);
-            Assert.AreEqual(ValencinaCue.Reload, ValencinaD.DecodeCue(cue.SecondaryId, out _, out _));
         }
 
         [Test]

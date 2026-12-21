@@ -6,9 +6,9 @@ namespace Fbt.Core
 {
     // Clashes, counter-hits and evasion. Everything here that moves eye or AF runs on the authority only: the mirror
     // learns both from snapshots. One enemy cast has one outcome, decided by its first contact.
-    public sealed partial class ValencinaD
+    public sealed partial class ValencinaD : IClashEvader
     {
-        enum Verdict : byte { Taken, Evaded, Grazed, Read, Won, Tied, Lost, Slipped }
+        enum Verdict : byte { Taken, Evaded, Grazed, Read, Won, Tied, Lost }
 
         struct JudgedCast
         {
@@ -38,7 +38,7 @@ namespace Fbt.Core
         /// <summary>Damage scale of the next strike after an unbreakable one lost its clash in the windup.</summary>
         internal float PendingScale { get; set; } = 1f;
 
-        static bool Negates(Verdict v) => v == Verdict.Evaded || v == Verdict.Read || v == Verdict.Won || v == Verdict.Tied || v == Verdict.Slipped;
+        static bool Negates(Verdict v) => v == Verdict.Evaded || v == Verdict.Read || v == Verdict.Won || v == Verdict.Tied;
 
         bool IIncomingHitInterceptor.InterceptsItems => true;
 
@@ -82,7 +82,7 @@ namespace Fbt.Core
             }
             var ability = hit.AbilityIndex >= 0 && hit.AbilityIndex < hit.Source.abilities.Count ? hit.Source.abilities[hit.AbilityIndex] : null;
             bool isCombo = sim.IsCurrentActionCombo || (ability != null && ability.IsComboFor(hit.Source));
-            // A hit without a known LVL, or any enemy G Combo, is never read, slipped, evaded, or countered.
+            // A hit without a known LVL, or any enemy G Combo, is never read, evaded, or countered.
             int level = hit.Level < 0 || isCombo ? UnreadableLevel : hit.Level;
             var verdict = Decide(sim, owner, hit, level);
             Remember(sim, hit.Source.Id, hit.AbilityIndex, hit.Cast, verdict);
@@ -102,17 +102,40 @@ namespace Fbt.Core
             if (source == null || source.Kind == UnitKind.Master || level >= UnreadableLevel) return false;
             var read = owner.FindAbility<ValencinaE>();
             if (read == null || !read.WindowOpen || level > read.ReadLevel(this)) return false;
-            bool inSeries = read.Chain != ValencinaRhythmChain.None;
+            CompleteRead(sim, owner, source, read, gains: true);
+            return true;
+        }
+
+        // gains = false: a clash read by Contrappunto, already paid for by the clash itself.
+        void CompleteRead(Simulation sim, Unit owner, Unit source, ValencinaE read, bool gains)
+        {
+            bool inSeries = read.Chain != ValencinaRhythmChain.None || source == null;
             if (!inSeries) ValencinaW.Of(owner)?.QueueCounter(sim, source); // inside a series she is already striking
             read.Succeed(sim);
-            if (inSeries) Reload(sim, owner); // Contrappunto: only a read inside a series loads the drum
             if (!owner.ArePassivesDisabled)
             {
-                GainFuture(BeatGain + PreyBonus(owner, source));
-                AddPoise(PoisePerClash);
+                if (gains)
+                {
+                    GainFuture(BeatGain);
+                    AddPoise(PoisePerClash);
+                }
+                if (ValencinaTalents.Has(owner, ValencinaTalents.BorrowedBeat)) GainFuture(ValencinaTalents.BorrowedBeatFuture);
             }
             Cue(sim, owner, ValencinaCue.Read);
-            return true;
+        }
+
+        static bool IsComboAttack(Unit opponent, int opponentAbility) =>
+            opponent != null && opponentAbility >= 0 && opponentAbility < opponent.abilities.Count
+            && opponent.abilities[opponentAbility].IsComboFor(opponent);
+
+        // A clash of two dashes is decided before either hits, so a read answers there too.
+        bool IClashEvader.EvadesClash(Simulation sim, Unit owner, int ownLevel, Unit opponent, int opponentAbility, in CastRef opponentCast, int opponentLevel)
+        {
+            if (opponent == null || opponent.Kind == UnitKind.Master || IsComboAttack(opponent, opponentAbility)) return false;
+            int known = FindJudged(sim, opponent, opponentAbility, opponentCast);
+            // One cast has one outcome: a dash that E has read does not meet the free pass that answers it.
+            if (known >= 0) return judged[known].Verdict == Verdict.Read;
+            return ReadsClash(sim, owner, opponent, opponentAbility, in opponentCast, opponentLevel);
         }
 
         Verdict Decide(Simulation sim, Unit owner, in IncomingHit hit, int level)
@@ -123,12 +146,11 @@ namespace Fbt.Core
                 return Verdict.Taken;
             }
             if (TryRead(sim, owner, hit.Source, level)) return Verdict.Read;
-            if (TrySlip(sim, owner, hit.Source, level)) return Verdict.Slipped;
 
             var strike = FindActiveStrike(sim, owner, hit.Source);
             if (strike.Found) return Counter(sim, owner, hit.Source, level, strike);
 
-            if (!Overheated && !hit.Targeted && !owner.ArePassivesDisabled && !Simulation.IsEffectivelyStunned(owner) && !ValencinaTalents.HasContrappunto(owner))
+            if (!Overheated && !hit.Targeted && !owner.ArePassivesDisabled && !Simulation.IsEffectivelyStunned(owner))
             {
                 if (level <= 0 && Eye >= EyeDim)
                 {
@@ -161,6 +183,7 @@ namespace Fbt.Core
             int their = level;
             var outcome = own > their ? ClashOutcome.Won : own == their ? ClashOutcome.Tied : ClashOutcome.Lost;
             PayClash(sim, owner, attacker, outcome);
+            CountClashAsRead(sim, owner, attacker, outcome);
             if (strike.Pending && outcome != ClashOutcome.Won)
             {
                 if (!strike.Unbreakable) CancelStrike(sim, owner);
@@ -204,12 +227,9 @@ namespace Fbt.Core
 
         // ---- Clash prices ----
 
-        static int PreyBonus(Unit owner, Unit opponent) => ValencinaT.Of(owner)?.FutureBonus(opponent) ?? 0;
-
-        // A won or tied clash is free and gives AF, a lost one gives none and costs eye. During a hunt a clash with any hero
-        // but the prey is a distraction: no AF and a point of eye. In overheat every clash, a lost one too, cools her faster.
-        // Returns true for a distraction that was paid for.
-        bool PayClash(Simulation sim, Unit owner, Unit opponent, ClashOutcome outcome)
+        // A won or tied clash is free and gives AF, a lost one gives none and costs eye. In overheat every clash, a lost one
+        // too, cools her faster.
+        void PayClash(Simulation sim, Unit owner, Unit opponent, ClashOutcome outcome)
         {
             bool passiveOn = !owner.ArePassivesDisabled;
             if (passiveOn)
@@ -221,25 +241,11 @@ namespace Fbt.Core
             if (Overheated)
             {
                 ExitProgress = Math.Min(OverheatExit, ExitProgress + OverheatClashGain);
-                return false;
+                return;
             }
             if (Future > 0) FutureDecayRemaining = FutureDecayDelay;
-            if (outcome == ClashOutcome.Lost)
-            {
-                LoseEye(sim, owner, ClashLossEye);
-                return false;
-            }
-            if (ValencinaT.Of(owner)?.IsDistraction(opponent) == true)
-            {
-                LoseEye(sim, owner, DistractionEye);
-                return true;
-            }
-            if (passiveOn)
-            {
-                GainFuture(BeatGain + PreyBonus(owner, opponent));
-                ShadeCandle(owner, opponent);
-            }
-            return false;
+            if (outcome == ClashOutcome.Lost) LoseEye(sim, owner, ClashLossEye);
+            else if (passiveOn) GainFuture(BeatGain);
         }
 
         void IClashOutcomeListener.OnClashOutcome(Simulation sim, Unit owner, Ability ownAbility, in ClashInfo info)
@@ -251,7 +257,8 @@ namespace Fbt.Core
             // The engine calls an equal-LVL block a loss for the attacker; for her it is a tie.
             if (info.ViaDefense && outcome == ClashOutcome.Lost && info.DefenseLevel <= OwnAttackLevel(owner, opponent))
                 outcome = ClashOutcome.Tied;
-            if (PayClash(sim, owner, opponent, outcome)) Cue(sim, owner, ValencinaCue.Overload);
+            PayClash(sim, owner, opponent, outcome);
+            if (!IsComboAttack(opponent, info.OpponentAbilityIndex)) CountClashAsRead(sim, owner, opponent, outcome);
             Remember(sim, opponent.Id, info.OpponentAbilityIndex, info.OpponentCast, VerdictOf(outcome));
         }
 

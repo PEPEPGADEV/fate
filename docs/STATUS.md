@@ -44,7 +44,7 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
   `TohnoEvolution.TrueTohno` + `TohnoEvolution.PureNanaya`, fixing P0/P1 combo/Master/ReactionCharm/Vespa/Stand/Duel/VFX/HUD/audio issues;
   added `ValencinaCue.TremorBurst` audio (`eomcapo_1_1-0` / `eomcapo_3_3-2`) and `CombatCalloutKind.TremorBurst` on every burst part (E Read Slash, W2, D3, F3, R4, G5).
   Playtest fixes: W2 runs toward the cursor; her own mistakes cost eye only near a visible enemy (`ValencinaD.InFight`);
-  her theme starts when G opens, only with the relic; Candela: the hunt shades the candle (`ValencinaD.CandleShade`).
+  her theme starts when G opens, only with the relic; every press aims at the cursor. Rework after the admin's review: no drum, no Foresight, no T (its bonus folded into G, G power from eye and AF), the free W after E aims itself at the attacker even unseen, both W pass through walls, F goes on after a miss, plain basic attack 4× weaker without statuses; Contrappunto reads the whole strike; new whites Incendiary and Borrowed Beat (AF).
 - **Pure Nanaya & True Tohno forms** (`PureNanayaCombo.cs`, `TrueTohnoCombo.cs`, `TohnoShikiD.cs`, `SatsujinkiF.cs`,
   `TohnoShikiModifiers.cs`, `HudBars.cs`, `TrueTohnoGComboView.cs`, `TohnoQteDirectorView.cs`): WC3 QY_G2 / YY_GYC (live over Fuyuki),
   grey deferred-damage HP overlay, True Tohno D Eyes + smooth F-F, 18 `jo_fbt` HUD icons, Nanaya R/F pinball & 12-act QTE overhaul.

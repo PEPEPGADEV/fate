@@ -110,7 +110,6 @@ namespace Fbt.Core.Tests
         public void EmptyEye_Overheats_FifteenSeconds_AndTheExitStartsTheSecondLap()
         {
             d.Future = 3;
-            d.Drum = 4;
             LoseEyeTo(0);
             Assert.IsTrue(d.Overheated);
             Assert.AreEqual(0, d.Future);
@@ -124,7 +123,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(d.Overheated);
             Run(0.3);
             Assert.IsFalse(d.Overheated);
-            Assert.AreEqual((30, 0, 10, true), (d.Eye, d.Future, d.Drum, Disposal.Open));
+            Assert.AreEqual((30, 0, true), (d.Eye, d.Future, Disposal.Open));
         }
 
         [Test]
@@ -138,15 +137,14 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(before + 3f, d.ExitProgress, 0.1f, "A lost clash cools her as well.");
             Run(0.2);
             Assert.AreEqual(sim.EstimateHitDamage(v, enemy, v.Agility * 1.1f * 0.5f, magical: true), 5000f - enemy.Health, 0.5f);
-            Assert.AreEqual((10, 0), (d.Drum, d.Future));
+            Assert.AreEqual(0, d.Future);
             Assert.IsNull(BurnModifier.Of(enemy));
         }
 
-        // A shot goes off without a round, so the thrust keeps its reach and its push; nothing burns or scorches.
+        // The thrust keeps its reach and its push in overheat; nothing burns or scorches.
         [Test]
-        public void InOverheat_ShotsCostNoRound_AndNothingBurnsOrScorches()
+        public void InOverheat_ShotsStillPush_AndNothingBurnsOrScorches()
         {
-            d.Drum = 0;
             LoseEyeTo(0);
             enemy.Position = new Vector2(400f, 0f);
             Press(F);
@@ -154,7 +152,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(sim.EstimateHitDamage(v, enemy, v.Agility * 1f * 0.5f, magical: true), 5000f - enemy.Health, 0.5f);
             Run(0.2);
             Assert.AreEqual(550f, enemy.Position.X, 1f);
-            Assert.AreEqual(0, d.Drum);
             Assert.IsNull(BurnModifier.Of(enemy));
 
             StatusEffects.ApplyBurn(sim, v, enemy, 3, d.Burn);

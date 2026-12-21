@@ -5,18 +5,16 @@ using UnityEngine.UIElements;
 namespace Fbt.View
 {
     /// <summary>
-    /// The bar for <see cref="ResourceBarStyle.Eye"/> in three equal parts: the eye, the acceleration cells (full, they blink:
-    /// the eye burns) and the drum as cartridges, a spent one leaves its casing. Overheated the eye part is burnt all over and
-    /// the cells are red-hot and cool down one by one. The eye alone is what everyone may see; the other two parts are for her own side.
+    /// The bar for <see cref="ResourceBarStyle.Eye"/> in two equal parts: the eye and the acceleration cells (full, they blink:
+    /// the eye burns). Overheated the eye part is burnt all over and
+    /// the cells are red-hot and cool down one by one. The eye alone is what everyone may see; the cells are for her own side.
     /// </summary>
     internal sealed class EyeResourceBar : VisualElement
     {
         const int FutureCells = 10;
         static readonly Color EmptyCell = HudTheme.Hex(0x2B3346),
             EyeDark = HudTheme.Hex(0xA8641A), EyeLight = HudTheme.Hex(0xFFD266), FutureLow = HudTheme.Hex(0xFFB03C), FutureHigh = HudTheme.Hex(0xF03A22),
-            Burnt = HudTheme.Hex(0x4C0E12), BurntDark = HudTheme.Hex(0x24070A), Char = HudTheme.Hex(0x0E0405), Ash = HudTheme.Hex(0x8A2420),
-            BrassDark = HudTheme.Hex(0x8A5A1C), BrassLight = HudTheme.Hex(0xFFDD86), CopperDark = HudTheme.Hex(0x7E3018), CopperLight = HudTheme.Hex(0xF09058),
-            SpentDark = HudTheme.Hex(0x262932), SpentLight = HudTheme.Hex(0x5C6272), SpentRim = HudTheme.Hex(0x868C9C);
+            Burnt = HudTheme.Hex(0x4C0E12), BurntDark = HudTheme.Hex(0x24070A), Char = HudTheme.Hex(0x0E0405), Ash = HudTheme.Hex(0x8A2420);
 
         readonly Label number;
         readonly bool large;
@@ -83,10 +81,9 @@ namespace Fbt.View
             var border = new Color(spec.FrameBorder.r, spec.FrameBorder.g, spec.FrameBorder.b, 0.72f);
             if (eyeOnly) { DrawEye(ctx, r, well, border); return; }
             const float gap = 6f;
-            float third = (r.width - gap * 2f) / 3f;
-            DrawEye(ctx, new Rect(r.x, r.y, third, r.height), well, border);
-            DrawFuture(ctx, new Rect(r.x + third + gap, r.y, third, r.height), well, border);
-            DrawDrum(ctx, new Rect(r.x + (third + gap) * 2f, r.y, third, r.height), well, border);
+            float half = (r.width - gap) / 2f;
+            DrawEye(ctx, new Rect(r.x, r.y, half, r.height), well, border);
+            DrawFuture(ctx, new Rect(r.x + half + gap, r.y, half, r.height), well, border);
         }
 
         void DrawEye(MeshGenerationContext ctx, Rect r, Color well, Color border)
@@ -168,48 +165,6 @@ namespace Fbt.View
                 ChamferFrame.DrawQuadGradient(ctx, new Vector2(x + lean, inner.y), new Vector2(x + lean + cell, inner.y), new Vector2(x + cell, inner.yMax), new Vector2(x, inner.yMax), top, top, bottom, bottom);
             }
             Frame(ctx, r, border);
-        }
-
-        void DrawDrum(MeshGenerationContext ctx, Rect r, Color well, Color border)
-        {
-            GradientBar.FillSolidRect(ctx, r, well);
-            int rounds = Mathf.Max(1, Mathf.RoundToInt(shown.Threshold3));
-            float cell = (r.width - 4f) / rounds;
-            for (int i = 0; i < rounds; i++)
-                DrawRound(ctx, new Vector2(r.x + 2f + (i + 0.5f) * cell, r.center.y), Mathf.Min(cell * 0.60f, r.height * 0.46f), r.height - 4f, i < shown.Threshold2);
-            Frame(ctx, r, border);
-        }
-
-        /// <summary>A cartridge standing on its rim; spent, the bullet is gone and the casing is empty.</summary>
-        static void DrawRound(MeshGenerationContext ctx, Vector2 c, float w, float h, bool live)
-        {
-            float top = c.y - h * 0.5f, bottom = c.y + h * 0.5f, mouth = top + h * 0.40f, rim = Mathf.Max(1.5f, h * 0.12f);
-            Color dark = live ? BrassDark : SpentDark, light = live ? BrassLight : SpentLight;
-            Round(ctx, new Rect(c.x - w * 0.5f, mouth, w, bottom - rim - 1f - mouth), dark, light);
-            Round(ctx, new Rect(c.x - w * 0.5f - 1f, bottom - rim, w + 2f, rim), dark, light);
-            if (!live)
-            {
-                Line(ctx.painter2D, new Vector2(c.x - w * 0.5f, mouth), new Vector2(c.x, mouth + 1f), new Vector2(c.x + w * 0.5f, mouth), SpentRim, 1.2f);
-                return;
-            }
-            // The bullet in slices: a filled curve of the painter leaves stray hairlines across the whole bar.
-            const int slices = 5;
-            for (int i = 0; i < slices; i++)
-            {
-                float a = i / (float)slices, b = (i + 1) / (float)slices;
-                float wa = w * 0.42f * Mathf.Sqrt(a * (2f - a)), wb = w * 0.42f * Mathf.Sqrt(b * (2f - b)), ya = Mathf.Lerp(top, mouth, a), yb = Mathf.Lerp(top, mouth, b);
-                float shine = -0.3f; // the lit line of the cylinder, left of the middle
-                ChamferFrame.DrawQuadGradient(ctx, new Vector2(c.x - wa, ya), new Vector2(c.x + wa * shine, ya), new Vector2(c.x + wb * shine, yb), new Vector2(c.x - wb, yb), CopperDark, CopperLight, CopperLight, CopperDark);
-                ChamferFrame.DrawQuadGradient(ctx, new Vector2(c.x + wa * shine, ya), new Vector2(c.x + wa, ya), new Vector2(c.x + wb, yb), new Vector2(c.x + wb * shine, yb), CopperLight, CopperDark, CopperDark, CopperLight);
-            }
-        }
-
-        /// <summary>Lit along its left third, as a cylinder is.</summary>
-        static void Round(MeshGenerationContext ctx, Rect r, Color dark, Color light)
-        {
-            float split = r.width * 0.36f;
-            Gradient(ctx, new Rect(r.x, r.y, split, r.height), dark, light, 0f, 0f);
-            Gradient(ctx, new Rect(r.x + split, r.y, r.width - split, r.height), light, dark, 0f, 0f);
         }
 
         static void Gradient(MeshGenerationContext ctx, Rect r, Color left, Color right, float lighterTop, float darkerBottom) =>

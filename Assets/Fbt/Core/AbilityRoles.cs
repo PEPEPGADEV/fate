@@ -1142,15 +1142,6 @@ namespace Fbt.Core
         float LostClashDamageScale(Unit caster, DashState dash);
     }
 
-    /// <summary>
-    /// Dash that passes through some units untouched (no defense check, no hit, the dash goes on), e.g. a hunting
-    /// dash that stops only on its prey. Asked every tick for every unit in reach, on the authority and the client
-    /// mirror alike (keep it deterministic). Clashes with other attacks are not filtered.
-    /// </summary>
-    internal interface IDashTargetFilter
-    {
-        bool DashCanHit(Simulation sim, Unit caster, DashState dash, Unit target);
-    }
 
     /// <summary>A dash with <see cref="DashParams.StopOnHit"/> that stops only at some of the units it hits and runs through the rest.</summary>
     internal interface IDashStopFilter

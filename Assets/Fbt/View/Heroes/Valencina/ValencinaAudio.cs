@@ -19,7 +19,6 @@ namespace Fbt.View
         const string Ignite = Sfx + "thumbfather_3_1-1", LowSpin = Sfx + "thumbfather_3_1-2", Cut = Sfx + "thumbfather_3_2-2";
         const string HeavyCut = Sfx + "thumbfather_3_2-4", GoldenLayer = Sfx + "thumbfather_3_4-1";
         const string ClashWon = Sfx + "thumbfather_p_3", ClashWonTail = Sfx + "thumbfather_w_1", Leap = Sfx + "human_jump";
-        const string Reload = Sfx + "thumbrodion_ad3-2", DryClick = Sfx + "thumbrodion_ad3-1";
         const string Evade = Sfx + "Evade_Win", Graze = Sfx + "Defense_Evasion";
         const string Plunge = Sfx + "thumbfather_3_3", Finale = Sfx + "thumbfather_3_4-2", FinaleTail = GoldenLayer, FinaleStep = Sfx + "thumbfather_3_4-3";
         const string TremorBurst = "LeiHeng/Sfx/eomcapo_1_1-0", TremorBurstScorch = "LeiHeng/Sfx/eomcapo_3_3-2";
@@ -227,9 +226,7 @@ namespace Fbt.View
             float strike = golden ? UnderGolden : 1f;
             switch (cue)
             {
-                case ValencinaCue.Reload: // E's cast; with Contrappunto only a read inside a series
-                    PlaySound(e, Reload);
-                    break;
+
                 case ValencinaCue.Spin:
                     PlaySound(e, Slash, 0.9f);
                     delayed.Add((SlashBack, 0.9f, SpinSecondSweep * (ValencinaQ.Of(unit)?.CastTimeFor(unit) ?? 0.23f)));
@@ -267,9 +264,7 @@ namespace Fbt.View
                 case ValencinaCue.RhythmMiss:
                     PlaySound(e, Slide);
                     break;
-                case ValencinaCue.Foresight:
-                    PlaySound(e, Ignite, 0.6f);
-                    break;
+
                 case ValencinaCue.Blast1:
                     PlaySound(e, Thrust, 0.95f);
                     Say(owner, e, unit, Strike, priority: 1);
@@ -389,7 +384,7 @@ namespace Fbt.View
                 secondCutArmed = false;
                 if (!hidden) delayed.Add((SlashBack, 0.6f, ability is ValencinaG ? PassSecondCut : StrikeSecondCut));
             }
-            if (!shotArmed || !(ability is ValencinaPass { Shoots: true } or ValencinaPass { EmptiesDrum: true })) return;
+            if (!shotArmed || !(ability is ValencinaPass { Shoots: true } or ValencinaPass { Finale: true })) return;
             if (!hidden) Fire(e);
             else
             {
@@ -398,7 +393,7 @@ namespace Fbt.View
             }
         }
 
-        string ShotClip => !shotSpent ? DryClick : shotCue == ValencinaCue.Disposal5 ? Finale : Shot;
+        string ShotClip => shotCue == ValencinaCue.Disposal5 ? Finale : Shot;
 
         void Fire(Entry e)
         {
@@ -500,13 +495,13 @@ namespace Fbt.View
                 if (!hidden) PlaySound(e, clip, volume);
             }
 
-            // The glint is the golden zone; with an empty drum it is grey and only clicks.
+            // The glint is the golden zone.
             var d = ValencinaD.Of(unit);
             bool inZone = d != null && d.InRhythmZone;
             if (inZone && !wasInZone && zoneGap <= 0f)
             {
                 zoneGap = ZoneSoundGap;
-                if (!hidden) PlaySound(e, d.Drum > 0 ? Draw : DryClick, GlintVolume);
+                if (!hidden) PlaySound(e, Draw, GlintVolume);
             }
             wasInZone = inZone;
 

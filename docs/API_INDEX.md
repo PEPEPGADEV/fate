@@ -1732,7 +1732,6 @@ internal interface IClashEvader
 internal interface IClashOutcomeListener
 public interface ICommandBookAbility
 internal interface IDashStopFilter
-internal interface IDashTargetFilter
 internal interface IDynamicTerrainAbility
 internal interface IEnemyCastReactionAbility
 internal interface IEnemyInspectionPassive

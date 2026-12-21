@@ -6,14 +6,12 @@ namespace Fbt.Core
 {
     /// <summary>
     /// First strike of a series of passes on one key (F, R, G): it opens a window, each further press makes the next
-    /// <see cref="ValencinaSeriesStrike"/>, always forward from her facing. The whole state of the series lives here.
+    /// <see cref="ValencinaSeriesStrike"/>, each toward the cursor of its press. The whole state of the series lives here.
     /// </summary>
     public abstract class ValencinaSeries : ValencinaPass
     {
         /// <summary>Window of each later strike in overheat; otherwise it is the scale (<see cref="ValencinaD.ChainSeconds"/>).</summary>
         public float RecastWindow { get; private protected set; } = 1.5f;
-        /// <summary>How far a later strike may turn from her facing toward the nearest enemy in reach, else the cursor.</summary>
-        public float TurnDeg { get; private set; } = 30f;
 
         readonly List<ValencinaSeriesStrike> followUps = new List<ValencinaSeriesStrike>();
         public int StrikeCount => followUps.Count + 1;
@@ -57,7 +55,6 @@ namespace Fbt.Core
         {
             LoadPass(kv, v);
             RecastWindow = Math.Clamp(Kv1.Float(v, "recast_window", RecastWindow), 0.1f, 30f);
-            TurnDeg = Math.Clamp(Kv1.Float(v, "turn_deg", TurnDeg), 0f, 180f);
         }
 
         /// <summary>Adds the later strikes to the unit as hidden recasts, in order.</summary>
@@ -234,8 +231,7 @@ namespace Fbt.Core
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             Series.CloseRecast();
-            float reach = DashDistance + HitRadius + Simulation.HullRadius;
-            Simulation.Face(caster, ValencinaD.AimAhead(sim, caster, caster.CastTarget.Point, reach, Series.TurnDeg, Series.HeroesOnly), instant: true);
+            Simulation.Face(caster, Simulation.SafeDirection(caster.Position, caster.CastTarget.Point, caster.Facing, out _), instant: true);
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
