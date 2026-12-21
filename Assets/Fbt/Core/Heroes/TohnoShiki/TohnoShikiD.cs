@@ -1075,22 +1075,11 @@ namespace Fbt.Core
             return 13;
         }
 
-        string ISandboxPresetAbility.SandboxExtraSectionTitle => "ШИЗОФРЕНИЯ (РЕЗЕРВ САЦУ) И ПУСТОТА";
+        // Schizophrenia & Round 8 Void Trial F10 buttons stay hidden in the public drawer until the Satsujinki branch;
+        // ApplySandboxExtraPreset remains wired for automated tests and future re-enabling.
+        string ISandboxPresetAbility.SandboxExtraSectionTitle => null;
 
-        int ISandboxPresetAbility.GetSandboxExtraPresets(Unit caster, Span<SandboxPresetInfo> presets)
-        {
-            if (caster == null || presets.Length < 9) return 0;
-            presets[0] = new SandboxPresetInfo("Стулья", "Все объекты и здания на карте становятся стульями (+1 стак Нанаи/с рядом, откат после 10)", Schizophrenia.ActiveKind == TohnoSchizoKind.Chairs);
-            presets[1] = new SandboxPresetInfo("Фантом Наная (QTE)", "Призвать фантомного Нанаю с быстрым QTE (−3 / +3 стака Нанаи)", Schizophrenia.ActiveKind == TohnoSchizoKind.PhantomNanaya);
-            presets[2] = new SandboxPresetInfo("Сердцебиение", "Приглушить все звуки и включить сердцебиение (отойди от всех и замри для −4 стаков)", Schizophrenia.ActiveKind == TohnoSchizoKind.Heartbeat);
-            presets[3] = new SandboxPresetInfo("Мнимая угроза", "Фальшивый враг выходит из тумана войны и делает выпад (−3 за выдержку / +4 за потраченный навык)", Schizophrenia.ActiveKind == TohnoSchizoKind.FakeGank);
-            presets[4] = new SandboxPresetInfo("17 кусков (союзник)", "Паранойя: союзник выглядит как враг (красный HP-бар и контур, −3 за разрыв дистанции)", Schizophrenia.ActiveKind == TohnoSchizoKind.AllyParanoia);
-            presets[5] = new SandboxPresetInfo("Кабачки (в тумане)", "Незаметно расставить фейковые вражеские кабачки в тумане войны (видны и слышны только с Мистическими Глазами, реально наносят урон и оглушают)", Schizophrenia.HasActiveFakeSquashes);
-            presets[6] = new SandboxPresetInfo("Невидимый Боб (75+)", "Призвать невидимого Большого Боба, идущего за Тоно (сам Боб, его звуки и эффекты видны только с Мистическими Глазами; появляется каждый раунд с 75+ Нанаи)", Schizophrenia.HasActiveBigBob);
-            presets[7] = new SandboxPresetInfo("Выкл. шизу", "Немедленно завершить текущее видение шизофрении, убрать кабачков/Боба или выйти из Пустоты", !Schizophrenia.IsActive && !Schizophrenia.HasActiveFakeSquashes && !Schizophrenia.HasActiveBigBob && !VoidTrial.IsActive);
-            presets[8] = new SandboxPresetInfo("Ивент 8 раунда (Пустота)", "Перенести Тоно в чёрное пространство со следами к выходу (видны только с Мистическими Глазами)", VoidTrial.IsActive);
-            return 9;
-        }
+        int ISandboxPresetAbility.GetSandboxExtraPresets(Unit caster, Span<SandboxPresetInfo> presets) => 0;
 
         void ISandboxPresetAbility.ApplySandboxExtraPreset(Simulation sim, Unit caster, int presetIndex)
         {

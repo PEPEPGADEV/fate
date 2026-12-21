@@ -720,7 +720,7 @@ namespace Fbt.Core.Tests
 
             var buf = new SandboxPresetInfo[12];
             int count = preset.GetSandboxExtraPresets(shiki, buf);
-            Assert.AreEqual(9, count, "Should expose 5 active visions, FoW Squashes, Invisible Big Bob, Stop, and Round 8 Void Trial.");
+            Assert.AreEqual(0, count, "Schizophrenia / Void Trial F10 section must stay hidden until the Satsujinki branch.");
 
             for (int i = 0; i < 5; i++)
             {

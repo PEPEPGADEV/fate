@@ -32,7 +32,7 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 ## Last session (2026-12-21)
 
 - **Tohno Shiki / Nanaya release & HUD cleanup** (`Loadouts.cs`, `TohnoShikiD.cs`, `AbilityVisuals.TohnoShiki.cs`, `HudModifiers.cs`, `PatchNotesPanel.cs`, `TohnoSchizophreniaTests.cs`):
-  promoted `Loadouts.TohnoShiki` to `Loadouts.PlayableHeroes` (no personal relic), disabled live Round 8 Void Trial (F10 kept), moved True Tohno passive into D Eyes tooltip, removed post-evolution HUD buffs, set `Hud/nanaya_d` on Pure Nanaya D.
+  promoted `Loadouts.TohnoShiki` to `Loadouts.PlayableHeroes` (no personal relic), disabled live Round 8 Void Trial & hid F10 schizophrenia/Void section, moved True Tohno passive into D Eyes tooltip, removed post-evolution HUD buffs, set `Hud/nanaya_d` on Pure Nanaya D.
 - **Tohno Shiki R (`TohnoShikiR`) 17·Split VFX overhaul** (`TohnoShikiRView.cs`, `TohnoShikiLoadoutView.cs`, `UnitViews.Ikki.cs`, `HeroVisuals.cs`):
   extracted `TohnoShikiRView`; centered `slash_sb3`/`bbb`, pass-through ghosts + slash beam, chest-attached (`UnitViews.SpawnWc3ChestEffect`) sparks, Mystic Eyes accents, `YY-F3` glass/blood finish, frozen windup clones & `ViewClock.GlobalTimeScale` slow-mo fixes.
 - **Tooltip layout & Tohno/Nanaya descriptions** (`DescriptionBlocks.cs`, `GameHud.uss`, `HeroPanel.MasterAndTooltips.cs`, `AbilityVisuals.TohnoShiki.cs`, `TalentVisuals.TohnoShiki.cs`, `CodexCatalog.cs`):
