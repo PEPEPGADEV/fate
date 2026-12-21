@@ -82,6 +82,8 @@ namespace Fbt.View
         readonly VisualElement root;
         readonly VisualElement ringCanvas;
         readonly VisualElement topBar;
+        readonly VisualElement topLeftGroup;
+        readonly VisualElement topRightGroup;
         readonly Label titleLabel;
         readonly Label opponentLabel;
         readonly VisualElement[] beatPips = new VisualElement[MaxBeatPips];
@@ -135,6 +137,7 @@ namespace Fbt.View
         int shownKeySettingsVer = -1;
         bool shownKeycapVisible;
         bool shownClashVisible;
+        bool shownPureMovieMode;
         QteTrialOutcome shownOutcome = QteTrialOutcome.None;
         int shownOutcomePerfect = -1;
         int shownOutcomeTotal = -1;
@@ -211,18 +214,18 @@ namespace Fbt.View
             topBar.style.borderBottomWidth = 1.5f;
             topBar.style.borderBottomColor = Branch1Accent;
 
-            var topLeft = new VisualElement { pickingMode = PickingMode.Ignore };
-            topLeft.style.flexDirection = FlexDirection.Column;
-            topLeft.style.alignItems = Align.FlexStart;
-            topLeft.style.justifyContent = Justify.Center;
-            titleLabel = HudChrome.AddLabel(topLeft, "МЕНТАЛЬНАЯ АРЕНА", 14.5f, IvoryText, bold: true, spacing: 2.2f);
-            opponentLabel = HudChrome.AddLabel(topLeft, "", 10.5f, Branch1Soft, bold: true, spacing: 1.6f);
+            topLeftGroup = new VisualElement { pickingMode = PickingMode.Ignore };
+            topLeftGroup.style.flexDirection = FlexDirection.Column;
+            topLeftGroup.style.alignItems = Align.FlexStart;
+            topLeftGroup.style.justifyContent = Justify.Center;
+            titleLabel = HudChrome.AddLabel(topLeftGroup, "МЕНТАЛЬНАЯ АРЕНА", 14.5f, IvoryText, bold: true, spacing: 2.2f);
+            opponentLabel = HudChrome.AddLabel(topLeftGroup, "", 10.5f, Branch1Soft, bold: true, spacing: 1.6f);
             opponentLabel.style.marginTop = 2f;
             opponentLabel.style.display = DisplayStyle.None;
-            topBar.Add(topLeft);
+            topBar.Add(topLeftGroup);
 
-            var topRight = HudChrome.Row();
-            topRight.style.justifyContent = Justify.FlexEnd;
+            topRightGroup = HudChrome.Row();
+            topRightGroup.style.justifyContent = Justify.FlexEnd;
 
             var beatsGroup = new VisualElement { pickingMode = PickingMode.Ignore };
             beatsGroup.style.flexDirection = FlexDirection.Column;
@@ -244,7 +247,7 @@ namespace Fbt.View
                 beatPipsRow.Add(pip);
             }
             beatsGroup.Add(beatPipsRow);
-            topRight.Add(beatsGroup);
+            topRightGroup.Add(beatsGroup);
 
             var guardGroup = new VisualElement { pickingMode = PickingMode.Ignore };
             guardGroup.style.flexDirection = FlexDirection.Column;
@@ -267,9 +270,9 @@ namespace Fbt.View
                 guardShardsRow.Add(shard);
             }
             guardGroup.Add(guardShardsRow);
-            topRight.Add(guardGroup);
+            topRightGroup.Add(guardGroup);
 
-            topBar.Add(topRight);
+            topBar.Add(topRightGroup);
             root.Add(topBar);
 
             // Bottom cinematic letterbox bar (~7.5% height).
@@ -588,6 +591,48 @@ namespace Fbt.View
             var settings = subscribedSettings ?? GameSettings.Current;
             EnsureSettingsSubscription(settings);
 
+            bool pureMovie = state.TotalBeats == 0 && state.PromptKind == QtePromptKind.None;
+            if (pureMovie != shownPureMovieMode || justActivated)
+            {
+                shownPureMovieMode = pureMovie;
+                HudChrome.SetDisplay(topLeftGroup, !pureMovie);
+                HudChrome.SetDisplay(topRightGroup, !pureMovie);
+                HudChrome.SetDisplay(subtitleLabel, !pureMovie);
+                topBar.style.backgroundColor = pureMovie ? Color.black : LetterboxBg;
+                bottomBar.style.backgroundColor = pureMovie ? Color.black : LetterboxBg;
+                topBar.style.borderBottomWidth = pureMovie ? 0f : 1.5f;
+                bottomBar.style.borderTopWidth = pureMovie ? 0f : 1.5f;
+                if (pureMovie)
+                {
+                    drawTimingRing = false;
+                    ringFadeAlpha = 0f;
+                    shownKeycapVisible = false;
+                    shownClashVisible = false;
+                    HudChrome.SetDisplay(keycapWrap, false);
+                    HudChrome.SetDisplay(calloutLabel, false);
+                    HudChrome.SetDisplay(clashWrap, false);
+                    HudChrome.SetDisplay(outcomeBanner, false);
+                    ringCanvas.MarkDirtyRepaint();
+                }
+            }
+
+            if (pureMovie)
+            {
+                // Pure non-QTE cinema mode: only black letterbox bars + clean fade-to-black at end of OutroWin.
+                bool isOutro = state.PhaseId == PhaseOutroWinId || state.Outcome != QteTrialOutcome.None;
+                if (isOutro && state.PhaseDuration > 0.05f)
+                {
+                    float u = Mathf.Clamp01(state.PhaseElapsed / state.PhaseDuration);
+                    exitVeil.style.backgroundColor = new Color(0.01f, 0.01f, 0.02f, u * u);
+                    HudChrome.SetDisplay(exitVeil, true);
+                }
+                else
+                {
+                    HudChrome.SetDisplay(exitVeil, false);
+                }
+                return;
+            }
+
             UpdateBranchAndChrome(state, dt, now);
             UpdateBeatPipsAndGuards(state, dt, now);
             UpdateTimingRingAndJudge(state, settings, dt);
@@ -616,6 +661,14 @@ namespace Fbt.View
             shownKeySettingsVer = -1;
             shownKeycapVisible = false;
             shownClashVisible = false;
+            shownPureMovieMode = false;
+            HudChrome.SetDisplay(topLeftGroup, true);
+            HudChrome.SetDisplay(topRightGroup, true);
+            HudChrome.SetDisplay(subtitleLabel, true);
+            topBar.style.backgroundColor = LetterboxBg;
+            bottomBar.style.backgroundColor = LetterboxBg;
+            topBar.style.borderBottomWidth = 1.5f;
+            bottomBar.style.borderTopWidth = 1.5f;
             shownOutcome = QteTrialOutcome.None;
             shownOutcomePerfect = -1;
             shownOutcomeTotal = -1;

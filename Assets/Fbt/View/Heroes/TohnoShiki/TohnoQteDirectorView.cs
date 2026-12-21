@@ -101,6 +101,7 @@ namespace Fbt.View
         readonly TohnoQteArenaView arena = new TohnoQteArenaView();
         readonly TohnoQteNanayaChoreography nanayaChoreo = new TohnoQteNanayaChoreography();
         readonly TohnoQteTohnoChoreography tohnoChoreo = new TohnoQteTohnoChoreography();
+        readonly TohnoLastArcMovieChoreography lastArcMovie = new TohnoLastArcMovieChoreography();
         readonly List<QteFxEntry> activeFx = new List<QteFxEntry>(32);
         static readonly Dictionary<string, AudioClip> AudioCache = new Dictionary<string, AudioClip>(36);
 
@@ -227,6 +228,8 @@ namespace Fbt.View
         {
             nanayaChoreo.Reset(destroyImmediate);
             tohnoChoreo.Reset(destroyImmediate);
+            lastArcMovie.Reset(destroyImmediate);
+            arena.SetBackdropVisible(true);
             QteTrialOverlay.ClearLivePromptAnchor();
 
             if (comboMusicStarted && lastEntry?.ComboMusic != null)
@@ -317,9 +320,10 @@ namespace Fbt.View
 
             bool isNanayaRoute = trial.Opponent == TohnoQteOpponent.EnemyNanaya;
             bool isTohnoRoute = trial.Opponent == TohnoQteOpponent.EnemyTohno;
+            bool isLastArcMovie = trial.Opponent == TohnoQteOpponent.TohnoLastArcMovie;
             bool isDualRoute = trial.Opponent == TohnoQteOpponent.EnemyBoth;
             float rawDt = (isPaused || VfxPlayer.Paused) ? 0f : Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.08f);
-            Color branchAccent = isTohnoRoute ? NanayaAccent : ResolveBranchAccent(trial.TargetEvolution);
+            Color branchAccent = isLastArcMovie ? TrueTohnoAccent : (isTohnoRoute ? NanayaAccent : ResolveBranchAccent(trial.TargetEvolution));
 
             SyncBgm(e);
 
@@ -347,6 +351,8 @@ namespace Fbt.View
                     nanayaChoreo.OnEnterPhase(this, owner, entryIndex, unit, phase, branchAccent);
                 else if (isTohnoRoute)
                     tohnoChoreo.OnEnterPhase(this, owner, entryIndex, unit, phase, branchAccent);
+                else if (isLastArcMovie)
+                    lastArcMovie.OnEnterPhase(this, owner, entryIndex, unit, phase, branchAccent);
                 else
                     OnEnterInterimPhase(owner, unit, trial.Opponent, phase, branchAccent);
 
@@ -402,6 +408,8 @@ namespace Fbt.View
                 frameCam = nanayaChoreo.Step(this, owner, entryIndex, unit, trial, rawDt, actorRateMult, inHitStop, phaseChanged, branchAccent);
             else if (isTohnoRoute)
                 frameCam = tohnoChoreo.Step(this, owner, entryIndex, unit, trial, rawDt, actorRateMult, inHitStop, phaseChanged, branchAccent);
+            else if (isLastArcMovie)
+                frameCam = lastArcMovie.Step(this, owner, entryIndex, unit, trial, rawDt, inHitStop, phaseChanged);
             else
                 frameCam = StepInterimChoreography(owner, unit, trial, rawDt, actorRateMult, inHitStop, phaseChanged, branchAccent);
 
@@ -415,6 +423,8 @@ namespace Fbt.View
                 nanayaChoreo.SyncExtraVfxClocks(vfxScale);
             else if (isTohnoRoute)
                 tohnoChoreo.SyncExtraVfxClocks(vfxScale);
+            else if (isLastArcMovie)
+                lastArcMovie.SyncExtraVfxClocks(vfxScale);
 
             // Apply visceral inward crash-zoom FOV impulse on Hit/Finisher (replaces flat reverse zoom-out)
             float zoomT = impactZoomDuration > 1e-4f ? Mathf.Clamp01(impactZoomRemaining / impactZoomDuration) : 0f;
@@ -444,6 +454,9 @@ namespace Fbt.View
                 liveCamRoll = Mathf.LerpAngle(liveCamRoll, frameCam.RollDeg, posAlpha);
                 liveCamFov = Mathf.Lerp(liveCamFov, effectiveFov, fovAlpha);
             }
+
+            if (isLastArcMovie)
+                lastArcMovie.SyncCanvasToLiveCamera(liveCamPos, liveCamLook, liveCamFov, liveCamRoll);
 
             if (frameCam.HasPromptWorld && TohnoQteTrial.IsTimingBeat(phase) && !trial.PromptResolved)
             {
@@ -477,6 +490,8 @@ namespace Fbt.View
                 tAlpha = cloneAlpha;
             }
             float eAlpha = enemyActor != null && enemyActor.Root != null && enemyActor.Root.activeSelf ? enemyActor.AppliedAlpha : 0f;
+            if (isLastArcMovie && eAlpha <= 0.02f && lastArcMovie.IsOpenerRigVisible)
+                eAlpha = 1f;
             Color playerPoolCol = isTohnoRoute ? NanayaAccent : TohnoGlowCol;
             Color enemyPoolCol = isTohnoRoute ? TrueTohnoAccent : (isDualRoute ? DualAccent : NanayaAccent);
             arena.SetFighterAnchors(

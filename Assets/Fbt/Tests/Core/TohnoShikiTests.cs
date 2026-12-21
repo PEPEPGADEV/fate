@@ -2660,5 +2660,48 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, nf2.CasterHeight, 1e-3f);
             Assert.AreEqual(0, nf2.BouncesCompleted);
         }
+
+        [Test]
+        public void TohnoLastArcMovie_RunsWithoutQtePrompts_RoundTripsSnapshotAndPreservesEvolution()
+        {
+            var sim = new Simulation();
+            var startPos = new Vector2(180f, -90f);
+            var shiki = SpawnTohno(sim, 0, startPos);
+            var d = TohnoShikiD.Of(shiki);
+            d.TohnoStacks = 42;
+
+            ((ISandboxPresetAbility)d).ApplySandboxPreset(sim, shiki, 12);
+
+            Assert.IsTrue(d.QteTrial.Active, "Preset 12 must start the pure non-QTE Tohno Last Arc movie");
+            Assert.AreEqual(TohnoQteOpponent.TohnoLastArcMovie, d.QteTrial.Opponent);
+            Assert.AreEqual(TohnoEvolution.None, d.QteTrial.TargetEvolution);
+            Assert.AreEqual(TohnoQtePhase.Intro, d.QteTrial.Phase);
+            Assert.AreEqual(0, d.QteTrial.CurrentTotalBeats, "Pure movie must expose 0 QTE beats");
+            Assert.IsFalse(d.QteTrial.IsBulletTimeActive);
+
+            Assert.IsTrue(((IQteTrialAbility)d).TryGetQteTrialState(shiki, out var hudState));
+            Assert.AreEqual(0, hudState.TotalBeats);
+            Assert.AreEqual(QtePromptKind.None, hudState.PromptKind);
+
+            // QTE key presses must be ignored cleanly during pure movie playback.
+            Assert.IsFalse(((IQteTrialAbility)d).TryHandleQteInput(sim, shiki, QteKey.Q));
+            Assert.AreEqual(0, d.QteTrial.MissCount);
+
+            // Mid-movie snapshot round-trip parity.
+            StepSeconds(sim, 5.0f);
+            Assert.IsTrue(d.QteTrial.Active);
+            var clone = CloneSnapshot(sim);
+            var cloneD = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
+            Assert.IsTrue(cloneD.QteTrial.Active);
+            Assert.AreEqual(TohnoQteOpponent.TohnoLastArcMovie, cloneD.QteTrial.Opponent);
+            Assert.AreEqual(d.QteTrial.PhaseElapsed, cloneD.QteTrial.PhaseElapsed, 1e-3f);
+
+            // Auto-finishes through OutroWin and restores position without mutating stacks or evolution.
+            StepSeconds(sim, 8.2f);
+            Assert.IsFalse(d.QteTrial.Active, "Pure movie must complete automatically after PureMovieDuration + Outro");
+            Assert.AreEqual(TohnoEvolution.None, d.Evolution, "Pure movie must not alter hero evolution");
+            Assert.AreEqual(42, d.TohnoStacks, "Pure movie must not alter Tohno stacks");
+            Assert.LessOrEqual(Vector2.Distance(shiki.Position, startPos), 1f, "Must restore Tohno to pre-movie position");
+        }
     }
 }

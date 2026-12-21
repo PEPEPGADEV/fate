@@ -18,6 +18,7 @@ namespace Fbt.Core
         EnemyNanaya = 1,
         EnemyTohno = 2,
         EnemyBoth = 3,
+        TohnoLastArcMovie = 4,
     }
 
     /// <summary>
@@ -97,6 +98,8 @@ namespace Fbt.Core
 
         public const float IntroDuration = 1.65f;
         public const float NanayaIntroDuration = 1.25f;
+        public const float PureMovieDuration = 12.20f;
+        public const float PureMovieOutroDuration = 0.45f;
         public const float ClashDuration = 2.80f;
         public const float ClashMinFinishTime = 0.55f;
         public const float ClashTapGain = 0.115f;
@@ -186,11 +189,17 @@ namespace Fbt.Core
         {
             TohnoQteOpponent.EnemyTohno => EnemyTohnoBeats,
             TohnoQteOpponent.EnemyBoth => EnemyBothBeats,
+            TohnoQteOpponent.TohnoLastArcMovie => Array.Empty<BeatSpec>(),
             _ => EnemyNanayaBeats,
         };
 
+        public static bool IsPureMovie(TohnoQteOpponent opponent) =>
+            opponent == TohnoQteOpponent.TohnoLastArcMovie;
+
         public static bool UsesClashPhase(TohnoQteOpponent opponent) =>
-            opponent != TohnoQteOpponent.EnemyNanaya && opponent != TohnoQteOpponent.EnemyTohno;
+            opponent != TohnoQteOpponent.EnemyNanaya
+            && opponent != TohnoQteOpponent.EnemyTohno
+            && !IsPureMovie(opponent);
 
         public static int GetTimingBeatCount(TohnoQteOpponent opponent) => ResolveBeatTable(opponent).Length;
 
@@ -199,15 +208,20 @@ namespace Fbt.Core
 
         public static int GetMaxMisses(TohnoQteOpponent opponent)
         {
+            if (IsPureMovie(opponent)) return 0;
             int count = GetTimingBeatCount(opponent);
             return count >= 10 ? 5 : (count >= 6 ? 4 : 3);
         }
 
         public static float GetIntroDuration(TohnoQteOpponent opponent) =>
-            (opponent == TohnoQteOpponent.EnemyNanaya || opponent == TohnoQteOpponent.EnemyTohno) ? NanayaIntroDuration : IntroDuration;
+            IsPureMovie(opponent)
+                ? PureMovieDuration
+                : ((opponent == TohnoQteOpponent.EnemyNanaya || opponent == TohnoQteOpponent.EnemyTohno) ? NanayaIntroDuration : IntroDuration);
 
         public static float GetOutroWinDuration(TohnoQteOpponent opponent) =>
-            (opponent == TohnoQteOpponent.EnemyNanaya || opponent == TohnoQteOpponent.EnemyTohno) ? NanayaOutroWinDuration : OutroWinDuration;
+            IsPureMovie(opponent)
+                ? PureMovieOutroDuration
+                : ((opponent == TohnoQteOpponent.EnemyNanaya || opponent == TohnoQteOpponent.EnemyTohno) ? NanayaOutroWinDuration : OutroWinDuration);
 
         public static bool IsTimingBeat(TohnoQtePhase phase) =>
             phase >= TohnoQtePhase.Beat1 && phase <= TohnoQtePhase.Beat12;
@@ -321,7 +335,7 @@ namespace Fbt.Core
 
         internal bool TryHandleInput(QteKey key)
         {
-            if (!Active || key == QteKey.None)
+            if (!Active || key == QteKey.None || IsPureMovie(Opponent))
                 return false;
 
             if (Phase == TohnoQtePhase.Clash)
@@ -400,7 +414,12 @@ namespace Fbt.Core
             if (Phase == TohnoQtePhase.Intro)
             {
                 if (PhaseElapsed >= PhaseDuration - 1e-5f)
-                    EnterPhase(TohnoQtePhase.Beat1);
+                {
+                    if (IsPureMovie(Opponent))
+                        EnterOutro(victory: true);
+                    else
+                        EnterPhase(TohnoQtePhase.Beat1);
+                }
                 return false;
             }
 
@@ -632,7 +651,7 @@ namespace Fbt.Core
             bool validPhase = phase <= (byte)TohnoQtePhase.Beat12
                 || (phase >= (byte)TohnoQtePhase.Clash && phase <= (byte)TohnoQtePhase.OutroFail);
             if (targetEvo > (byte)TohnoEvolution.TrueTohno
-                || opponent > (byte)TohnoQteOpponent.EnemyBoth
+                || opponent > (byte)TohnoQteOpponent.TohnoLastArcMovie
                 || !validPhase
                 || !float.IsFinite(phaseElapsed) || phaseElapsed < 0f || phaseElapsed > 60f
                 || !float.IsFinite(phaseDuration) || phaseDuration < 0f || phaseDuration > 60f

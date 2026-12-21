@@ -31,6 +31,8 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-21)
 
+- **Tohno vs Nanaya pure non-QTE Last Arc movie** (`TohnoQteTrial.cs`, `TohnoShikiD.cs`, `QteTrialOverlay.cs`, `TohnoNanayaOpenerRig.cs`, `PureNanayaGComboView.cs`, `TohnoQteArenaView.cs`, `TohnoQteDirectorView.cs`, `TohnoLastArcMovieChoreography.cs`, `TohnoLastArcCanvas.shader`, `TohnoShikiTests.cs`):
+  added `TohnoQteOpponent.TohnoLastArcMovie` (`12.20` s + `0.45` s fade, zero QTE prompts/rings, F10 preset `Мувик: Тоно vs Наная`): Pure Nanaya G opener & knife throw → Base Tohno glasses-off mid-air intercept → MBTL Last Arc (`0:09–0:19`: speedlines close-up, cobalt lunar blitz with afterimages, 17-slash cyan storm, crimson Death-Line web, polygonal black-on-crimson shatter, crimson silhouettes, white flash, Nanaya collapse & Tohno stand).
 - **Token-budget & rule hygiene** (`AGENTS.md`, `.agents/rules/*.md`, `.agents/skills/handoff/SKILL.md`):
   compact `rg` search & filtered `git status`, `unityMCP` arg cheat sheet (no schema re-reads / `editor/state` polling),
   `Model="flash"` for `research` subagents, contact-sheet PNG cap, layer rules switched to `trigger: manual` and `local-visual` to `model_decision`.

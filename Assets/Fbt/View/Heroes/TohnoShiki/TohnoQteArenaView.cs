@@ -75,9 +75,13 @@ namespace Fbt.View
         }
 
         GameObject stageRoot;
+        GameObject floorGo;
+        GameObject embersGo;
+        GameObject deathPointsGo;
         Transform moonTransform;
         Transform cloudATransform;
         Transform cloudBTransform;
+        bool backdropSuppressed;
 
         Material floorMat;
         Material moonMat;
@@ -141,6 +145,20 @@ namespace Fbt.View
 
         public bool IsActive => stageRoot != null && stageRoot.activeSelf;
 
+        public void SetBackdropVisible(bool visible)
+        {
+            backdropSuppressed = !visible;
+            if (floorGo != null && floorGo.activeSelf != visible) floorGo.SetActive(visible);
+            if (embersGo != null && embersGo.activeSelf != visible) embersGo.SetActive(visible);
+            if (deathPointsGo != null && deathPointsGo.activeSelf != visible) deathPointsGo.SetActive(visible);
+            if (!visible)
+            {
+                if (moonTransform != null && moonTransform.gameObject.activeSelf) moonTransform.gameObject.SetActive(false);
+                if (cloudATransform != null && cloudATransform.gameObject.activeSelf) cloudATransform.gameObject.SetActive(false);
+                if (cloudBTransform != null && cloudBTransform.gameObject.activeSelf) cloudBTransform.gameObject.SetActive(false);
+            }
+        }
+
         public void SetActive(bool active)
         {
             if (active)
@@ -154,6 +172,7 @@ namespace Fbt.View
                     smoothedCyanIntensity = 0.35f;
                     impactAge = 10f;
                     impactStrength = 0f;
+                    SetBackdropVisible(true);
                 }
                 ApplyMindscapeAtmosphere();
             }
@@ -335,7 +354,7 @@ namespace Fbt.View
             Vector3 moonLocalPos = camLocal + moonDir * MoonDistance;
             Vector3 moonWorldPos = StageOrigin + moonLocalPos;
 
-            bool showMoon = moonDim > 0.02f;
+            bool showMoon = !backdropSuppressed && moonDim > 0.02f;
             if (moonMat != null && moonTransform != null)
             {
                 if (moonTransform.gameObject.activeSelf != showMoon)
@@ -503,6 +522,10 @@ namespace Fbt.View
                 DestroyObj(stageRoot, immediate);
                 stageRoot = null;
             }
+            floorGo = null;
+            embersGo = null;
+            deathPointsGo = null;
+            backdropSuppressed = false;
             moonTransform = null;
             cloudATransform = null;
             cloudBTransform = null;
@@ -593,7 +616,7 @@ namespace Fbt.View
             floorMat = Track(new Material(floorShader) { name = "QteObsidianMirrorFloorMat", hideFlags = HideFlags.DontSave });
             floorMat.SetVector(FloorStageOriginId, new Vector4(StageOrigin.x, StageOrigin.y, StageOrigin.z, 0f));
             var floorMesh = Track(BuildCircularFloorMesh("QteObsidianFloor", FloorRadius, 72, 10));
-            CreateMeshChild(stageRoot.transform, "ObsidianFloor", floorMesh, floorMat, Vector3.zero);
+            floorGo = CreateMeshChild(stageRoot.transform, "ObsidianFloor", floorMesh, floorMat, Vector3.zero);
 
             // 2. Compositional HDR Tsukihime Blood Moon (Queue=Transparent-40) + Drifting Crimson Mist Clouds (2965/2968)
             var moonShader = Shader.Find("Fbt/QteMindscapeMoon") ?? Shader.Find("Universal Render Pipeline/Unlit");
@@ -668,7 +691,7 @@ namespace Fbt.View
             emberMesh.triangles = emberTris;
             emberMesh.bounds = new Bounds(Vector3.up * 5f, new Vector3(36f, 16f, 36f));
 
-            CreateMeshChild(stageRoot.transform, "MindscapeEmbers", emberMesh, emberMat, Vector3.zero);
+            embersGo = CreateMeshChild(stageRoot.transform, "MindscapeEmbers", emberMesh, emberMat, Vector3.zero);
         }
 
         void BuildDeathPointSystem()
@@ -706,7 +729,7 @@ namespace Fbt.View
             deathPointMesh.triangles = dpTris;
             deathPointMesh.bounds = new Bounds(Vector3.up * 3f, new Vector3(32f, 12f, 32f));
 
-            CreateMeshChild(stageRoot.transform, "MindscapeDeathPoints", deathPointMesh, deathPointMat, Vector3.zero);
+            deathPointsGo = CreateMeshChild(stageRoot.transform, "MindscapeDeathPoints", deathPointMesh, deathPointMat, Vector3.zero);
         }
 
         void UpdateEmbers(Vector3 right, Vector3 up, bool mysticFlare, bool isSaju, Color branchAccent)

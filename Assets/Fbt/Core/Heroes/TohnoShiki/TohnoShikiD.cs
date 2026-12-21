@@ -340,7 +340,8 @@ namespace Fbt.Core
             TohnoQteOpponent opponent = TohnoQteOpponent.EnemyNanaya,
             bool forceFromSandbox = false)
         {
-            if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive || targetEvolution == TohnoEvolution.None)
+            if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive
+                || (targetEvolution == TohnoEvolution.None && !TohnoQteTrial.IsPureMovie(opponent)))
                 return false;
             if (QteTrial.Active)
                 return false;
@@ -803,8 +804,11 @@ namespace Fbt.Core
                     {
                         if (outcome == QteTrialOutcome.Victory)
                         {
-                            CompleteEvolution(sim, caster, targetEvo);
-                            EmitSelfCue(sim, caster, CueQteSuccess);
+                            if (targetEvo != TohnoEvolution.None)
+                            {
+                                CompleteEvolution(sim, caster, targetEvo);
+                                EmitSelfCue(sim, caster, CueQteSuccess);
+                            }
                         }
                         else if (outcome == QteTrialOutcome.Failure)
                         {
@@ -1018,7 +1022,7 @@ namespace Fbt.Core
 
         int ISandboxPresetAbility.GetSandboxPresets(Unit caster, Span<SandboxPresetInfo> presets)
         {
-            if (caster == null || presets.Length < 12) return 0;
+            if (caster == null || presets.Length < 13) return 0;
             var mind = GetMindState(caster);
             presets[0] = new SandboxPresetInfo("Сброс 0/0", "Сбросить стаки, эволюцию, QTE и потерю обзора G", Evolution == TohnoEvolution.None && TohnoStacks == 0 && NanayaBaseStacks == 0 && !QteTrial.Active);
             presets[1] = new SandboxPresetInfo("+25 Тоно", "Добавить +25 зарядов Тоно (на 100 — QTE-арена Сацудзинки)");
@@ -1032,7 +1036,8 @@ namespace Fbt.Core
             presets[9] = new SandboxPresetInfo("QTE: Тоно vs Наная", "Запустить QTE-битву Тоно против Нанаи (12 актов + финал G2)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.PureNanaya);
             presets[10] = new SandboxPresetInfo("QTE: Сацу", "Запустить QTE-арену Сацудзинки (бой 1 против 2: Наная и Тоно)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.Satsujinki);
             presets[11] = new SandboxPresetInfo("QTE: Наная vs Тоно", "Запустить QTE-битву Нанаи против Тоно (12 актов + интерактивная G4)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.TrueTohno);
-            return 12;
+            presets[12] = new SandboxPresetInfo("Мувик: Тоно vs Наная", "Запустить чистый мувик без QTE: попытка G Нанаи → перехват ножа Тоно → Last Arc (MBTL)", QteTrial.Active && QteTrial.Opponent == TohnoQteOpponent.TohnoLastArcMovie);
+            return 13;
         }
 
         void ISandboxPresetAbility.ApplySandboxPreset(Simulation sim, Unit caster, int presetIndex)
@@ -1141,6 +1146,11 @@ namespace Fbt.Core
                     TohnoStacks = MaxStacks;
                     NanayaBaseStacks = Math.Max(0, MaxStacks - NanayaFloor(caster));
                     StartQteTrial(sim, caster, TohnoEvolution.TrueTohno, ResolveQteOpponent(TohnoEvolution.TrueTohno), forceFromSandbox: true);
+                    break;
+
+                case 12: // Pure non-QTE cinematic movie: Base Tohno vs Nanaya (PureNanaya G intercept -> MBTL Last Arc)
+                    QteTrial.Reset();
+                    StartQteTrial(sim, caster, TohnoEvolution.None, TohnoQteOpponent.TohnoLastArcMovie, forceFromSandbox: true);
                     break;
             }
         }
