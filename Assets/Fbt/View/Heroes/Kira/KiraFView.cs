@@ -24,6 +24,7 @@ namespace Fbt.View
         const float DeployPoseDuration = 0.30f;
         const float BlastWaveDuration = 0.82f;
         const float HeavyHandVoiceCooldown = 4.5f;
+        const float KocchiVoiceCooldown = 1.85f;
         const float FlippedGroundLift = 0.63f;
         const int LeftTreadRibbonTag = 500;
         const int RightTreadRibbonTag = 501;
@@ -255,10 +256,9 @@ namespace Fbt.View
 
         bool wasLeftHandWeighted;
         float heavyHandVoiceCd;
+        float kocchiVoiceCd;
         float heroVisualPhase;
         bool deployVoiceToggle;
-        bool kocchiVoiceToggle;
-        bool announcedLock;
 
         public KiraFView(BrunoKatakanaVfx katakana, KiraRibbonSystem ribbons)
             : this(null, katakana, ribbons) { }
@@ -277,8 +277,8 @@ namespace Fbt.View
             ResetShaTracking();
             wasLeftHandWeighted = false;
             heavyHandVoiceCd = 0f;
+            kocchiVoiceCd = 0f;
             heroVisualPhase = 0f;
-            announcedLock = false;
         }
 
         public void Dispose()
@@ -314,6 +314,8 @@ namespace Fbt.View
         {
             if (heavyHandVoiceCd > 0f)
                 heavyHandVoiceCd = Mathf.Max(0f, heavyHandVoiceCd - dt);
+            if (kocchiVoiceCd > 0f)
+                kocchiVoiceCd = Mathf.Max(0f, kocchiVoiceCd - dt);
 
             if (kira == null || !kira.IsAlive)
             {
@@ -801,7 +803,7 @@ namespace Fbt.View
             // 4. Windup / Pouncing / Fuse: Stylized JoJo Bomb-Sight Reticle + 3D Parabolic Jump Arc!
             if (isAttacking && shaAb != null)
             {
-                float blastSimRadius = kiraF != null ? kiraF.BlastRadius : 340f;
+                float blastSimRadius = kiraF != null ? shaAb.EffectiveBlastRadius(ownerHero, kiraF) : 340f;
                 float blastMeters = blastSimRadius * WorldScale.MetersPerUnit;
                 Vector3 startWorld = WorldScale.ToWorld(shaAb.StartPosition);
                 Vector3 landWorld = WorldScale.ToWorld(shaAb.LandPosition);
@@ -1291,7 +1293,7 @@ namespace Fbt.View
                 case KiraCue.ShaDeploy:
                 {
                     spawnedTelegraphKata = false;
-                    announcedLock = false;
+                    kocchiVoiceCd = 0f;
                     if (!hidden && e != null)
                     {
                         TryPlayStandingDeployClip(e, kira);
@@ -1318,15 +1320,19 @@ namespace Fbt.View
                     if (cuePosVisible && owner != null)
                     {
                         var world = owner.boundClient?.World;
-                        Unit shaUnit = KiraF.Of(kira)?.GetActiveSha(world) ?? kira;
-                        if (!announcedLock && (e?.VoiceAudio == null || !e.VoiceAudio.isPlaying))
+                        Unit shaUnit = KiraF.Of(kira)?.GetActiveSha(world);
+                        if (kocchiVoiceCd <= 0f)
                         {
-                            string kocchi = kocchiVoiceToggle ? KiraAudioBank.VoiceFShaKocchi2 : KiraAudioBank.VoiceFShaKocchi1;
-                            kocchiVoiceToggle = !kocchiVoiceToggle;
-                            KiraAudioBank.PlayPositional(owner, kocchi, worldPos, shaUnit, 0.85f);
+                            kocchiVoiceCd = KocchiVoiceCooldown;
+                            UnitViews.Entry shaEntry = shaUnit != null && (uint)shaUnit.Id < (uint)owner.entries.Count
+                                ? owner.entries[shaUnit.Id]
+                                : null;
+                            if (shaEntry?.VoiceAudio != null && shaEntry.VoiceAudio.isActiveAndEnabled)
+                                KiraAudioBank.PlayVoice(shaEntry, KiraAudioBank.VoiceFShaKocchi1, 1.0f);
+                            else
+                                KiraAudioBank.PlayPositional(owner, KiraAudioBank.VoiceFShaKocchi1, worldPos, shaUnit ?? kira, 1.0f);
                         }
-                        announcedLock = true;
-                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxStandGuard, worldPos, shaUnit, 0.92f, pitchScale: 1.28f);
+                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxStandGuard, worldPos, shaUnit ?? kira, 0.92f, pitchScale: 1.28f);
                         SpawnTelegraphKatakana(worldPos, casterFwd);
                     }
                     return true;
@@ -1385,6 +1391,7 @@ namespace Fbt.View
                 {
                     spawnedTelegraphKata = false;
                     hitFlashTimer = 0.24f;
+                    StopShaVoice(owner, kira);
                     if (cuePosVisible && owner != null)
                     {
                         var world = owner.boundClient?.World;
@@ -1406,6 +1413,7 @@ namespace Fbt.View
                 {
                     spawnedTelegraphKata = false;
                     DetachAllShaRibbons();
+                    StopShaVoice(owner, kira);
                     if (!hidden && e != null)
                         KiraAudioBank.PlayVoice(e, KiraAudioBank.VoiceFHeavyHand, KiraAudioBank.DefaultVoiceVolume);
                     if (cuePosVisible && owner != null)
@@ -1429,7 +1437,12 @@ namespace Fbt.View
                     spawnedTelegraphKata = false;
                     if (cuePosVisible && owner != null)
                     {
-                        float blastSimRadius = KiraF.Of(kira)?.BlastRadius ?? 340f;
+                        var kiraF = KiraF.Of(kira);
+                        var shaUnit = kiraF?.GetActiveSha(owner.boundClient?.World);
+                        var shaAb = SheerHeartAttackAbility.Of(shaUnit);
+                        float blastSimRadius = shaAb != null && kiraF != null
+                            ? shaAb.EffectiveBlastRadius(kira, kiraF)
+                            : (kiraF?.BlastRadius ?? 340f);
                         float blastMeters = blastSimRadius * WorldScale.MetersPerUnit;
                         Vector3 groundPos = new Vector3(worldPos.x, WorldScale.GroundY(worldPos.x, worldPos.z), worldPos.z);
 
@@ -1509,6 +1522,7 @@ namespace Fbt.View
                     spawnedTelegraphKata = false;
                     wasShaChattering = false;
                     DetachAllShaRibbons();
+                    StopShaVoice(owner, kira);
                     if (!hidden && e != null)
                     {
                         KiraAudioBank.PlayVoice(e, KiraAudioBank.VoiceRecall2);
@@ -1520,8 +1534,35 @@ namespace Fbt.View
                     }
                     return true;
                 }
+
+                case KiraCue.SeveredHandEscape:
+                {
+                    if (cuePosVisible && owner != null)
+                    {
+                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxDetonatorClick, worldPos, kira, 1.0f, pitchScale: 0.90f);
+                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxShockwaveM, worldPos, kira, 0.78f, pitchScale: 1.12f);
+                        ribbons?.EmitBurstSparks(
+                            worldPos + Vector3.up * 0.85f, Vector3.up, 18, 2.8f, 7.2f, 1.2f,
+                            0.09f, 0.32f, 0.18f, 0.34f, KiraWorldVfx.HdrCrimson, KiraWorldVfx.HdrMagenta, KiraWorldVfx.InkPlum, gravity: 4.5f);
+                        KiraWorldVfx.FlashLight(worldPos + Vector3.up * 0.95f, new Color(1.0f, 0.28f, 0.42f), 8.2f, 5.2f, 0.18f);
+                    }
+                    return true;
+                }
             }
             return false;
+        }
+
+        void StopShaVoice(UnitViews owner, Unit kira)
+        {
+            if (owner == null || kira == null) return;
+            var kiraF = KiraF.Of(kira);
+            int shaId = kiraF != null && kiraF.ActiveShaUnitId >= 0 ? kiraF.ActiveShaUnitId : lastShaUnitId;
+            if ((uint)shaId >= (uint)owner.entries.Count) return;
+            var shaEntry = owner.entries[shaId];
+            if (shaEntry?.LoadoutView is KiraLoadoutView shaView)
+                shaView.Voice.Clear(shaEntry.VoiceAudio);
+            else if (shaEntry?.VoiceAudio != null)
+                shaEntry.VoiceAudio.Stop();
         }
 
         void SpawnTelegraphKatakana(Vector3 worldPos, Vector3 fwd)

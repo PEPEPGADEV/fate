@@ -38,11 +38,11 @@ namespace Fbt.Core
         bool anyUnitHasHeightAbility;
         bool anyProjectileSpeedModifier;
         bool anySpatialBarrier;
+        bool anyMapPropImpactListener;
         bool anyDynamicTerrain;
         bool anyVisionIsolation;
         bool anyInteractivePropBatter;
         bool anyKnockbackBlocker;
-        bool anyWorldRewind;
 
         static readonly byte[] DeBruijn32 =
         {
@@ -321,11 +321,11 @@ namespace Fbt.Core
             bool anyHeight = false;
             bool anyProjSpeed = false;
             bool anyBarrier = false;
+            bool anyPropImpactListener = false;
             bool anyDynamic = false;
             bool anyVisIso = false;
             bool anyPropClutter = false;
             bool anyKbBlocker = false;
-            bool anyRewind = false;
             dynamicTerrainSources.Clear();
             crossUnitHeightSources.Clear();
             for (int i = 0; i < units.Count; i++)
@@ -334,6 +334,7 @@ namespace Fbt.Core
                 if (u.hasHeightAbility) anyHeight = true;
                 if (u.hasProjectileSpeedModifier) anyProjSpeed = true;
                 if (u.hasSpatialBarrier) anyBarrier = true;
+                if (u.hasMapPropImpactListener) anyPropImpactListener = true;
                 if (u.hasDynamicTerrain)
                 {
                     anyDynamic = true;
@@ -344,7 +345,6 @@ namespace Fbt.Core
                 if (u.hasVisionIsolation) anyVisIso = true;
                 if (u.hasPropClutterAbility) anyPropClutter = true;
                 if (u.hasKnockbackBlocker) anyKbBlocker = true;
-                if (u.hasWorldRewind) anyRewind = true;
                 if (u.hasCrossUnitHeightAbility)
                 {
                     anyHeight = true;
@@ -356,11 +356,11 @@ namespace Fbt.Core
             anyUnitHasHeightAbility = anyHeight;
             anyProjectileSpeedModifier = anyProjSpeed;
             anySpatialBarrier = anyBarrier;
+            anyMapPropImpactListener = anyPropImpactListener;
             anyDynamicTerrain = anyDynamic;
             anyVisionIsolation = anyVisIso;
             anyInteractivePropBatter = anyPropClutter;
             anyKnockbackBlocker = anyKbBlocker;
-            anyWorldRewind = anyRewind;
             cachedTopologyVersion = abilityTopologyVersion;
         }
 
@@ -530,7 +530,7 @@ namespace Fbt.Core
             if (!Rounds.Enabled || !Rounds.MatchEnded) Rounds.StepWardStock(TickDt);
             StepRound();
             if (IsAuthority && (Dummy.Enabled || Dummy.EnemyCombatLevel != TrainingLevelMode.Auto)) Dummy.Step(this);
-            RecordWorldRewindCheckpointIfNeeded();
+            ValidateWorldRewindPhase();
             RecordHistory();
         }
 

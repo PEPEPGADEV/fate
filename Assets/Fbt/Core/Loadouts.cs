@@ -721,13 +721,14 @@ namespace Fbt.Core
                     unit.AddAbility(KiraR.FromData());
                     unit.AddAbility(KiraT.FromData());
                     unit.AddAbility(KiraCombo.FromData());
+                    unit.AddAbility(new KiraSeveredHand());
                     return;
                 case KiraStand:
                     unit.MagicResistance = 0.30f;
                     unit.AddAbility(new KiraStandCore());
                     return;
                 case SheerHeartAttack:
-                    unit.MagicResistance = 0.30f;
+                    unit.MagicResistance = KiraF.DefaultShaMagicResist;
                     unit.AddAbility(new SheerHeartAttackAbility());
                     return;
                 case Kiritsugu:

@@ -184,10 +184,25 @@ namespace Fbt.View
                 case KiraCue.PinballChainExplosion:
                 case KiraCue.ContactCascadeExplosion:
                 case KiraCue.PropDetonated:
+                case KiraCue.AllyBombDetonate:
+                case KiraCue.WallBlast:
                     if (cuePosVisible)
                     {
                         var blastDir = ResolveBlastDirection(kira, ev.SecondaryId, casterFwd);
                         HandleDirectionalExplosion(owner, kira, cue, own, worldPos, blastDir);
+                    }
+                    return true;
+
+                case KiraCue.VaporizeExecute:
+                    if (cuePosVisible)
+                    {
+                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFireHit, worldPos, kira, 1.0f, pitchScale: 0.84f);
+                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxShockwaveL, worldPos, kira, 0.92f, pitchScale: 0.88f);
+                        ribbons?.EmitBurstSparks(
+                            worldPos + Vector3.up * 0.95f, Vector3.up, 26, 3.8f, 10.2f, 1.3f,
+                            0.11f, 0.44f, 0.24f, 0.48f, KiraWorldVfx.HdrMagenta, KiraWorldVfx.HdrBrightGold, KiraWorldVfx.InkPlum, gravity: 3.5f);
+                        KiraWorldVfx.FlashLight(worldPos + Vector3.up * 1.1f, new Color(1.0f, 0.26f, 0.78f), 14.0f, 7.5f, 0.28f);
+                        TriggerNearbyCameraShake(owner, worldPos, own, ownMag: 3.2f, nearMag: 1.8f, duration: 0.14f);
                     }
                     return true;
 
@@ -279,10 +294,16 @@ namespace Fbt.View
             bool isPinball = cue == KiraCue.PinballChainExplosion;
             bool isProp = cue == KiraCue.PropDetonated;
             bool isCascade = cue == KiraCue.ContactCascadeExplosion;
+            bool isAllyBomb = cue == KiraCue.AllyBombDetonate;
+            bool isWallBlast = cue == KiraCue.WallBlast;
 
             float simRadius = isProp
                 ? (kd != null ? kd.EffectivePropBlastRadius(kira) : 275f)
-                : (kd != null ? kd.BlastRadius : 235f);
+                : isAllyBomb
+                    ? KiraTalents.AlreadyTouchedAllyBombRadius
+                    : isWallBlast
+                        ? KiraTalents.DetonatorShowRWallRadius
+                        : (kd != null ? kd.BlastRadius : 235f);
             if (isCascade) simRadius *= 0.86f;
 
             float radiusMeters = Mathf.Max(0.85f, simRadius * WorldScale.MetersPerUnit);
@@ -508,7 +529,7 @@ namespace Fbt.View
                 DrawBurstMeshes(bursts[i], animClock);
 
             if (kira.IsAlive)
-                DrawArmedMapProps(world, kira, ownUnit);
+                DrawArmedMapProps(owner, world, kira, ownUnit);
         }
 
         void DrawThumbDetonatorFlash(UnitViews.Entry e, Unit kira)
@@ -574,21 +595,64 @@ namespace Fbt.View
                 minStep: 0.08f);
         }
 
-        void DrawArmedMapProps(Simulation world, Unit kira, Unit ownUnit)
+        void DrawArmedMapProps(UnitViews owner, Simulation world, Unit kira, Unit ownUnit)
         {
             var kd = KiraD.Of(kira);
-            if (kd == null || kd.Mines.Count == 0) return;
-
-            bool sameTeam = ownUnit != null && ownUnit.Team == kira.Team;
+            bool showFullMark = (ownUnit != null && ownUnit.Team == kira.Team) || ownUnit == null;
             var camRot = KiraWorldVfx.CameraRotation;
+
+            // Draw glowing Killer Queen bomb mark above allies carrying a live bomb (Red 13: AlreadyTouched, ally team only).
+            if (showFullMark && world != null && kira.HasTalent(KiraTalents.AlreadyTouched))
+            {
+                for (int uIdx = 0; uIdx < world.Units.Count; uIdx++)
+                {
+                    var u = world.Units[uIdx];
+                    if (u == null || !u.IsAlive || u.Team != kira.Team) continue;
+                    if (KiraAllyBombModifier.Of(u, kira) == null) continue;
+                    var uPos = WorldScale.ToWorld(u.Position) + Vector3.up * 2.15f;
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(animClock * 4.2f + u.Id);
+                    KiraWorldVfx.DrawGlowingBombMark(
+                        uPos, camRot, Mathf.Lerp(0.68f, 0.76f, pulse),
+                        new Color(1.12f, 0.96f, 1.08f, 0.94f), KiraWorldVfx.HdrMagenta, KiraWorldVfx.HdrBrightGold,
+                        pulse, animClock + u.Id, urgency: 0.25f, auraScale: 1.45f, rimGlowStrength: 0.80f);
+                }
+            }
+
+            if (kd == null || kd.Mines.Count == 0) return;
 
             for (int i = 0; i < kd.Mines.Count; i++)
             {
                 var m = kd.Mines[i];
+                if (m.Kind == KiraMineKind.SeveredHand)
+                {
+                    if (FogOfWarView.IsActive && !showFullMark && FogOfWarView.SampleSmoothVisibility(m.Position) <= 0.05f)
+                        continue;
+                    var handGround = WorldScale.ToWorld(m.Position);
+                    float handPhase = animClock * 7.2f + m.Id;
+                    float handPulse = 0.5f + 0.5f * Mathf.Sin(handPhase);
+                    float handFade = Mathf.Clamp01(m.Remaining / 0.35f);
+                    float velSq = m.Velocity.LengthSquared();
+                    bool isCrawling = velSq > 25f;
+                    Vector3 handFwd = velSq > 1e-4f
+                        ? new Vector3(m.Velocity.X, 0f, m.Velocity.Y).normalized
+                        : Vector3.forward;
+                    KiraSeveredHandMesh.DrawCrawlingHand(
+                        handGround,
+                        handFwd,
+                        isCrawling,
+                        animClock + m.Id * 0.7f,
+                        handPulse,
+                        handFade,
+                        KiraTalents.SeveredHandMineTriggerRadius * WorldScale.MetersPerUnit);
+                    continue;
+                }
                 if (m.Kind != KiraMineKind.Prop) continue;
 
-                if (sameTeam)
+                if (showFullMark)
                 {
+                    if (ownUnit == null && FogOfWarView.IsActive && FogOfWarView.SampleSmoothVisibility(m.Position) <= 0.05f)
+                        continue;
+
                     float propRadMeters = 0.74f;
                     if (world != null && world.TryGetMapPropInfo(m.PropId, out _, out _, out float simPropRad, out _))
                         propRadMeters = Mathf.Clamp(simPropRad * WorldScale.MetersPerUnit * 1.24f, 0.58f, 1.85f);
@@ -596,17 +660,62 @@ namespace Fbt.View
                     var groundPos = WorldScale.ToWorld(m.Position);
                     float phase = animClock * 3.6f + m.Id * 1.17f;
                     float pulse = 0.5f + 0.5f * Mathf.Sin(phase);
+                    float endFade = Mathf.Clamp01(m.Remaining / 0.35f);
 
-                    // High-contrast hovering Killer Queen cat-skull medallion above the rigged prop (no neon floor circle).
-                    float bobY = 1.38f + 0.08f * Mathf.Sin(phase * 0.9f);
-                    float sigilSize = Mathf.Lerp(0.48f, 0.56f, pulse);
-                    var sigilCol = Color.Lerp(new Color(1.0f, 0.88f, 0.45f, 1f), Color.white, pulse * 0.35f);
-                    sigilCol.a = Mathf.Lerp(0.82f, 0.98f, pulse);
-                    KiraWorldVfx.DrawSkullSigil(groundPos + Vector3.up * bobY, camRot, sigilSize, sigilCol);
+                    // Anchor clearly above low/medium/flying props (cars, vending machines, benches, carried or launched objects)
+                    // or cleanly in front of tall standing street lamps/trees so the prop mesh never hides Killer Queen's bomb mark!
+                    Vector3 anchorBase;
+                    float camPull;
+                    if (owner != null && owner.TryGetMapPropVisual(m.PropId, out var propBounds, out _))
+                    {
+                        float meshHeight = Mathf.Max(0.4f, propBounds.size.y);
+                        float propSpan = Mathf.Max(propBounds.extents.x, propBounds.extents.z);
+                        if (meshHeight <= 2.45f)
+                        {
+                            float topY = Mathf.Max(propBounds.min.y + 1.24f, propBounds.max.y + 0.48f);
+                            anchorBase = new Vector3(propBounds.center.x, topY, propBounds.center.z);
+                            camPull = Mathf.Clamp(propSpan * 0.35f + 0.32f, 0.42f, 1.05f);
+                        }
+                        else
+                        {
+                            anchorBase = new Vector3(propBounds.center.x, propBounds.min.y + 2.05f, propBounds.center.z);
+                            camPull = Mathf.Clamp(propSpan + 0.65f, 0.95f, 1.85f);
+                        }
+                    }
+                    else
+                    {
+                        anchorBase = groundPos + Vector3.up * 1.55f;
+                        camPull = Mathf.Clamp(propRadMeters * 0.55f + 0.35f, 0.48f, 1.15f);
+                    }
+
+                    anchorBase.y += 0.08f * Mathf.Sin(phase * 0.9f);
+                    Vector3 toCam = KiraWorldVfx.ResolveCameraPullDir(anchorBase);
+                    Vector3 markPos = anchorBase + toCam * camPull;
+
+                    float sigilSize = Mathf.Lerp(0.82f, 0.90f, pulse);
+                    var sigilCol = Color.Lerp(new Color(1.08f, 1.04f, 0.96f, 1f), new Color(1.24f, 1.16f, 1.00f, 1f), pulse);
+                    sigilCol.a = Mathf.Lerp(0.94f, 1.0f, pulse) * endFade;
+                    Color glowInner = Color.Lerp(KiraWorldVfx.HdrGold, KiraWorldVfx.HdrBrightGold, pulse);
+
+                    KiraWorldVfx.DrawGlowingBombMark(
+                        markPos,
+                        camRot,
+                        sigilSize,
+                        sigilCol,
+                        glowInner,
+                        KiraWorldVfx.HdrMagenta,
+                        pulse,
+                        animClock + m.Id * 1.17f,
+                        urgency: 0.20f,
+                        auraScale: 1.62f,
+                        rimGlowStrength: 0.84f);
                 }
                 else
                 {
                     if (ownUnit == null || !ownUnit.IsAlive) continue;
+                    if (kira.HasTalent(KiraTalents.AlreadyTouched)
+                        && (world == null || !world.HasTrueSightAtPoint(m.Position, ownUnit.Team)))
+                        continue;
                     if (System.Numerics.Vector2.DistanceSquared(ownUnit.Position, m.Position) > EnemyPropGlintSimRangeSq)
                         continue;
                     if (FogOfWarView.IsActive && FogOfWarView.SampleSmoothVisibility(m.Position) <= 0.05f)
@@ -619,7 +728,11 @@ namespace Fbt.View
                     var glintCol = KiraWorldVfx.HdrViolet;
                     glintCol.a = Mathf.Lerp(0.24f, 0.62f, glintPulse);
 
-                    KiraWorldVfx.DrawGlint(groundPos + Vector3.up * 0.78f, glintScale, glintCol, roll: 20f, cover: 0.45f, contrast: KiraWorldVfx.InkPlum);
+                    var glintPos = owner != null && owner.TryGetMapPropVisual(m.PropId, out var enemyPropBounds, out _)
+                        ? enemyPropBounds.center + Vector3.up * 0.25f
+                        : groundPos + Vector3.up * 0.78f;
+
+                    KiraWorldVfx.DrawGlint(glintPos, glintScale, glintCol, roll: 20f, cover: 0.45f, contrast: KiraWorldVfx.InkPlum);
                 }
             }
         }

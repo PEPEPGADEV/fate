@@ -31,7 +31,7 @@ namespace Fbt.Core
 
         public int CombatLevel { get; set; } = 1;
         public int MaxCharges { get; set; } = 3;
-        public float ChargeRestoreTime { get; set; } = 4.5f;
+        public float ChargeRestoreTime { get; set; } = 6.0f;
         public float CastRange { get; set; } = 950f;
         public float FlightSpeed { get; set; } = 1450f;
         public float ArmDelay { get; set; } = 0.30f;
@@ -39,7 +39,7 @@ namespace Fbt.Core
         public float CoinAlertRadius { get; set; } = 140f;
         public float CoinHitRadius { get; set; } = 56f;
 
-        ChargePool charges = new ChargePool(3, 4.5f);
+        ChargePool charges = new ChargePool(3, 6.0f);
         readonly List<CoinFlight> flights = new List<CoinFlight>(MaxCoinsInFlight);
         bool pocketChangeSynced;
         int cachedMaxCharges = 3;
@@ -54,7 +54,7 @@ namespace Fbt.Core
         public static KiraW FromData()
         {
             int maxCharges = 3;
-            float restore = 4.5f;
+            float restore = 6.0f;
             var w = new KiraW
             {
                 CombatLevel = 1,
@@ -66,7 +66,7 @@ namespace Fbt.Core
                 var kv = HeroData.Ability(Name);
                 var v = Kv1.Block(kv, "AbilityValues");
                 maxCharges = Math.Clamp((int)Kv1.Float(v, "max_charges", 3f), 1, 8);
-                restore = Math.Max(0.5f, Kv1.Float(v, "charge_restore_time", 4.5f));
+                restore = Math.Max(0.5f, Kv1.Float(v, "charge_restore_time", 6.0f));
                 w.CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f);
                 w.CastTime = Kv1.Float(v, "custom_cast_time", 0f);
                 w.Cooldown = Kv1.Float(v, "custom_cooldown", 0.14f);
@@ -91,10 +91,9 @@ namespace Fbt.Core
             Math.Max(0.5f, ChargeRestoreTime) * (caster?.CooldownMultiplier ?? 1f);
 
         public float EffectiveCastRange(Unit caster) =>
-            CastRange + (caster != null && caster.HasTalent(KiraTalents.CoinVelocity) ? KiraTalents.BonusCoinRange : 0f);
+            CastRange + (caster != null && caster.HasTalent(KiraTalents.PocketChange) ? KiraTalents.PocketChangeBonusRange : 0f);
 
-        public float EffectiveFlightSpeed(Unit caster) =>
-            FlightSpeed + (caster != null && caster.HasTalent(KiraTalents.CoinVelocity) ? KiraTalents.BonusCoinSpeed : 0f);
+        public float EffectiveFlightSpeed(Unit caster) => FlightSpeed;
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostWeakCombatLevel(caster, CombatLevel);

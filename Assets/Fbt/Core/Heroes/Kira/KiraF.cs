@@ -23,15 +23,16 @@ namespace Fbt.Core
     /// in a ballistic hop. SHA hunts visible highest-heat targets, crouches to lock a committed landing zone
     /// ("Ко мне смотри!"), leaps in a high parabolic pounce, slams down for a brief ignition fuse, and detonates
     /// (with blast recoil hop).
-    /// Counterplay: fully targetable (520 HP destructible armor shell); enemy hits >= 30 punt it back in an arc;
+    /// Counterplay: fully targetable (500 HP, 80% magic resist destructible armor shell); enemy hits >= 30 punt it back in an arc;
     /// stunning, displacing, parrying/blocking the blast, or dealing >= 110 intercept damage during Windup/Pounce/Fuse
     /// cancels the explosion and flips SHA upside-down on its shell (1.25 s) while weighing down Kira's left hand;
     /// respects Fog of War &amp; invisibility; sidestepping after trajectory lock evades the blast.
     /// </summary>
-    public sealed class KiraF : Ability
+    public sealed class KiraF : Ability, ICastAndItemObserver
     {
         public const string Name = "kira_f";
-        public const float DefaultShaMaxHealth = 520f;
+        public const float DefaultShaMaxHealth = 400f;
+        public const float DefaultShaMagicResist = 0.55f;
         const float DeployStartForward = 56f;
         const float DeployLandForward = 210f;
         const float DeployLeftOffset = 22f;
@@ -43,6 +44,7 @@ namespace Fbt.Core
         public int CombatLevel { get; set; } = 2;
         public float Duration { get; private set; } = 11.0f;
         public float ShaMaxHealth { get; private set; } = DefaultShaMaxHealth;
+        public float ShaMagicResist { get; private set; } = DefaultShaMagicResist;
         public float SearchRadius { get; private set; } = 1200f;
         public float MinMoveSpeed { get; private set; } = 210f;
         public float BaseMoveSpeed { get; private set; } = 460f;
@@ -59,10 +61,9 @@ namespace Fbt.Core
         public float MarkedBonusMultiplier { get; private set; } = 0.55f;
         public float StunDuration { get; private set; } = 0.50f;
         public float RearmDelay { get; private set; } = 2.0f;
-        public float InterceptDamageThreshold { get; private set; } = 110f;
-        public float PuntDamageThreshold { get; private set; } = 30f;
+        public float InterceptDamageThreshold { get; private set; } = 90f;
+        public float PuntDamageThreshold { get; private set; } = 35f;
         public float FlippedDuration { get; private set; } = 1.25f;
-        public float RecallCooldownRefund { get; private set; } = 5.0f;
         public float LeftHandSlowPercent { get; private set; } = 28f;
 
         public float TriggerRadius => PounceRange;
@@ -86,6 +87,7 @@ namespace Fbt.Core
                 Cooldown = Math.Max(0.5f, F("custom_cooldown", 20.0f)),
                 Duration = Math.Clamp(F("duration", 11.0f), 1.0f, 60.0f),
                 ShaMaxHealth = Math.Clamp(F("sha_max_health", DefaultShaMaxHealth), 100f, 4000f),
+                ShaMagicResist = Math.Clamp(F("sha_magic_resist", DefaultShaMagicResist * 100f) / 100f, 0f, 0.95f),
                 SearchRadius = Math.Clamp(F("search_radius", 1200f), 200f, 5000f),
                 MinMoveSpeed = Math.Clamp(F("min_move_speed", 210f), 80f, 800f),
                 BaseMoveSpeed = Math.Clamp(F("move_speed", 460f), 100f, 1500f),
@@ -102,13 +104,23 @@ namespace Fbt.Core
                 MarkedBonusMultiplier = Math.Max(0f, F("marked_bonus_multiplier", 0.55f)),
                 StunDuration = Math.Clamp(F("stun_duration", 0.50f), 0f, 5.0f),
                 RearmDelay = Math.Clamp(F("rearm_delay", 2.0f), 0.2f, 15.0f),
-                InterceptDamageThreshold = Math.Clamp(F("intercept_damage_threshold", 110f), 20f, 1000f),
-                PuntDamageThreshold = Math.Clamp(F("punt_damage_threshold", 30f), 5f, 500f),
+                InterceptDamageThreshold = Math.Clamp(F("intercept_damage_threshold", 90f), 20f, 1000f),
+                PuntDamageThreshold = Math.Clamp(F("punt_damage_threshold", 35f), 5f, 500f),
                 FlippedDuration = Math.Clamp(F("flipped_duration", 1.25f), 0.3f, 5.0f),
-                RecallCooldownRefund = Math.Max(0f, F("recall_cooldown_refund", 5.0f)),
                 LeftHandSlowPercent = Math.Clamp(F("left_hand_slow_percent", 28f), 0f, 80f),
             };
         }
+
+        public float EffectiveDuration(Unit owner) =>
+            Duration + (owner != null && owner.HasTalent(KiraTalents.NoWeaknesses) ? KiraTalents.NoWeaknessesBonusShaDuration : 0f);
+
+        public float EffectiveShaMaxHealth(Unit owner) =>
+            ShaMaxHealth
+            + (owner != null && owner.HasTalent(KiraTalents.HeavyArmor) ? KiraTalents.HeavyArmorBonusShaHp : 0f)
+            + (owner != null && owner.HasTalent(KiraTalents.NoWeaknesses) ? KiraTalents.NoWeaknessesBonusShaHp : 0f);
+
+        public float EffectiveBaseDamageMultiplier(Unit owner) =>
+            BaseDamageMultiplier + (owner != null && owner.HasTalent(KiraTalents.HeavyArmor) ? KiraTalents.HeavyArmorBonusShaIntScale : 0f);
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
@@ -116,10 +128,58 @@ namespace Fbt.Core
         public override float RangeHint => SearchRadius;
         public override float AreaHint => BlastRadius;
         public override bool AimOnHudClick => false;
+        public override bool AimOnHudClickFor(Unit caster) => ShaRemaining > 0f && caster != null && caster.HasTalent(KiraTalents.NoWeaknesses);
+        public override bool AllowsOptionalUnitTarget(Unit caster) =>
+            ShaRemaining > 0f && caster != null && caster.HasTalent(KiraTalents.NoWeaknesses);
+        public override bool AllowsPointTarget(Unit caster) => true;
+        public override bool AllowsSelfTarget(Unit caster) => AllowsOptionalUnitTarget(caster);
+        protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
+            target.Unit == null || (caster != null && target.Unit == caster && AllowsSelfTarget(caster));
+        public override bool CanBypassCooldownForSelfCast(Unit caster) =>
+            ShaRemaining > 0f && caster != null && caster.HasTalent(KiraTalents.NoWeaknesses);
+        internal override bool CanInterceptCast(Simulation sim, Unit caster) =>
+            ShaRemaining > 0f
+            && caster != null
+            && caster.IsAlive
+            && caster.HasTalent(KiraTalents.NoWeaknesses)
+            && !Simulation.IsEffectivelyStunned(caster)
+            && !caster.IsSilenced
+            && !caster.HasModifierActionBlocker
+            && !caster.IsComboProtected
+            && !caster.IsComboAnchored;
+        static bool IsLockedByBtd(Unit caster) => KiraCombo.Of(caster)?.LocksStand == true;
+        public override bool IsLocked(Simulation sim, Unit caster) => IsLockedByBtd(caster);
+        public override bool IsReadyFor(Unit caster) => base.IsReadyFor(caster) && !IsLockedByBtd(caster);
+        public override bool IsReadyFor(Simulation sim, Unit caster) => base.IsReadyFor(sim, caster) && !IsLockedByBtd(caster);
+        protected internal override bool CanCast(Simulation sim, Unit caster) => !IsLockedByBtd(caster);
+        protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target) => !IsLockedByBtd(caster);
         public override bool IsToggleOn(Unit caster) => ShaRemaining > 0f;
         public override float CastTimeFor(Unit caster) => ShaRemaining > 0f ? 0f : CastTime;
         protected override float MinCastTime => 0f;
         internal override bool AllowsMovementDuringCast => true;
+
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            handled = false;
+            if (caster == null || target.Unit != caster || ShaRemaining <= 0f || !caster.HasTalent(KiraTalents.NoWeaknesses))
+                return false;
+            if (!CanInterceptCast(sim, caster))
+                return true;
+
+            var existing = GetActiveSha(sim);
+            Vector2 recallPos = existing != null ? existing.Position : caster.Position;
+            DespawnSha(caster, existing);
+            EmitCue(sim, caster, KiraCue.ShaRecall, recallPos);
+            CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
+            handled = true;
+            return true;
+        }
+
+        internal void EnrageActiveSha(Simulation sim, Unit caster)
+        {
+            if (GetActiveSha(sim) is Unit shaUnit && SheerHeartAttackAbility.Of(shaUnit) is SheerHeartAttackAbility shaAb)
+                shaAb.EnrageFromSeveredHand(sim, shaUnit, caster, this);
+        }
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -137,20 +197,23 @@ namespace Fbt.Core
                 : null;
         }
 
-        public float ComputeShaSpeed(Unit ownerHero, bool targetMarked)
+        public float ComputeShaSpeed(Unit ownerHero, bool targetMarked, bool enraged = false)
         {
             float baseSpd = targetMarked ? MarkedMoveSpeed : BaseMoveSpeed;
-            if (ownerHero != null && ownerHero.HasTalent(KiraTalents.TrackSpeed))
-                baseSpd += KiraTalents.BonusShaMoveSpeed;
+            if (ownerHero != null && ownerHero.HasTalent(KiraTalents.HeavyArmor))
+                baseSpd += KiraTalents.HeavyArmorBonusShaSpeed;
+            if (enraged)
+                baseSpd += KiraTalents.SeveredHandShaEnrageSpeedBonus;
             return baseSpd;
         }
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
-            if (ShaRemaining > 0f && Duration > 1e-4f)
+            float effDur = EffectiveDuration(caster);
+            if (ShaRemaining > 0f && effDur > 1e-4f)
             {
                 remainingSeconds = ShaRemaining;
-                return Math.Clamp(ShaRemaining / Duration, 0f, 1f);
+                return Math.Clamp(ShaRemaining / effDur, 0f, 1f);
             }
             remainingSeconds = 0f;
             return -1f;
@@ -159,24 +222,44 @@ namespace Fbt.Core
         protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster)
         {
             if (ShaRemaining > 0f)
-                CooldownRemaining = sim.Wtf ? 0f : Math.Max(0.5f, EffectiveCooldown(caster) - RecallCooldownRefund);
+                CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
             else
                 CooldownRemaining = sim.Wtf ? 0f : RecastGuardCooldown;
         }
 
+        internal void DismissForBtd(Simulation sim, Unit caster)
+        {
+            if (ShaRemaining <= 0f && ActiveShaUnitId < 0) return;
+            DespawnSha(caster, GetActiveSha(sim));
+        }
+
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
+            if (IsLockedByBtd(caster)) return;
             var existing = GetActiveSha(sim);
             if (existing != null || ShaRemaining > 0f)
             {
+                // Red 12 (NoWeaknesses): ground recast directs SHA toward cursor on a 3 s cooldown (even if locked on a target); Alt+F recalls SHA.
+                if (existing != null && caster.HasTalent(KiraTalents.NoWeaknesses) && target.Unit != caster)
+                {
+                    var shaAb = SheerHeartAttackAbility.Of(existing);
+                    bool accepted = sim.IsAuthority
+                        ? shaAb?.TryCommandControl(sim, existing, caster, this, target.Point) == true
+                        : shaAb?.CanAcceptCommandControl(existing) == true;
+                    CooldownRemaining = sim.Wtf
+                        ? 0f
+                        : (accepted ? KiraTalents.NoWeaknessesCommandPounceCooldown : RecastGuardCooldown);
+                    return;
+                }
+
                 Vector2 recallPos = existing != null ? existing.Position : caster.Position;
                 DespawnSha(caster, existing);
                 EmitCue(sim, caster, KiraCue.ShaRecall, recallPos);
-                CooldownRemaining = sim.Wtf ? 0f : Math.Max(0.5f, EffectiveCooldown(caster) - RecallCooldownRefund);
+                CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
                 return;
             }
 
-            ShaRemaining = Duration;
+            ShaRemaining = EffectiveDuration(caster);
             FocusedTargetId = -1;
 
             var forward = Simulation.SafeDirection(caster.Position, target.Point, Simulation.SafeForward(caster), out double aimDist);
@@ -192,14 +275,17 @@ namespace Fbt.Core
                 startPos,
                 caster.Position + forward * DeployLandForward + left * DeployLeftOffset);
 
+            var hopFacing = Simulation.SafeDirection(startPos, landPos, forward, out double hopDist);
             if (sim.IsAuthority)
             {
                 float initialSpeed = MinMoveSpeed;
-                var shaUnit = sim.SpawnOrReuseCompanion(caster, UnitKind.Decoy, Loadouts.SheerHeartAttack, ShaMaxHealth, initialSpeed);
+                float effMaxHp = EffectiveShaMaxHealth(caster);
+                var shaUnit = sim.SpawnOrReuseCompanion(caster, UnitKind.Decoy, Loadouts.SheerHeartAttack, effMaxHp, initialSpeed);
                 if (shaUnit != null)
                 {
+                    shaUnit.MagicResistance = ShaMagicResist;
                     shaUnit.SnapPosition(startPos, sim.Tick);
-                    Simulation.Face(shaUnit, forward, instant: true);
+                    Simulation.Face(shaUnit, hopDist > 1.0 ? hopFacing : forward, instant: true);
                     ActiveShaUnitId = shaUnit.Id;
                     var shaAb = SheerHeartAttackAbility.Of(shaUnit);
                     if (shaAb != null)
@@ -219,6 +305,11 @@ namespace Fbt.Core
             if (ShaRemaining <= 0f) return;
 
             var shaUnit = GetActiveSha(sim);
+            if (IsLockedByBtd(caster))
+            {
+                DespawnSha(caster, shaUnit);
+                return;
+            }
             ShaRemaining = Math.Max(0f, ShaRemaining - dt);
             if (shaUnit != null)
                 FocusedTargetId = SheerHeartAttackAbility.Of(shaUnit)?.TargetUnitId ?? -1;
@@ -230,11 +321,34 @@ namespace Fbt.Core
             }
         }
 
-        public void NotifyHeatTraceProc(Simulation sim, Unit owner)
+        public void NotifyKiraExplosionNearSha(Simulation sim, Unit owner, Vector2 blastPos)
         {
-            var sha = SheerHeartAttackAbility.Of(GetActiveSha(sim));
-            if (sha != null && sha.RearmRemaining > 0f)
-                sha.RearmRemaining = Math.Max(0f, sha.RearmRemaining - KiraTalents.HeatTraceRearmRefund);
+            if (sim == null || !sim.IsAuthority || owner == null || !owner.HasTalent(KiraTalents.NoWeaknesses))
+                return;
+            var shaUnit = GetActiveSha(sim);
+            if (shaUnit == null) return;
+            float r = KiraTalents.NoWeaknessesHeatKiraBlastRadius;
+            if (Vector2.DistanceSquared(shaUnit.Position, blastPos) <= r * r)
+                SheerHeartAttackAbility.Of(shaUnit)?.AddHeat(KiraTalents.NoWeaknessesHeatPerKiraBlast);
+        }
+
+        void ICastAndItemObserver.OnAnyAbilityCastStarted(Simulation sim, Unit owner, Unit caster, Ability ability) =>
+            TryAddEnemyCastHeat(sim, owner, caster);
+
+        void ICastAndItemObserver.OnAnyItemUsed(Simulation sim, Unit owner, Unit user, ItemId itemId) =>
+            TryAddEnemyCastHeat(sim, owner, user);
+
+        void TryAddEnemyCastHeat(Simulation sim, Unit owner, Unit actor)
+        {
+            if (sim == null || !sim.IsAuthority || owner == null || !owner.HasTalent(KiraTalents.NoWeaknesses))
+                return;
+            if (actor == null || actor.Kind != UnitKind.Hero || !owner.IsSkillOpponent(actor))
+                return;
+            var shaUnit = GetActiveSha(sim);
+            if (shaUnit == null) return;
+            float r = KiraTalents.NoWeaknessesHeatEnemyCastRadius;
+            if (Vector2.DistanceSquared(shaUnit.Position, actor.Position) <= r * r)
+                SheerHeartAttackAbility.Of(shaUnit)?.AddHeat(KiraTalents.NoWeaknessesHeatPerEnemyCast);
         }
 
         internal void NotifyShaDestroyed(Simulation sim, Unit owner, Vector2 deathPos)
@@ -247,10 +361,13 @@ namespace Fbt.Core
 
             if (sim != null && sim.IsAuthority && owner.IsAlive)
             {
-                var weight = sim.ApplyModifier<KiraLeftHandWeightModifier>(
-                    owner, owner, DestroyedBacklashDuration, isDirect: false, bypassInvulnerability: true);
-                if (weight != null)
-                    weight.SlowPercent = LeftHandSlowPercent;
+                if (!owner.HasTalent(KiraTalents.NoWeaknesses))
+                {
+                    var weight = sim.ApplyModifier<KiraLeftHandWeightModifier>(
+                        owner, owner, DestroyedBacklashDuration, isDirect: false, bypassInvulnerability: true);
+                    if (weight != null)
+                        weight.SlowPercent = LeftHandSlowPercent;
+                }
                 EmitCue(sim, owner, KiraCue.ShaDestroyed, deathPos);
             }
         }
@@ -266,7 +383,7 @@ namespace Fbt.Core
                 RemoveLeftHandWeight(owner);
         }
 
-        static void RemoveLeftHandWeight(Unit owner)
+        internal static void RemoveLeftHandWeight(Unit owner)
         {
             for (int i = owner.modifiers.Count - 1; i >= 0; i--)
                 if (owner.modifiers[i] is KiraLeftHandWeightModifier)
@@ -275,6 +392,12 @@ namespace Fbt.Core
 
         internal override void CancelActive(Simulation sim, Unit caster) => DespawnSha(caster, GetActiveSha(sim));
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => DespawnSha(caster, GetActiveSha(sim));
+
+        internal override void OnRoundReset(Simulation sim, Unit caster)
+        {
+            DespawnSha(caster, GetActiveSha(sim));
+            CooldownRemaining = 0f;
+        }
 
         internal override bool HasSnapshotState =>
             ActiveShaUnitId >= 0 || FocusedTargetId >= 0 || ShaRemaining > 0f;
@@ -331,6 +454,7 @@ namespace Fbt.Core
         const float PuntCooldown = 0.22f;
         const float FlipRearmPenalty = 1.40f;
         const float ShaVisionRadius = 550f;
+        const float MinMoveAlignDot = 0.94f; // ~20 deg: tank pivots on treads before rolling so it never drifts sideways
 
         public override bool IsPassive => true;
         internal override bool AffectsUnitHeight => true;
@@ -347,6 +471,25 @@ namespace Fbt.Core
         public float PuntCooldownRemaining { get; internal set; }
         public bool TrajectoryLocked { get; internal set; }
         public float CurrentChaseSpeed { get; internal set; }
+        public float Heat { get; internal set; }
+        public float EnrageRemaining { get; internal set; }
+        public bool HasCommandPoint { get; internal set; }
+        public Vector2 CommandPoint { get; internal set; }
+        public float CommandPointRemaining { get; internal set; }
+
+        public float EffectiveBlastRadius(Unit ownerHero, KiraF kiraF) =>
+            (kiraF?.BlastRadius ?? 340f)
+            + (ownerHero != null && ownerHero.HasTalent(KiraTalents.NoWeaknesses)
+                ? (Heat / KiraTalents.NoWeaknessesHeatMax) * KiraTalents.NoWeaknessesMaxRadiusBonus
+                : 0f);
+
+        public float EffectiveHeatDamageScale(Unit ownerHero) =>
+            ownerHero != null && ownerHero.HasTalent(KiraTalents.NoWeaknesses)
+                ? 1f + (Heat / KiraTalents.NoWeaknessesHeatMax) * KiraTalents.NoWeaknessesMaxDamageBonusFraction
+                : 1f;
+
+        public void AddHeat(float delta) =>
+            Heat = Math.Clamp(Heat + delta, 0f, KiraTalents.NoWeaknessesHeatMax);
 
         float lastConfiguredBaseSpeed;
         float cachedMinSpeed = 210f;
@@ -437,6 +580,11 @@ namespace Fbt.Core
             PuntCooldownRemaining = 0f;
             TrajectoryLocked = false;
             CurrentChaseSpeed = initialSpeed;
+            Heat = 0f;
+            EnrageRemaining = 0f;
+            HasCommandPoint = false;
+            CommandPoint = default;
+            CommandPointRemaining = 0f;
             lastConfiguredBaseSpeed = initialSpeed;
             lastChaseHeading = default;
             cachedMinSpeed = kiraF?.MinMoveSpeed ?? 210f;
@@ -463,6 +611,11 @@ namespace Fbt.Core
             PuntCooldownRemaining = 0f;
             TrajectoryLocked = false;
             CurrentChaseSpeed = 0f;
+            Heat = 0f;
+            EnrageRemaining = 0f;
+            HasCommandPoint = false;
+            CommandPoint = default;
+            CommandPointRemaining = 0f;
             lastConfiguredBaseSpeed = 0f;
             lastChaseHeading = default;
             if (shaUnit != null)
@@ -493,6 +646,9 @@ namespace Fbt.Core
             TargetUnitId = -1;
             TrajectoryLocked = false;
             InterceptDamageTaken = 0f;
+            HasCommandPoint = false;
+            CommandPoint = default;
+            CommandPointRemaining = 0f;
             kiraF?.NotifyShaDestroyed(sim, ownerHero, deathPos);
         }
 
@@ -506,6 +662,8 @@ namespace Fbt.Core
             var kiraF = KiraF.Of(ownerHero);
             if (ownerHero == null || kiraF == null) return;
             if (source != null && source.Team == shaUnit.Team) return;
+            // Red 12 (NoWeaknesses): immune to damage punts and damage-intercept flips (still takes HP damage).
+            if (ownerHero.HasTalent(KiraTalents.NoWeaknesses)) return;
 
             Vector2 pushDir = source != null
                 ? Simulation.SafeDirection(source.Position, shaUnit.Position, -Simulation.SafeForward(shaUnit), out _)
@@ -625,6 +783,14 @@ namespace Fbt.Core
                 RearmRemaining = Math.Max(0f, RearmRemaining - dt);
             if (PuntCooldownRemaining > 0f)
                 PuntCooldownRemaining = Math.Max(0f, PuntCooldownRemaining - dt);
+            if (EnrageRemaining > 0f)
+                EnrageRemaining = Math.Max(0f, EnrageRemaining - dt);
+            if (CommandPointRemaining > 0f)
+            {
+                CommandPointRemaining = Math.Max(0f, CommandPointRemaining - dt);
+                if (CommandPointRemaining <= Simulation.Epsilon)
+                    HasCommandPoint = false;
+            }
 
             var curTarget = TargetUnitId >= 0 ? sim.GetUnit(TargetUnitId) : null;
             if (CurrentChaseSpeed < kiraF.MinMoveSpeed)
@@ -681,6 +847,20 @@ namespace Fbt.Core
                     StepChasing(sim, shaUnit, ownerHero, kiraF, dt, stunned, knocked);
                     return;
             }
+        }
+
+        internal override bool StepPostTurn(Simulation sim, Unit shaUnit, float dt)
+        {
+            if (sim == null || !sim.IsAuthority || shaUnit == null || !shaUnit.IsAlive)
+                return false;
+            if (Stage != ShaStage.Chasing || shaUnit.Knockback != null || !(shaUnit.MoveTarget is Vector2 stepGoal))
+                return false;
+            if (!Simulation.TryDirection(shaUnit.Position, stepGoal, out var moveDir, out _))
+                return false;
+            Simulation.Face(shaUnit, moveDir, instant: false);
+            if (shaUnit.CurrentTurnRate < 0.1f)
+                return false;
+            return Vector2.Dot(Simulation.SafeForward(shaUnit), moveDir) < MinMoveAlignDot;
         }
 
         void StepHop(Simulation sim, Unit shaUnit, Unit ownerHero, KiraF kiraF, float dt, bool easeOut, bool emitLandingImpact)
@@ -830,6 +1010,61 @@ namespace Fbt.Core
                 return;
             }
 
+            bool rearming = RearmRemaining > Simulation.Epsilon;
+            if (HasCommandPoint && CommandPointRemaining > Simulation.Epsilon)
+            {
+                TargetUnitId = -1;
+                kiraF.FocusedTargetId = -1;
+                var toCmd = CommandPoint - shaUnit.Position;
+                float cmdDist = toCmd.Length();
+                var cmdDir = cmdDist > 1e-3f ? toCmd / cmdDist : Simulation.SafeForward(shaUnit);
+
+                if (!rearming && (cmdDist <= KiraTalents.NoWeaknessesCommandPounceRange || CommandPointRemaining <= 0.15f))
+                {
+                    var clamped = Simulation.ClampPointInRange(shaUnit.Position, CommandPoint, cmdDir, KiraTalents.NoWeaknessesCommandPounceRange);
+                    var plannedLand = sim.ClampBlink(shaUnit.Position, clamped);
+                    HasCommandPoint = false;
+                    CommandPointRemaining = 0f;
+                    BeginWindupTo(sim, shaUnit, ownerHero, kiraF, plannedLand, lockImmediately: true);
+                    return;
+                }
+
+                float cmdTopSpeed = kiraF.ComputeShaSpeed(ownerHero, targetMarked: true, enraged: EnrageRemaining > Simulation.Epsilon);
+                float cmdMinSpeed = Math.Min(kiraF.MinMoveSpeed, cmdTopSpeed);
+                if (cmdDist > 14f)
+                {
+                    CurrentChaseSpeed = Math.Min(cmdTopSpeed, Math.Max(cmdMinSpeed, CurrentChaseSpeed + kiraF.Acceleration * 1.35f * dt));
+                    ApplyShaCruiseSpeed(shaUnit, CurrentChaseSpeed);
+                    var cmdFinalGoal = shaUnit.moveWaypoints.Count > 0
+                        ? shaUnit.moveWaypoints[shaUnit.moveWaypoints.Count - 1]
+                        : (shaUnit.MoveTarget ?? shaUnit.Position);
+                    if (!shaUnit.MoveTarget.HasValue
+                        || Vector2.DistanceSquared(cmdFinalGoal, CommandPoint) > RepathTargetDelta * RepathTargetDelta)
+                    {
+                        if (!sim.IssueMove(shaUnit, CommandPoint, allowCancel: false))
+                        {
+                            Simulation.Face(shaUnit, cmdDir, instant: false);
+                            float step = Math.Min(cmdDist, shaUnit.CurrentMoveSpeed * dt);
+                            shaUnit.Position = sim.ClampBlink(shaUnit.Position, shaUnit.Position + cmdDir * step);
+                        }
+                    }
+                    if (shaUnit.MoveTarget is Vector2 cmdNext
+                        && Simulation.TryDirection(shaUnit.Position, cmdNext, out var cmdStepDir, out _))
+                        Simulation.Face(shaUnit, cmdStepDir, instant: false);
+                    return;
+                }
+
+                shaUnit.MoveTarget = null;
+                shaUnit.moveWaypoints.Clear();
+                if (!rearming)
+                {
+                    HasCommandPoint = false;
+                    CommandPointRemaining = 0f;
+                    BeginWindupTo(sim, shaUnit, ownerHero, kiraF, sim.ClampBlink(shaUnit.Position, CommandPoint), lockImmediately: true);
+                }
+                return;
+            }
+
             var bestTarget = SelectHighestHeatTarget(sim, shaUnit, ownerHero, kiraF.SearchRadius);
             TargetUnitId = bestTarget?.Id ?? -1;
             kiraF.FocusedTargetId = TargetUnitId;
@@ -843,9 +1078,8 @@ namespace Fbt.Core
             }
 
             bool targetMarked = KiraHeatMarkModifier.Of(bestTarget) != null || bestTarget.FindModifier<BurnModifier>() != null;
-            float topSpeed = kiraF.ComputeShaSpeed(ownerHero, targetMarked);
+            float topSpeed = kiraF.ComputeShaSpeed(ownerHero, targetMarked, enraged: EnrageRemaining > Simulation.Epsilon);
             float minSpeed = Math.Min(kiraF.MinMoveSpeed, topSpeed);
-            bool rearming = RearmRemaining > Simulation.Epsilon;
 
             var toTarget = bestTarget.Position - shaUnit.Position;
             float dist = toTarget.Length();
@@ -871,7 +1105,7 @@ namespace Fbt.Core
                     shaUnit.MoveTarget = null;
                     shaUnit.moveWaypoints.Clear();
                     if (Simulation.TryDirection(shaUnit.Position, bestTarget.Position, out var faceDir, out _))
-                        Simulation.Face(shaUnit, faceDir, instant: true);
+                        Simulation.Face(shaUnit, faceDir, instant: false);
                     EmitShaCue(sim, ownerHero, kiraF, KiraCue.ShaTelegraph, shaUnit.Position);
                     return;
                 }
@@ -882,20 +1116,21 @@ namespace Fbt.Core
             float targetCruiseSpeed;
             if (rearming)
             {
-                // Prowling standoff while bomb recharges: back off if too close, circle menacingly at ~190 u, chase if far.
+                // Prowling standoff while bomb recharges: spiral smoothly out if too close, circle nose-first at ~190 u, chase if far.
                 float orbitSign = (shaUnit.Id & 1) == 0 ? 1f : -1f;
                 var tangent = new Vector2(-toDir.Y * orbitSign, toDir.X * orbitSign);
-                if (dist < StalkMinDistance)
-                {
-                    Vector2 retreatPos = bestTarget.Position - toDir * StalkIdealDistance + tangent * 65f;
-                    desiredGoal = sim.ClampBlink(shaUnit.Position, retreatPos);
-                    targetCruiseSpeed = minSpeed + (topSpeed - minSpeed) * 0.35f;
-                }
-                else if (dist <= StalkFarDistance)
+                if (dist <= StalkFarDistance)
                 {
                     Vector2 orbitPos = bestTarget.Position - toDir * StalkIdealDistance + tangent * 120f;
                     desiredGoal = sim.ClampBlink(shaUnit.Position, orbitPos);
-                    targetCruiseSpeed = minSpeed + (topSpeed - minSpeed) * 0.28f;
+                    if (Vector2.DistanceSquared(shaUnit.Position, desiredGoal) < 40f * 40f)
+                    {
+                        Vector2 altOrbitPos = bestTarget.Position - toDir * StalkIdealDistance - tangent * 120f;
+                        var altGoal = sim.ClampBlink(shaUnit.Position, altOrbitPos);
+                        if (Vector2.DistanceSquared(shaUnit.Position, altGoal) > Vector2.DistanceSquared(shaUnit.Position, desiredGoal))
+                            desiredGoal = altGoal;
+                    }
+                    targetCruiseSpeed = minSpeed + (topSpeed - minSpeed) * (dist < StalkMinDistance ? 0.35f : 0.28f);
                 }
                 else
                 {
@@ -965,15 +1200,24 @@ namespace Fbt.Core
                 {
                     var dir = goalDelta / goalDist;
                     Simulation.Face(shaUnit, dir, instant: false);
-                    float step = Math.Min(goalDist, shaUnit.CurrentMoveSpeed * dt);
-                    shaUnit.Position = sim.ClampBlink(shaUnit.Position, shaUnit.Position + dir * step);
+                    if (shaUnit.CurrentTurnRate < 0.1f
+                        || Vector2.Dot(Simulation.SafeForward(shaUnit), dir) >= MinMoveAlignDot)
+                    {
+                        float step = Math.Min(goalDist, shaUnit.CurrentMoveSpeed * dt);
+                        shaUnit.Position = sim.ClampBlink(shaUnit.Position, shaUnit.Position + dir * step);
+                    }
                 }
             }
 
-            if (rearming && dist <= StalkFarDistance)
-                Simulation.Face(shaUnit, toDir, instant: false);
+            if (shaUnit.MoveTarget is Vector2 nextStep
+                && Simulation.TryDirection(shaUnit.Position, nextStep, out var stepDir, out _))
+            {
+                Simulation.Face(shaUnit, stepDir, instant: false);
+            }
             else if (!shaUnit.MoveTarget.HasValue)
+            {
                 Simulation.Face(shaUnit, toDir, instant: false);
+            }
         }
 
         void ApplyShaCruiseSpeed(Unit shaUnit, float desiredSpeed)
@@ -1007,6 +1251,9 @@ namespace Fbt.Core
             CurrentChaseSpeed = kiraF.MinMoveSpeed;
             lastChaseHeading = default;
             RearmRemaining = Math.Max(RearmRemaining, FlipRearmPenalty);
+            HasCommandPoint = false;
+            CommandPoint = default;
+            CommandPointRemaining = 0f;
             shaUnit.MoveTarget = null;
             shaUnit.moveWaypoints.Clear();
 
@@ -1030,9 +1277,110 @@ namespace Fbt.Core
             }
         }
 
+        internal void EnrageFromSeveredHand(Simulation sim, Unit shaUnit, Unit ownerHero, KiraF kiraF)
+        {
+            if (sim == null || !sim.IsAuthority || shaUnit == null || !shaUnit.IsAlive || kiraF == null) return;
+            EnrageRemaining = Math.Max(EnrageRemaining, KiraTalents.SeveredHandShaEnrageDuration);
+            RearmRemaining = 0f;
+            if (Stage == ShaStage.Flipped || Stage == ShaStage.RightingHop)
+            {
+                Stage = ShaStage.Chasing;
+                StageElapsed = 0f;
+                StageDuration = 0f;
+                JumpPeakHeight = 0f;
+            }
+            if (Stage == ShaStage.Chasing && !Simulation.IsEffectivelyStunned(shaUnit) && shaUnit.Knockback == null)
+            {
+                var bestTarget = SelectHighestHeatTarget(sim, shaUnit, ownerHero, kiraF.SearchRadius);
+                if (bestTarget != null && Vector2.Distance(shaUnit.Position, bestTarget.Position) <= kiraF.PounceRange)
+                {
+                    TargetUnitId = bestTarget.Id;
+                    var plannedLand = ClampPounceLand(sim, shaUnit.Position, bestTarget.Position, kiraF.MaxPounceRange);
+                    BeginWindupTo(sim, shaUnit, ownerHero, kiraF, plannedLand, lockImmediately: false);
+                }
+            }
+        }
+
+        internal bool CanAcceptCommandControl(Unit shaUnit)
+        {
+            if (shaUnit == null || !shaUnit.IsAlive) return false;
+            if (Simulation.IsEffectivelyStunned(shaUnit) || shaUnit.Knockback != null) return false;
+            return Stage == ShaStage.Chasing
+                || Stage == ShaStage.Windup
+                || Stage == ShaStage.DeployHop
+                || Stage == ShaStage.RecoilHop;
+        }
+
+        internal bool TryCommandControl(Simulation sim, Unit shaUnit, Unit ownerHero, KiraF kiraF, Vector2 aimPoint)
+        {
+            if (sim == null || !sim.IsAuthority || kiraF == null || !CanAcceptCommandControl(shaUnit)) return false;
+            if (!Simulation.IsFinite(aimPoint)) return false;
+
+            var dir = Simulation.SafeDirection(shaUnit.Position, aimPoint, Simulation.SafeForward(shaUnit), out _);
+            var clamped = Simulation.ClampPointInRange(shaUnit.Position, aimPoint, dir, KiraTalents.NoWeaknessesCommandPounceRange);
+            var plannedLand = sim.ClampBlink(shaUnit.Position, clamped);
+
+            // Even if SHA is already locked on an enemy target in Windup, redirect the locked pounce immediately.
+            if (Stage == ShaStage.Windup)
+            {
+                TargetUnitId = -1;
+                kiraF.FocusedTargetId = -1;
+                HasCommandPoint = false;
+                CommandPointRemaining = 0f;
+                StartPosition = shaUnit.Position;
+                LandPosition = plannedLand;
+                TrajectoryLocked = true;
+                StageElapsed = Math.Min(StageElapsed, StageDuration * 0.35f);
+                if (Simulation.TryDirection(shaUnit.Position, plannedLand, out var windDir, out _))
+                    Simulation.Face(shaUnit, windDir, instant: true);
+                EmitShaCue(sim, ownerHero, kiraF, KiraCue.ShaTelegraph, shaUnit.Position);
+                return true;
+            }
+
+            // During DeployHop / RecoilHop or while rearming, store the manual command point to override target lock cleanly.
+            if (Stage == ShaStage.DeployHop || Stage == ShaStage.RecoilHop || RearmRemaining > Simulation.Epsilon)
+            {
+                TargetUnitId = -1;
+                kiraF.FocusedTargetId = -1;
+                HasCommandPoint = true;
+                CommandPoint = sim.Nav != null && sim.Nav.IsLoaded ? sim.ClampBlink(shaUnit.Position, aimPoint) : aimPoint;
+                CommandPointRemaining = KiraTalents.NoWeaknessesCommandMoveDuration;
+                return true;
+            }
+
+            // Chasing & rearmed: override any target lock and immediately launch a locked pounce toward the aimed point.
+            TargetUnitId = -1;
+            kiraF.FocusedTargetId = -1;
+            HasCommandPoint = false;
+            CommandPointRemaining = 0f;
+            BeginWindupTo(sim, shaUnit, ownerHero, kiraF, plannedLand, lockImmediately: true);
+            return true;
+        }
+
+        void BeginWindupTo(Simulation sim, Unit shaUnit, Unit ownerHero, KiraF kiraF, Vector2 plannedLand, bool lockImmediately)
+        {
+            Stage = ShaStage.Windup;
+            StageElapsed = 0f;
+            StageDuration = kiraF.WindupDuration;
+            JumpPeakHeight = 0f;
+            StartPosition = shaUnit.Position;
+            LandPosition = plannedLand;
+            TrajectoryLocked = lockImmediately;
+            InterceptDamageTaken = 0f;
+            CurrentChaseSpeed = kiraF.MinMoveSpeed;
+            lastChaseHeading = default;
+            shaUnit.MoveTarget = null;
+            shaUnit.moveWaypoints.Clear();
+            if (Simulation.TryDirection(shaUnit.Position, plannedLand, out var faceDir, out _))
+                Simulation.Face(shaUnit, faceDir, instant: lockImmediately);
+            EmitShaCue(sim, ownerHero, kiraF, KiraCue.ShaTelegraph, shaUnit.Position);
+        }
+
         static void ApplyLeftHandWeight(Simulation sim, Unit ownerHero, KiraF kiraF, float duration)
         {
             if (sim == null || !sim.IsAuthority || ownerHero == null || !ownerHero.IsAlive || kiraF == null)
+                return;
+            if (ownerHero.HasTalent(KiraTalents.NoWeaknesses))
                 return;
             var weight = sim.ApplyModifier<KiraLeftHandWeightModifier>(
                 ownerHero, ownerHero, duration, isDirect: false, bypassInvulnerability: true);
@@ -1110,7 +1458,7 @@ namespace Fbt.Core
             return best;
         }
 
-        static void DetonateBlast(
+        void DetonateBlast(
             Simulation sim,
             Unit shaUnit,
             Unit ownerHero,
@@ -1123,9 +1471,14 @@ namespace Fbt.Core
 
             EmitShaCue(sim, ownerHero, kiraF, KiraCue.ShaExplode, shaUnit.Position);
 
+            bool noWeaknesses = ownerHero.HasTalent(KiraTalents.NoWeaknesses);
             int attackLvl = kiraF.EffectiveCombatLevel(ownerHero);
-            float blastSq = kiraF.BlastRadius * kiraF.BlastRadius;
+            float effBlastRadius = EffectiveBlastRadius(ownerHero, kiraF);
+            float blastSq = effBlastRadius * effBlastRadius;
+            float baseMult = kiraF.EffectiveBaseDamageMultiplier(ownerHero);
+            float heatDmgScale = EffectiveHeatDamageScale(ownerHero);
             var kiraD = KiraD.Of(ownerHero);
+            int markedHits = 0;
 
             using (sim.Acting(ownerHero, kiraF))
             {
@@ -1138,7 +1491,7 @@ namespace Fbt.Core
                     if (Vector2.DistanceSquared(shaUnit.Position, enemy.Position) > blastSq) continue;
 
                     bool hasHeatMark = KiraHeatMarkModifier.Of(enemy) != null;
-                    float rawDmg = (kiraF.BaseDamageMultiplier + (hasHeatMark ? kiraF.MarkedBonusMultiplier : 0f)) * ownerHero.Intelligence;
+                    float rawDmg = (baseMult + (hasHeatMark ? kiraF.MarkedBonusMultiplier : 0f)) * heatDmgScale * ownerHero.Intelligence;
                     var travel = Simulation.SafeDirection(shaUnit.Position, enemy.Position, Simulation.SafeForward(shaUnit), out _);
                     float estBlocked = sim.EstimateHitDamage(ownerHero, enemy, rawDmg, magical: true);
                     var def = sim.ResolveDefense(
@@ -1162,18 +1515,29 @@ namespace Fbt.Core
                         continue;
                     }
 
-                    kiraD?.RecordExplosionForBtd(sim, ownerHero, enemy);
+                    if (hasHeatMark) markedHits++;
                     if (enemy.IsAlive)
                     {
-                        if (kiraF.StunDuration > 0f && CanStunBlastTarget(ownerHero, enemy, attackLvl))
+                        if (kiraF.StunDuration > 0f && CanStunBlastTarget(sim, ownerHero, enemy, attackLvl, kiraF))
                             sim.ApplyModifier<StunModifier>(enemy, ownerHero, kiraF.StunDuration, isDirect: false);
                         kiraD?.ApplyHeatMark(sim, ownerHero, enemy, isChainLink: false);
                     }
                 }
+
+                if (noWeaknesses)
+                {
+                    kiraD?.DetonateMinesInRadius(sim, ownerHero, shaUnit.Position, effBlastRadius, Simulation.SafeForward(shaUnit), applyKnockback: true, sourceAbility: kiraF);
+                    Heat = Math.Clamp(
+                        Heat * KiraTalents.NoWeaknessesPostBlastHeatKeepFraction + markedHits * KiraTalents.NoWeaknessesHeatPerMarkedHit,
+                        0f,
+                        KiraTalents.NoWeaknessesHeatMax);
+                    if (markedHits > 0)
+                        RearmRemaining = kiraF.RearmDelay * KiraTalents.NoWeaknessesMarkedRearmScale;
+                }
             }
         }
 
-        static bool CanStunBlastTarget(Unit caster, Unit enemy, int attackLevel)
+        static bool CanStunBlastTarget(Simulation sim, Unit caster, Unit enemy, int attackLevel, Ability sourceAbility)
         {
             if (enemy == null || !enemy.IsAlive) return false;
             if (enemy.IsProtected || enemy.IsComboProtected || enemy.IsComboAnchored || enemy.IsAnchored)
@@ -1185,16 +1549,20 @@ namespace Fbt.Core
             if (enemy.Dash != null)
             {
                 if (Simulation.IsRootImmuneDash(enemy, enemy.Dash)) return false;
+                Ability dashAb = enemy.Dash.AbilityIndex >= 0 && enemy.Dash.AbilityIndex < enemy.abilities.Count
+                    ? enemy.abilities[enemy.Dash.AbilityIndex]
+                    : null;
+                if (dashAb != null && (dashAb.IsComboFor(enemy) || dashAb.IgnoresStunDuringDash(enemy, enemy.Dash)))
+                    return false;
                 int enemyDashLvl = Simulation.BoostLevelAgainst(
                     enemy, caster, enemy.Dash.Params.Level, enemy.Dash.Params.LevelClampDelta, minLevel: 0);
                 int myLvl = Simulation.BoostLevelAgainst(caster, enemy, attackLevel, 0, minLevel: 1);
                 if (enemyDashLvl > myLvl) return false;
-                if (enemy.Dash.AbilityIndex >= 0
-                    && enemy.Dash.AbilityIndex < enemy.abilities.Count
-                    && enemy.abilities[enemy.Dash.AbilityIndex].DeflectsClashingAttacks(enemy, enemy.Dash)
-                    && enemyDashLvl >= myLvl)
+                if (dashAb != null && dashAb.DeflectsClashingAttacks(enemy, enemy.Dash) && enemyDashLvl >= myLvl)
                     return false;
             }
+            if (sim != null && sim.IsSkillControlIntercepted(caster, enemy, sourceAbility))
+                return false;
             return true;
         }
 
@@ -1208,7 +1576,11 @@ namespace Fbt.Core
             || InterceptDamageTaken > 0f
             || PuntCooldownRemaining > 0f
             || TrajectoryLocked
-            || CurrentChaseSpeed > 0f;
+            || CurrentChaseSpeed > 0f
+            || Heat > 0f
+            || EnrageRemaining > 0f
+            || HasCommandPoint
+            || CommandPointRemaining > 0f;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -1224,6 +1596,11 @@ namespace Fbt.Core
             w.Write(PuntCooldownRemaining);
             w.Write(TrajectoryLocked);
             w.Write(CurrentChaseSpeed);
+            w.Write(Heat);
+            w.Write(EnrageRemaining);
+            w.Write(HasCommandPoint);
+            Simulation.Write(w, CommandPoint);
+            w.Write(CommandPointRemaining);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -1240,6 +1617,11 @@ namespace Fbt.Core
             float puntCd = r.ReadSingle();
             bool locked = r.ReadBoolean();
             float chaseSpd = r.ReadSingle();
+            float heat = r.ReadSingle();
+            float enrage = r.ReadSingle();
+            bool hasCmd = r.ReadBoolean();
+            Vector2 cmdPt = Simulation.ReadFiniteVector(r, "SHA cmd");
+            float cmdRem = r.ReadSingle();
             if (stageByte > (byte)ShaStage.RightingHop
                 || !float.IsFinite(elapsed) || elapsed < 0f || elapsed > 30f
                 || !float.IsFinite(duration) || duration < 0f || duration > 30f
@@ -1248,7 +1630,10 @@ namespace Fbt.Core
                 || !float.IsFinite(rearmRem) || rearmRem < 0f || rearmRem > 30f
                 || !float.IsFinite(interceptDmg) || interceptDmg < 0f || interceptDmg > 100000f
                 || !float.IsFinite(puntCd) || puntCd < 0f || puntCd > 10f
-                || !float.IsFinite(chaseSpd) || chaseSpd < 0f || chaseSpd > 3000f)
+                || !float.IsFinite(chaseSpd) || chaseSpd < 0f || chaseSpd > 3000f
+                || !float.IsFinite(heat) || heat < 0f || heat > KiraTalents.NoWeaknessesHeatMax + 1f
+                || !float.IsFinite(enrage) || enrage < 0f || enrage > 30f
+                || !float.IsFinite(cmdRem) || cmdRem < 0f || cmdRem > 30f)
                 throw new InvalidDataException("Bad SheerHeartAttackAbility state.");
 
             Stage = (ShaStage)stageByte;
@@ -1263,6 +1648,11 @@ namespace Fbt.Core
             PuntCooldownRemaining = puntCd;
             TrajectoryLocked = locked;
             CurrentChaseSpeed = chaseSpd;
+            Heat = heat;
+            EnrageRemaining = enrage;
+            HasCommandPoint = hasCmd;
+            CommandPoint = cmdPt;
+            CommandPointRemaining = cmdRem;
             lastConfiguredBaseSpeed = caster?.MoveSpeed ?? 0f;
             var ownerHero = caster != null ? sim.GetUnit(caster.OwnerUnitId) : null;
             if (KiraF.Of(ownerHero) is KiraF kf)
@@ -1288,6 +1678,11 @@ namespace Fbt.Core
             PuntCooldownRemaining = 0f;
             TrajectoryLocked = false;
             CurrentChaseSpeed = 0f;
+            Heat = 0f;
+            EnrageRemaining = 0f;
+            HasCommandPoint = false;
+            CommandPoint = default;
+            CommandPointRemaining = 0f;
             lastConfiguredBaseSpeed = 0f;
             lastChaseHeading = default;
         }

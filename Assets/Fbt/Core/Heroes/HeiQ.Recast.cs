@@ -295,6 +295,17 @@ namespace Fbt.Core
             if (sim == null || projectile == null || projectile.MapPropId < 0)
                 return;
 
+            var q = Primary ?? HeiQ.Of(source);
+            if (q != null && (q.PullingPropProjectileId == projectile.Id || q.PullingPropId == projectile.MapPropId))
+            {
+                q.PullingPropId = -1;
+                q.PullingPropProjectileId = -1;
+            }
+
+            // Prop already destroyed/detonated mid-flight or on projectile hit: skip touchdown AoE, landing, and electrification.
+            if (!sim.IsMapPropIntact(projectile.MapPropId))
+                return;
+
             if (IsSpinThrowVariant(projectile.Variant) && source != null)
             {
                 var attacker = sim.EffectiveProjectileAttacker(projectile, source);
@@ -333,36 +344,34 @@ namespace Fbt.Core
                             finally { sim.activeDamageSource = prevSource; }
                         }
                         if (rawDmg > 0f && sim.WasHitCountered(attacker, target, dealt)) continue;
+                        var pushDir = Simulation.SafeDirection(projectile.Position, target.Position, projectile.Direction, out _);
                         if (target.IsAlive && target.IsTargetable && stunDur > 0f)
                             sim.ApplyModifier<StunModifier>(target, attacker, stunDur, isDirect: false);
                         if (sim.CanDisplaceAfterHit(attacker, target, preHp, dealt))
                         {
-                            var pushDir = Simulation.SafeDirection(projectile.Position, target.Position, projectile.Direction, out _);
                             sim.ApplyKnockback(target, attacker, pushDir, 150f, 0.18f, height: 24f, isDirect: false, source: this);
                         }
+                        if (sim.IsMapPropIntact(projectile.MapPropId))
+                            sim.NotifyMapPropUnitImpact(projectile.MapPropId, target, projectile.Position, pushDir);
                     }
                 }
                 var w = HeiW.Of(source);
                 int wIdx = w != null ? source.abilities.IndexOf(w) : -1;
                 if (wIdx >= 0)
                     sim.EmitEvent(source.Id, SimEventKind.AbilityCue, wIdx, position: projectile.Position, secondaryId: HeiW.CueTowThrowImpact);
+
+                if (!sim.IsMapPropIntact(projectile.MapPropId))
+                    return;
             }
 
             float yaw = MathF.Atan2(projectile.Direction.Y, projectile.Direction.X);
             sim.LandMapProp(projectile.MapPropId, projectile.Position, yaw);
 
-            var q = Primary ?? HeiQ.Of(source);
-            if (q != null)
+            if (q != null && source != null)
             {
-                if (source != null)
-                    sim.ElectrifyMapProp(projectile.MapPropId, source, q.PropElectrifyDuration, q.PropShockRange,
-                        q.RawPropShockDamage(source), q.PropShockStun,
-                        shockSlowPercent: q.PropShockSlowPercent, shockSlowDuration: q.PropShockSlowDuration);
-                if (q.PullingPropProjectileId == projectile.Id || q.PullingPropId == projectile.MapPropId)
-                {
-                    q.PullingPropId = -1;
-                    q.PullingPropProjectileId = -1;
-                }
+                sim.ElectrifyMapProp(projectile.MapPropId, source, q.PropElectrifyDuration, q.PropShockRange,
+                    q.RawPropShockDamage(source), q.PropShockStun,
+                    shockSlowPercent: q.PropShockSlowPercent, shockSlowDuration: q.PropShockSlowDuration);
             }
         }
 

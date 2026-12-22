@@ -433,25 +433,25 @@ namespace Fbt.Core
         public static readonly TalentNodeDef[] KiraTree =
         {
             // Left bust Whites (0..3): cat ear & crown, upper chest pec, mid-torso abs, studded waist belt
-            new TalentNodeDef(KiraTalents.CoinVelocity, "kira_white_coin_speed", TalentTier.White, 1, Array.Empty<int>(), 0.4560f, 0.1480f),
-            new TalentNodeDef(KiraTalents.VectorForce, "kira_white_vector_force", TalentTier.White, 1, Array.Empty<int>(), 0.4150f, 0.5060f),
-            new TalentNodeDef(KiraTalents.BubbleLongevity, "kira_white_bubble_life", TalentTier.White, 1, Array.Empty<int>(), 0.4360f, 0.7060f),
-            new TalentNodeDef(KiraTalents.QuickTouch, "kira_white_quick_touch", TalentTier.White, 1, Array.Empty<int>(), 0.4020f, 0.8780f),
+            new TalentNodeDef(KiraTalents.ColdCalculation, "kira_white_cold_calc", TalentTier.White, 1, Array.Empty<int>(), 0.4560f, 0.1480f),
+            new TalentNodeDef(KiraTalents.QuietLifeStride, "kira_white_quiet_life", TalentTier.White, 1, Array.Empty<int>(), 0.4150f, 0.5060f),
+            new TalentNodeDef(KiraTalents.PocketChange, "kira_white_pocket_change", TalentTier.White, 1, Array.Empty<int>(), 0.4360f, 0.7060f),
+            new TalentNodeDef(KiraTalents.Demolitionist, "kira_white_demolition", TalentTier.White, 1, Array.Empty<int>(), 0.4020f, 0.8780f),
             // Right bust Whites (4..7): exact symmetric mirror
-            new TalentNodeDef(KiraTalents.Demolitionist, "kira_white_demolition", TalentTier.White, 1, Array.Empty<int>(), 0.5440f, 0.1480f),
-            new TalentNodeDef(KiraTalents.TrackSpeed, "kira_white_sha_speed", TalentTier.White, 1, Array.Empty<int>(), 0.5850f, 0.5060f),
-            new TalentNodeDef(KiraTalents.PinballMomentum, "kira_white_pinball", TalentTier.White, 1, Array.Empty<int>(), 0.5640f, 0.7060f),
-            new TalentNodeDef(KiraTalents.QuietLifeStride, "kira_white_quiet_life", TalentTier.White, 1, Array.Empty<int>(), 0.5980f, 0.8780f),
+            new TalentNodeDef(KiraTalents.BlastJumpShield, "kira_white_blast_jump", TalentTier.White, 1, Array.Empty<int>(), 0.5440f, 0.1480f),
+            new TalentNodeDef(KiraTalents.CompressedAir, "kira_white_compressed_air", TalentTier.White, 1, Array.Empty<int>(), 0.5850f, 0.5060f),
+            new TalentNodeDef(KiraTalents.HeavyArmor, "kira_white_heavy_armor", TalentTier.White, 1, Array.Empty<int>(), 0.5640f, 0.7060f),
+            new TalentNodeDef(KiraTalents.RelentlessRush, "kira_white_relentless_rush", TalentTier.White, 1, Array.Empty<int>(), 0.5980f, 0.8780f),
 
             // Piercing feline eye sockets (8, 10) & golden cat-skull shoulders (9, 11) Yellows (all learnable)
-            new TalentNodeDef(KiraTalents.PocketChange, "kira_yellow_pocket_change", TalentTier.Yellow, 1, Array.Empty<int>(), 0.4480f, 0.2700f, NoExclusiveGroup),
-            new TalentNodeDef(KiraTalents.ReactiveTailoring, "kira_yellow_tailoring", TalentTier.Yellow, 1, Array.Empty<int>(), 0.3020f, 0.4680f, NoExclusiveGroup),
-            new TalentNodeDef(KiraTalents.HeatTrace, "kira_yellow_heat_trace", TalentTier.Yellow, 1, Array.Empty<int>(), 0.5520f, 0.2700f, NoExclusiveGroup),
-            new TalentNodeDef(KiraTalents.DoubleTouch, "kira_yellow_double_touch", TalentTier.Yellow, 1, Array.Empty<int>(), 0.6980f, 0.4680f, NoExclusiveGroup),
+            new TalentNodeDef(KiraTalents.SeveredHand, "kira_yellow_severed_hand", TalentTier.Yellow, 1, Array.Empty<int>(), 0.4480f, 0.2700f, NoExclusiveGroup),
+            new TalentNodeDef(KiraTalents.StrayCatVacuum, "kira_yellow_vacuum", TalentTier.Yellow, 1, Array.Empty<int>(), 0.3020f, 0.4680f, NoExclusiveGroup),
+            new TalentNodeDef(KiraTalents.DetonatorShow, "kira_yellow_detonator_show", TalentTier.Yellow, 1, Array.Empty<int>(), 0.5520f, 0.2700f, NoExclusiveGroup),
+            new TalentNodeDef(KiraTalents.StrayCatMath, "kira_yellow_stray_cat_math", TalentTier.Yellow, 1, Array.Empty<int>(), 0.6980f, 0.4680f, NoExclusiveGroup),
 
             // Both Stand detonator arms Reds (12..13, pick 1): left arm, right arm
-            new TalentNodeDef(KiraTalents.PerfectKillGeometry, "kira_red_geometry", TalentTier.Red, 1, Array.Empty<int>(), 0.1580f, 0.6880f, RedGroup),
-            new TalentNodeDef(KiraTalents.StrayCatVacuum, "kira_red_vacuum", TalentTier.Red, 1, Array.Empty<int>(), 0.8420f, 0.6880f, RedGroup),
+            new TalentNodeDef(KiraTalents.NoWeaknesses, "kira_red_no_weaknesses", TalentTier.Red, 1, Array.Empty<int>(), 0.1580f, 0.6880f, RedGroup),
+            new TalentNodeDef(KiraTalents.AlreadyTouched, "kira_red_already_touched", TalentTier.Red, 1, Array.Empty<int>(), 0.8420f, 0.6880f, RedGroup),
         };
 
         /// <summary>

@@ -144,12 +144,29 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
 
+        public override float EffectiveLeashRange(Unit owner) =>
+            LeashRange + (owner != null && owner.HasTalent(KiraTalents.RelentlessRush) ? KiraTalents.RelentlessRushBonusLeash : 0f);
+
         public bool IsStandLockedByBtd(Unit owner) => KiraCombo.Of(owner)?.LocksStand == true;
 
-        float IPassiveStatsAbility.MaxHealthBonus(Unit owner) =>
-            owner != null && !owner.ArePassivesDisabled && owner.HasTalent(KiraTalents.QuietLifeStride)
+        float IPassiveStatsAbility.IntelligenceBonus(Unit owner) =>
+            owner != null && !owner.ArePassivesDisabled && owner.HasTalent(KiraTalents.ColdCalculation)
+                ? KiraTalents.ColdCalculationBonusInt
+                : 0f;
+
+        float IPassiveStatsAbility.MaxHealthBonus(Unit owner)
+        {
+            if (owner == null) return 0f;
+            float bonus = !owner.ArePassivesDisabled && owner.HasTalent(KiraTalents.QuietLifeStride)
                 ? KiraTalents.QuietLifeBonusHealth
                 : 0f;
+            if (KiraSeveredHand.Of(owner)?.UsedThisRound == true)
+            {
+                float fullMax = Math.Max(1f, owner.BaseMaxHealth + bonus);
+                bonus -= fullMax * KiraTalents.SeveredHandMaxHpLossFraction;
+            }
+            return bonus;
+        }
 
         float IPassiveStatsAbility.MoveSpeedBonus(Unit owner) =>
             owner != null && !owner.ArePassivesDisabled && owner.HasTalent(KiraTalents.QuietLifeStride)

@@ -1227,11 +1227,14 @@ namespace Fbt.Core
             Register<KiraContactBombModifier>();
             Register<KiraHeatMarkModifier>();
             Register<KiraLeftHandWeightModifier>();
-            Register<KiraTailoredStrideModifier>();
+            RegisterRetired("KiraTailoredStrideModifier");
             Register<KiraBitesTheDustHostModifier>();
             Register<KiraFatedExplosionModifier>();
             Register<KiraRushHoldModifier>();
             Register<KiraBtdTimeStopModifier>();
+            Register<KiraSeveredHandStealthModifier>();
+            Register<KiraAirShieldModifier>();
+            Register<KiraAllyBombModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

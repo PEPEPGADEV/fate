@@ -1389,12 +1389,19 @@ namespace Fbt.Core
                         caster.abilities[i].OnOwnerOtherCastExecute(this, caster, ability);
                 }
             var prePos = caster.Position;
+            var preKb = caster.Knockback;
             using (Acting(caster, execIdx)) ability.Execute(this, caster, target);
             NotifyAbilityExecutedModifiers(caster, ability);
             if (caster.IsRooted && !ability.IsCombo && !caster.IsComboAnchored
-                && caster.LastTeleportTick != Tick && caster.LastBlinkTick != Tick
-                && caster.Position != prePos)
-                caster.Position = prePos;
+                && caster.LastTeleportTick != Tick && caster.LastBlinkTick != Tick)
+            {
+                if (caster.Position != prePos)
+                    caster.Position = prePos;
+                if (preKb != null && preKb.ClockOwnerId != caster.Id && caster.Knockback == null
+                    && !caster.IsHiddenFromMap && !caster.IsComboProtected && !caster.IsAnchored
+                    && (caster.Dash == null || !IsRootImmuneDash(caster, caster.Dash)))
+                    caster.Knockback = preKb;
+            }
         }
 
         byte[] hullCollisionScratch = Array.Empty<byte>();

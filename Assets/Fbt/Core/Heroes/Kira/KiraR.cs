@@ -30,7 +30,6 @@ namespace Fbt.Core
         const float PointBlankReach = 125f;
         const float FinisherContactDuration = 7.0f;
         const float FinisherLaunchHeight = 105f;
-        const float FinisherLaunchSpeed = 1480f;
 
         public int CombatLevel { get; set; } = 2;
         public float RushDistance { get; set; } = 340f;
@@ -42,12 +41,12 @@ namespace Fbt.Core
         public float FinisherWindupDuration { get; set; } = 0.22f;
         public float Reach { get; set; } = 255f;
         public float Width { get; set; } = 150f;
-        public float TickDamageMultiplier { get; set; } = 0.14f;
-        public float FinisherDamageMultiplier { get; set; } = 1.10f;
+        public float TickDamageMultiplier { get; set; } = 0.13f;
+        public float FinisherDamageMultiplier { get; set; } = 1.20f;
         public float FinisherKnockbackDistance { get; set; } = 320f;
-        public float FinisherKnockbackDuration { get; set; } = 0.38f;
+        public float FinisherKnockbackDuration { get; set; } = 0.24f;
         public float FinisherStunDuration { get; set; } = 0.42f;
-        public int AppliedContactStacks { get; set; } = 2;
+        public int AppliedContactStacks { get; set; } = 1;
 
         public KiraRPhase Phase { get; internal set; }
         public int VictimId { get; internal set; } = -1;
@@ -57,6 +56,18 @@ namespace Fbt.Core
         public int TicksFired { get; internal set; }
         public Vector2 BarrageDirection { get; internal set; } = Vector2.UnitX;
         public Vector2 VictimPos { get; internal set; }
+        Vector2 steerPoint;
+        bool hasSteerPoint;
+        int wallBlastVictimId = -1;
+
+        public float EffectiveRushDistance(Unit caster) =>
+            RushDistance + (caster != null && caster.HasTalent(KiraTalents.RelentlessRush) ? KiraTalents.RelentlessRushBonusRangeRT : 0f);
+
+        public float EffectiveDamageScale(Unit caster) =>
+            caster != null && caster.HasTalent(KiraTalents.RelentlessRush) ? KiraTalents.RelentlessRushRDamageMultiplier : 1f;
+
+        public float EffectiveTickDamageMultiplier(Unit caster) => TickDamageMultiplier * EffectiveDamageScale(caster);
+        public float EffectiveFinisherDamageMultiplier(Unit caster) => FinisherDamageMultiplier * EffectiveDamageScale(caster);
 
         public bool IsBarraging => Phase != KiraRPhase.None;
         public float TotalBarrageDuration => BarrageDuration + FinisherWindupDuration;
@@ -95,8 +106,8 @@ namespace Fbt.Core
             return new KiraR
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
-                CastTime = Math.Max(0f, F("custom_cast_time", 0.10f)),
-                Cooldown = Math.Max(0.5f, F("custom_cooldown", 13.0f)),
+                CastTime = Math.Max(0f, F("custom_cast_time", 0.16f)),
+                Cooldown = Math.Max(0.5f, F("custom_cooldown", 20.0f)),
                 RushDistance = Math.Clamp(F("rush_distance", 340f), 120f, 700f),
                 RushSpeed = Math.Clamp(F("rush_speed", 1950f), 600f, 4500f),
                 RushHitRadius = Math.Clamp(F("rush_hit_radius", 95f), 40f, 200f),
@@ -106,12 +117,12 @@ namespace Fbt.Core
                 FinisherWindupDuration = Math.Clamp(F("finisher_windup_duration", 0.22f), 0.08f, 0.80f),
                 Reach = Math.Clamp(F("reach", 255f), 80f, 800f),
                 Width = Math.Clamp(F("width", 150f), 40f, 500f),
-                TickDamageMultiplier = Math.Max(0f, F("tick_damage_multiplier", 0.14f)),
-                FinisherDamageMultiplier = Math.Max(0f, F("finisher_damage_multiplier", 1.10f)),
+                TickDamageMultiplier = Math.Max(0f, F("tick_damage_multiplier", 0.13f)),
+                FinisherDamageMultiplier = Math.Max(0f, F("finisher_damage_multiplier", 1.20f)),
                 FinisherKnockbackDistance = Math.Clamp(F("finisher_knockback_distance", 320f), 0f, 1500f),
-                FinisherKnockbackDuration = Math.Clamp(F("finisher_knockback_duration", 0.38f), 0.05f, 3.0f),
+                FinisherKnockbackDuration = Math.Clamp(F("finisher_knockback_duration", 0.24f), 0.05f, 3.0f),
                 FinisherStunDuration = Math.Clamp(F("finisher_stun_duration", 0.42f), 0f, 4.0f),
-                AppliedContactStacks = Math.Clamp((int)F("applied_contact_stacks", 2f), 1, KiraContactBombModifier.MaxStacks),
+                AppliedContactStacks = Math.Clamp((int)F("applied_contact_stacks", 1f), 1, KiraContactBombModifier.MaxStacks),
             };
         }
 
@@ -119,8 +130,21 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, Math.Max(2, CombatLevel));
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => Math.Max(Reach, RushDistance + StandLaunchOffset);
+        public override float RangeHintFor(Unit caster) => Math.Max(Reach, EffectiveRushDistance(caster) + StandLaunchOffset);
         public override bool AimOnHudClick => true;
         public override bool IsDefensiveAbility(Unit caster) => true;
+        public override bool CanSteerActive(Unit caster) =>
+            caster != null && caster.HasTalent(KiraTalents.DetonatorShow)
+            && (Phase == KiraRPhase.Barrage || Phase == KiraRPhase.Finisher);
+
+        protected internal override bool OnActiveAim(Simulation sim, Unit caster, Vector2 point)
+        {
+            if (!CanSteerActive(caster) || !Simulation.IsFinite(point))
+                return false;
+            steerPoint = point;
+            hasSteerPoint = true;
+            return true;
+        }
 
         public override bool IsLocked(Simulation sim, Unit caster) =>
             KiraCombo.Of(caster)?.LocksStand == true;
@@ -206,7 +230,7 @@ namespace Fbt.Core
 
             var startPos = ComputeStandLaunchSpot(sim, caster, standCtrl, dir);
             float maxLeashDist = Math.Max(100f, standCtrl.EffectiveLeashRange(caster) - StandLaunchOffset - 6f);
-            float effectiveRushDist = Math.Min(RushDistance, maxLeashDist);
+            float effectiveRushDist = Math.Min(EffectiveRushDistance(caster), maxLeashDist);
             float rushDur = Math.Max(0.10f, effectiveRushDist / Math.Max(200f, RushSpeed));
 
             var stand = standCtrl.CommandStand(
@@ -246,6 +270,8 @@ namespace Fbt.Core
             BarrageRemaining = rushDur;
             TicksFired = 0;
             BarrageDirection = dir;
+            hasSteerPoint = false;
+            wallBlastVictimId = -1;
 
             ApplyFrontalGuard(sim, caster, rushDur + 0.14f);
             EmitCue(sim, caster, PackDirectionalCue(KiraCue.BarrageDashStart, dir), stand.Position);
@@ -287,7 +313,7 @@ namespace Fbt.Core
         public float EstimateStandDashDamage(Simulation sim, Unit owner, Unit stand, DashState dash, Unit target)
         {
             if (sim == null || owner == null || target == null) return 0f;
-            float totalMult = TickDamageMultiplier * Math.Max(1, BarrageTicks) + FinisherDamageMultiplier;
+            float totalMult = EffectiveTickDamageMultiplier(owner) * Math.Max(1, BarrageTicks) + EffectiveFinisherDamageMultiplier(owner);
             return sim.EstimateHitDamage(owner, target, totalMult * owner.Intelligence, magical: true);
         }
 
@@ -316,11 +342,11 @@ namespace Fbt.Core
             // brush past the summon without wasting Killer Queen's lock-on rush.
             if (target.Kind != UnitKind.Hero && HasEnemyHeroInRushCorridor(sim, owner, stand))
             {
-                if (sim.IsAuthority && TickDamageMultiplier > 0f && !target.IsProtected && !target.IsComboProtected)
+                if (sim.IsAuthority && EffectiveTickDamageMultiplier(owner) > 0f && !target.IsProtected && !target.IsComboProtected)
                 {
                     using (sim.Acting(owner, this))
                     {
-                        sim.ApplyMagicalDamage(owner, target, TickDamageMultiplier * owner.Intelligence, isDirect: false);
+                        sim.ApplyMagicalDamage(owner, target, EffectiveTickDamageMultiplier(owner) * owner.Intelligence, isDirect: false);
                     }
                 }
                 return;
@@ -433,7 +459,7 @@ namespace Fbt.Core
         bool HasEnemyHeroInRushCorridor(Simulation sim, Unit owner, Unit stand)
         {
             var from = stand.Position;
-            var to = stand.Dash != null ? stand.Dash.Destination : from + BarrageDirection * RushDistance;
+            var to = stand.Dash != null ? stand.Dash.Destination : from + BarrageDirection * EffectiveRushDistance(owner);
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
@@ -493,8 +519,8 @@ namespace Fbt.Core
                                 sim.EndDash(target, DashEnd.Collide);
                             sim.EmitEvent(target.Id, SimEventKind.AttackClash);
                         }
-                        if (sim.IsAuthority && TickDamageMultiplier > 0f && !(dashAb != null && dashAb.DeflectsClashingAttacks(target, td)))
-                            sim.ApplyMagicalDamage(owner, target, TickDamageMultiplier * owner.Intelligence, isDirect: true);
+                        if (sim.IsAuthority && EffectiveTickDamageMultiplier(owner) > 0f && !(dashAb != null && dashAb.DeflectsClashingAttacks(target, td)))
+                            sim.ApplyMagicalDamage(owner, target, EffectiveTickDamageMultiplier(owner) * owner.Intelligence, isDirect: true);
                     }
 
                     sim.FlushClashOutcomes();
@@ -580,14 +606,13 @@ namespace Fbt.Core
 
             if (sim.IsAuthority && target.IsAlive)
             {
-                float palmRaw = (FinisherDamageMultiplier + TickDamageMultiplier * 4f) * owner.Intelligence;
+                float palmRaw = (EffectiveFinisherDamageMultiplier(owner) + EffectiveTickDamageMultiplier(owner) * 4f) * owner.Intelligence;
                 float dealt = palmRaw > 0f ? sim.ApplyMagicalDamage(owner, target, palmRaw, isDirect: true) : 0f;
                 if (target.IsAlive && !sim.WasHitCountered(owner, target, dealt) && !sim.WasHitIntercepted(owner, target))
                 {
                     var kiraD = KiraD.Of(owner);
                     kiraD?.ApplyContactStacks(sim, owner, target, 1, FinisherContactDuration);
                     kiraD?.ApplyHeatMark(sim, owner, target, isChainLink: false);
-                    kiraD?.RecordExplosionForBtd(sim, owner, target);
                 }
             }
 
@@ -639,6 +664,8 @@ namespace Fbt.Core
             BarrageRemaining = totalDur;
             TicksFired = 0;
             BarrageDirection = dir;
+            hasSteerPoint = false;
+            wallBlastVictimId = -1;
 
             Simulation.Face(owner, dir, instant: true);
             owner.MoveTarget = null;
@@ -688,6 +715,32 @@ namespace Fbt.Core
                 sim.SyncAbilityDefense(caster, this, Simulation.BoostDefenseLevel(caster, 1), 180f);
 
             var dir = Simulation.SafeForwardOr(BarrageDirection, Simulation.SafeForward(caster));
+            if ((Phase == KiraRPhase.Barrage || Phase == KiraRPhase.Finisher)
+                && hasSteerPoint && caster.HasTalent(KiraTalents.DetonatorShow))
+            {
+                var delta = steerPoint - VictimPos;
+                if (delta.LengthSquared() < 36f * 36f)
+                    delta = steerPoint - caster.Position;
+                if (delta.LengthSquared() >= 16f)
+                {
+                    var desired = Vector2.Normalize(delta);
+                    float maxRad = (KiraTalents.DetonatorShowRSteerDegPerSec * (MathF.PI / 180f)) * dt;
+                    float cross = dir.X * desired.Y - dir.Y * desired.X;
+                    float dot = Math.Clamp(Vector2.Dot(dir, desired), -1f, 1f);
+                    float ang = MathF.Atan2(cross, dot);
+                    if (MathF.Abs(ang) <= maxRad)
+                    {
+                        dir = desired;
+                    }
+                    else
+                    {
+                        float step = MathF.Sign(ang) * maxRad;
+                        float c = MathF.Cos(step);
+                        float s = MathF.Sin(step);
+                        dir = Simulation.SafeForwardOr(new Vector2(dir.X * c - dir.Y * s, dir.X * s + dir.Y * c), dir);
+                    }
+                }
+            }
             BarrageDirection = dir;
             Simulation.Face(caster, dir, instant: true);
             caster.MoveTarget = null;
@@ -786,7 +839,7 @@ namespace Fbt.Core
             if (sim.IsAuthority)
             {
                 int attackLvl = EffectiveCombatLevel(caster);
-                float rawDmg = TickDamageMultiplier * caster.Intelligence;
+                float rawDmg = EffectiveTickDamageMultiplier(caster) * caster.Intelligence;
 
                 using (sim.Acting(caster, this))
                 {
@@ -888,8 +941,9 @@ namespace Fbt.Core
                 return;
 
             int attackLvl = EffectiveCombatLevel(caster);
-            float finisherRaw = FinisherDamageMultiplier * caster.Intelligence;
+            float finisherRaw = EffectiveFinisherDamageMultiplier(caster) * caster.Intelligence;
             var kiraD = KiraD.Of(caster);
+            KiraF.Of(caster)?.NotifyKiraExplosionNearSha(sim, caster, hitPos);
 
             using (sim.Acting(caster, this))
             {
@@ -907,7 +961,6 @@ namespace Fbt.Core
                     {
                         kiraD?.ApplyContactStacks(sim, caster, victim, AppliedContactStacks, FinisherContactDuration);
                         kiraD?.ApplyHeatMark(sim, caster, victim, isChainLink: false);
-                        kiraD?.RecordExplosionForBtd(sim, caster, victim);
 
                         if (FinisherStunDuration > 0f
                             && !victim.IsComboProtected && !victim.IsComboAnchored
@@ -920,7 +973,7 @@ namespace Fbt.Core
                             && !sim.IsKnockbackBlocked(victim, caster)
                             && !victim.IsComboProtected && !victim.IsComboAnchored && !victim.IsAnchored)
                         {
-                            float kbDur = Math.Max(0.16f, FinisherKnockbackDistance / FinisherLaunchSpeed);
+                            float kbDur = Math.Max(0.10f, FinisherKnockbackDuration);
                             sim.ApplyKnockback(
                                 victim,
                                 caster,
@@ -930,6 +983,12 @@ namespace Fbt.Core
                                 height: FinisherLaunchHeight,
                                 isDirect: true,
                                 source: this);
+                            if (victim.Knockback != null)
+                            {
+                                kiraD?.RegisterExternalPinballFlight(victim.Id, dir);
+                                if (caster.HasTalent(KiraTalents.DetonatorShow))
+                                    wallBlastVictimId = victim.Id;
+                            }
                         }
                     }
                 }
@@ -1070,6 +1129,52 @@ namespace Fbt.Core
             }
         }
 
+        protected internal override void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive || target == null || !target.IsAlive)
+                return;
+            if (target.Id != wallBlastVictimId || !caster.HasTalent(KiraTalents.DetonatorShow))
+                return;
+            wallBlastVictimId = -1;
+
+            var blastPos = target.Position;
+            int attackLvl = EffectiveCombatLevel(caster);
+            float rawDmg = KiraTalents.DetonatorShowRWallDamageMult * caster.Intelligence;
+            float rad = KiraTalents.DetonatorShowRWallRadius;
+            var kiraD = KiraD.Of(caster);
+
+            EmitCue(sim, caster, KiraCue.WallBlast, blastPos);
+            using (sim.Acting(caster, this))
+            {
+                for (int i = 0; i < sim.Units.Count; i++)
+                {
+                    var enemy = sim.Units[i];
+                    if (!sim.CanHitEnemy(caster, enemy, isDirect: false) || enemy.IsProtected || enemy.IsComboProtected)
+                        continue;
+                    float reach = rad + enemy.HullRadius;
+                    if (Vector2.DistanceSquared(blastPos, enemy.Position) > reach * reach) continue;
+
+                    var hitDir = Simulation.SafeDirection(blastPos, enemy.Position, Simulation.SafeForward(caster), out _);
+                    var def = sim.ResolveDefense(
+                        enemy, attackLvl, hitDir, blastPos, canParry: false, out _, enemy.Position,
+                        blockedDamage: sim.EstimateHitDamage(caster, enemy, rawDmg, magical: true),
+                        attackerAbility: this, attacker: caster);
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+
+                    float dealt = sim.ApplyMagicalDamage(caster, enemy, rawDmg, isDirect: false);
+                    if (sim.WasHitCountered(caster, enemy, dealt) || sim.WasHitIntercepted(caster, enemy)) continue;
+
+                    kiraD?.ApplyHeatMark(sim, caster, enemy);
+                    if (enemy.IsAlive && KiraTalents.DetonatorShowRWallStun > 0f
+                        && KiraD.CanInterruptOrPushEnemy(sim, caster, enemy, attackLvl, this))
+                    {
+                        sim.ApplyModifier<StunModifier>(enemy, caster, KiraTalents.DetonatorShowRWallStun, isDirect: false);
+                    }
+                }
+            }
+            KiraF.Of(caster)?.NotifyKiraExplosionNearSha(sim, caster, blastPos);
+        }
+
         void FinishClean(Simulation sim, Unit caster)
         {
             Phase = KiraRPhase.None;
@@ -1078,6 +1183,7 @@ namespace Fbt.Core
             BarrageRemaining = 0f;
             BarrageElapsed = 0f;
             TicksFired = 0;
+            hasSteerPoint = false;
             if (sim != null && caster != null)
                 sim.RemoveDefense(caster, this);
         }
@@ -1137,8 +1243,11 @@ namespace Fbt.Core
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) =>
             AbortBarrage(sim, caster, settleVictim: true);
 
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) =>
+        internal override void OnOwnerKilled(Simulation sim, Unit caster)
+        {
+            wallBlastVictimId = -1;
             AbortBarrage(sim, caster, settleVictim: true);
+        }
 
         internal override void CancelActive(Simulation sim, Unit caster) =>
             AbortBarrage(sim, caster, settleVictim: true);
@@ -1155,6 +1264,7 @@ namespace Fbt.Core
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
+            wallBlastVictimId = -1;
             AbortBarrage(sim, caster, settleVictim: false);
             CooldownRemaining = 0f;
         }
@@ -1167,7 +1277,9 @@ namespace Fbt.Core
             || PhaseElapsed > 0f
             || BarrageRemaining > 0f
             || BarrageElapsed > 0f
-            || TicksFired > 0;
+            || TicksFired > 0
+            || hasSteerPoint
+            || wallBlastVictimId >= 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -1179,6 +1291,9 @@ namespace Fbt.Core
             w.Write((byte)Math.Clamp(TicksFired, 0, 64));
             Simulation.Write(w, BarrageDirection);
             Simulation.Write(w, VictimPos);
+            w.Write(hasSteerPoint);
+            if (hasSteerPoint) Simulation.Write(w, steerPoint);
+            w.Write(wallBlastVictimId);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -1191,9 +1306,13 @@ namespace Fbt.Core
             int fired = r.ReadByte();
             var dir = Simulation.ReadFiniteVector(r, "KiraR direction");
             var vpos = Simulation.ReadFiniteVector(r, "KiraR victim pos");
+            bool nextHasSteer = r.ReadBoolean();
+            Vector2 nextSteer = nextHasSteer ? Simulation.ReadFiniteVector(r, "KiraR steer") : default;
+            int nextWallId = r.ReadInt32();
 
             if (phase > (byte)KiraRPhase.Finisher
                 || victimId < -1 || victimId >= sim.Units.Count
+                || nextWallId < -1 || nextWallId >= sim.Units.Count
                 || !float.IsFinite(phaseEl) || phaseEl < 0f || phaseEl > 15f
                 || !float.IsFinite(rem) || rem < 0f || rem > 15f
                 || !float.IsFinite(el) || el < 0f || el > 15f
@@ -1212,6 +1331,9 @@ namespace Fbt.Core
                 ? dir
                 : Simulation.SafeForwardOr(dir, Vector2.UnitX);
             VictimPos = vpos;
+            hasSteerPoint = nextHasSteer;
+            steerPoint = nextSteer;
+            wallBlastVictimId = nextWallId;
         }
 
         internal override void ResetSnapshotState()
@@ -1224,6 +1346,9 @@ namespace Fbt.Core
             TicksFired = 0;
             BarrageDirection = Vector2.UnitX;
             VictimPos = default;
+            hasSteerPoint = false;
+            steerPoint = default;
+            wallBlastVictimId = -1;
         }
     }
 }

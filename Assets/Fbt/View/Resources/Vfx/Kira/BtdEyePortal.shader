@@ -4,11 +4,11 @@ Shader "Fbt/KiraBtdEyePortal"
     {
         _EyeTex ("ASBR Eye Iris / Flipbook (btd_eye01 or exp)", 2D) = "white" {}
         _FlowTex ("ASBR Cornea Iridescence (btd_eye02)", 2D) = "white" {}
-        // _Params = (Mode: 0=FullScreenCircularEyeIris, 1=GlassVisionCracks, 2=TemporalFlashVeil, 3=AsbrBtdFlipbook, Val/Progress, Phase, Alpha)
+        // _Params = (Mode: 0=ClipSpaceEyeVignette, 1=ClipSpaceVictimDreadVignette, 2=ClipSpaceTemporalFlashVeil, 3=WorldSpaceAsbrFlipbook, Val, Phase, Alpha)
         _Params ("Mode, Val, Phase, Alpha", Vector) = (0, 1, 0, 1)
         _ColorA ("Primary Color", Color) = (1.3, 0.92, 0.42, 1)
         _ColorB ("Secondary Color", Color) = (0.95, 0.24, 1.25, 1)
-        _GridParams ("Flipbook Cols, Rows, HDRBoost, InvertTint", Vector) = (4, 8, 2.2, 0)
+        _GridParams ("Flipbook Cols, Rows, HDRBoost, Unused", Vector) = (4, 8, 2.2, 0)
         [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("ZTest", Float) = 4
     }
     SubShader
@@ -53,45 +53,20 @@ Shader "Fbt/KiraBtdEyePortal"
             Varyings vert(Attributes v)
             {
                 Varyings o;
-                o.positionCS = TransformObjectToHClip(v.positionOS);
-                o.uv = v.uv;
-                return o;
-            }
-
-            float hash11(float p)
-            {
-                p = frac(p * 0.1031);
-                p *= p + 33.33;
-                p *= p + p;
-                return frac(p);
-            }
-
-            float2 hash22(float2 p)
-            {
-                p = float2(dot(p, float2(127.1, 311.7)), dot(p, float2(269.5, 183.3)));
-                return frac(sin(p) * 43758.5453);
-            }
-
-            // Sparse large glass-shard fracture edges (NOT uniform small honeycomb!)
-            float GlassShardEdge(float2 x)
-            {
-                float2 n = floor(x);
-                float2 f = frac(x);
-                float md1 = 8.0;
-                float md2 = 8.0;
-                for (int j = -1; j <= 1; j++)
+                // Modes 0 & 2 are TRUE NDC clip-space fullscreen overlays: 100% immune to CameraShake, NearClipPlane,
+                // FollowCamera lag, and aspect ratio — ZERO visible white rectangle edges EVER!
+                if (_Params.x < 2.5)
                 {
-                    for (int i = -1; i <= 1; i++)
-                    {
-                        float2 g = float2(i, j);
-                        float2 o = hash22(n + g);
-                        float2 r = g + o - f;
-                        float d = dot(r, r);
-                        if (d < md1) { md2 = md1; md1 = d; }
-                        else if (d < md2) { md2 = d; }
-                    }
+                    float2 ndc = v.positionOS.xy * 2.0; // Unit quad -0.5..+0.5 -> full screen -1..+1
+                    o.positionCS = float4(ndc.x, ndc.y, 0.5, 1.0);
+                    o.uv = float2(v.uv.x, _ProjectionParams.x < 0.0 ? (1.0 - v.uv.y) : v.uv.y);
                 }
-                return sqrt(md2) - sqrt(md1);
+                else
+                {
+                    o.positionCS = TransformObjectToHClip(v.positionOS);
+                    o.uv = v.uv;
+                }
+                return o;
             }
 
             half4 frag(Varyings i) : SV_Target
@@ -104,103 +79,112 @@ Shader "Fbt/KiraBtdEyePortal"
 
                 float2 p = i.uv * 2.0 - 1.0;
 
-                // ── MODE 0: AUTHENTIC ASBR INSIDE-THE-EYE FULL-SCREEN CIRCULAR IRIS APERTURE ──
-                // Uses real 4kwk01_eff_eye01 (4-way mirrored dark amethyst iris) + btd_eye02 iridescent corneal sheen!
+                // ── MODE 0: ICONIC ANIME INSIDE-THE-EYE PUPIL & HUMAN IRIS FRAME (ZERO CROSS SEAM, ZERO RAINBOW DONUT!) ──
+                // Pitch-deep clear central pupil framing real 3D pink/gold 4klq01mini, ringed by a dark atmospheric human iris!
                 if (mode < 0.5)
                 {
-                    float2 ap = float2(p.x * 1.32, p.y);
+                    float zoomU = saturate(val);
+                    float aspect = _ScreenParams.x / max(1.0, _ScreenParams.y);
+                    float2 ap = float2(p.x * aspect * 0.60, p.y);
                     float r = length(ap);
-                    float pupilR = lerp(0.56, 0.72, saturate(val));
-                    float irisOuter = pupilR + 0.58;
 
-                    float irisNorm = saturate((r - pupilR * 0.42) / max(0.01, irisOuter - pupilR * 0.42));
-                    float2 qDir = abs(normalize(ap + 1e-5)) * irisNorm * 0.44;
-                    float2 quadUv = float2(qDir.x, 1.0 - qDir.y);
-                    float3 irisTex = SAMPLE_TEXTURE2D(_EyeTex, sampler_EyeTex, saturate(quadUv)).rgb;
+                    // Wide crystal-clear central pupil aperture so Mini Killer Queen owns center stage!
+                    float clearR = lerp(0.58, 0.72, zoomU);
+                    float irisStart = clearR * 0.94;
+                    float limbalStart = clearR + 0.42;
 
+                    // Seamless continuous (cos, sin) iris fiber striations — ZERO horizontal/vertical cross seam!
                     float ang = atan2(ap.y, ap.x);
-                    float2 flowUv = float2(ang / 6.2831853 + phase * 0.08, r * 1.1 - phase * 0.12);
-                    float3 cornea = pow(saturate(SAMPLE_TEXTURE2D(_FlowTex, sampler_FlowTex, flowUv).rgb), 1.55);
+                    float2 flowUv = float2(cos(ang) * 0.28 + 0.5, sin(ang) * 0.28 + 0.5) * (0.90 + r * 0.22) + float2(phase * 0.015, -phase * 0.01);
+                    float3 cornea = pow(saturate(SAMPLE_TEXTURE2D(_FlowTex, sampler_FlowTex, flowUv).rgb), 2.2);
+                    float fineFibers = 0.65 + 0.35 * sin(ang * 54.0 + sin(ang * 14.0) * 1.6) * (0.7 + 0.3 * sin(r * 22.0));
+                    float coarseFibers = 0.60 + 0.40 * sin(ang * 18.0 - r * 7.0);
 
-                    // Radial iris fibers enhancing the real ASBR iris ring
-                    float fibers = 0.72 + 0.28 * sin(ang * 44.0 + irisTex.r * 6.0);
-                    float ringMask = smoothstep(pupilR * 0.80, pupilR * 1.05, r);
-                    float pupilEdgeGlow = exp2(-pow((r - pupilR) * 16.0, 2.0));
-                    float outerDark = smoothstep(irisOuter * 0.70, irisOuter * 1.06, r);
+                    // Subtle thin luminous pupil-edge collar + dark deep-amethyst/indigo iris body + pitch-black outer limbal ring
+                    float pupilEdge = exp2(-pow((r - (clearR + 0.03)) * 13.0, 2.0));
+                    float irisBand = smoothstep(irisStart, clearR + 0.14, r) * (1.0 - smoothstep(limbalStart, limbalStart + 0.30, r));
+                    float outerDark = smoothstep(clearR + 0.18, limbalStart + 0.26, r);
+                    float pulse = 0.85 + 0.15 * sin(phase * 8.0) * smoothstep(0.40, 1.0, zoomU);
 
-                    float3 irisCol = irisTex * float3(0.58, 0.24, 0.90) * fibers + cornea * float3(0.36, 0.18, 0.52) * 0.55;
-                    irisCol = lerp(irisCol, float3(0.012, 0.004, 0.025), outerDark * 0.90);
-                    irisCol += lerp(_ColorB.rgb, _ColorA.rgb, 0.28) * pupilEdgeGlow * 0.62;
+                    float3 deepVoid = float3(0.008, 0.002, 0.018);
+                    float3 irisBody = lerp(float3(0.14, 0.03, 0.28), float3(0.36, 0.06, 0.32), coarseFibers) * fineFibers
+                                    + cornea * float3(0.10, 0.04, 0.18) * 0.35;
+                    float3 rgb = lerp(irisBody, deepVoid, outerDark);
+                    rgb += lerp(float3(0.55, 0.14, 0.85), float3(0.95, 0.38, 0.72), zoomU) * pupilEdge * 0.42 * pulse;
 
-                    float lensSheen = (1.0 - ringMask) * 0.08;
-                    float3 finalRgb = lerp(cornea * 0.40 + _ColorB.rgb * 0.14, irisCol, ringMask);
-                    float outA = saturate(ringMask * 0.95 + pupilEdgeGlow * 0.48 + lensSheen) * alpha;
-                    return half4(finalRgb, outA);
-                }
+                    // Delicate glossy corneal window glint in upper-left corner
+                    float glint = exp2(-pow(length(ap - float2(-0.56, 0.44)) * 6.5, 2.0)) * 0.18;
+                    rgb += float3(1.10, 0.92, 1.25) * glint;
 
-                // ── MODE 1: AUTHENTIC JOJO ANIME / ASBR RADIAL GLASS-SHATTER VISION FRACTURE ──
-                // Jagged lightning fracture rays bursting radially from Mini Killer Queen's eyes + broken glass arcs!
-                if (mode < 1.5)
-                {
-                    float prog = saturate(val);
-                    float2 ap = float2(p.x * 1.77, p.y);
-                    float r = length(ap);
-                    float ang = atan2(ap.y, ap.x);
-                    float reach = prog * 2.35 + 0.04;
-                    float spread = smoothstep(reach, reach - 0.24, r);
-
-                    // 1. 11 jagged radial fracture lightning rays shooting outward from the center pupil!
-                    float bestRay = 9.0;
-                    for (int k = 0; k < 11; k++)
-                    {
-                        float fk = (float)k;
-                        float baseA = -3.1415926 + (fk + hash11(fk * 17.3 + 1.1) * 0.65) * (6.2831853 / 11.0);
-                        // Sharp glass-break directional kinks along radius
-                        float kink = sin(r * (5.2 + hash11(fk * 9.1) * 4.5) + fk * 2.1) * 0.11
-                                   + sin(r * 13.0 + fk * 5.7) * 0.032;
-                        float da = abs(frac((ang - baseA - kink) / 6.2831853 + 0.5) - 0.5) * 6.2831853;
-                        float perpDist = da * max(0.08, r);
-                        bestRay = min(bestRay, perpDist);
-                    }
-
-                    // 2. Irregular shattered concentric stress rings (glass spiderweb arcs between rays)
-                    float sector = floor((ang + 3.1415926) * 1.75);
-                    float rOff = hash11(sector * 11.7) * 0.16;
-                    float arc1 = abs(r - (0.34 + rOff + sin(ang * 5.0) * 0.04));
-                    float arc2 = abs(r - (0.76 - rOff * 0.8 + cos(ang * 7.0) * 0.05));
-                    float arc3 = abs(r - (1.22 + rOff * 0.6));
-                    float bestArc = min(arc1, min(arc2, arc3));
-
-                    // 3. Large asymmetric secondary glass splits (scale 1.75 — big bold shards, zero honeycomb!)
-                    float bigShard = GlassShardEdge(ap * 1.75 + float2(0.8, -0.4)) * 0.42;
-
-                    float distCrack = min(bestRay, min(bestArc * 1.35, bigShard + 0.008));
-                    float coreLine  = (1.0 - smoothstep(0.004, 0.016, distCrack)) * spread;
-                    float hotEdge   = (1.0 - smoothstep(0.012, 0.068, distCrack)) * spread;
-
-                    // Incandescent white-gold + neon-magenta detonation glare bursting from Mini KQ's eyes at center!
-                    float centerBurst = exp2(-r * r * (14.0 - prog * 9.0)) * prog * prog * 1.35;
-                    float3 glareCol = lerp(_ColorB.rgb, float3(1.65, 1.30, 0.85), saturate(prog * 1.15));
-
-                    // Crisp dark manga fracture core edged with glowing white-gold/magenta energy!
-                    float3 crackInk = float3(0.015, 0.003, 0.025);
-                    float3 rgb = lerp(glareCol * 1.25, crackInk, smoothstep(0.32, 0.72, coreLine));
-                    rgb += float3(1.80, 1.35, 0.95) * centerBurst;
-
-                    float outA = saturate(coreLine * 0.96 + hotEdge * 0.58 + centerBurst * 0.65) * alpha;
+                    float outA = saturate(irisBand * 0.82 + outerDark * 0.96 + pupilEdge * 0.48 + glint) * alpha;
                     return half4(rgb, outA);
                 }
 
-                // ── MODE 2: CRISP TEMPORAL SINGULARITY / CHROMATIC SNAP VEIL ──
+                // ── MODE 1: JOJO VICTIM DREAD VIGNETTE & RAZOR-THIN MANGA CONCENTRATION LINES (SHUCHUSEN) ──
+                // Keeps the central face window 100% crystal-clear while closing deep obsidian-ink shadow & crisp dark
+                // manga speedlines around the frame perimeter as the camera locks onto the victim's eyes.
+                if (mode < 1.5)
+                {
+                    float dreadU = saturate(val);
+                    float aspect = _ScreenParams.x / max(1.0, _ScreenParams.y);
+                    float2 ep = float2(p.x * aspect * 0.56, p.y - 0.02);
+                    float r = length(ep);
+                    float ang = atan2(ep.y, ep.x);
+
+                    // Wide crystal-clear central oval over the hero's face & eyes; tightens subtly as dread peaks.
+                    float clearR = lerp(0.80, 0.58, dreadU);
+                    float outerVig = smoothstep(clearR, clearR + 0.62, r);
+                    float cornerDark = smoothstep(clearR + 0.18, clearR + 0.88, r);
+
+                    // Fine irregular JoJo manga concentration needles (dense dark ink strokes, never thick pink stripes!).
+                    float normAng = (ang + 3.1415926) / 6.2831853;
+                    float sectorA = floor(normAng * 44.0);
+                    float sectorB = floor(normAng * 108.0);
+                    float rndA = frac(sin(sectorA * 127.1 + 19.3) * 43758.5453);
+                    float rndB = frac(sin(sectorB * 269.5 + 7.1) * 24634.6345);
+
+                    float pulseIn = 0.022 * sin(phase * 9.5 + rndA * 6.283);
+                    float reachA = lerp(0.94, 0.64, dreadU) + rndA * 0.28 + pulseIn;
+                    float reachB = lerp(0.98, 0.68, dreadU) + rndB * 0.24 - pulseIn;
+
+                    float localA = abs(frac(normAng * 44.0) - 0.5) * 2.0;
+                    float localB = abs(frac(normAng * 108.0) - 0.5) * 2.0;
+                    float radialFadeA = smoothstep(reachA, reachA + 0.24, r);
+                    float radialFadeB = smoothstep(reachB, reachB + 0.20, r);
+
+                    // Razor-thin tapered ink needles: needle-sharp tips pointing toward the victim's eyes.
+                    float spikeA = (1.0 - smoothstep(0.02, 0.18 * (0.35 + 0.65 * radialFadeA), localA)) * radialFadeA;
+                    float spikeB = (1.0 - smoothstep(0.02, 0.14 * (0.30 + 0.70 * radialFadeB), localB)) * radialFadeB;
+                    float lineEnergy = smoothstep(0.08, 0.58, dreadU);
+                    float inkLines = saturate(spikeA * 0.88 + spikeB * 0.52) * lineEnergy;
+
+                    // Subtle dark amethyst-violet rim sheen on sparse outer needles only (never bright pastel corners!).
+                    float glintNeedle = spikeB * step(0.84, rndB) * smoothstep(0.35, 1.0, dreadU);
+                    float climax = smoothstep(0.70, 1.0, dreadU);
+                    float edgeTension = smoothstep(clearR + 0.26, clearR + 0.86, r) * climax;
+
+                    float3 inkBlack = float3(0.003, 0.001, 0.008);
+                    float3 deepViolet = _ColorB.rgb * 0.032;
+                    float3 rgb = lerp(inkBlack, deepViolet, outerVig * (0.28 + 0.35 * dreadU));
+                    rgb = lerp(rgb, float3(0.001, 0.0005, 0.003), inkLines * 0.88);
+                    rgb += lerp(_ColorB.rgb, _ColorA.rgb, rndB * 0.5) * glintNeedle * 0.14;
+                    rgb += _ColorB.rgb * edgeTension * 0.035;
+
+                    float outA = saturate(outerVig * lerp(0.62, 0.88, dreadU) + cornerDark * 0.26 + inkLines * 0.78 + glintNeedle * 0.16) * alpha;
+                    if (outA <= 0.002) discard;
+                    return half4(rgb, outA);
+                }
+
+                // ── MODE 2: TRUE FULLSCREEN CLIP-SPACE TEMPORAL SINGULARITY FLASH VEIL ──
                 if (mode < 2.5)
                 {
                     float rr = length(p);
-                    float radial = lerp(1.0, saturate(1.18 - rr * 0.32), saturate(val));
-                    float3 flashCol = lerp(_ColorB.rgb, _ColorA.rgb, saturate(1.0 - rr * 0.58));
+                    float radial = lerp(1.0, saturate(1.18 - rr * 0.28), saturate(val));
+                    float3 flashCol = lerp(_ColorB.rgb, _ColorA.rgb, saturate(1.0 - rr * 0.55));
                     return half4(flashCol, saturate(alpha * radial));
                 }
 
-                // ── MODE 3: AUTHENTIC ASBR BITES THE DUST COSMIC EXPLOSION FLIPBOOK (btd_exp00 / exp03 / exp04) ──
+                // ── MODE 3: AUTHENTIC ASBR BITES THE DUST COSMIC EXPLOSION FLIPBOOK (btd_exp00 / exp03) ──
                 float cols = max(1.0, _GridParams.x);
                 float rows = max(1.0, _GridParams.y);
                 float hdrBoost = max(0.5, _GridParams.z);
@@ -209,16 +193,17 @@ Shader "Fbt/KiraBtdEyePortal"
                 float col = fmod(idx, cols);
                 float rowFromTop = floor(idx / cols);
                 float rowFromBottom = (rows - 1.0) - rowFromTop;
-                float2 insetUv = lerp(0.012, 0.988, i.uv);
+                float2 insetUv = lerp(0.016, 0.984, i.uv);
                 float2 sheetUv = float2((col + insetUv.x) / cols, (rowFromBottom + insetUv.y) / rows);
                 half4 tex = SAMPLE_TEXTURE2D(_EyeTex, sampler_EyeTex, sheetUv);
 
-                float edge = smoothstep(1.0, 0.88, max(abs(p.x), abs(p.y)));
+                // Smooth radial mask (ZERO square quad borders!)
+                float edge = smoothstep(0.98, 0.72, length(p));
                 float lum = max(tex.r, max(tex.g, tex.b));
                 float a = saturate(tex.a * edge * alpha);
                 if (a <= 0.004) discard;
 
-                float3 rgb = tex.rgb * _ColorA.rgb * (1.0 + smoothstep(0.22, 0.82, lum) * hdrBoost);
+                float3 rgb = tex.rgb * _ColorA.rgb * (1.0 + smoothstep(0.20, 0.80, lum) * hdrBoost);
                 return half4(rgb, a);
             }
             ENDHLSL

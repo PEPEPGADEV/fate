@@ -51,13 +51,22 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Short movement haste after a Vector Blast Jump (<see cref="KiraTalents.ReactiveTailoring"/>).</summary>
-    public sealed class KiraTailoredStrideModifier : Modifier
+    /// <summary>Short movement haste paired with <see cref="InvisibleModifier"/> during <see cref="KiraTalents.SeveredHand"/> escape.</summary>
+    public sealed class KiraSeveredHandStealthModifier : Modifier
     {
-        public float BonusPercent { get; internal set; } = KiraTalents.TailoredStrideSpeedPercent;
+        public float BonusPercent { get; internal set; } = KiraTalents.SeveredHandHastePercent;
         public override float MoveSpeedPercent => BonusPercent;
-        public override float TurnRatePercent => BonusPercent;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs;
+        internal override bool RemovedOnDealDamage => true;
+        internal override bool RemovedOnDamage(Unit source, float dealtDamage) => dealtDamage > 0f;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            if (unit == null || !unit.IsAlive) return true;
+            if (unit.FindModifier<InvisibleModifier>() == null) return true;
+            Remaining -= dt;
+            return Remaining <= 1e-4f;
+        }
 
         internal override void Write(BinaryWriter w) => w.Write(BonusPercent);
 
@@ -65,7 +74,30 @@ namespace Fbt.Core
         {
             BonusPercent = r.ReadSingle();
             if (!float.IsFinite(BonusPercent) || BonusPercent < 0f || BonusPercent > 200f)
-                throw new InvalidDataException("Bad tailored stride bonus.");
+                throw new InvalidDataException("Bad severed-hand haste bonus.");
+        }
+    }
+
+    /// <summary>Active Stray Cat compressed-air protective sphere around Kira (<see cref="KiraTalents.StrayCatMath"/>).</summary>
+    public sealed class KiraAirShieldModifier : Modifier
+    {
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs;
+
+        public static KiraAirShieldModifier Of(Unit unit) => unit?.FindModifier<KiraAirShieldModifier>();
+    }
+
+    /// <summary>Live First Bomb planted on an allied Hero or Kira's own Master (<see cref="KiraTalents.AlreadyTouched"/>).</summary>
+    public sealed class KiraAllyBombModifier : Modifier
+    {
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong;
+
+        public static KiraAllyBombModifier Of(Unit unit, Unit caster = null)
+        {
+            if (unit == null) return null;
+            for (int i = 0; i < unit.modifiers.Count; i++)
+                if (unit.modifiers[i] is KiraAllyBombModifier m && (caster == null || m.Caster == caster))
+                    return m;
+            return null;
         }
     }
 
@@ -90,22 +122,22 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Hidden Bites the Dust host implant placed on an ally, Kira's Master, or desperation-self.</summary>
+    /// <summary>Hidden Bites the Dust host implant placed on Kira, an allied Hero, or Kira's Master (invisible to enemies).</summary>
     public sealed class KiraBitesTheDustHostModifier : Modifier
     {
-        public bool IsDesperationSelf { get; internal set; }
+        public bool IsSelfImplant { get; internal set; }
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
         public static KiraBitesTheDustHostModifier Of(Unit unit) => unit?.FindModifier<KiraBitesTheDustHostModifier>();
 
-        internal override void Write(BinaryWriter w) => w.Write(IsDesperationSelf);
+        internal override void Write(BinaryWriter w) => w.Write(IsSelfImplant);
 
-        internal override void Read(BinaryReader r) => IsDesperationSelf = r.ReadBoolean();
+        internal override void Read(BinaryReader r) => IsSelfImplant = r.ReadBoolean();
     }
 
     /// <summary>
     /// Global time stop applied to Kira while the Bites the Dust 3D cinematic (<see cref="KiraBtdStage.Cinematic"/>)
-    /// plays out before the 4-second authoritative world rewind executes: freezes all other units, projectiles,
+    /// plays out before the authoritative world rewind executes: freezes all other units, projectiles,
     /// and round clocks at <c>0.0001×</c> while keeping Kira's cinematic clock pinned at <c>1.0×</c>.
     /// </summary>
     public sealed class KiraBtdTimeStopModifier : Modifier, IGlobalTimeSlowModifier
@@ -145,52 +177,23 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Undispellable 4-second predestined detonation on victims after Bites the Dust rewinds the world:
-    /// replays up to 4 recorded explosion timestamps from the erased timeline and finishes with the fated blast
-    /// unless Kira dies or recalls Killer Queen first.
+    /// Undispellable predestined detonation on every enemy hero who damaged the implanted Bites the Dust host
+    /// before the host died: upon reaching the fated timestamp again with Kira still alive, deals 50% of the
+    /// victim's maximum health as pure damage and stuns for 2.0 s. Cancelled immediately if Kira dies.
     /// </summary>
     public sealed class KiraFatedExplosionModifier : Modifier
     {
-        public const int MaxEchoes = 4;
-
-        public float TotalLoopDuration { get; internal set; } = 4.0f;
+        public float TotalLoopDuration { get; internal set; } = 10.0f;
         public float ElapsedInLoop { get; internal set; }
-        public byte EchoCount { get; internal set; }
-        public byte FiredEchoMask { get; internal set; }
-        public float EchoAt0 { get; internal set; }
-        public float EchoAt1 { get; internal set; }
-        public float EchoAt2 { get; internal set; }
-        public float EchoAt3 { get; internal set; }
-        public float EchoDamage { get; internal set; }
-        public float FinalDamage { get; internal set; }
-        public float FinalStun { get; internal set; }
-        public float FinalRadius { get; internal set; }
+        public float FinalMaxHpPercent { get; internal set; } = 50.0f;
+        public float FinalStun { get; internal set; } = 2.0f;
+        public float FinalRadius { get; internal set; } = 220f;
         public int SourceAbilityIndex { get; internal set; } = -1;
 
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
         internal override int DamageRecapAbilityIndex(Unit caster) => SourceAbilityIndex;
 
         public static KiraFatedExplosionModifier Of(Unit unit) => unit?.FindModifier<KiraFatedExplosionModifier>();
-
-        public float GetEchoAt(int index) => index switch
-        {
-            0 => EchoAt0,
-            1 => EchoAt1,
-            2 => EchoAt2,
-            3 => EchoAt3,
-            _ => -1f,
-        };
-
-        public void SetEchoAt(int index, float time)
-        {
-            switch (index)
-            {
-                case 0: EchoAt0 = time; break;
-                case 1: EchoAt1 = time; break;
-                case 2: EchoAt2 = time; break;
-                case 3: EchoAt3 = time; break;
-            }
-        }
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {
@@ -200,23 +203,6 @@ namespace Fbt.Core
             ElapsedInLoop += dt;
             Remaining -= dt;
 
-            if (sim != null && sim.IsAuthority && unit.IsAlive)
-            {
-                for (int i = 0; i < EchoCount; i++)
-                {
-                    byte bit = (byte)(1 << i);
-                    if ((FiredEchoMask & bit) != 0) continue;
-                    float triggerAt = GetEchoAt(i);
-                    if (triggerAt >= 0f && ElapsedInLoop >= triggerAt)
-                    {
-                        FiredEchoMask |= bit;
-                        sim.ApplyMagicalDamage(Caster, unit, EchoDamage);
-                        if (SourceAbilityIndex >= 0)
-                            sim.EmitEvent(Caster.Id, SimEventKind.AbilityCue, SourceAbilityIndex, position: unit.Position, secondaryId: KiraCue.BtdEchoBlast);
-                    }
-                }
-            }
-
             if (Remaining > Simulation.Epsilon)
                 return false;
 
@@ -225,18 +211,26 @@ namespace Fbt.Core
                 if (SourceAbilityIndex >= 0)
                     sim.EmitEvent(Caster.Id, SimEventKind.AbilityCue, SourceAbilityIndex, position: unit.Position, secondaryId: KiraCue.BtdFinalExplosion);
 
-                float rSq = FinalRadius * FinalRadius;
-                var center = unit.Position;
-                for (int i = 0; i < sim.Units.Count; i++)
+                if (!unit.IsProtected && !unit.IsComboProtected)
                 {
-                    var other = sim.Units[i];
-                    if (other != unit && !sim.CanHitEnemy(Caster, other)) continue;
-                    if (!other.IsAlive || other.IsProtected || other.IsComboProtected) continue;
-                    if (other != unit && Vector2.DistanceSquared(center, other.Position) > rSq) continue;
-                    float dmg = other == unit ? FinalDamage : FinalDamage * 0.55f;
-                    sim.ApplyMagicalDamage(Caster, other, dmg);
-                    if (other.IsAlive && FinalStun > 0f)
-                        sim.ApplyModifier<StunModifier>(other, Caster, FinalStun);
+                    float pureDamage = unit.MaxHealth * (FinalMaxHpPercent / 100f);
+                    if (SourceAbilityIndex >= 0 && SourceAbilityIndex < Caster.abilities.Count)
+                    {
+                        using (sim.Acting(Caster, SourceAbilityIndex))
+                        {
+                            if (pureDamage > 0f)
+                                sim.ApplyDamage(Caster, unit, pureDamage, bypassInvulnerability: false, preResistanceAmount: -1f, isDirect: false);
+                            if (unit.IsAlive && FinalStun > 0f)
+                                sim.ApplyModifier<StunModifier>(unit, Caster, FinalStun, isDirect: false);
+                        }
+                    }
+                    else
+                    {
+                        if (pureDamage > 0f)
+                            sim.ApplyDamage(Caster, unit, pureDamage, bypassInvulnerability: false, preResistanceAmount: -1f, isDirect: false);
+                        if (unit.IsAlive && FinalStun > 0f)
+                            sim.ApplyModifier<StunModifier>(unit, Caster, FinalStun, isDirect: false);
+                    }
                 }
             }
             return true;
@@ -246,11 +240,7 @@ namespace Fbt.Core
         {
             w.Write(TotalLoopDuration);
             w.Write(ElapsedInLoop);
-            w.Write(EchoCount);
-            w.Write(FiredEchoMask);
-            for (int i = 0; i < EchoCount; i++) w.Write(GetEchoAt(i));
-            w.Write(EchoDamage);
-            w.Write(FinalDamage);
+            w.Write(FinalMaxHpPercent);
             w.Write(FinalStun);
             w.Write(FinalRadius);
             w.Write((sbyte)SourceAbilityIndex);
@@ -260,26 +250,13 @@ namespace Fbt.Core
         {
             TotalLoopDuration = r.ReadSingle();
             ElapsedInLoop = r.ReadSingle();
-            EchoCount = r.ReadByte();
-            FiredEchoMask = r.ReadByte();
-            if (!float.IsFinite(TotalLoopDuration) || TotalLoopDuration <= 0f || TotalLoopDuration > 30f
-                || !float.IsFinite(ElapsedInLoop) || ElapsedInLoop < -1f || ElapsedInLoop > 60f
-                || EchoCount > MaxEchoes)
-                throw new InvalidDataException("Bad Kira fated explosion header.");
-            EchoAt0 = EchoAt1 = EchoAt2 = EchoAt3 = -1f;
-            for (int i = 0; i < EchoCount; i++)
-            {
-                float t = r.ReadSingle();
-                if (!float.IsFinite(t) || t < 0f || t > 30f) throw new InvalidDataException("Bad echo time.");
-                SetEchoAt(i, t);
-            }
-            EchoDamage = r.ReadSingle();
-            FinalDamage = r.ReadSingle();
+            FinalMaxHpPercent = r.ReadSingle();
             FinalStun = r.ReadSingle();
             FinalRadius = r.ReadSingle();
             SourceAbilityIndex = r.ReadSByte();
-            if (!float.IsFinite(EchoDamage) || EchoDamage < 0f || EchoDamage > 100000f
-                || !float.IsFinite(FinalDamage) || FinalDamage < 0f || FinalDamage > 100000f
+            if (!float.IsFinite(TotalLoopDuration) || TotalLoopDuration <= 0f || TotalLoopDuration > 30f
+                || !float.IsFinite(ElapsedInLoop) || ElapsedInLoop < -1f || ElapsedInLoop > 60f
+                || !float.IsFinite(FinalMaxHpPercent) || FinalMaxHpPercent < 0f || FinalMaxHpPercent > 100f
                 || !float.IsFinite(FinalStun) || FinalStun < 0f || FinalStun > 20f
                 || !float.IsFinite(FinalRadius) || FinalRadius < 0f || FinalRadius > 5000f
                 || SourceAbilityIndex < -1 || SourceAbilityIndex > 64)

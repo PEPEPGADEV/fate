@@ -384,7 +384,7 @@ namespace Fbt.View
                 {
                     hasBouncePreview = passesThrough
                         ? TryComputePassThroughBounceRoute(world, controlled, vb, vectorAnchorPoint, castPoint, dragSq, out bounceHit, out bounceEnd)
-                        : TryComputePreviewRoute(world, controlled, vb, vectorAnchorPoint, castPoint, out bounceHit, out bounceEnd);
+                        : TryComputePreviewRoute(world, controlled, vb, vectorAnchorPoint, castPoint, dragSq, out bounceHit, out bounceEnd);
                 }
 
                 if (released)
@@ -392,9 +392,12 @@ namespace Fbt.View
                     int slot = vectorSlot;
                     int index = vectorAbilityIndex;
                     var anchor = vectorAnchorPoint;
+                    bool hadStartAtHitDrag = !passesThrough && vb.VectorPreviewStartsAtHit
+                        && dragSq >= VectorUnitDragPixels * VectorUnitDragPixels;
+                    bool treatAsTap = !passesThrough && vb.AlwaysEngagesVector && vb.VectorPreviewStartsAtHit && !hadStartAtHitDrag;
                     CancelVectorAim();
 
-                    if (hasBouncePreview)
+                    if (hasBouncePreview && !treatAsTap)
                     {
                         var d2 = bounceEnd - bounceHit;
                         float finalAngle = d2.LengthSquared() > 1e-4f ? MathF.Atan2(d2.Y, d2.X) : 0f;
@@ -402,7 +405,7 @@ namespace Fbt.View
                     }
                     else
                     {
-                        TryCastSlot(world, commandHero, controlled, slots, slot, castPoint, mousePos, comboFlight, forMaster);
+                        TryCastSlot(world, commandHero, controlled, slots, slot, anchor, mousePos, comboFlight, forMaster);
                     }
                     return;
                 }
@@ -509,7 +512,7 @@ namespace Fbt.View
         }
 
         static bool TryComputePreviewRoute(Simulation world, Unit controlled, IVectorBounceAbility vb,
-            System.Numerics.Vector2 anchor, System.Numerics.Vector2 cursor,
+            System.Numerics.Vector2 anchor, System.Numerics.Vector2 cursor, float dragSq,
             out System.Numerics.Vector2 hit1, out System.Numerics.Vector2 end2)
         {
             if (!vb.ComputeVectorRoute(world, controlled, anchor, null, out hit1, out _, out end2))
@@ -517,7 +520,8 @@ namespace Fbt.View
             float? steerAngle = null;
             if (vb.VectorPreviewStartsAtHit)
             {
-                if (System.Numerics.Vector2.DistanceSquared(cursor, hit1) >= 18f * 18f)
+                bool hasDragged = dragSq >= VectorUnitDragPixels * VectorUnitDragPixels;
+                if (hasDragged && System.Numerics.Vector2.DistanceSquared(cursor, hit1) >= 18f * 18f)
                     steerAngle = MathF.Atan2(cursor.Y - hit1.Y, cursor.X - hit1.X);
             }
             else if (System.Numerics.Vector2.DistanceSquared(cursor, anchor) >= VectorSteerMinSimDist * VectorSteerMinSimDist

@@ -97,6 +97,7 @@ namespace Fbt.View
             pingBind = LoadActionBind(KeyPingStr, null, Key.None, DefaultPingBind);
             drawStoryBind = LoadActionBind(KeyDrawStoryStr, null, Key.None, DefaultDrawStoryBind);
             removePortalBind = LoadActionBind(KeyRemovePortalStr, null, Key.None, DefaultRemovePortalBind);
+            severedHandBind = LoadActionBind(KeySeveredHandStr, null, Key.None, DefaultSeveredHandBind);
             string rawSelfCast = getString(KeySelfCastStr, null);
             selfCastBind = rawSelfCast != null && InputBind.TryParseSelfCast(rawSelfCast, out var parsedSelfCast)
                 ? parsedSelfCast
@@ -269,6 +270,7 @@ namespace Fbt.View
                     WriteActionBind(ActionBinding.Ping, DefaultPingBind);
                     WriteActionBind(ActionBinding.DrawStory, DefaultDrawStoryBind);
                     WriteActionBind(ActionBinding.RemovePortal, DefaultRemovePortalBind);
+                    WriteActionBind(ActionBinding.SeveredHand, DefaultSeveredHandBind);
                     WriteActionBind(ActionBinding.SelfCast, DefaultSelfCastBind);
                     SyncLegacyKeyFields();
                     break;

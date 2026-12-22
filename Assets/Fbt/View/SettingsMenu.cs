@@ -69,6 +69,7 @@ namespace Fbt.View
             ActionBinding.Ping,
             ActionBinding.DrawStory,
             ActionBinding.RemovePortal,
+            ActionBinding.SeveredHand,
         };
 
         readonly GameSettings settings;

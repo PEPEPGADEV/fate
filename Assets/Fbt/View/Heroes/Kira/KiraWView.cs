@@ -143,7 +143,7 @@ namespace Fbt.View
             var kiraW = KiraW.Of(kira);
 
             DrawAirborneCoins(kiraW, sameTeam, stepDt);
-            DrawLandedCoinMines(kira, kiraW, sameTeam, stepDt);
+            DrawLandedCoinMines(world, kira, ownUnit, kiraW, sameTeam, stepDt);
             StepAndDrawTransients(sameTeam, stepDt);
         }
 
@@ -576,7 +576,7 @@ namespace Fbt.View
             return Mathf.Lerp(0.44f, 0.18f, p) + Mathf.Sin(p * Mathf.PI) * bounceApex;
         }
 
-        void DrawLandedCoinMines(Unit kira, KiraW kiraW, bool sameTeam, float dt)
+        void DrawLandedCoinMines(Simulation world, Unit kira, Unit ownUnit, KiraW kiraW, bool sameTeam, float dt)
         {
             for (int i = landBounces.Count - 1; i >= 0; i--)
             {
@@ -606,6 +606,9 @@ namespace Fbt.View
                 if (m.Kind != KiraMineKind.Coin || m.Remaining <= 0f) continue;
 
                 if (FogOfWarView.IsActive && !sameTeam && FogOfWarView.SampleSmoothVisibility(m.Position) <= 0.03f)
+                    continue;
+                if (!sameTeam && kira.HasTalent(KiraTalents.AlreadyTouched)
+                    && ownUnit != null && !world.HasTrueSightAtPoint(m.Position, ownUnit.Team))
                     continue;
 
                 Vector3 groundPos = WorldScale.ToWorld(m.Position);

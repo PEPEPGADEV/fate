@@ -380,6 +380,9 @@ namespace Fbt.View
             }
             else if (key == Loadouts.Kira)
             {
+                var kosakuPrefab = ResolveKiraKosakuModel();
+                if (kosakuPrefab != null && kosakuPrefab != prefab)
+                    precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = kosakuPrefab });
                 var standPrefab = ResolvePrecachePrefab(Loadouts.KiraStand);
                 if (standPrefab != null)
                     precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = standPrefab });

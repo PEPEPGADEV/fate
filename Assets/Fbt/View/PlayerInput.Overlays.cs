@@ -714,7 +714,7 @@ namespace Fbt.View
             }
 
             bool hasPreview = false;
-            Vector4 previewTarget = default;
+            System.Numerics.Vector4 previewTarget = default;
             Color previewColor = new Color(1.00f, 0.74f, 0.16f, 0.98f);
 
             // Hide the Q/W cursor leg if the player is explicitly aiming an unrelated ability (e.g. roof vault F or knife throw R).
@@ -753,7 +753,7 @@ namespace Fbt.View
                         && MapWorld.Current.TrySampleBuildingSurface(
                             hoveredBuildingId, origin, groundPoint, maxRange, forceWallCling: true, out var sample, pickRay))
                     {
-                        previewTarget = new Vector4(sample.Pos.X, sample.Pos.Y, sample.HeightUnits, 1f);
+                        previewTarget = new System.Numerics.Vector4(sample.Pos.X, sample.Pos.Y, sample.HeightUnits, 1f);
                         previewColor = new Color(1.00f, 0.34f, 0.56f, 0.98f);
                         hasPreview = true;
                         if (chain.TryGetWallChainSegmentStrikeTarget(world, caster, origin, sample.Pos, toWall: true, out int bounceLockId, out var bounceLockPos))
@@ -781,7 +781,7 @@ namespace Fbt.View
                         AddStrikeLock(world, this, strikeLocks, lockUnitIds, ref lockCount, diveLockId, diveLockPos, isFinal: true, isPreview: true);
                     }
 
-                    previewTarget = new Vector4(finalEnd.X, finalEnd.Y, 0f, 0f);
+                    previewTarget = new System.Numerics.Vector4(finalEnd.X, finalEnd.Y, 0f, 0f);
                     previewColor = new Color(1.00f, 0.74f, 0.16f, 0.98f);
                     hasPreview = true;
                 }
@@ -1457,7 +1457,7 @@ namespace Fbt.View
                 || !Simulation.CanCastThroughControl(unit, world.ActiveForm(unit, slots[slot]));
         }
 
-        bool ValidateSlotBeforeAim(Simulation world, Unit hero, Unit caster, int index, Ability active, int slot)
+        bool ValidateSlotBeforeAim(Simulation world, Unit hero, Unit caster, int index, Ability active, int slot, bool selfCast = false)
         {
             var effectiveHero = caster.Kind == UnitKind.Master ? (world.GetMasterTargetHero(caster) ?? hero) : hero;
             if (effectiveHero == null || !effectiveHero.IsAlive) { NotifyRejected(slot, "ГЕРОЙ ПОГИБ"); return false; }
@@ -1570,7 +1570,8 @@ namespace Fbt.View
             }
             if (active.IsLocked(world, stateUnit)) { NotifyRejected(slot, "НУЖНА РЕЛИКВИЯ"); return false; }
             if (active.IsExhausted(world, stateUnit)) { NotifyRejected(slot, "ИСЧЕРПАНО"); return false; }
-            if (!active.IsReady && !active.CanBypassCooldown(stateUnit) && stateUnit.Casting != active
+            bool canBypassCd = selfCast ? active.CanBypassCooldownForSelfCast(stateUnit) : active.CanBypassCooldown(stateUnit);
+            if (!active.IsReady && !canBypassCd && stateUnit.Casting != active
                 && (abilityCdLead <= 0f || active.CooldownRemaining > abilityCdLead))
             {
                 NotifyRejected(slot, "ПЕРЕЗАРЯДКА");
@@ -2005,6 +2006,47 @@ namespace Fbt.View
                 return true;
             }
             return false;
+        }
+
+        bool TryHandleSpecialActionBind(
+            Simulation world,
+            Unit unit,
+            bool combatActive,
+            bool forMaster,
+            GameSettings settings,
+            Keyboard keyboard,
+            Mouse mouse)
+        {
+            if (!combatActive || forMaster || unit == null) return false;
+            var specialBind = settings.GetActionBind(ActionBinding.SeveredHand);
+            if (specialBind.IsEmpty || !settings.IsBindPressed(specialBind, keyboard, mouse))
+                return false;
+
+            int specialIdx = -1;
+            ISpecialActionAbility special = null;
+            for (int i = 0; i < unit.Abilities.Count; i++)
+            {
+                if (unit.Abilities[i] is ISpecialActionAbility sa && sa.HasSpecialAction(unit))
+                {
+                    specialIdx = i;
+                    special = sa;
+                    break;
+                }
+            }
+            if (special == null) return false;
+            if (specialBind.UsesWheel) ConsumedWheelThisFrame = true;
+
+            if (!special.CanTriggerSpecialAction(world, unit))
+            {
+                string reason = special.SpecialActionRejectReason(world, unit);
+                if (!string.IsNullOrEmpty(reason))
+                    NotifyRejected(-1, reason);
+                return true;
+            }
+
+            QueueCommandOrder(Order.CastOn(specialIdx, unit.Id, unit.Position));
+            if (views != null) views.FlashOrderRing(unit.Id, isEnemy: false);
+            return true;
         }
     }
 }

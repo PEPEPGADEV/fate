@@ -2186,6 +2186,49 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 }
 .world-blink-cd.blink-ready .world-blink-cd-icon { opacity: 1; }
 .world-blink-cd.blink-ready .world-blink-cd-label { color: rgb(255, 224, 132); }
+.world-team-host {
+    position: relative;
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    height: 26px;
+    padding-left: 3px;
+    padding-right: 5px;
+    padding-bottom: 1px;
+    border-radius: 4px;
+    border-width: 1.5px;
+    background-color: rgba(38, 12, 58, 0.96);
+    border-color: rgb(246, 206, 98);
+    overflow: hidden;
+}
+.world-team-host.beside-other { margin-left: 4px; }
+.world-team-host-icon {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    border-radius: 3px;
+    -unity-background-scale-mode: scale-to-fit;
+}
+.world-team-host-label {
+    padding: 0;
+    margin: 0;
+    margin-left: 4px;
+    min-width: 14px;
+    font-size: 12px;
+    -unity-font-style: bold;
+    color: rgb(255, 228, 136);
+    text-shadow: 0 1px 2px black;
+    -unity-text-align: middle-center;
+}
+.world-team-host-fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    transform-origin: left center;
+    background-color: rgb(246, 206, 98);
+}
 
 .combat-pop {
     position: absolute; left: 0; top: 0; translate: -50% -50%;

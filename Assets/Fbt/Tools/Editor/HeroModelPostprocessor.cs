@@ -13,6 +13,9 @@ namespace Fbt.Tools
     ///    (keeping all 5 face/pocket glasses SMRs intact).
     /// 3. Repairs mixed triangle winding and smooth normals on Tohno Shiki / Qiye hands where WC3 MDX
     ///    duplicate opposite-winding faces collapsed to ~50% inverted polygons during FBX conversion.
+    /// 4. Bakes natural gravity + chest-contour drape into Kira / Kosaku static-tie animation clips
+    ///    (where ASBR expects runtime cloth physics and leaves necktie bones at their 48° bind angle)
+    ///    while preserving hand-animated tie clips untouched.
     /// </summary>
     sealed class HeroModelPostprocessor : AssetPostprocessor
     {
@@ -20,6 +23,8 @@ namespace Fbt.Tools
         const string LiShuwenPath = "Assets/Art/Heroes/li_shuwen/li_shuwen.fbx";
         const string TohnoShikiPath = "Assets/Art/Heroes/tohno_shiki/toono_shiki2.fbx";
         const string TohnoQiyePath = "Assets/Art/Heroes/tohno_shiki/qiye1.fbx";
+        const string KiraPath = "Assets/Art/Heroes/kira/kira.fbx";
+        const string KiraKosakuPath = "Assets/Art/Heroes/kira/kira_kosaku.fbx";
 
         static readonly HashSet<string> LiShuwenGlassesNames = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -31,9 +36,13 @@ namespace Fbt.Tools
         };
 
         public override int GetPostprocessOrder() => 110;
-        public override uint GetVersion() => 4;
+        public override uint GetVersion() => 5;
 
         string NormalizedPath => string.IsNullOrEmpty(assetPath) ? string.Empty : assetPath.Replace('\\', '/');
+
+        bool IsKiraNecktieFbx =>
+            string.Equals(NormalizedPath, KiraPath, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(NormalizedPath, KiraKosakuPath, StringComparison.OrdinalIgnoreCase);
 
         bool IsHeroFbx =>
             NormalizedPath.StartsWith(HeroesFolder, StringComparison.OrdinalIgnoreCase)
@@ -48,8 +57,20 @@ namespace Fbt.Tools
             importer.meshCompression = ModelImporterMeshCompression.Low;
         }
 
+        void OnPostprocessAnimation(GameObject root, AnimationClip clip)
+        {
+            if (!IsKiraNecktieFbx) return;
+            KiraNecktieDrape.DrapeStaticNecktieClip(root, clip);
+        }
+
         void OnPostprocessModel(GameObject root)
         {
+            if (IsKiraNecktieFbx)
+            {
+                KiraNecktieDrape.ApplyDefaultRestDrape(root);
+                return;
+            }
+
             if (string.Equals(NormalizedPath, LiShuwenPath, StringComparison.OrdinalIgnoreCase))
             {
                 int remaining = HeroMeshSimplifier.MergeSkinnedMeshRenderers(

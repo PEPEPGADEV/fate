@@ -6,6 +6,36 @@ namespace Fbt.View
 {
     public static partial class HudModifiers
     {
+        /// <summary>
+        /// Overhead team-only icon badge for the hidden Bites the Dust host (Kira, allied Hero, or Kira's Master).
+        /// Strictly hidden from opposing teams.
+        /// </summary>
+        internal static bool TryGetTeamHostIcon(Unit unit, Unit viewer, out Texture2D icon, out float remaining, out float duration)
+        {
+            icon = null;
+            remaining = 0f;
+            duration = 0f;
+            if (unit == null || !unit.IsAlive) return false;
+
+            var host = KiraBitesTheDustHostModifier.Of(unit);
+            if (host == null || host.Remaining <= 0f) return false;
+
+            int casterTeam = host.Caster != null ? host.Caster.Team : unit.Team;
+            if (viewer != null && viewer.Team != casterTeam) return false;
+
+            var combo = KiraCombo.Of(host.Caster);
+            float dur = combo != null && combo.ImplantDuration > 0.1f ? combo.ImplantDuration : 10.0f;
+            float rem = combo != null && combo.Stage == KiraBtdStage.Implanted
+                ? Mathf.Max(0f, combo.StageRemaining)
+                : Mathf.Max(0f, host.Remaining);
+            if (rem <= 0f) return false;
+
+            icon = AbilityVisual.KiraGIcon;
+            remaining = rem;
+            duration = dur;
+            return icon != null;
+        }
+
         static bool TryCollectKiraModifier(Unit unit, Modifier m, List<HudBuffInfo> results, bool includeTooltipText, Unit viewer = null)
         {
             switch (m)
@@ -71,21 +101,66 @@ namespace Fbt.View
                     return true;
                 }
 
-                case KiraTailoredStrideModifier stride:
+                case KiraSeveredHandStealthModifier stealth:
                 {
-                    var icon = AbilityVisual.KiraDIcon;
+                    var icon = AbilityVisual.KiraFIcon;
                     results.Add(new HudBuffInfo
                     {
-                        Key = "kira-tailored-stride",
+                        Key = "kira-severed-hand-stealth",
                         Kind = HudBuffKind.Buff,
                         Icon = icon,
-                        Glyph = icon == null ? "КРОЙ" : null,
-                        Badge = FormatPlusPct(Mathf.RoundToInt(stride.BonusPercent)),
-                        Remaining = stride.Remaining,
-                        Fraction = Mathf.Clamp01(stride.Remaining / Mathf.Max(KiraTalents.TailoredStrideDuration, stride.Remaining)),
-                        Title = "Безупречный крой",
+                        Glyph = icon == null ? "ПОБЕГ" : null,
+                        Badge = FormatPlusPct(Mathf.RoundToInt(stealth.BonusPercent)),
+                        Remaining = stealth.Remaining,
+                        Fraction = Mathf.Clamp01(stealth.Remaining / Mathf.Max(KiraTalents.SeveredHandStealthDuration, stealth.Remaining)),
+                        Title = "Отрезать руку!",
                         Description = includeTooltipText
-                            ? $"Ускорение после взрывного прыжка: +{stride.BonusPercent:0}% к скорости передвижения."
+                            ? $"Кира скрылся в невидимости: +{stealth.BonusPercent:0}% к скорости передвижения."
+                            : null,
+                    });
+                    return true;
+                }
+
+                case KiraAirShieldModifier shield:
+                {
+                    var icon = AbilityVisual.KiraEIcon;
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "kira-air-shield",
+                        Kind = HudBuffKind.Parry,
+                        Icon = icon,
+                        Glyph = icon == null ? "ЩИТ" : null,
+                        Badge = "ЩИТ 2",
+                        Remaining = shield.Remaining,
+                        Fraction = Mathf.Clamp01(shield.Remaining / Mathf.Max(KiraTalents.AirShieldDuration, shield.Remaining)),
+                        Title = "Воздушный щит Stray Cat",
+                        Description = includeTooltipText
+                            ? "Круговой щит сжатого воздуха 2-го уровня. При блоке атаки или ручном подрыве по D взрывается, отбрасывая врагов и откидывая Киру."
+                            : null,
+                    });
+                    return true;
+                }
+
+                case KiraAllyBombModifier allyBomb:
+                {
+                    int casterTeam = allyBomb.Caster != null ? allyBomb.Caster.Team : unit.Team;
+                    bool visibleToViewer = viewer == null || viewer.Team == casterTeam;
+                    if (!visibleToViewer)
+                        return true;
+
+                    var icon = AbilityVisual.KiraQIcon;
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "kira-ally-bomb",
+                        Kind = HudBuffKind.Buff,
+                        Icon = icon,
+                        Glyph = icon == null ? "БОМБА" : null,
+                        Badge = "ЗАРЯД",
+                        Remaining = allyBomb.Remaining,
+                        Fraction = Mathf.Clamp01(allyBomb.Remaining / Mathf.Max(KiraTalents.AlreadyTouchedAllyBombDuration, allyBomb.Remaining)),
+                        Title = "Живая бомба Killer Queen",
+                        Description = includeTooltipText
+                            ? "Скрытый заряд Первой бомбы: подрыв по D наносит урон ближайшим врагам без вреда носителю."
                             : null,
                     });
                     return true;
@@ -118,6 +193,7 @@ namespace Fbt.View
                     if (!visibleToViewer)
                         return true;
 
+                    float maxDur = KiraCombo.Of(host.Caster)?.ImplantDuration ?? 10.0f;
                     var icon = AbilityVisual.KiraGIcon;
                     results.Add(new HudBuffInfo
                     {
@@ -125,12 +201,12 @@ namespace Fbt.View
                         Kind = HudBuffKind.Parry,
                         Icon = icon,
                         Glyph = icon == null ? "BTD" : null,
-                        Badge = host.IsDesperationSelf ? "НА СЕБЕ" : "СКРЫТ",
+                        Badge = host.IsSelfImplant ? "НА СЕБЕ" : "СКРЫТ",
                         Remaining = host.Remaining,
-                        Fraction = Mathf.Clamp01(host.Remaining / Mathf.Max(7.0f, host.Remaining)),
+                        Fraction = Mathf.Clamp01(host.Remaining / Mathf.Max(maxDur, host.Remaining)),
                         Title = "Носитель Bites the Dust",
                         Description = includeTooltipText
-                            ? "Внутри скрыт миниатюрный Killer Queen (невидим для врагов). Если вражеский герой нанесёт урон носителю, время отмотается на 4 с назад и обречёт нападавших на петлю судьбы."
+                            ? "Внутри скрыт миниатюрный Killer Queen (невидим для врагов). Если носитель погибнет до конца отсчёта, смерть будет предотвращена, время откатится к моменту применения, а все враги, наносившие ему урон, попадут в петлю судьбы."
                             : null,
                     });
                     return true;
@@ -146,12 +222,12 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = icon,
                         Glyph = icon == null ? "СУДЬБА" : null,
-                        Badge = fated.EchoCount > 0 ? FormatTimes(fated.EchoCount) : "СУДЬБА",
+                        Badge = $"{fated.FinalMaxHpPercent:0}%",
                         Remaining = rem,
                         Fraction = fated.TotalLoopDuration > 0.01f ? Mathf.Clamp01(rem / fated.TotalLoopDuration) : -1f,
                         Title = "Предрешённый взрыв",
                         Description = includeTooltipText
-                            ? $"Петля судьбы Bites the Dust: повторяет эхо-взрывы из стёртой линии времени и завершится неотвратимой детонацией через {rem:0.1} с, если Кира не погибнет и не отзовёт стенд."
+                            ? $"Петля судьбы Bites the Dust: через {rem:0.1} с цель взорвётся, получив {fated.FinalMaxHpPercent:0}% от максимального здоровья чистым уроном и оглушение на {fated.FinalStun:0.#} с. Отменяется, если Кира погибнет до взрыва."
                             : null,
                     });
                     return true;
@@ -162,7 +238,7 @@ namespace Fbt.View
             }
         }
 
-        static void CollectKiraAbilityBuffs(Unit unit, List<HudBuffInfo> results, bool includeTooltipText, Unit viewer = null)
+        static void CollectKiraAbilityBuffs(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText, Unit viewer = null)
         {
             if (unit == null) return;
             bool sameTeam = viewer == null || viewer.Team == unit.Team;
@@ -183,17 +259,127 @@ namespace Fbt.View
                     Badge = $"D ×{left}",
                     Remaining = rem,
                     Fraction = frac,
-                    Title = $"Первая бомба: нажми D ({left} из {kiraT.JuggleBlasts})",
+                    Title = $"Первая бомба: нажми D ({left} из {kiraT.EffectiveMaxBlasts})",
                     Description = includeTooltipText
                         ? $"Цель помечена для ручного подрыва. Нажимайте D (или T), чтобы вручную вызывать тяжёлые направленные взрывы (осталось {left}). Автоматически бомбы не взрываются."
                         : null,
                 });
             }
 
+            var kiraE = KiraE.Of(unit);
+            if (kiraE != null && unit.HasTalent(KiraTalents.StrayCatMath) && kiraE.AirShieldCooldownRemaining > 0.02f && sameTeam)
+            {
+                float maxCd = Mathf.Max(0.1f, kiraE.EffectiveAirShieldCooldown(unit));
+                var icon = AbilityVisual.KiraEIcon;
+                results.Add(new HudBuffInfo
+                {
+                    Key = "kira-air-shield-cd",
+                    Kind = HudBuffKind.Cooldown,
+                    Icon = icon,
+                    Glyph = icon == null ? "ЩИТ" : null,
+                    Badge = "ЩИТ",
+                    Remaining = kiraE.AirShieldCooldownRemaining,
+                    Fraction = Mathf.Clamp01(kiraE.AirShieldCooldownRemaining / maxCd),
+                    Title = "Перезарядка воздушного щита (Alt+E)",
+                    Description = includeTooltipText
+                        ? $"Отдельная перезарядка воздушного щита Stray Cat ({KiraTalents.AirShieldCooldown:0} с). Не мешает выпускать обычные воздушные пузыри E."
+                        : null,
+                });
+            }
+
+            var severedHand = KiraSeveredHand.Of(unit);
+            if (severedHand != null)
+            {
+                if (severedHand.UsedThisRound)
+                {
+                    var icon = AbilityVisual.KiraFIcon;
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "kira-severed-hand-penalty",
+                        Kind = HudBuffKind.Debuff,
+                        Icon = icon,
+                        Glyph = icon == null ? "РУКА" : null,
+                        Badge = "-25%",
+                        Remaining = -1f,
+                        Fraction = -1f,
+                        Title = "Отрезанная рука",
+                        Description = includeTooltipText
+                            ? "Максимальное здоровье снижено на 25% до конца раунда после побега «Отрезать руку!»."
+                            : null,
+                    });
+                }
+                else if (sameTeam && unit.HasTalent(KiraTalents.SeveredHand))
+                {
+                    string bind = GameSettings.Current != null
+                        ? GameSettings.Current.GetActionBind(ActionBinding.SeveredHand).FormatShort()
+                        : "Z";
+                    if (string.IsNullOrEmpty(bind)) bind = "Z";
+                    var icon = AbilityVisual.KiraFIcon;
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "kira-severed-hand-ready",
+                        Kind = HudBuffKind.Ready,
+                        Icon = icon,
+                        Glyph = icon == null ? bind : null,
+                        Badge = bind,
+                        Remaining = -1f,
+                        Fraction = -1f,
+                        Title = $"Отрезать руку! ({bind})",
+                        Description = includeTooltipText
+                            ? $"Готово (1 раз за раунд по клавише {bind}, в том числе в оглушении): −25% макс. здоровья до конца раунда, развеивание, побег в невидимость, ползучая кисть-мина и «Ярость» Sheer Heart Attack."
+                            : null,
+                    });
+                }
+            }
+
+            var kiraF = KiraF.Of(unit);
+            if (kiraF != null && kiraF.GetActiveSha(world) is Unit shaUnit && SheerHeartAttackAbility.Of(shaUnit) is SheerHeartAttackAbility shaAb)
+            {
+                if (shaAb.EnrageRemaining > 0.02f)
+                {
+                    var icon = AbilityVisual.KiraFIcon;
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "kira-sha-enrage",
+                        Kind = HudBuffKind.Buff,
+                        Icon = icon,
+                        Glyph = icon == null ? "ЯРОСТЬ" : null,
+                        Badge = "ЯРОСТЬ",
+                        Remaining = shaAb.EnrageRemaining,
+                        Fraction = Mathf.Clamp01(shaAb.EnrageRemaining / Mathf.Max(KiraTalents.SeveredHandShaEnrageDuration, shaAb.EnrageRemaining)),
+                        Title = "Ярость Sheer Heart Attack",
+                        Description = includeTooltipText
+                            ? $"Бомба мгновенно поднялась с переворота, сбросила задержку взвода, получила +{KiraTalents.SeveredHandShaEnrageSpeedBonus:0} к скорости и сразу бросается в прыжок при появлении цели в радиусе."
+                            : null,
+                    });
+                }
+
+                if (unit.HasTalent(KiraTalents.NoWeaknesses) && shaAb.Heat > 0.5f)
+                {
+                    int heatPct = Mathf.RoundToInt(shaAb.Heat);
+                    var icon = AbilityVisual.KiraFIcon;
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "kira-sha-heat",
+                        Kind = HudBuffKind.Ready,
+                        Icon = icon,
+                        Glyph = icon == null ? "ЖАР" : null,
+                        Badge = $"{heatPct}%",
+                        Remaining = kiraF.ShaRemaining,
+                        Fraction = Mathf.Clamp01(shaAb.Heat / KiraTalents.NoWeaknessesHeatMax),
+                        Title = "Перегрев Sheer Heart Attack",
+                        Description = includeTooltipText
+                            ? $"Шкала жара: {heatPct}%. Повышает урон и радиус следующего взрыва Sheer Heart Attack."
+                            : null,
+                    });
+                }
+            }
+
             var combo = KiraCombo.Of(unit);
             if (combo == null || combo.Stage == KiraBtdStage.None) return;
             if (combo.Stage == KiraBtdStage.Implanted && sameTeam)
             {
+                float maxDur = Mathf.Max(0.1f, combo.ImplantDuration);
                 var icon = AbilityVisual.KiraGIcon;
                 results.Add(new HudBuffInfo
                 {
@@ -201,17 +387,18 @@ namespace Fbt.View
                     Kind = HudBuffKind.Cooldown,
                     Icon = icon,
                     Glyph = icon == null ? "BTD" : null,
-                    Badge = combo.LocksStand ? "ПЕЧАТЬ" : "BTD",
+                    Badge = "ПЕЧАТЬ",
                     Remaining = combo.StageRemaining,
-                    Fraction = combo.StageRemaining > 0f ? Mathf.Clamp01(combo.StageRemaining / 7.0f) : -1f,
+                    Fraction = combo.StageRemaining > 0f ? Mathf.Clamp01(combo.StageRemaining / maxDur) : -1f,
                     Title = "Killer Queen запечатан в носителе",
                     Description = includeTooltipText
-                        ? "Стенд внедрён в носителя Третьей бомбы и временно недоступен для атак Первой и Второй бомбы."
+                        ? "Стенд скрыт внутри носителя Третьей бомбы и недоступен для атак и способностей Первой бомбы (Q, E, R, T) до истечения отсчёта или завершения петли судьбы."
                         : null,
                 });
             }
             else if (combo.Stage == KiraBtdStage.FateLoop)
             {
+                float totalLoop = combo.FateLoopTotalDuration > 0.1f ? combo.FateLoopTotalDuration : Mathf.Max(0.1f, combo.ImplantDuration);
                 var icon = AbilityVisual.KiraGIcon;
                 results.Add(new HudBuffInfo
                 {
@@ -219,12 +406,12 @@ namespace Fbt.View
                     Kind = HudBuffKind.Ready,
                     Icon = icon,
                     Glyph = icon == null ? "ПЕТЛЯ" : null,
-                    Badge = "4.0с",
+                    Badge = $"{combo.StageRemaining:0.#}с",
                     Remaining = combo.StageRemaining,
-                    Fraction = combo.StageRemaining > 0f ? Mathf.Clamp01(combo.StageRemaining / 4.0f) : -1f,
+                    Fraction = combo.StageRemaining > 0f ? Mathf.Clamp01(combo.StageRemaining / totalLoop) : -1f,
                     Title = "Петля судьбы Bites the Dust",
                     Description = includeTooltipText
-                        ? "Время отмотано назад: обречённые враги взорвутся по завершении отсчёта, если Кира останется в живых и не отзовёт стенд."
+                        ? "Время откачено назад: обречённые враги взорвутся по завершении отсчёта, если Кира останется в живых. Стенд Killer Queen остаётся отключён до самого взрыва."
                         : null,
                 });
             }

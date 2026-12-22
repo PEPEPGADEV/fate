@@ -520,6 +520,7 @@ namespace Fbt.View
             HideCommandBookBadge(bar);
             bar.PersonalMark?.Hide();
             bar.TargetBlink?.Hide();
+            bar.TeamHost?.Hide();
             HideConditionBar(bar);
             HideFirstPersonEffects(bar);
             bar.Eye?.Sync(null, null);
@@ -1178,7 +1179,7 @@ namespace Fbt.View
                     subStyle = subFrac >= 0.999f ? 3 : 2;
                 }
             }
-            else if (unit.Casting != null)
+            else if (unit.Casting != null && (!isEnemy || !unit.Casting.HidesCastBarFromEnemies))
             {
                 subFrac = unit.Casting.CastFraction(unit);
                 subStyle = 1;

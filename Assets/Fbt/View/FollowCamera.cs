@@ -22,6 +22,7 @@ namespace Fbt.View
         bool hasSmoothedFocus;
         Quaternion normalRotation, baseRotation, cinematicRotation;
         float normalFov = 60f;
+        float normalNearClip = 0.3f;
         float normalFarClip = 1000f;
         CameraClearFlags normalClearFlags = CameraClearFlags.Skybox;
         Color normalBgColor = Color.black;
@@ -119,6 +120,7 @@ namespace Fbt.View
             if (cam != null)
             {
                 normalFov = cam.fieldOfView;
+                normalNearClip = cam.nearClipPlane;
                 normalFarClip = cam.farClipPlane;
                 normalClearFlags = cam.clearFlags;
                 normalBgColor = cam.backgroundColor;
@@ -165,6 +167,7 @@ namespace Fbt.View
             sideBackdropActive = false;
             if (cam != null)
             {
+                cam.nearClipPlane = normalNearClip;
                 cam.farClipPlane = normalFarClip;
                 cam.clearFlags = normalClearFlags;
                 cam.backgroundColor = normalBgColor;
@@ -555,7 +558,7 @@ namespace Fbt.View
                     cam.fieldOfView = snapNow
                         ? desiredFov
                         : Mathf.Lerp(cam.fieldOfView, desiredFov, fovAlpha);
-                    if (sc.BlackBackdrop || sc.FarClipPlane > 0.5f)
+                    if (sc.BlackBackdrop || sc.FarClipPlane > 0.5f || sc.NearClipPlane > 0.001f)
                     {
                         if (!sideBackdropActive)
                         {
@@ -578,6 +581,7 @@ namespace Fbt.View
                             if (wasBlack)
                                 MapSky.Current?.ReapplyBackdropToCamera();
                         }
+                        cam.nearClipPlane = sc.NearClipPlane > 0.001f ? sc.NearClipPlane : normalNearClip;
                         cam.farClipPlane = sc.FarClipPlane > 0.5f ? sc.FarClipPlane : normalFarClip;
                     }
                     else if (sideBackdropActive)

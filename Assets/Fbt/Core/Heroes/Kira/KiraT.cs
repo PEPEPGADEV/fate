@@ -38,12 +38,14 @@ namespace Fbt.Core
         public float InitialArmDelay { get; private set; } = 0.20f;
         public float MinBlastInterval { get; private set; } = 0.50f;
         public float ThumbClickWindup { get; private set; } = 0.10f;
-        public float MaxDetonateRange { get; private set; } = 1800f;
-        public float GrabStunDuration { get; private set; } = 0.78f;
+        public float MaxDetonateRange { get; private set; } = 1350f;
+        public float GrabStunDuration { get; private set; } = 0.48f;
         public float GrabKnockbackDistance { get; private set; } = 90f;
         public float Blast1DamageMultiplier { get; private set; } = 0.90f;
-        public float Blast2DamageMultiplier { get; private set; } = 1.10f;
-        public float Blast3DamageMultiplier { get; private set; } = 1.55f;
+        public float Blast2DamageMultiplier { get; private set; } = 1.15f;
+        public float Blast3DamageMultiplier { get; private set; } = 1.50f;
+        public float Blast1StunDuration { get; private set; } = 0.28f;
+        public float Blast2StunDuration { get; private set; } = 0.30f;
         public float Blast1LaunchDistance { get; private set; } = 280f;
         public float Blast2LaunchDistance { get; private set; } = 350f;
         public float FinisherLaunchDistance { get; private set; } = 460f;
@@ -67,13 +69,20 @@ namespace Fbt.Core
         public float SequenceElapsed { get; internal set; }
         public float StageElapsed { get; internal set; }
         public Vector2 AimedLaunchDirection { get; internal set; } = Vector2.UnitX;
+        public bool BonusFourthBlastUnlocked { get; internal set; }
+        int wallBlastVictimId = -1;
+        int wallBlastArmedForBlastNum;
 
         public bool IsExecutionActive => Phase != KiraSuperPhase.None && VictimUnitId >= 0;
         public bool IsJuggling => IsExecutionActive;
         public int HeldVictimId => IsExecutionActive ? VictimUnitId : -1;
         public int BlastsCompleted => BlastsDone;
-        public int BlastsRemaining => IsExecutionActive ? Math.Max(0, JuggleBlasts - BlastsDone) : 0;
+        public int EffectiveMaxBlasts => JuggleBlasts + (BonusFourthBlastUnlocked ? 1 : 0);
+        public int BlastsRemaining => IsExecutionActive ? Math.Max(0, EffectiveMaxBlasts - BlastsDone) : 0;
         public bool IsNextBlastArmed => Phase == KiraSuperPhase.Armed && PhaseTimer <= Simulation.Epsilon;
+
+        public float EffectiveDashDistance(Unit caster) =>
+            DashDistance + (caster != null && caster.HasTalent(KiraTalents.RelentlessRush) ? KiraTalents.RelentlessRushBonusRangeRT : 0f);
 
         public static KiraT Of(Unit owner) => owner?.FindAbility<KiraT>();
 
@@ -85,8 +94,8 @@ namespace Fbt.Core
             return new KiraT
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
-                CastTime = Math.Max(0f, F("custom_cast_time", 0.10f)),
-                Cooldown = Math.Max(0.5f, F("custom_cooldown", 25.0f)),
+                CastTime = Math.Max(0f, F("custom_cast_time", 0.16f)),
+                Cooldown = Math.Max(0.5f, F("custom_cooldown", 28.0f)),
                 DashDistance = Math.Clamp(F("dash_distance", 380f), 80f, 1200f),
                 DashSpeed = Math.Clamp(F("dash_speed", 1750f), 400f, 4000f),
                 GrabRadius = Math.Clamp(F("grab_radius", 96f), 40f, 240f),
@@ -96,12 +105,14 @@ namespace Fbt.Core
                 InitialArmDelay = Math.Clamp(F("initial_arm_delay", 0.20f), 0.05f, 1.0f),
                 MinBlastInterval = Math.Clamp(F("min_blast_interval", 0.50f), 0.15f, 2.0f),
                 ThumbClickWindup = Math.Clamp(F("thumb_click_windup", 0.10f), 0.02f, 0.40f),
-                MaxDetonateRange = Math.Clamp(F("max_detonate_range", 1800f), 400f, 5000f),
-                GrabStunDuration = Math.Clamp(F("grab_stun_duration", 0.78f), 0.15f, 2.5f),
+                MaxDetonateRange = Math.Clamp(F("max_detonate_range", 1350f), 400f, 5000f),
+                GrabStunDuration = Math.Clamp(F("grab_stun_duration", 0.48f), 0.15f, 2.5f),
                 GrabKnockbackDistance = Math.Clamp(F("grab_knockback_distance", 90f), 0f, 300f),
                 Blast1DamageMultiplier = Math.Max(0f, F("blast1_damage_multiplier", 0.90f)),
-                Blast2DamageMultiplier = Math.Max(0f, F("blast2_damage_multiplier", 1.10f)),
-                Blast3DamageMultiplier = Math.Max(0f, F("blast3_damage_multiplier", 1.55f)),
+                Blast2DamageMultiplier = Math.Max(0f, F("blast2_damage_multiplier", 1.15f)),
+                Blast3DamageMultiplier = Math.Max(0f, F("blast3_damage_multiplier", 1.50f)),
+                Blast1StunDuration = Math.Clamp(F("blast1_stun_duration", 0.28f), 0f, 2.5f),
+                Blast2StunDuration = Math.Clamp(F("blast2_stun_duration", 0.30f), 0f, 2.5f),
                 Blast1LaunchDistance = Math.Clamp(F("blast1_launch_distance", 280f), 80f, 800f),
                 Blast2LaunchDistance = Math.Clamp(F("blast2_launch_distance", 350f), 80f, 900f),
                 FinisherLaunchDistance = Math.Clamp(F("finisher_launch_distance", 460f), 120f, 1200f),
@@ -145,14 +156,16 @@ namespace Fbt.Core
         {
             1 => Blast1DamageMultiplier,
             2 => Blast2DamageMultiplier,
-            _ => Blast3DamageMultiplier,
+            3 => Blast3DamageMultiplier,
+            _ => KiraTalents.DetonatorShowTBlast4DamageMult,
         };
 
         public float ResolveBlastLaunchDistance(int blastNumber) => blastNumber switch
         {
             1 => Blast1LaunchDistance,
             2 => Blast2LaunchDistance,
-            _ => FinisherLaunchDistance,
+            3 => FinisherLaunchDistance,
+            _ => KiraTalents.DetonatorShowTBlast4LaunchDist,
         };
 
         public float ResolveBlastLaunchDuration(int blastNumber) => blastNumber switch
@@ -166,14 +179,16 @@ namespace Fbt.Core
         {
             1 => 145f,
             2 => 190f,
-            _ => FinisherLaunchHeight,
+            3 => FinisherLaunchHeight,
+            _ => FinisherLaunchHeight + 25f,
         };
 
         public float ResolveBlastStunDuration(int blastNumber) => blastNumber switch
         {
-            1 => 0.78f,
-            2 => 0.82f,
-            _ => FinisherStunDuration,
+            1 => Blast1StunDuration,
+            2 => Blast2StunDuration,
+            3 => FinisherStunDuration,
+            _ => KiraTalents.DetonatorShowTBlast4Stun,
         };
 
         public override bool IsCombo => false;
@@ -181,6 +196,7 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
+        public override float RangeHintFor(Unit caster) => EffectiveDashDistance(caster);
 
         // Unmistakable HUD recast & active window indicators on T (mirrored onto D as well!)
         public bool IsSlotHighlighted(Simulation sim, Unit caster) => IsExecutionActive;
@@ -188,7 +204,7 @@ namespace Fbt.Core
         public override bool IsToggleOn(Unit caster) => IsExecutionActive;
         public override bool AimOnHudClickFor(Unit caster) => !IsExecutionActive && base.AimOnHudClickFor(caster);
         public override (int current, int max) SlotCounter(Unit caster) =>
-            IsExecutionActive ? (BlastsRemaining, JuggleBlasts) : (0, 0);
+            IsExecutionActive ? (BlastsRemaining, EffectiveMaxBlasts) : (0, 0);
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -361,7 +377,8 @@ namespace Fbt.Core
             EmitCue(sim, caster, KiraCue.SuperDashStart, caster.Position);
 
             var standCtrl = KiraStandController.Of(caster);
-            float dashDuration = DashDistance / Math.Max(1f, DashSpeed);
+            float effDashDist = EffectiveDashDistance(caster);
+            float dashDuration = effDashDist / Math.Max(1f, DashSpeed);
             standCtrl?.CommandStand(sim, caster, caster.Position + dir * 75f, dir, KiraStandAction.SuperUppercut, dashDuration + 0.20f, respectLeash: true);
 
             int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
@@ -378,7 +395,7 @@ namespace Fbt.Core
                 KeepFacing = true,
                 TerrainMode = DashTerrainMode.Stop,
             };
-            sim.StartDash(caster, this, caster.Position + dir * DashDistance, DashSpeed, dp);
+            sim.StartDash(caster, this, caster.Position + dir * effDashDist, DashSpeed, dp);
         }
 
         public bool DashStopsAt(Unit caster, DashState dash, Unit target)
@@ -388,7 +405,14 @@ namespace Fbt.Core
             if (sim != null && !sim.CanHitEnemy(caster, target, isDirect: true)) return false;
             if (target.Kind != UnitKind.Hero) return false;
             if (target.IsProtected || target.IsComboProtected || target.IsComboAnchored) return false;
-            if (target.Dash != null && target.Dash.Params.Level > EffectiveCombatLevel(caster)) return false;
+            if (target.Dash != null)
+            {
+                int enemyDashLvl = Simulation.BoostLevelAgainst(target, caster, target.Dash.Params.Level, target.Dash.Params.LevelClampDelta,
+                    minLevel: target.Dash.Params.ClashesAtZeroLevel ? 0 : 1);
+                int myLvl = Simulation.BoostLevelAgainst(caster, target, dash != null ? dash.Params.Level : EffectiveCombatLevel(caster),
+                    dash != null ? dash.Params.LevelClampDelta : 0, minLevel: 1);
+                if (enemyDashLvl > myLvl) return false;
+            }
             return true;
         }
 
@@ -413,6 +437,9 @@ namespace Fbt.Core
 
             VictimUnitId = target.Id;
             BlastsDone = 0;
+            BonusFourthBlastUnlocked = false;
+            wallBlastVictimId = -1;
+            wallBlastArmedForBlastNum = 0;
             Phase = KiraSuperPhase.Armed;
             PhaseTimer = InitialArmDelay;
             WindowRemaining = WindowDuration;
@@ -446,6 +473,26 @@ namespace Fbt.Core
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
+            if (sim != null && sim.IsAuthority && caster != null && caster.IsAlive
+                && wallBlastVictimId >= 0 && caster.HasTalent(KiraTalents.DetonatorShow))
+            {
+                var flyingVictim = sim.GetUnit(wallBlastVictimId);
+                int selfIdx = caster.abilities.IndexOf(this);
+                if (flyingVictim != null && flyingVictim.IsAlive && flyingVictim.Knockback is KnockbackState kb
+                    && kb.ClockOwnerId == caster.Id && kb.SourceAbilityIndex == selfIdx)
+                {
+                    int popped = KiraD.Of(caster)?.DetonateMinesInRadius(
+                        sim, caster, flyingVictim.Position, 95f, AimedLaunchDirection, applyKnockback: false, sourceAbility: this) ?? 0;
+                    if (popped > 0)
+                        UnlockBonusFourthBlastIfEligible(caster, flyingVictim);
+                }
+                else
+                {
+                    wallBlastVictimId = -1;
+                    wallBlastArmedForBlastNum = 0;
+                }
+            }
+
             if (!IsExecutionActive) return;
 
             if (caster == null || !caster.IsAlive || KiraCombo.Of(caster)?.LocksStand == true)
@@ -507,16 +554,92 @@ namespace Fbt.Core
             }
         }
 
+        void UnlockBonusFourthBlastIfEligible(Unit caster, Unit victim)
+        {
+            if (BonusFourthBlastUnlocked || caster == null || !caster.IsAlive || victim == null || !victim.IsAlive)
+                return;
+            if (!caster.HasTalent(KiraTalents.DetonatorShow))
+                return;
+
+            if (IsExecutionActive && VictimUnitId == victim.Id)
+            {
+                BonusFourthBlastUnlocked = true;
+                WindowRemaining = MathF.Max(WindowRemaining, WindowRefreshDuration);
+            }
+            else if (!IsExecutionActive && wallBlastArmedForBlastNum == JuggleBlasts)
+            {
+                BonusFourthBlastUnlocked = true;
+                VictimUnitId = victim.Id;
+                BlastsDone = JuggleBlasts;
+                Phase = KiraSuperPhase.Armed;
+                PhaseTimer = MinBlastInterval;
+                WindowRemaining = WindowRefreshDuration;
+                ManualTriggerBuffered = false;
+            }
+        }
+
+        protected internal override void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive || target == null || !target.IsAlive)
+                return;
+            if (target.Id != wallBlastVictimId || !caster.HasTalent(KiraTalents.DetonatorShow))
+                return;
+
+            int fromBlastNum = wallBlastArmedForBlastNum;
+            wallBlastVictimId = -1;
+            wallBlastArmedForBlastNum = 0;
+
+            var blastPos = target.Position;
+            int lvl = EffectiveCombatLevel(caster);
+            float rawDmg = KiraTalents.DetonatorShowTWallDamageMult * caster.Intelligence;
+            float rad = KiraTalents.DetonatorShowRWallRadius;
+            var kiraD = KiraD.Of(caster);
+
+            EmitCue(sim, caster, KiraCue.WallBlast, blastPos);
+            using (sim.Acting(caster, this))
+            {
+                for (int i = 0; i < sim.Units.Count; i++)
+                {
+                    var enemy = sim.Units[i];
+                    if (!sim.CanHitEnemy(caster, enemy, isDirect: false) || enemy.IsProtected || enemy.IsComboProtected)
+                        continue;
+                    float reach = rad + enemy.HullRadius;
+                    if (Vector2.DistanceSquared(blastPos, enemy.Position) > reach * reach) continue;
+
+                    var hitDir = Simulation.SafeDirection(blastPos, enemy.Position, AimedLaunchDirection, out _);
+                    var def = sim.ResolveDefense(
+                        enemy, lvl, hitDir, blastPos, canParry: false, out _, enemy.Position,
+                        blockedDamage: sim.EstimateHitDamage(caster, enemy, rawDmg, magical: true),
+                        attackerAbility: this, attacker: caster);
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+
+                    float dealt = sim.ApplyMagicalDamage(caster, enemy, rawDmg, isDirect: false);
+                    if (sim.WasHitCountered(caster, enemy, dealt) || sim.WasHitIntercepted(caster, enemy)) continue;
+                    kiraD?.ApplyHeatMark(sim, caster, enemy);
+                }
+                kiraD?.DetonateMinesInRadius(sim, caster, blastPos, rad, AimedLaunchDirection, applyKnockback: false, sourceAbility: this);
+            }
+            KiraF.Of(caster)?.NotifyKiraExplosionNearSha(sim, caster, blastPos);
+
+            if (fromBlastNum <= JuggleBlasts)
+            {
+                wallBlastArmedForBlastNum = fromBlastNum;
+                UnlockBonusFourthBlastIfEligible(caster, target);
+                wallBlastArmedForBlastNum = 0;
+            }
+        }
+
         void ExecuteDetonationBlast(Simulation sim, Unit caster, Unit victim)
         {
             int blastNum = BlastsDone + 1;
-            bool isFinal = blastNum >= JuggleBlasts;
+            bool hasDetonatorShow = caster.HasTalent(KiraTalents.DetonatorShow);
             int lvl = EffectiveCombatLevel(caster);
             var launchDir = Simulation.SafeForwardOr(
                 AimedLaunchDirection,
                 Simulation.SafeDirection(caster.Position, victim.Position, Simulation.SafeForward(caster), out _));
 
             Vector2 blastPos = victim.Position;
+            var kiraD = KiraD.Of(caster);
             if (sim.IsAuthority && victim.IsAlive && !victim.IsProtected && !victim.IsComboProtected && !victim.IsComboAnchored)
             {
                 float rawDmg = ResolveBlastDamageMultiplier(blastNum) * caster.Intelligence;
@@ -538,7 +661,7 @@ namespace Fbt.Core
                     bool countered = sim.WasHitCountered(caster, victim, dealt) || sim.WasHitIntercepted(caster, victim);
                     if (!countered)
                     {
-                        KiraD.Of(caster)?.ApplyHeatMarkAndRecordBtd(sim, caster, victim);
+                        kiraD?.ApplyHeatMark(sim, caster, victim);
 
                         if (victim.IsAlive && KiraD.CanInterruptOrPushEnemy(sim, caster, victim, lvl, this))
                         {
@@ -561,13 +684,50 @@ namespace Fbt.Core
                                     isDirect: true,
                                     source: this);
                                 if (victim.Knockback != null)
-                                    KiraD.Of(caster)?.RegisterExternalPinballFlight(victim.Id, launchDir);
+                                {
+                                    kiraD?.RegisterExternalPinballFlight(victim.Id, launchDir);
+                                    if (hasDetonatorShow)
+                                    {
+                                        wallBlastVictimId = victim.Id;
+                                        wallBlastArmedForBlastNum = blastNum;
+                                    }
+                                }
                             }
                         }
                     }
                 }
+
+                KiraF.Of(caster)?.NotifyKiraExplosionNearSha(sim, caster, blastPos);
+
+                if (hasDetonatorShow)
+                {
+                    float splashRaw = rawDmg * KiraTalents.DetonatorShowTSplashRatio;
+                    float aoeRad = KiraTalents.DetonatorShowTAoeRadius;
+                    for (int i = 0; i < sim.Units.Count; i++)
+                    {
+                        var other = sim.Units[i];
+                        if (other == victim || !sim.CanHitEnemy(caster, other, isDirect: false)) continue;
+                        if (other.IsProtected || other.IsComboProtected) continue;
+                        float reach = aoeRad + other.HullRadius;
+                        if (Vector2.DistanceSquared(blastPos, other.Position) > reach * reach) continue;
+                        var hitDir = Simulation.SafeDirection(blastPos, other.Position, launchDir, out _);
+                        var otherDef = sim.ResolveDefense(
+                            other, lvl, hitDir, blastPos, canParry: false, out _, other.Position,
+                            blockedDamage: sim.EstimateHitDamage(caster, other, splashRaw, magical: true),
+                            attackerAbility: this, attacker: caster);
+                        if (otherDef == DefenseResult.Blocked || otherDef == DefenseResult.Parried) continue;
+                        float splashDealt = sim.ApplyMagicalDamage(caster, other, splashRaw, isDirect: false);
+                        if (!sim.WasHitCountered(caster, other, splashDealt) && !sim.WasHitIntercepted(caster, other))
+                            kiraD?.ApplyHeatMark(sim, caster, other);
+                    }
+
+                    int poppedMines = kiraD?.DetonateMinesInRadius(sim, caster, blastPos, aoeRad, launchDir, applyKnockback: false, sourceAbility: this) ?? 0;
+                    if (poppedMines > 0 && !BonusFourthBlastUnlocked)
+                        BonusFourthBlastUnlocked = true;
+                }
             }
 
+            bool isFinal = blastNum >= EffectiveMaxBlasts;
             if (isFinal)
                 EmitCue(sim, caster, PackVectorFinisherCue(launchDir), blastPos);
             else
@@ -598,14 +758,28 @@ namespace Fbt.Core
             ManualTriggerBuffered = false;
             SequenceElapsed = 0f;
             StageElapsed = 0f;
+            BonusFourthBlastUnlocked = false;
         }
 
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ClearExecutionState(sim, caster);
+        internal override void OnEnemyDispelled(Simulation sim, Unit owner, Unit target, bool strong)
+        {
+            if (strong && IsExecutionActive && target != null && target.Id == VictimUnitId)
+                ClearExecutionState(sim, owner);
+        }
+
+        internal override void OnOwnerKilled(Simulation sim, Unit caster)
+        {
+            wallBlastVictimId = -1;
+            wallBlastArmedForBlastNum = 0;
+            ClearExecutionState(sim, caster);
+        }
 
         internal override void CancelActive(Simulation sim, Unit caster) => ClearExecutionState(sim, caster);
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
+            wallBlastVictimId = -1;
+            wallBlastArmedForBlastNum = 0;
             ClearExecutionState(sim, caster);
             CooldownRemaining = 0f;
         }
@@ -616,7 +790,9 @@ namespace Fbt.Core
             || BlastsDone > 0
             || PhaseTimer > 0f
             || WindowRemaining > 0f
-            || ManualTriggerBuffered;
+            || ManualTriggerBuffered
+            || BonusFourthBlastUnlocked
+            || wallBlastVictimId >= 0;
 
         internal override void ResetSnapshotState()
         {
@@ -629,6 +805,9 @@ namespace Fbt.Core
             SequenceElapsed = 0f;
             StageElapsed = 0f;
             AimedLaunchDirection = Vector2.UnitX;
+            BonusFourthBlastUnlocked = false;
+            wallBlastVictimId = -1;
+            wallBlastArmedForBlastNum = 0;
         }
 
         internal override void WriteState(BinaryWriter w)
@@ -638,10 +817,15 @@ namespace Fbt.Core
             w.Write((byte)Math.Clamp(BlastsDone, 0, 16));
             w.Write(PhaseTimer);
             w.Write(WindowRemaining);
-            w.Write(ManualTriggerBuffered);
+            byte flags = 0;
+            if (ManualTriggerBuffered) flags |= 1 << 0;
+            if (BonusFourthBlastUnlocked) flags |= 1 << 1;
+            w.Write(flags);
             w.Write(SequenceElapsed);
             w.Write(StageElapsed);
             Simulation.Write(w, AimedLaunchDirection);
+            w.Write(wallBlastVictimId);
+            w.Write((byte)Math.Clamp(wallBlastArmedForBlastNum, 0, 16));
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -654,7 +838,11 @@ namespace Fbt.Core
             BlastsDone = r.ReadByte();
             PhaseTimer = r.ReadSingle();
             WindowRemaining = r.ReadSingle();
-            ManualTriggerBuffered = r.ReadBoolean();
+            byte flags = r.ReadByte();
+            if ((flags & ~0x03) != 0)
+                throw new InvalidDataException("Bad KiraT flags.");
+            ManualTriggerBuffered = (flags & (1 << 0)) != 0;
+            BonusFourthBlastUnlocked = (flags & (1 << 1)) != 0;
             SequenceElapsed = r.ReadSingle();
             StageElapsed = r.ReadSingle();
             if (VictimUnitId < -1 || VictimUnitId >= sim.Units.Count
@@ -664,6 +852,10 @@ namespace Fbt.Core
                 || !float.IsFinite(StageElapsed) || StageElapsed < -0.5f || StageElapsed > 30f)
                 throw new InvalidDataException("Bad KiraT timers.");
             AimedLaunchDirection = Simulation.ReadFiniteVector(r, "kiraT aim");
+            wallBlastVictimId = r.ReadInt32();
+            wallBlastArmedForBlastNum = r.ReadByte();
+            if (wallBlastVictimId < -1 || wallBlastVictimId >= sim.Units.Count || wallBlastArmedForBlastNum > 16)
+                throw new InvalidDataException("Bad KiraT wall-blast state.");
         }
     }
 }

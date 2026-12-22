@@ -1692,6 +1692,7 @@ MonoBehaviour:
   tohnoShikiSajuModel: {fileID: 919132149155446097, guid: f2e15845ddeb93242b61cb126540cfc0, type: 3}
   valencinaModel: {fileID: 919132149155446097, guid: c6bb9a0209c736f4e8ee61d3f3fc6bb5, type: 3}
   kiraModel: {fileID: 919132149155446097, guid: 4ea9e3642b78281468e711f94d8094e1, type: 3}
+  kiraKosakuModel: {fileID: 919132149155446097, guid: 5c2437b4a35c7bc4a953d299a3b726e3, type: 3}
   kiraStandModel: {fileID: 919132149155446097, guid: 126f83252c45e53468d79b0ec55fb7d6, type: 3}
   sheerHeartAttackModel: {fileID: 919132149155446097, guid: 9a86a8804bca3ef47a754071193f69d6, type: 3}
   kiritsuguModel: {fileID: 919132149155446097, guid: 2736bee3e330036449293e4f33d5acc0, type: 3}
@@ -3328,6 +3329,10 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1610509920}
+    - target: {fileID: 8299767467384386155, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 8535388820133562287, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 

@@ -47,23 +47,23 @@ namespace Fbt.View
 
         static readonly EmblemConduit[] KiraConduits =
         {
-            new EmblemConduit(KiraTalents.CoinVelocity, KiraTalents.PocketChange, KiraPath0To8),
-            new EmblemConduit(KiraTalents.Demolitionist, KiraTalents.HeatTrace, KiraPath0To8, mirrorX: true),
-            new EmblemConduit(KiraTalents.CoinVelocity, KiraTalents.Demolitionist, KiraPath0To4),
-            new EmblemConduit(KiraTalents.PocketChange, KiraTalents.HeatTrace, KiraPath8To10),
-            new EmblemConduit(KiraTalents.PocketChange, KiraTalents.VectorForce, KiraPath8To1),
-            new EmblemConduit(KiraTalents.HeatTrace, KiraTalents.TrackSpeed, KiraPath8To1, mirrorX: true),
-            new EmblemConduit(KiraTalents.ReactiveTailoring, KiraTalents.VectorForce, KiraPath9To1),
-            new EmblemConduit(KiraTalents.DoubleTouch, KiraTalents.TrackSpeed, KiraPath9To1, mirrorX: true),
-            new EmblemConduit(KiraTalents.ReactiveTailoring, KiraTalents.PerfectKillGeometry, KiraPath9To12),
-            new EmblemConduit(KiraTalents.DoubleTouch, KiraTalents.StrayCatVacuum, KiraPath9To12, mirrorX: true),
-            new EmblemConduit(KiraTalents.VectorForce, KiraTalents.TrackSpeed, KiraPath1To5),
-            new EmblemConduit(KiraTalents.VectorForce, KiraTalents.BubbleLongevity, KiraPath1To2),
-            new EmblemConduit(KiraTalents.TrackSpeed, KiraTalents.PinballMomentum, KiraPath1To2, mirrorX: true),
-            new EmblemConduit(KiraTalents.BubbleLongevity, KiraTalents.PinballMomentum, KiraPath2To6),
-            new EmblemConduit(KiraTalents.BubbleLongevity, KiraTalents.QuickTouch, KiraPath2To3),
-            new EmblemConduit(KiraTalents.PinballMomentum, KiraTalents.QuietLifeStride, KiraPath2To3, mirrorX: true),
-            new EmblemConduit(KiraTalents.QuickTouch, KiraTalents.QuietLifeStride, KiraPath3To7),
+            new EmblemConduit(KiraTalents.ColdCalculation, KiraTalents.SeveredHand, KiraPath0To8),
+            new EmblemConduit(KiraTalents.BlastJumpShield, KiraTalents.DetonatorShow, KiraPath0To8, mirrorX: true),
+            new EmblemConduit(KiraTalents.ColdCalculation, KiraTalents.BlastJumpShield, KiraPath0To4),
+            new EmblemConduit(KiraTalents.SeveredHand, KiraTalents.DetonatorShow, KiraPath8To10),
+            new EmblemConduit(KiraTalents.SeveredHand, KiraTalents.QuietLifeStride, KiraPath8To1),
+            new EmblemConduit(KiraTalents.DetonatorShow, KiraTalents.CompressedAir, KiraPath8To1, mirrorX: true),
+            new EmblemConduit(KiraTalents.StrayCatVacuum, KiraTalents.QuietLifeStride, KiraPath9To1),
+            new EmblemConduit(KiraTalents.StrayCatMath, KiraTalents.CompressedAir, KiraPath9To1, mirrorX: true),
+            new EmblemConduit(KiraTalents.StrayCatVacuum, KiraTalents.NoWeaknesses, KiraPath9To12),
+            new EmblemConduit(KiraTalents.StrayCatMath, KiraTalents.AlreadyTouched, KiraPath9To12, mirrorX: true),
+            new EmblemConduit(KiraTalents.QuietLifeStride, KiraTalents.CompressedAir, KiraPath1To5),
+            new EmblemConduit(KiraTalents.QuietLifeStride, KiraTalents.PocketChange, KiraPath1To2),
+            new EmblemConduit(KiraTalents.CompressedAir, KiraTalents.HeavyArmor, KiraPath1To2, mirrorX: true),
+            new EmblemConduit(KiraTalents.PocketChange, KiraTalents.HeavyArmor, KiraPath2To6),
+            new EmblemConduit(KiraTalents.PocketChange, KiraTalents.Demolitionist, KiraPath2To3),
+            new EmblemConduit(KiraTalents.HeavyArmor, KiraTalents.RelentlessRush, KiraPath2To3, mirrorX: true),
+            new EmblemConduit(KiraTalents.Demolitionist, KiraTalents.RelentlessRush, KiraPath3To7),
         };
 
         static EmblemSpace KiraSpace(float stageW, float stageH)
@@ -277,20 +277,20 @@ namespace Fbt.View
         {
             title = node.Index switch
             {
-                KiraTalents.CoinVelocity => "Начальная скорость монеты",
-                KiraTalents.VectorForce => "Векторный импульс",
-                KiraTalents.BubbleLongevity => "Стойкий пузырь",
-                KiraTalents.QuickTouch => "Быстрое касание",
-                KiraTalents.Demolitionist => "Подрывник",
-                KiraTalents.TrackSpeed => "Ходовая часть",
-                KiraTalents.PinballMomentum => "Цепная инерция",
+                KiraTalents.ColdCalculation => "Холодный расчёт",
                 KiraTalents.QuietLifeStride => "Поступь тихой жизни",
                 KiraTalents.PocketChange => "Карманная мелочь",
-                KiraTalents.ReactiveTailoring => "Безупречный крой",
-                KiraTalents.HeatTrace => "Тепловой след",
-                KiraTalents.DoubleTouch => "Двойное касание",
-                KiraTalents.PerfectKillGeometry => "Безупречная геометрия",
+                KiraTalents.Demolitionist => "Подрывник",
+                KiraTalents.BlastJumpShield => "Взрывной манёвр",
+                KiraTalents.CompressedAir => "Сжатый воздух",
+                KiraTalents.HeavyArmor => "Тяжёлый панцирь",
+                KiraTalents.RelentlessRush => "Неумолимый натиск",
+                KiraTalents.SeveredHand => "Отрезать руку!",
                 KiraTalents.StrayCatVacuum => "Вакуумный выстрел Stray Cat",
+                KiraTalents.DetonatorShow => "Шоу детонатора",
+                KiraTalents.StrayCatMath => "Stray Cat: Математический расчёт",
+                KiraTalents.NoWeaknesses => "Sheer Heart Attack не имеет слабостей!",
+                KiraTalents.AlreadyTouched => "Killer Queen уже прикоснулся к этому…",
                 _ => null,
             };
             return title != null;
@@ -300,52 +300,8 @@ namespace Fbt.View
         {
             desc = node.Index switch
             {
-                KiraTalents.CoinVelocity => DescriptionBlocks.Create()
-                    .AbilityIcon("W", "Hud/kira_w", "Монета в 100 иен")
-                    .Summary("Ускоряет полёт брошенной монеты и увеличивает дальность броска.")
-                    .TalentPoints("white", "НАЧАЛЬНАЯ СКОРОСТЬ МОНЕТЫ", "Hud/kira_w",
-                        $"+{DescriptionBlocks.Num(KiraTalents.BonusCoinSpeed, "0")} к скорости полёта монеты.",
-                        $"+{DescriptionBlocks.Num(KiraTalents.BonusCoinRange, "0")} к дальности применения W.")
-                    .ToString(),
-
-                KiraTalents.VectorForce => DescriptionBlocks.Create()
-                    .AbilityIcon("D", "Hud/kira_d", "Детонатор")
-                    .Summary("Усиливает направленную ударную волну при подрыве мин и зарядов.")
-                    .TalentPoints("white", "ВЕКТОРНЫЙ ИМПУЛЬС", "Hud/kira_d",
-                        $"+{DescriptionBlocks.Num(KiraTalents.BonusVectorDistance, "0")} к дальности векторного отбрасывания врагов.",
-                        $"+{DescriptionBlocks.Num(KiraTalents.BonusVectorDistance, "0")} к дальности взрывного прыжка Киры.")
-                    .ToString(),
-
-                KiraTalents.BubbleLongevity => DescriptionBlocks.Create()
-                    .AbilityIcon("E", "Hud/kira_e", "Stray Cat: Воздушная бомба")
-                    .Summary("Воздушные пузыри дольше удерживают зоны и летят дальше.")
-                    .TalentPoints("white", "СТОЙКИЙ ПУЗЫРЬ", "Hud/kira_e",
-                        $"+{DescriptionBlocks.Sec(KiraTalents.BonusBubbleHoverSeconds, "0.#")} к времени парения воздушного пузыря.",
-                        $"+{DescriptionBlocks.Num(KiraTalents.BonusBubbleRange, "0")} к дальности применения E.")
-                    .ToString(),
-
-                KiraTalents.QuickTouch => DescriptionBlocks.Create()
-                    .AbilityIcon("Q", "Hud/kira_q", "Первая бомба: Касание")
-                    .Summary($"Сокращает перезарядку касания Q на {DescriptionBlocks.Val(DescriptionBlocks.Sec(KiraTalents.QuickTouchCooldownReduction, "0.#"))}.")
-                    .ToString(),
-
-                KiraTalents.Demolitionist => DescriptionBlocks.Create()
-                    .AbilityIcon("Q", "Hud/kira_q", "Первая бомба: Касание")
-                    .AbilityIcon("D", "Hud/kira_d", "Детонатор")
-                    .Summary("Усиливает подрыв заминированных разрушаемых объектов карты.")
-                    .TalentPoints("white", "ПОДРЫВНИК", "Hud/kira_d",
-                        $"+{DescriptionBlocks.Num(KiraTalents.BonusPropBlastRadius, "0")} к радиусу взрыва заминированного объекта.",
-                        $"+{DescriptionBlocks.Num(KiraTalents.BonusPropDamageIntScale, "0.##")} × ИНТ к урону взрыва объекта.")
-                    .ToString(),
-
-                KiraTalents.TrackSpeed => DescriptionBlocks.Create()
-                    .AbilityIcon("F", "Hud/kira_f", "Sheer Heart Attack")
-                    .Summary($"Увеличивает скорость передвижения Sheer Heart Attack на {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(KiraTalents.BonusShaMoveSpeed, "0")}")} в обычном режиме и при погоне по «Тепловой метке».")
-                    .ToString(),
-
-                KiraTalents.PinballMomentum => DescriptionBlocks.Create()
-                    .AbilityIcon("D", "Hud/kira_d", "Детонатор")
-                    .Summary($"Увеличивает бонус к урону за каждое звено цепного рикошета мин на {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(KiraTalents.BonusChainPercent, "0")}%")} {DescriptionBlocks.Muted("(с 15% до 25% за звено)")}.")
+                KiraTalents.ColdCalculation => DescriptionBlocks.Create()
+                    .Summary($"Повышает интеллект Киры на {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(KiraTalents.ColdCalculationBonusInt, "0")}")}, усиливая урон всех его бомб и ударов стенда.")
                     .ToString(),
 
                 KiraTalents.QuietLifeStride => DescriptionBlocks.Create()
@@ -357,63 +313,128 @@ namespace Fbt.View
 
                 KiraTalents.PocketChange => DescriptionBlocks.Create()
                     .AbilityIcon("W", "Hud/kira_w", "Монета в 100 иен")
-                    .Summary("Даёт запасную монету и позволяет мгновенно подрывать рикошеты от стен.")
-                    .TalentPoints("yellow", "КАРМАННАЯ МЕЛОЧЬ", "Hud/kira_w",
-                        $"+{KiraTalents.PocketChangeExtraCharges} к максимуму зарядов монеты W.",
-                        "Отскок монеты от стены или здания взводит её мгновенно без задержки 0.30 с.")
+                    .Summary("Расширяет запас монет, увеличивает дальность броска и убирает задержку взвода после рикошета.")
+                    .TalentPoints("white", "КАРМАННАЯ МЕЛОЧЬ", "Hud/kira_w",
+                        $"+{KiraTalents.PocketChangeExtraCharges} к максимуму зарядов монеты W и +{DescriptionBlocks.Num(KiraTalents.PocketChangeBonusRange, "0")} к дальности броска.",
+                        "Отскок монеты от стены взводит её мгновенно — без базовой задержки 0.30 с после приземления.")
                     .ToString(),
 
-                KiraTalents.ReactiveTailoring => DescriptionBlocks.Create()
-                    .AbilityIcon("D", "Hud/kira_d", "Детонатор")
+                KiraTalents.Demolitionist => DescriptionBlocks.Create()
                     .AbilityIcon("Q", "Hud/kira_q", "Первая бомба: Касание")
-                    .Summary("Превращает взрывной прыжок на собственной мине в стремительный манёвр сближения или отхода.")
-                    .TalentPoints("yellow", "БЕЗУПРЕЧНЫЙ КРОЙ", "Hud/kira_d",
-                        $"Взрывной прыжок D сокращает текущую перезарядку Q на {DescriptionBlocks.Sec(KiraTalents.BlastJumpQCooldownRefund, "0.#")}.",
-                        $"Даёт +{DescriptionBlocks.Num(KiraTalents.TailoredStrideSpeedPercent, "0")}% к скорости передвижения на {DescriptionBlocks.Sec(KiraTalents.TailoredStrideDuration, "0.#")}.")
+                    .AbilityIcon("D", "Hud/kira_d", "Детонатор")
+                    .Summary("Удлиняет выпад Killer Queen и усиливает урон от касаний и заминированных объектов карты.")
+                    .TalentPoints("white", "ПОДРЫВНИК", "Hud/kira_q",
+                        $"+{DescriptionBlocks.Num(KiraTalents.DemolitionistBonusQRange, "0")} к дальности выпада Q и +{DescriptionBlocks.Num(KiraTalents.DemolitionistBonusQIntScale, "0.##")} × ИНТ к урону касания.",
+                        $"+{DescriptionBlocks.Num(KiraTalents.DemolitionistBonusPropIntScale, "0.##")} × ИНТ к урону взрыва заминированного объекта.")
                     .ToString(),
 
-                KiraTalents.HeatTrace => DescriptionBlocks.Create()
+                KiraTalents.BlastJumpShield => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/kira_d", "Детонатор")
+                    .Summary("Позволяет держать на поле на одну мину больше и защищает Киру во время взрывного прыжка.")
+                    .TalentPoints("white", "ВЗРЫВНОЙ МАНЁВР", "Hud/kira_d",
+                        $"+{KiraTalents.BlastJumpExtraMaxMines} к максимуму одновременно активных мин и +{DescriptionBlocks.Num(KiraTalents.BlastJumpBonusDistance, "0")} к дальности взрывного прыжка.",
+                        "Во время полёта во взрывном прыжке Кира получает круговой щит 1-го уровня.")
+                    .ToString(),
+
+                KiraTalents.CompressedAir => DescriptionBlocks.Create()
+                    .AbilityIcon("E", "Hud/kira_e", "Stray Cat: Воздушная бомба")
+                    .Summary("Ускоряет дрейф воздушных пузырей, увеличивает дальность их выпуска и урон взрыва.")
+                    .TalentPoints("white", "СЖАТЫЙ ВОЗДУХ", "Hud/kira_e",
+                        $"+{DescriptionBlocks.Num(KiraTalents.CompressedAirBonusDriftSpeed, "0")} к скорости полёта пузыря и +{DescriptionBlocks.Num(KiraTalents.CompressedAirBonusRange, "0")} к дальности применения E.",
+                        $"+{DescriptionBlocks.Num(KiraTalents.CompressedAirBonusIntScale, "0.##")} × ИНТ к урону взрыва воздушных пузырей.")
+                    .ToString(),
+
+                KiraTalents.HeavyArmor => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/kira_f", "Sheer Heart Attack")
-                    .Summary("Цепные подрывы мин надолго удерживают «Тепловую метку» и ускоряют натиск Sheer Heart Attack.")
-                    .TalentPoints("yellow", "ТЕПЛОВОЙ СЛЕД", "Hud/kira_f",
-                        $"Начиная со 2-го звена цепного рикошета, длительность «Тепловой метки» на цели продлевается на +{DescriptionBlocks.Sec(KiraTalents.HeatTraceBonusDuration, "0.#")}.",
-                        $"Каждое такое звено ускоряет повторный взвод активной Sheer Heart Attack на {DescriptionBlocks.Sec(KiraTalents.HeatTraceRearmRefund, "0.#")}.")
-                    .Note("«Тепловая метка» служит ориентиром наведения и усиления взрыва F и не наносит периодического урона.")
+                    .Summary("Укрепляет корпус Sheer Heart Attack, повышает скорость преследования и мощность взрыва.")
+                    .TalentPoints("white", "ТЯЖЁЛЫЙ ПАНЦИРЬ", "Hud/kira_f",
+                        $"+{DescriptionBlocks.Num(KiraTalents.HeavyArmorBonusShaHp, "0")} к запасу здоровья и +{DescriptionBlocks.Num(KiraTalents.HeavyArmorBonusShaSpeed, "0")} к скорости Sheer Heart Attack.",
+                        $"+{DescriptionBlocks.Num(KiraTalents.HeavyArmorBonusShaIntScale, "0.##")} × ИНТ к урону взрыва Sheer Heart Attack.")
                     .ToString(),
 
-                KiraTalents.DoubleTouch => DescriptionBlocks.Create()
-                    .AbilityIcon("Q", "Hud/kira_q", "Первая бомба: Касание")
-                    .AbilityIcon("D", "Hud/kira_d", "Детонатор")
+                KiraTalents.RelentlessRush => DescriptionBlocks.Create()
                     .AbilityIcon("R", "Hud/kira_r", "Шквал Killer Queen")
-                    .Summary("Позволяет перехватывать подброшенных врагов в воздухе с удвоенной закладкой зарядов.")
-                    .TalentPoints("yellow", "ДВОЙНОЕ КАСАНИЕ", "Hud/kira_q",
-                        "Попадание Q по врагу, летящему от векторного взрыва D или завершающего удара R, накладывает +1 дополнительный заряд «Первой бомбы».",
-                        "Касание в воздухе не гасит импульс отбрасывания, сохраняя полёт цели к следующей мине.")
+                    .AbilityIcon("T", "Hud/kira_t", "Первая бомба: Казнь")
+                    .Summary("Увеличивает напор стенда в ближнем бою, дальность выпадов и длину поводка Killer Queen.")
+                    .TalentPoints("white", "НЕУМОЛИМЫЙ НАТИСК", "Hud/kira_r",
+                        $"+{DescriptionBlocks.Num((KiraTalents.RelentlessRushRDamageMultiplier - 1f) * 100f, "0")}% к урону шквала и финала R.",
+                        $"+{DescriptionBlocks.Num(KiraTalents.RelentlessRushBonusRangeRT, "0")} к дальности рывка R и выпада T; +{DescriptionBlocks.Num(KiraTalents.RelentlessRushBonusLeash, "0")} к дальности поводка стенда.")
                     .ToString(),
 
-                KiraTalents.PerfectKillGeometry => DescriptionBlocks.Create()
-                    .AbilityIcon("D", "Hud/kira_d", "Детонатор")
-                    .AbilityIcon("W", "Hud/kira_w", "Монета в 100 иен")
-                    .Summary("Вознаграждает точный расчёт углов рикошета мгновенным возвратом монет и готовности детонатора.")
-                    .TalentPoints("red", "БЕЗУПРЕЧНАЯ ГЕОМЕТРИЯ", "Hud/kira_d",
-                        "Столкновение отброшенного врага со 2-й и каждой следующей миной в цепи возвращает 1 заряд монеты W.",
-                        "Мгновенно сбрасывает перезарядку детонатора D для немедленного продолжения серии.",
-                        $"Срабатывает до {KiraTalents.MaxGeometryRefundsPerChain} раз за одну непрерывную цепь подрывов.")
-                    .ToString(),
+                KiraTalents.SeveredHand => BuildKiraSeveredHandTalentDescription(),
 
                 KiraTalents.StrayCatVacuum => DescriptionBlocks.Create()
-                    .AbilityIcon("D", "Hud/kira_d", "Детонатор")
                     .AbilityIcon("E", "Hud/kira_e", "Stray Cat: Воздушная бомба")
-                    .Summary("Превращает парящие пузыри Stray Cat в скоростные вакуумные снаряды дальнего перехвата.")
-                    .TalentPoints("red", "ВАКУУМНЫЙ ВЫСТРЕЛ STRAY CAT", "Hud/kira_e",
-                        $"Направленный взрыв D, проведённый сквозь пузырь E, запускает его по вектору со скоростью {DescriptionBlocks.Num(KiraTalents.VacuumShotSpeed, "0")}.",
-                        $"Вакуумный пузырь захватывает первого поражённого врага, проносит его на {DescriptionBlocks.Num(KiraTalents.VacuumCarryDistance, "0")} и детонирует повторно через {DescriptionBlocks.Sec(KiraTalents.VacuumSecondBlastDelay, "0.##")}.")
+                    .AbilityIcon("Q", "Hud/kira_q", "Первая бомба: Касание")
+                    .AbilityIcon("D", "Hud/kira_d", "Детонатор")
+                    .Summary("Превращает пнутые и выбитые взрывом пузыри в вакуумные снаряды, а сбитые мины — в контрвзрыв.")
+                    .TalentPoints("yellow", "ВАКУУМНЫЙ ВЫСТРЕЛ STRAY CAT", "Hud/kira_e",
+                        $"Пинок Q или волна соседнего взрыва D запускают парящий пузырь E со скоростью {DescriptionBlocks.Num(KiraTalents.VacuumShotSpeed, "0")}, увлекая первого врага на {DescriptionBlocks.Num(KiraTalents.VacuumCarryDistance, "0")} с повторным взрывом через {DescriptionBlocks.Sec(KiraTalents.VacuumSecondBlastDelay, "0.##")}.",
+                        "Вражеские снаряды, сбивающие монеты W или пузыри E, вызывают их мгновенный взрыв на месте и уничтожаются, если их уровень не выше 1-го.")
+                    .ToString(),
+
+                KiraTalents.DetonatorShow => DescriptionBlocks.Create()
+                    .AbilityIcon("R", "Hud/kira_r", "Шквал Killer Queen")
+                    .AbilityIcon("T", "Hud/kira_t", "Первая бомба: Казнь")
+                    .Summary("Позволяет направлять шквал R в стены, вызывает повторный взрыв при ударе о стену и превращает T в цепное зрелище.")
+                    .TalentPoints("yellow", "ШОУ ДЕТОНАТОРА", "Hud/kira_t",
+                        $"Направление шквала и финала R можно поворачивать к курсору; влёт цели в стену после финала R вызывает дополнительный взрыв ({DescriptionBlocks.Num(KiraTalents.DetonatorShowRWallDamageMult, "0.##")} × ИНТ, оглушение {DescriptionBlocks.Sec(KiraTalents.DetonatorShowRWallStun, "0.##")}).",
+                        $"Взрывы T наносят {DescriptionBlocks.Num(KiraTalents.DetonatorShowTSplashRatio * 100f, "0")}% урона по области {DescriptionBlocks.Num(KiraTalents.DetonatorShowTAoeRadius, "0")}, подрывают мины поблизости, дополнительно взрываются о стены ({DescriptionBlocks.Num(KiraTalents.DetonatorShowTWallDamageMult, "0.##")} × ИНТ) и при попадании по мине или в стену открывают 4-й ручной взрыв ({DescriptionBlocks.Num(KiraTalents.DetonatorShowTBlast4DamageMult, "0.##")} × ИНТ).")
+                    .ToString(),
+
+                KiraTalents.StrayCatMath => DescriptionBlocks.Create()
+                    .AbilityIcon("E", "Hud/kira_e", "Stray Cat: Воздушная бомба")
+                    .Summary("Открывает управляемый полёт пузырей сквозь преграды и защитную воздушную сферу вокруг Киры.")
+                    .TalentPoints("yellow", "STRAY CAT: МАТЕМАТИЧЕСКИЙ РАСЧЁТ", "Hud/kira_e",
+                        "Летящие пузыри E проходят сквозь стены, плавно доворачивают к курсору и мягко наводятся на врагов под «Тепловой меткой».",
+                        $"Применение E на себя (Alt+E, отдельная перезарядка {DescriptionBlocks.Sec(KiraTalents.AirShieldCooldown, "0")}, не тратит заряды E) окружает Киру круговым щитом 2-го уровня на {DescriptionBlocks.Sec(KiraTalents.AirShieldDuration, "0.#")}: при блоке атаки или ручном подрыве по D щит взрывается ({DescriptionBlocks.Num(KiraTalents.AirShieldBurstDamageMult, "0.##")} × ИНТ), отбрасывает врагов и откидывает Киру на {DescriptionBlocks.Num(KiraTalents.AirShieldSelfLeapDistance, "0")}.")
+                    .ToString(),
+
+                KiraTalents.NoWeaknesses => DescriptionBlocks.Create()
+                    .AbilityIcon("F", "Hud/kira_f", "Sheer Heart Attack")
+                    .Summary("Превращает Sheer Heart Attack в неудержимого охотника со шкалой жара, ручным управлением по F и подрывом мин.")
+                    .TalentPoints("red", "SHEER HEART ATTACK НЕ ИМЕЕТ СЛАБОСТЕЙ!", "Hud/kira_f",
+                        $"Полностью убирает замедление левой руки Киры, даёт +{DescriptionBlocks.Num(KiraTalents.NoWeaknessesBonusShaHp, "0")} здоровья и +{DescriptionBlocks.Sec(KiraTalents.NoWeaknessesBonusShaDuration, "0")} длительности; удары уроном больше не отбрасывают и не переворачивают бомбу.",
+                        $"Набирает жар от взрывов Киры (+{DescriptionBlocks.Num(KiraTalents.NoWeaknessesHeatPerKiraBlast, "0")}) и применений способностей и предметов врагов рядом (+{DescriptionBlocks.Num(KiraTalents.NoWeaknessesHeatPerEnemyCast, "0")}): до +{DescriptionBlocks.Num(KiraTalents.NoWeaknessesMaxDamageBonusFraction * 100f, "0")}% урона и +{DescriptionBlocks.Num(KiraTalents.NoWeaknessesMaxRadiusBonus, "0")} к радиусу взрыва.",
+                        $"Повторное F по земле (перезарядка {DescriptionBlocks.Sec(KiraTalents.NoWeaknessesCommandPounceCooldown, "0")}) перенаправляет Sheer Heart Attack к курсору — даже если она уже захватила цель или присела для прыжка (сразу прыгает к точке, либо едет туда во время взвода); Alt+F отзывает бомбу. Взрыв F подрывает мины Киры в радиусе, а попадание по «Тепловой метке» ускоряет повторный взвод вдвое.")
+                    .ToString(),
+
+                KiraTalents.AlreadyTouched => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/kira_d", "Детонатор")
+                    .AbilityIcon("Q", "Hud/kira_q", "Первая бомба: Касание")
+                    .Summary("Превращает арену в скрытое минное поле с цепными взрывами, живыми бомбами на союзниках и полным испарением жертв.")
+                    .TalentPoints("red", "KILLER QUEEN УЖЕ ПРИКОСНУЛСЯ К ЭТОМУ…", "Hud/kira_d",
+                        $"+{KiraTalents.AlreadyTouchedExtraMaxMines} к максимуму мин, шаг между ними снижен до {DescriptionBlocks.Num(KiraTalents.AlreadyTouchedMinMineSpacing, "0")}; неподвижные монеты, пузыри и объекты скрыты от врагов без истинного зрения, а взрыв D запускает цепную детонацию соседних мин.",
+                        $"Касание Q можно применить на союзного героя или своего Мастера — на нём на {DescriptionBlocks.Sec(KiraTalents.AlreadyTouchedAllyBombDuration, "0")} вешается скрытая бомба ({DescriptionBlocks.Num(KiraTalents.AlreadyTouchedAllyBombDamageMult, "0.##")} × ИНТ по врагам в радиусе {DescriptionBlocks.Num(KiraTalents.AlreadyTouchedAllyBombRadius, "0")}, без вреда союзнику).",
+                        $"Подрыв 3 зарядов контакта наносит чистый урон, а любой взрыв D добивает вражеского героя, если после него осталось не более {DescriptionBlocks.Num(KiraTalents.AlreadyTouchedExecuteThresholdFraction * 100f, "0")}% максимального здоровья.")
                     .ToString(),
 
                 _ => null,
             };
             return desc != null;
+        }
+
+        static string FormatKiraSeveredHandBind()
+        {
+            string label = GameSettings.Current != null
+                ? GameSettings.Current.GetActionBind(ActionBinding.SeveredHand).FormatShort()
+                : null;
+            return string.IsNullOrEmpty(label) ? "Z" : label;
+        }
+
+        static string BuildKiraSeveredHandTalentDescription()
+        {
+            string bind = FormatKiraSeveredHandBind();
+            return DescriptionBlocks.Create()
+                .AbilityIcon(bind, "Hud/kira_f", "Отрезать руку!")
+                .Summary($"Один раз за раунд по клавише {DescriptionBlocks.Val(bind)} (в том числе под оглушением; настраивается в «Клавишах») Кира отрубает левую руку, чтобы вырваться из западни и оставить за собой ползучую мину.")
+                .TalentPoints("yellow", "ОТРЕЗАТЬ РУКУ!", "Hud/kira_f",
+                    $"Снимает обычные ослабления, отпрыгивает на {DescriptionBlocks.Num(KiraTalents.SeveredHandEscapeDistance, "0")} и уходит в невидимость с +{DescriptionBlocks.Num(KiraTalents.SeveredHandHastePercent, "0")}% скорости на {DescriptionBlocks.Sec(KiraTalents.SeveredHandStealthDuration, "0.#")}.",
+                    $"Оставляет ползучую кисть-мину ({DescriptionBlocks.Num(KiraTalents.SeveredHandMineDamageMultiplier, "0.##")} × ИНТ, сама взрывается при сближении с врагом) и вводит активную Sheer Heart Attack в «Ярость» на {DescriptionBlocks.Sec(KiraTalents.SeveredHandShaEnrageDuration, "0.#")}.",
+                    $"Ярость Sheer Heart Attack ({DescriptionBlocks.Sec(KiraTalents.SeveredHandShaEnrageDuration, "0.#")}): мгновенно поднимает перевёрнутую бомбу обратно на гусеницы, сбрасывает задержку повторного взвода, даёт +{DescriptionBlocks.Num(KiraTalents.SeveredHandShaEnrageSpeedBonus, "0")} к скорости и сразу запускает прыжок, если в радиусе есть враг.",
+                    $"Цена: снижает максимальное здоровье Киры на {DescriptionBlocks.Num(KiraTalents.SeveredHandMaxHpLossFraction * 100f, "0")}% до конца раунда (если текущее здоровье выше нового максимума, оно опускается до него).")
+                .Note("Не срабатывает внутри комбо-захватов и не снимает неразвеиваемое оглушение.")
+                .ToString();
         }
     }
 }

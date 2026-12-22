@@ -171,6 +171,100 @@ namespace Fbt.Core
             return !MapPropDef.IsProceduralClutterKind(def.Kind) || HasInteractivePropBatter();
         }
 
+        /// <summary>True when a static or dynamic map prop exists and is not broken (Resting, Airborne, or InFlight).</summary>
+        public bool IsMapPropIntact(int propId)
+        {
+            if (propId < 0) return false;
+            var dp = FindDynamicProp(propId);
+            if (dp != null) return dp.State != DynamicPropState.Broken;
+            if (Nav == null || propId >= Nav.PropCount) return false;
+            var def = Nav.Props[propId];
+            return !MapPropDef.IsProceduralClutterKind(def.Kind) || HasInteractivePropBatter();
+        }
+
+        /// <summary>Reads the live 2D position and state of any intact map prop (static, resting, carried/airborne, or in-flight projectile).</summary>
+        public bool TryGetLiveMapPropPosition(int propId, out Vector2 position, out DynamicPropState state)
+        {
+            if (propId >= 0)
+            {
+                var dp = FindDynamicProp(propId);
+                if (dp != null)
+                {
+                    if (dp.State == DynamicPropState.Broken)
+                    {
+                        position = default;
+                        state = DynamicPropState.Broken;
+                        return false;
+                    }
+                    if (dp.State == DynamicPropState.InFlight)
+                    {
+                        for (int i = 0; i < projectiles.Count; i++)
+                        {
+                            var p = projectiles[i];
+                            if (p.MapPropId == propId && p.PendingEnd == null)
+                            {
+                                position = p.Position;
+                                state = DynamicPropState.InFlight;
+                                return true;
+                            }
+                        }
+                    }
+                    position = dp.Position;
+                    state = dp.State;
+                    return true;
+                }
+                if (Nav != null && propId < Nav.PropCount)
+                {
+                    var def = Nav.Props[propId];
+                    if (!MapPropDef.IsProceduralClutterKind(def.Kind) || HasInteractivePropBatter())
+                    {
+                        position = def.Position;
+                        state = DynamicPropState.Resting;
+                        return true;
+                    }
+                }
+            }
+            position = default;
+            state = DynamicPropState.Broken;
+            return false;
+        }
+
+        internal void NotifyMapPropUnitImpact(int propId, Unit hitTarget, Vector2 impactPos, Vector2 travelDir)
+        {
+            if (propId < 0 || hitTarget == null) return;
+            EnsureAbilityCapabilities();
+            if (!anyMapPropImpactListener) return;
+
+            bool prevProjDmg = activeDamageIsProjectile;
+            var prevProjTravel = activeDamageTravelDir;
+            var prevSource = activeDamageSource;
+            activeDamageIsProjectile = false;
+            activeDamageTravelDir = travelDir;
+            activeDamageSource = DamageSourceKind.Ability;
+            try
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u == null || !u.IsAlive || !u.hasMapPropImpactListener) continue;
+                    for (int a = 0; a < u.abilities.Count; a++)
+                    {
+                        if (u.abilities[a] is IMapPropImpactListener listener)
+                        {
+                            using (Acting(u, a))
+                                listener.OnMapPropUnitImpact(this, u, propId, hitTarget, impactPos, travelDir);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                activeDamageIsProjectile = prevProjDmg;
+                activeDamageTravelDir = prevProjTravel;
+                activeDamageSource = prevSource;
+            }
+        }
+
         /// <summary>True when a static map prop is still untouched at its original baked location.</summary>
         public bool IsMapPropAtOrigin(int propId) =>
             Nav != null && propId >= 0 && propId < Nav.PropCount && FindDynamicProp(propId) == null;
@@ -318,6 +412,7 @@ namespace Fbt.Core
         {
             if (propId < 0) return;
             var dp = FindDynamicProp(propId);
+            if (dp != null && dp.State == DynamicPropState.Broken) return;
             if (dp == null)
             {
                 if (Nav != null && propId < Nav.PropCount)
@@ -353,24 +448,28 @@ namespace Fbt.Core
             dp.AirElapsed = dp.AirDuration;
         }
 
-        /// <summary>Shatters a launched prop after hitting an enemy (removes temporary props; marks static props Broken until round reset).</summary>
+        /// <summary>Shatters a map prop (removes temporary props; marks static props Broken until round reset; cancels active flight &amp; electrification).</summary>
         public void BreakMapProp(int propId)
         {
             if (propId < 0) return;
+            for (int e = electrifiedProps.Count - 1; e >= 0; e--)
+                if (electrifiedProps[e].PropId == propId)
+                    electrifiedProps.RemoveAt(e);
             var dp = FindDynamicProp(propId);
             if (dp != null)
             {
                 if (dp.IsTemporary)
                 {
                     dynamicProps.Remove(dp);
-                    return;
                 }
-                dp.State = DynamicPropState.Broken;
-                dp.ShieldLevel = 0;
-                dp.AirElapsed = dp.AirDuration;
-                return;
+                else
+                {
+                    dp.State = DynamicPropState.Broken;
+                    dp.ShieldLevel = 0;
+                    dp.AirElapsed = dp.AirDuration;
+                }
             }
-            if (Nav != null && propId < Nav.PropCount)
+            else if (Nav != null && propId < Nav.PropCount)
             {
                 var def = Nav.Props[propId];
                 dynamicProps.Add(new DynamicMapProp
@@ -383,6 +482,12 @@ namespace Fbt.Core
                     Radius = def.Radius,
                 });
                 SyncDynamicPropNav();
+            }
+
+            for (int pi = projectiles.Count - 1; pi >= 0; pi--)
+            {
+                if (projectiles[pi].MapPropId == propId)
+                    DestroyProjectile(projectiles[pi], silent: false, reason: ProjectileEnd.Manual);
             }
         }
 

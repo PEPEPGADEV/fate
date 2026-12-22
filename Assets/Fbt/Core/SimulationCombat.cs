@@ -1529,6 +1529,16 @@ namespace Fbt.Core
                     attackerHero.RoundDamageDealt += total;
                     attackerHero.TotalDamageDealt += total;
                     RecordHeroIncomingDamage(hpTarget, attacker, attackerHero, total, absorbed, preResistanceAmount: 0f);
+                    for (int i = 0; i < units.Count; i++)
+                    {
+                        var ally = units[i];
+                        if (ally == hpTarget || ally.Kind != UnitKind.Hero || !ally.IsAlive || ally.Team != hpTarget.Team) continue;
+                        for (int a = 0; a < ally.abilities.Count; a++)
+                            if (ally.abilities[a] is IAllyDamageListener listener)
+                            {
+                                using (Acting(ally, a)) listener.OnAllyHeroDamaged(this, ally, hpTarget, attackerHero, total);
+                            }
+                    }
                 }
                 if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, hpTarget, total);
                 if (!hpTarget.IsAlive) KillWithCredit(hpTarget, attackerHero);

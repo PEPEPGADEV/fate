@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-21.
+Snapshot of the project; history is in git. Last update: 2026-12-22.
 
 ## Where we are
 
@@ -30,16 +30,14 @@ Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `I
 (`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`),
 Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-21)
+## Last session (2026-12-22)
 
-- **Yoshikage Kira (sandbox-only) & Pepsiman Race (`0.6.18`)** (`Loadouts.cs`, `KiraR.cs`, `KiraT.cs`, `KiraD.cs`, `KiraF.cs`, `KiraCombo.cs`, `KiraBtdCinematicView.cs`, `KiraFView.cs`, `TalentVisuals.Kira.cs`, `PepsimanRaceState.cs`, `PatchNotesPanel.cs`, `KiraTests.cs`, `KiraFTests.cs`):
-  gated `Loadouts.Kira` via `Loadouts.IsSandboxOnly`; full Q/W/E/D/F/R/T/G kit (`Loadouts.KiraStand`, `Loadouts.SheerHeartAttack`, 3-blast manual `KiraT`, 10-hit `KiraR`, 4.60 s `KiraCombo` cosmic rewind cinematic, 14-part `RasterEmblemCompositor` emblem, ASBR audio); Pepsiman `+200` MS, drop on `200` dmg / `3` s, throw `500` / `2` s CD, R13–15 zone fix.
-- **Tohno Shiki / Nanaya release & HUD cleanup** (`Loadouts.cs`, `TohnoShikiD.cs`, `AbilityVisuals.TohnoShiki.cs`, `HudModifiers.cs`, `PatchNotesPanel.cs`, `TohnoSchizophreniaTests.cs`):
-  promoted `Loadouts.TohnoShiki` to `Loadouts.PlayableHeroes` (no personal relic), disabled live Round 8 Void Trial & hid F10 schizophrenia/Void section, moved True Tohno passive into D Eyes tooltip, removed post-evolution HUD buffs, set `Hud/nanaya_d` on Pure Nanaya D.
-- **Tohno Shiki / Nanaya VFX, tooltips, talents & awakening** (`TohnoShikiRView.cs`, `DescriptionBlocks.cs`, `TohnoShikiTalents.cs`, `PureNanayaAwakeningView.cs`, `NanayaKillVideoOverlay.cs`, `TohnoShikiTests.cs`):
-  extracted `TohnoShikiRView` (`UnitViews.SpawnWc3ChestEffect`), `432 px` tooltip with `DescriptionBlocks.Builder.Section` / `DescriptionBlocks.Builder.RecastPoints`, 6-node Glasses/Knife tree (`TalentCatalog.TohnoShikiTree`), True Sight + `+25`/round vision restore, `Modifier.HealCeilingReduction`, `TohnoShikiE` run-up dash, `Q→E2`/`W→Q2` follow-ups, kill MP4, and `jo_fbt` QY_G awakening visual.
-- **Valencina rework, Rohan D & Lei Heng HP (`0.6.18`)** (`ValencinaD.cs`, `ValencinaG.cs`, `RohanStand.cs`, `RohanTalents.cs`, `lei_heng.kv.txt`, `PatchNotesPanel.cs`):
-  Valencina `kazakh-drift` rework; Rohan base top-bar D, `150` u snap (`RohanStandController.ForgivingTargetRadius`), `RohanTalents.DamageER` INT scaling; Lei Heng HP `2200 → 2000`.
+- **Kira base-kit balance pass** (`kira.kv.txt`, `kira_abilities.kv.txt`, `KiraQ/W/E/D/F/R/T/Combo.cs`, `AbilityVisuals.Kira.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `KiraTests.cs`, `KiraFTests.cs`):
+  1950 HP / 10% MR; Q 7.5 s / 0.14 s; W 6 s; E LVL 1; D spacing 225 / rad 220 / 1.25× mine / 1.15× contact / 3× chain cap / 5.5 s Blast Jump CD (unarmed coin = 0 dmg); F SHA 400 HP / 55% MR (punt 35 / intercept 90), locked in G; R 20 s / 0.16 s / 0.13×+1.20× / +1 stack; T 28 s / 0.16 s / 1350 range / 0.48 s grab & 0.28/0.30/0.65 s stuns / strong-dispelable; G 8 s / 5.5 s min loop / heroes-only / 50% killer vs 30% assisters (≥5% HP).
+- **Kira 14-node talent tree rework & polish** (`KiraTalents.cs`, `KiraSeveredHand.cs`, `KiraSeveredHandMesh.cs`, `AbilityRoles.cs`, `KiraStand.cs`, `KiraD/E/F/R/T.cs`, `InputBind.cs`, `GameSettings.cs`, `PlayerInput.cs`, `TalentVisuals.Kira.cs`, `HudModifiers.Kira.cs`):
+  8 whites (zero CD/radius/weight cuts), 4 yellows (`KiraTalents.SeveredHand` on `ActionBinding.SeveredHand` Z, `KiraTalents.StrayCatVacuum`, `KiraTalents.DetonatorShow`, `KiraTalents.StrayCatMath` + Alt+E 15 s LVL 2 Air Shield), 2 reds (`KiraTalents.NoWeaknesses` 3 s F control + Alt+F recall, `KiraTalents.AlreadyTouched`); zero G buffs.
+- **Kira G (`KiraCombo`) T0 rewind & D flight root / launched props** (`SimulationState.RewindBuffer.cs`, `KiraCombo.cs`, `KiraModifiers.cs`, `KiraComboView.cs`, `KiraBtdCinematicView.cs`, `KiraD.cs`, `IMapPropImpactListener`, `MetalBatD.Props.cs`, `HeiW.SpinThrow.cs`):
+  on-demand T0 snapshot on stealth 1 s G cast, team-only overhead badge, rewinding world + slain allies on host death; flight-synced `RootModifier` on `KiraD`; launched mined props stay armed for manual D and auto-detonate on enemy hit.
 
 ## Not committed
 

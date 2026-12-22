@@ -40,6 +40,7 @@ namespace Fbt.View
         Ping,
         DrawStory,
         RemovePortal,
+        SeveredHand,
         SelfCast,
     }
 

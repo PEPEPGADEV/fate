@@ -44,6 +44,7 @@ namespace Fbt.View
             ActionBinding.Ping => pingBind,
             ActionBinding.DrawStory => drawStoryBind,
             ActionBinding.RemovePortal => removePortalBind,
+            ActionBinding.SeveredHand => severedHandBind,
             ActionBinding.SelfCast => selfCastBind,
             _ => InputBind.Empty,
         };
@@ -197,6 +198,7 @@ namespace Fbt.View
             ActionBinding.Ping => "Пинг на карте",
             ActionBinding.DrawStory => "Режим рисования (Написать историю)",
             ActionBinding.RemovePortal => "Удалить портал (Бруно)",
+            ActionBinding.SeveredHand => "Отрезать руку (Кира)",
             ActionBinding.SelfCast => "Применение на себя",
             _ => action.ToString(),
         };
@@ -343,6 +345,10 @@ namespace Fbt.View
                 case ActionBinding.RemovePortal:
                     removePortalBind = bind;
                     setString(KeyRemovePortalStr, bind.ToString());
+                    break;
+                case ActionBinding.SeveredHand:
+                    severedHandBind = bind;
+                    setString(KeySeveredHandStr, bind.ToString());
                     break;
                 case ActionBinding.SelfCast:
                     selfCastBind = bind;

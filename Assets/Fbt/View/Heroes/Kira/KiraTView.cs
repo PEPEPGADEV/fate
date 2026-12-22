@@ -181,22 +181,22 @@ namespace Fbt.View
 
                     if (stage == 1)
                     {
-                        // Heavy directional Blast 1 launching enemy!
-                        explosions?.SpawnExplosion(center, radiusMeters: 3.20f, KiraBlastTier.Heavy, directionalDir: launchDir, grounded: true, durationScale: 0.98f);
+                        // Snappy directional Blast 1 launching enemy cleanly.
+                        explosions?.SpawnExplosion(center, radiusMeters: 2.15f, KiraBlastTier.Medium, directionalDir: launchDir, grounded: true, durationScale: 0.88f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFire1, center, kira, 0.96f, pitchScale: 0.96f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFireHit, center, kira, 0.76f, pitchScale: 1.04f);
-                        SpawnBlastKatakana(center, BrunoKatakanaVfx.Glyph.Do, 0.90f, -12f);
-                        TriggerSuperShake(owner, t, ev.Position, own, 2.5f, 0.14f);
+                        SpawnBlastKatakana(center, BrunoKatakanaVfx.Glyph.Do, 0.82f, -12f);
+                        TriggerSuperShake(owner, t, ev.Position, own, 2.0f, 0.12f);
                     }
                     else
                     {
-                        // Bigger, deeper, heavier directional Blast 2 launching enemy even further!
-                        explosions?.SpawnExplosion(center, radiusMeters: 4.00f, KiraBlastTier.Heavy, directionalDir: launchDir, grounded: true, durationScale: 1.12f);
+                        // Heavier, punchier directional Blast 2 escalating toward the finisher.
+                        explosions?.SpawnExplosion(center, radiusMeters: 2.55f, KiraBlastTier.Heavy, directionalDir: launchDir, grounded: true, durationScale: 0.94f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFire3, center, kira, 1.00f, pitchScale: 0.92f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxShockwaveM, center, kira, 0.88f, pitchScale: 0.95f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFireHit, center, kira, 0.80f, pitchScale: 0.96f);
-                        SpawnBlastKatakana(center, BrunoKatakanaVfx.Glyph.Ba, 1.04f, 11f);
-                        TriggerSuperShake(owner, t, ev.Position, own, 3.5f, 0.17f);
+                        SpawnBlastKatakana(center, BrunoKatakanaVfx.Glyph.Ba, 0.94f, 11f);
+                        TriggerSuperShake(owner, t, ev.Position, own, 2.8f, 0.14f);
                     }
 
                     ribbons?.EmitBurstSparks(
@@ -225,20 +225,20 @@ namespace Fbt.View
 
                     if (cuePosVisible)
                     {
-                        // CLIMAX BLAST 3: Colossal 3D volumetric directional explosion + roaring ASBR blast audio!
-                        explosions?.SpawnExplosion(center, radiusMeters: 5.15f, KiraBlastTier.Massive, directionalDir: launchDir, grounded: true, durationScale: 1.24f);
+                        // CLIMAX BLAST 3: Punchy Massive directional finisher sized for clear MOBA screen readability.
+                        explosions?.SpawnExplosion(center, radiusMeters: 2.95f, KiraBlastTier.Massive, directionalDir: launchDir, grounded: true, durationScale: 0.96f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFireHit, center, kira, 1.00f, pitchScale: 0.85f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxShockwaveL, center, kira, 0.96f, pitchScale: 0.88f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxGroundHit, center, kira, 0.88f, pitchScale: 0.86f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFire2, center, kira, 0.84f, pitchScale: 0.84f);
 
                         ribbons?.EmitBurstSparks(
-                            center, launchDir * 0.88f + Vector3.up * 0.28f, 26, 5.5f, 15.0f, 0.65f,
-                            0.125f, 0.62f, 0.24f, 0.52f, KiraWorldVfx.HdrBrightGold, KiraWorldVfx.HdrCrimson, KiraWorldVfx.InkPlum, gravity: 7.5f);
+                            center, launchDir * 0.88f + Vector3.up * 0.28f, 20, 4.8f, 12.0f, 0.65f,
+                            0.110f, 0.50f, 0.20f, 0.44f, KiraWorldVfx.HdrBrightGold, KiraWorldVfx.HdrCrimson, KiraWorldVfx.InkPlum, gravity: 7.5f);
 
-                        SpawnBlastKatakana(center + Vector3.up * 0.35f, BrunoKatakanaVfx.Glyph.Do, 1.28f, -13f);
-                        SpawnBlastKatakana(center - launchDir * 0.45f, BrunoKatakanaVfx.Glyph.Ba, 1.04f, 14f);
-                        TriggerSuperShake(owner, t, ev.Position, own, 5.2f, 0.24f);
+                        SpawnBlastKatakana(center + Vector3.up * 0.35f, BrunoKatakanaVfx.Glyph.Do, 1.04f, -13f);
+                        SpawnBlastKatakana(center - launchDir * 0.45f, BrunoKatakanaVfx.Glyph.Ba, 0.86f, 14f);
+                        TriggerSuperShake(owner, t, ev.Position, own, 3.5f, 0.18f);
                     }
                     return true;
                 }
@@ -336,19 +336,36 @@ namespace Fbt.View
             bool readyNow = kiraT.IsNextBlastArmed;
             float readyPulse = readyNow ? (0.82f + 0.18f * Mathf.Sin(aimPulsePhase * 15f)) : 0.62f;
 
-            Vector3 crownCenter = victimWorld + Vector3.up * 2.25f;
+            Vector3 crownBase = victimWorld + Vector3.up * 2.15f;
+            Vector3 toCam = KiraWorldVfx.ResolveCameraPullDir(crownBase);
+            Vector3 crownCenter = crownBase + toCam * 0.54f;
+            float skullSize = 0.86f * (0.92f + 0.12f * readyPulse);
             Color skullCol = remaining == 1
-                ? new Color(1.0f, 0.55f, 0.34f, 0.96f)
-                : new Color(1.0f, 0.88f, 0.44f, 0.94f);
-            KiraWorldVfx.DrawSkullSigil(crownCenter, camRot, 0.58f * readyPulse, skullCol);
+                ? new Color(1.24f, 0.74f, 0.58f, 0.99f)
+                : new Color(1.16f, 1.10f, 0.98f, 0.99f);
+            Color crownInner = remaining == 1 ? KiraWorldVfx.HdrCrimson : KiraWorldVfx.HdrBrightGold;
+            Color crownOuter = remaining == 1 ? KiraWorldVfx.HdrCrimson : KiraWorldVfx.HdrMagenta;
+            KiraWorldVfx.DrawGlowingBombMark(
+                crownCenter,
+                camRot,
+                skullSize,
+                skullCol,
+                crownInner,
+                crownOuter,
+                pulse: readyNow ? (0.5f + 0.5f * Mathf.Sin(aimPulsePhase * 15f)) : 0.25f,
+                phase: aimPulsePhase * 1.4f,
+                urgency: remaining == 1 ? 1f : 0.35f,
+                auraScale: 1.62f,
+                rimGlowStrength: readyNow ? 0.86f : 0.60f);
 
+            float orbitRad = skullSize * 0.58f;
             for (int i = 0; i < remaining; i++)
             {
                 float ang = aimPulsePhase * 3.2f + i * (Mathf.PI * 2f / remaining);
-                Vector3 pipPos = crownCenter + (camRight * Mathf.Cos(ang) + camUp * Mathf.Sin(ang)) * 0.46f;
+                Vector3 pipPos = crownCenter + (camRight * Mathf.Cos(ang) + camUp * Mathf.Sin(ang)) * orbitRad + toCam * 0.04f;
                 Color pipCol = remaining == 1 ? KiraWorldVfx.HdrCrimson : KiraWorldVfx.HdrBrightGold;
-                pipCol.a = readyNow ? 0.98f : 0.65f;
-                KiraWorldVfx.DrawGlint(pipPos, (readyNow ? 0.42f : 0.28f) * readyPulse, pipCol, roll: ang * Mathf.Rad2Deg, cover: 0.60f, contrast: KiraWorldVfx.InkPlum);
+                pipCol.a = readyNow ? 0.98f : 0.68f;
+                KiraWorldVfx.DrawGlint(pipPos, (readyNow ? 0.40f : 0.30f) * readyPulse, pipCol, roll: ang * Mathf.Rad2Deg, cover: 0.60f, contrast: KiraWorldVfx.InkPlum);
             }
 
             // 2. Pulsing ready-to-click golden glint on Killer Queen's right thumb so the player sees D is live!
@@ -371,7 +388,7 @@ namespace Fbt.View
             int nextBlastNum = kiraT.BlastsDone + 1;
             float launchSimDist = kiraT.ResolveBlastLaunchDistance(nextBlastNum);
             float yawDeg = Mathf.Atan2(aimDir3D.x, aimDir3D.z) * Mathf.Rad2Deg;
-            bool finalBlastNext = nextBlastNum >= kiraT.JuggleBlasts;
+            bool finalBlastNext = nextBlastNum >= kiraT.EffectiveMaxBlasts;
 
             var aimSim = new System.Numerics.Vector2(aimDir3D.x, aimDir3D.z);
             var landing = victim.Position + aimSim * launchSimDist;
@@ -387,11 +404,14 @@ namespace Fbt.View
             KiraWorldVfx.DrawVectorRail(railStart, railEnd, width: finalBlastNext ? 0.50f : 0.40f, phase: aimPulsePhase * 0.9f, urgency: readyNow ? 0.85f : 0.25f, primary: railPrimary, secondary: railSec);
 
             Vector3 skullLand = landingSimWorld + Vector3.up * 0.068f;
+            Color landGlow = finalBlastNext ? KiraWorldVfx.HdrCrimson : KiraWorldVfx.HdrBrightGold;
+            landGlow.a = readyNow ? 0.85f : 0.45f;
             KiraWorldVfx.DrawSkullSigil(
                 skullLand,
                 Quaternion.Euler(90f, yawDeg, 0f),
-                finalBlastNext ? 0.94f : 0.78f,
-                new Color(1.0f, finalBlastNext ? 0.58f : 0.86f, finalBlastNext ? 0.34f : 0.48f, (readyNow ? 0.84f : 0.48f) * readyPulse));
+                finalBlastNext ? 1.04f : 0.90f,
+                new Color(1.14f, finalBlastNext ? 0.72f : 1.06f, finalBlastNext ? 0.58f : 0.96f, (readyNow ? 0.94f : 0.58f) * readyPulse),
+                landGlow);
 
             // Highlight first armed mine along this blast's flight path!
             if (KiraD.Of(kira) is KiraD kiraD)

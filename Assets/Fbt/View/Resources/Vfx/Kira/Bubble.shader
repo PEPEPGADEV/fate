@@ -3,10 +3,10 @@ Shader "Fbt/KiraBubble"
     Properties
     {
         _IridescenceTex ("Iridescent Soap Swirl", 2D) = "white" {}
-        _BaseColor ("Bubble Tint", Color) = (0.72, 0.95, 1.0, 0.94)
+        _BaseColor ("Bubble Tint", Color) = (0.76, 0.96, 1.0, 0.94)
         _CoreColor ("Bomb Core Tint", Color) = (1.0, 0.34, 0.86, 1.0)
         // _BubbleParams = (phase, wobbleAmp, vacuumMix, launchPulse)
-        _BubbleParams ("Phase, Wobble, Vacuum, Launch", Vector) = (0, 0.04, 0, 0)
+        _BubbleParams ("Phase, Wobble, Vacuum, Launch", Vector) = (0, 0.008, 0, 0)
     }
 
     SubShader
@@ -57,29 +57,31 @@ Shader "Fbt/KiraBubble"
                 float4 positionCS : SV_POSITION;
                 float3 posWS : TEXCOORD1;
                 float3 normalWS : TEXCOORD2;
-                float3 normalOS : TEXCOORD3;
-                float2 uv : TEXCOORD0;
-                float fogFactor : TEXCOORD4;
+                float3 normalVS : TEXCOORD3;
+                float3 normalOS : TEXCOORD4;
+                float fogFactor : TEXCOORD5;
             };
 
             Varyings Vert(Attributes IN)
             {
                 Varyings OUT;
                 float phase = _BubbleParams.x;
-                float wobble = _BubbleParams.y;
+                // Keep deformation subtle so the air bomb always reads as a crisp glass sphere (never blocky).
+                float wobble = min(_BubbleParams.y, 0.014);
                 float3 p = IN.positionOS.xyz;
                 float3 n = normalize(IN.normalOS);
 
-                float w1 = sin(p.x * 9.0 + phase * 3.8) * cos(p.y * 8.5 - phase * 3.1);
-                float w2 = sin(p.z * 11.0 - phase * 4.4 + p.y * 6.0);
-                p += n * ((w1 * 0.65 + w2 * 0.35) * wobble);
+                float wave = sin(n.x * 3.1 + phase * 2.6) * cos(n.y * 2.8 - phase * 2.1)
+                           + 0.45 * sin(n.z * 3.4 + phase * 3.2 - n.y * 2.2);
+                p += n * (wave * wobble);
 
                 float3 posWS = TransformObjectToWorld(p);
+                float3 normalWS = normalize(TransformObjectToWorldNormal(n));
                 OUT.posWS = posWS;
                 OUT.positionCS = TransformWorldToHClip(posWS);
-                OUT.normalWS = normalize(TransformObjectToWorldNormal(n));
+                OUT.normalWS = normalWS;
+                OUT.normalVS = normalize(mul((float3x3)UNITY_MATRIX_V, normalWS));
                 OUT.normalOS = n;
-                OUT.uv = IN.uv;
                 OUT.fogFactor = ComputeFogFactor(OUT.positionCS.z);
                 return OUT;
             }
@@ -94,42 +96,63 @@ Shader "Fbt/KiraBubble"
                 float3 n = normalize(IN.normalWS);
                 float3 viewDir = normalize(_WorldSpaceCameraPos - IN.posWS);
                 float ndotv = saturate(dot(n, viewDir));
+                float rim = 1.0 - ndotv;
 
-                // Crystal-clear glassy 3D soap sphere with rich rainbow iridescence across the curve & razor-crisp rim!
-                float fresnel = pow(1.0 - ndotv, 2.25);
-                float thinRim = exp(-pow((ndotv - 0.18) / 0.16, 2.0));
+                // View-space disk coords for clean curved anime glass highlights independent of world spin.
+                float3 nv = normalize(IN.normalVS);
+                float2 disk = nv.xy;
+                float diskR = length(disk);
+                float2 diskDir = disk / max(0.001, diskR);
 
-                // Swirling soap-film rainbow iridescence from btd_eye02.png + analytic interference bands.
-                float2 swirlUv = IN.normalOS.xy * 0.48 + float2(phase * 0.08, -phase * 0.06);
-                half3 soap = SAMPLE_TEXTURE2D(_IridescenceTex, sampler_IridescenceTex, swirlUv).rgb;
-                float3 film = 0.52 + 0.48 * cos(float3(0.0, 2.09, 4.18) + ndotv * 7.0 + phase * 1.6 + IN.normalOS.y * 3.0);
-                float3 iridCol = lerp(soap * 1.12, film, 0.50);
+                // Crystal-clear Fresnel soap-film envelope: near-invisible glassy interior, luminous curved limb.
+                float fresnel = pow(rim, 2.35);
+                float meniscus = exp(-pow((rim - 0.80) / 0.12, 2.0));
+                float innerAirRing = exp(-pow((rim - 0.56) / 0.16, 2.0)) * 0.24;
 
-                // Two razor-crisp curved anime window reflections on the glassy bubble surface!
-                float3 h1 = normalize(normalize(float3(-0.36, 0.80, 0.46)) + viewDir);
-                float3 h2 = normalize(normalize(float3(0.56, 0.42, -0.70)) + viewDir);
-                float specSharp1 = smoothstep(0.950, 0.990, dot(n, h1));
-                float specGlow1  = pow(saturate(dot(n, h1)), 30.0) * 0.46;
-                float specSharp2 = smoothstep(0.962, 0.994, dot(n, h2)) * 0.68;
+                // Thin-film soap interference spectrum (aqua -> pearl -> orchid -> pale gold) flowing along the rim.
+                float2 swirlUv = IN.normalOS.xy * 0.42 + float2(phase * 0.06, -phase * 0.045);
+                half3 soapTex = SAMPLE_TEXTURE2D(_IridescenceTex, sampler_IridescenceTex, swirlUv).rgb;
+                float filmPhase = ndotv * 5.2 + IN.normalOS.y * 1.9 + IN.normalOS.x * 1.1 + phase * 1.15;
+                float3 filmSpectrum = 0.54 + 0.46 * cos(float3(0.0, 2.094, 4.188) + filmPhase);
+                float3 irid = lerp(filmSpectrum, soapTex * 1.18, 0.46);
+                irid = lerp(irid, lerp(float3(0.56, 0.98, 1.12), float3(1.10, 0.56, 1.06), 0.38), 0.30);
 
-                // Delicate compressed-air refraction spark at dead center (tiny pinpoint gem — keeps bubble glassy transparent!).
-                float tinyCore = pow(ndotv, 26.0) * (0.10 + vacuum * 0.30 + launch * 0.10);
-                float pulse = 0.82 + 0.18 * sin(phase * (6.0 + vacuum * 9.0));
-                float3 coreTint = lerp(float3(0.70, 1.25, 1.75), _CoreColor.rgb * 1.05, saturate(0.25 + vacuum * 0.75));
+                // Sleek curved anime crescent glass reflection (upper-left arc) + tiny crisp pinpoint glint + lower-right bounce arc.
+                float upperArcAngle = smoothstep(0.56, 0.94, dot(diskDir, normalize(float2(-0.62, 0.78))));
+                float upperArcBand = exp(-pow((diskR - 0.64) / 0.058, 2.0));
+                float upperCrescent = upperArcBand * upperArcAngle * smoothstep(0.92, 0.72, diskR);
 
-                // Crisp dark-teal / royal-violet outer refractive contour so the transparent bubble pops in bright daylight!
-                float3 contourCol = lerp(float3(0.06, 0.24, 0.42), float3(0.26, 0.04, 0.42), vacuum);
-                float contourMask = smoothstep(0.68, 0.93, 1.0 - ndotv) * lerp(0.80, 0.28, night);
+                float2 glintDelta = disk - float2(-0.34, 0.44);
+                float pinpointGlint = exp(-dot(glintDelta, glintDelta) * 145.0) * 0.92;
 
-                float3 tintCol = lerp(_BaseColor.rgb, float3(0.76, 0.32, 0.98), vacuum * 0.68);
-                float3 rimRgb = (iridCol * 0.90 + tintCol * 0.62) * (0.12 + fresnel * 1.48 + thinRim * 0.72)
-                    + coreTint * (tinyCore * pulse)
-                    + float3(1.90, 2.12, 2.32) * (specSharp1 * 1.15 + specGlow1 + specSharp2);
+                float lowerArcAngle = smoothstep(0.64, 0.95, dot(diskDir, normalize(float2(0.60, -0.80))));
+                float lowerCrescent = exp(-pow((diskR - 0.68) / 0.070, 2.0)) * lowerArcAngle * 0.44;
 
-                float vis = saturate(_BaseColor.a);
-                // Glassy soap-film translucency: subtle iridescent body tint + crisp contour + anime window highlights!
-                float cover = saturate((0.09 + fresnel * 0.48 + contourMask * 0.64 + specSharp1 * 0.56 + tinyCore * 0.14) * vis);
-                float3 premulRgb = (contourCol * contourMask * 0.56 + rimRgb * (0.10 + fresnel * 0.86 + thinRim * 0.50 + specSharp1 + specSharp2 * 0.7 + tinyCore * 0.45)) * vis;
+                // Delicate swirling pressurized air wisps inside the curved glass (intensifies to violet vortex for Stray Cat Vacuum).
+                float swirlAng = atan2(disk.y, disk.x + 1e-5) + diskR * (3.6 + vacuum * 4.2) - phase * (2.2 + vacuum * 5.5);
+                float airWisps = pow(0.5 + 0.5 * sin(swirlAng * 2.0), 4.0) * smoothstep(0.18, 0.66, diskR) * smoothstep(0.95, 0.68, diskR);
+                float wispGain = 0.14 + launch * 0.24 + vacuum * 0.68;
+
+                float3 tintCol = lerp(_BaseColor.rgb, float3(0.76, 0.34, 1.02), vacuum * 0.72);
+                float3 wispCol = lerp(float3(0.84, 1.26, 1.48), _CoreColor.rgb * 1.18, saturate(0.15 + vacuum * 0.85));
+
+                // Razor-fine refractive dark-indigo/plum ink rim so clear air bombs pop unmistakably in bright daylight!
+                float3 inkRimCol = lerp(float3(0.05, 0.20, 0.38), float3(0.28, 0.05, 0.42), vacuum);
+                float inkRim = smoothstep(0.76, 0.95, rim) * lerp(0.86, 0.30, night);
+                float outerSoftClip = 1.0 - smoothstep(0.975, 1.0, diskR);
+
+                float3 rimGlow = (irid * 0.88 + tintCol * 0.56) * (fresnel * 1.12 + meniscus * 0.84 + innerAirRing)
+                    + wispCol * (airWisps * wispGain)
+                    + float3(1.55, 1.88, 2.15) * (upperCrescent * 1.15 + pinpointGlint + lowerCrescent)
+                    + float3(0.90, 1.45, 1.75) * (launch * meniscus * 0.75);
+
+                // Subtle Killer Queen violet heart-spark only on Vacuum Shot so normal bubbles stay glass-clear.
+                float vacCore = vacuum * exp(-diskR * diskR * 12.0) * (0.55 + 0.25 * sin(phase * 12.0));
+                rimGlow += _CoreColor.rgb * (vacCore * 1.25);
+
+                float vis = saturate(_BaseColor.a) * outerSoftClip;
+                float cover = saturate((0.035 + fresnel * 0.32 + meniscus * 0.24 + inkRim * 0.68 + upperCrescent * 0.36 + pinpointGlint * 0.32 + vacCore * 0.34) * vis);
+                float3 premulRgb = (inkRimCol * (inkRim * 0.64) + rimGlow * (0.28 + fresnel * 0.72 + meniscus * 0.42 + upperCrescent * 0.55 + vacCore * 0.65)) * vis;
                 premulRgb = MixFogColor(premulRgb, unity_FogColor.rgb * cover, IN.fogFactor);
                 return half4(premulRgb, cover);
             }

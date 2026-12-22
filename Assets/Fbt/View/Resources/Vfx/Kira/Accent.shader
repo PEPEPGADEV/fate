@@ -290,7 +290,7 @@ Shader "Fbt/KiraAccent"
                     rgb = sec * darkBacking + tint * (body * 0.82 + spine * 1.10) + float3(2.0, 1.75, 0.95) * (spine * spine * 0.50);
                     cover = darkBacking;
                 }
-                else
+                else if (mode < 7.5)
                 {
                     // Mode 7: Soft Ground Drop Shadow / Bubble Caustic Disc
                     float softness = max(0.15, p1);
@@ -308,6 +308,40 @@ Shader "Fbt/KiraAccent"
                         cover = saturate(disc * core * alphaIn);
                         return half4(rgb * alphaIn, cover);
                     }
+                }
+                else
+                {
+                    // Mode 8: Radiant Bomb Mark Aura Halo (saturated gold-magenta glow, zero blown-out white blob!)
+                    float pulse = saturate(p1);
+                    float phase = p2;
+                    float urgency = saturate(p3);
+
+                    float2 ovalP = float2(p.x * 1.30, p.y * 1.00);
+                    float ovalR = length(ovalP);
+                    float darkCushion = (1.0 - smoothstep(0.42, 0.66, ovalR)) * lerp(0.56, 0.22, night);
+
+                    // Circular fade reaching exact 0 well inside the quad so no square corners ever show under Bloom
+                    float radialClip = pow(saturate(1.0 - r), 1.55);
+
+                    // Tight warm luminous rim hugging the oval medallion silhouette
+                    float rimRing = exp(-pow((ovalR - (0.61 + 0.02 * pulse)) / 0.090, 2.0)) * (0.50 + 0.22 * pulse);
+                    // Soft translucent outer glow halo (saturated magenta/crimson outer, warm gold inner)
+                    float innerHalo = exp(-ovalR * ovalR * 3.8) * (0.32 + 0.14 * pulse);
+                    float outerHalo = exp(-r * r * 3.4) * (0.34 + 0.14 * pulse) * radialClip;
+
+                    // Delicate slowly-rotating 8-ray corona accents
+                    float ray1 = pow(0.5 + 0.5 * sin(a * 8.0 + phase * 1.35), 3.2);
+                    float ray2 = pow(0.5 + 0.5 * sin(a * 4.0 - phase * 0.85), 2.8);
+                    float corona = (ray1 * 0.55 + ray2 * 0.45) * smoothstep(0.44, 0.62, r) * radialClip * (0.36 + 0.20 * pulse);
+
+                    // Keep tint & secondary strictly saturated (rich golden rim into vibrant Killer Queen magenta, zero white clip!)
+                    float3 inkShadow = float3(0.09, 0.015, 0.14);
+                    float3 goldGlow = tint * (rimRing * 0.46 + innerHalo * 0.28 + corona * 0.24);
+                    float3 outerGlow = sec * (outerHalo * 0.82 + corona * 0.56 + rimRing * 0.28);
+                    float3 auraRgb = (goldGlow + outerGlow) * lerp(1.0, 1.14, urgency);
+
+                    rgb = inkShadow * darkCushion + auraRgb;
+                    cover = darkCushion;
                 }
 
                 rgb *= alphaIn;

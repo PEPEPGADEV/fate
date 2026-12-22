@@ -1548,7 +1548,7 @@ namespace Fbt.View
             CollectIkkiAbilityBuffs(unit, results, includeTooltipText);
             CollectBillyAbilityBuffs(unit, results, includeTooltipText);
             CollectRohanAbilityBuffs(unit, results, includeTooltipText);
-            CollectKiraAbilityBuffs(unit, results, includeTooltipText, viewer);
+            CollectKiraAbilityBuffs(world, unit, results, includeTooltipText, viewer);
             CollectRicardoModifiers(unit, results, includeTooltipText);
             CollectMasterModifiers(world, unit, results, includeTooltipText);
             for (int u = 0; u < world.Units.Count; u++)

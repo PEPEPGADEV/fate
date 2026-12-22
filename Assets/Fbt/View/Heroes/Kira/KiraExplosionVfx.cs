@@ -375,7 +375,7 @@ namespace Fbt.View
             PushFlash(new CoreFlash
             {
                 Position = centerWorld,
-                Size = r * (tier == KiraBlastTier.Massive ? 1.75f : 1.38f),
+                Size = r * (tier == KiraBlastTier.Massive ? 1.48f : 1.32f),
                 Elapsed = 0f,
                 Duration = flashDur,
                 Color = flashCol,
@@ -387,15 +387,15 @@ namespace Fbt.View
             {
                 KiraBlastTier.Small => 5,
                 KiraBlastTier.Medium => 7,
-                KiraBlastTier.Heavy => 10,
-                _ => 13,
+                KiraBlastTier.Heavy => 9,
+                _ => 11,
             };
             float baseDur = tier switch
             {
                 KiraBlastTier.Small => 0.64f,
                 KiraBlastTier.Medium => 0.84f,
-                KiraBlastTier.Heavy => 1.08f,
-                _ => 1.44f,
+                KiraBlastTier.Heavy => 1.02f,
+                _ => 1.20f,
             } * durMul;
 
             // Core central billowing fireball (dense, rich fiery heart!)
@@ -490,24 +490,24 @@ namespace Fbt.View
                 });
             }
 
-            // Extra rising upper fireball column on Heavy / Massive blasts (signature vertical pillar!)
+            // Extra rising upper fireball column on Heavy / Massive blasts (kept below MOBA camera height so smoke never blinds the viewport).
             if (tier >= KiraBlastTier.Heavy)
             {
-                int pillarCount = tier == KiraBlastTier.Massive ? 3 : 2;
+                int pillarCount = tier == KiraBlastTier.Massive ? 2 : 1;
                 for (int k = 0; k < pillarCount; k++)
                 {
                     PushPuff(new VolumetricPuff
                     {
-                        Position = centerWorld + Vector3.up * (r * (0.34f + k * 0.42f)),
-                        Velocity = Vector3.up * (r * (1.80f + k * 0.72f)) + (hasDir ? dir * (r * 0.55f) : Vector3.zero),
-                        Drag = 2.4f,
-                        Buoyancy = 1.55f,
+                        Position = centerWorld + Vector3.up * (r * (0.26f + k * 0.28f)),
+                        Velocity = Vector3.up * (r * (0.95f + k * 0.36f)) + (hasDir ? dir * (r * 0.44f) : Vector3.zero),
+                        Drag = 2.8f,
+                        Buoyancy = 0.72f,
                         Delay = 0.03f + k * 0.048f,
                         Elapsed = 0f,
-                        Duration = baseDur * (1.10f + k * 0.12f),
-                        StartSize = r * (0.54f + k * 0.10f),
-                        PeakSize = r * (1.32f + k * 0.18f),
-                        EndSize = r * (1.88f + k * 0.22f),
+                        Duration = baseDur * (1.02f + k * 0.08f),
+                        StartSize = r * (0.48f + k * 0.08f),
+                        PeakSize = r * (1.06f + k * 0.12f),
+                        EndSize = r * (1.38f + k * 0.14f),
                         RollDeg = NextRange(-32f, 32f),
                         RollSpeedDeg = NextRange(-24f, 24f),
                         FireBoost = 1.95f,
@@ -529,10 +529,10 @@ namespace Fbt.View
                     Origin = centerWorld,
                     Rotation = coneRot,
                     StartRadius = r * 0.20f,
-                    EndRadius = r * (tier == KiraBlastTier.Massive ? 2.10f : 1.48f),
-                    Length = r * (tier == KiraBlastTier.Massive ? 2.35f : 1.45f),
+                    EndRadius = r * (tier == KiraBlastTier.Massive ? 1.65f : 1.42f),
+                    Length = r * (tier == KiraBlastTier.Massive ? 1.80f : 1.38f),
                     Elapsed = 0f,
-                    Duration = tier == KiraBlastTier.Massive ? 0.30f : 0.22f,
+                    Duration = tier == KiraBlastTier.Massive ? 0.26f : 0.22f,
                     ScrollSeed = Next01() * 4f,
                     Color = new Color(1.00f, 0.54f, 0.22f, 0.90f),
                 });
@@ -543,10 +543,10 @@ namespace Fbt.View
                         Origin = centerWorld,
                         Rotation = Quaternion.Euler(NextRange(62f, 118f), NextRange(0f, 360f), 0f),
                         StartRadius = r * 0.24f,
-                        EndRadius = r * (tier == KiraBlastTier.Massive ? 1.95f : 1.42f),
-                        Length = r * 1.20f,
+                        EndRadius = r * (tier == KiraBlastTier.Massive ? 1.56f : 1.36f),
+                        Length = r * 1.15f,
                         Elapsed = 0f,
-                        Duration = tier == KiraBlastTier.Massive ? 0.26f : 0.19f,
+                        Duration = tier == KiraBlastTier.Massive ? 0.24f : 0.19f,
                         ScrollSeed = Next01() * 4f,
                         Color = new Color(1.00f, 0.38f, 0.36f, 0.72f),
                     });

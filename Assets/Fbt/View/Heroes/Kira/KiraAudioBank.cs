@@ -49,6 +49,8 @@ namespace Fbt.View
         public const string SfxSuperHha = "Kira/Sfx/SPL_4kir01_0_se";
         public const string SfxBtdTrigger = "Kira/Sfx/SPL_4kwk01_0_se";
         public const string SfxBtdCataclysm = "Kira/Sfx/SPL_4kwk01_1_se";
+        public const string SfxBtdCutSe = "Kira/Sfx/BtdCutSe";
+        public const string SfxBtdMainSe = "Kira/Sfx/BtdMainSe";
 
         public static readonly string[] BasicSwingSfx =
         {
@@ -124,7 +126,6 @@ namespace Fbt.View
         public const string VoiceFShaDeploy1 = "Kira/Voice/Combat/S_PL_ghha_01";       // 1.70s: "シアーハートアタック!"
         public const string VoiceFShaDeploy2 = "Kira/Voice/Combat/S_PL_ghha_08";       // 2.44s: "狙った標的は必ず仕留める"
         public const string VoiceFShaKocchi1 = "Kira/Voice/Combat/S_PL_ghha_02";       // 2.00s: "こっちを見ろ!" (Kocchi wo miro!)
-        public const string VoiceFShaKocchi2 = "Kira/Voice/Combat/S_PL_skill_17";      // 2.00s: "こっちを見ろ!"
         public const string VoiceFHeavyHand = "Kira/Voice/Combat/S_PL_skill_18";       // 2.00s: "重てぇ!"
 
         // R — Killer Queen Stand Rush & Explosive Palm Finisher
@@ -140,10 +141,12 @@ namespace Fbt.View
         };
         public const string VoiceTSuperStart = "Kira/Voice/Combat/S_PL_hha_01";        // 2.14s: "木っ端微塵に消し飛ばしてやる!"
 
-        // G — Third Bomb: Bites the Dust (100% pure Kira lines, ZERO Hayato!)
-        public const string VoiceGBtdImplant = "Kira/Voice/Combat/KWK_S_PL_ghha_04";   // 1.48s: "第三の爆弾!" (The Third Bomb!)
-        public const string VoiceGBtdActivate = "Kira/Voice/Combat/KWK_S_PL_original_05"; // 3.00s: "バイツァ・ダスト、作動するんだ!"
-        public const string VoiceGBtdName = "Kira/Voice/Combat/KWK_S_PL_ghha_01";      // 2.00s: "バイツァ・ダスト!"
+        // G — Third Bomb: Bites the Dust (100% pure Kosaku/Kira lines, ZERO Hayato!)
+        public const string VoiceGBtdImplant = "Kira/Voice/Combat/KWK_S_PL_ghha_04";   // 1.37s: "第三の爆弾!" (The Third Bomb!)
+        public const string VoiceGBtdActivate = "Kira/Voice/Combat/KWK_S_PL_original_05"; // 3.06s: "バイツァ・ダスト、作動するんだ!"
+        public const string VoiceGBtdName = "Kira/Voice/Combat/KWK_S_PL_ghha_01";      // 1.28s: "バイツァ・ダスト!"
+        public const string VoiceBtdCut = "Kira/Voice/Combat/BtdCutVoice";             // 2.95s: 1.0x synced ASBR cut-in voice (ZERO Hayato!)
+        public const string VoiceBtdMain = "Kira/Voice/Combat/BtdMainVoice";           // 15.64s: 1.0x synced ASBR atk+atk_e voice (ZERO Hayato!)
         public const string MusicKiraTheme = "Kira/kira_theme_asbr";
 
         public const float DefaultVoiceVolume = 0.96f;
@@ -152,7 +155,7 @@ namespace Fbt.View
         {
             VoiceGBtdActivate or VoiceGBtdName => 5,
             VoiceRStandRush or VoiceRFinisher or VoiceTSuperStart => 4,
-            VoiceGBtdImplant or VoiceFShaDeploy1 or VoiceFShaDeploy2 => 3,
+            VoiceGBtdImplant or VoiceFShaDeploy1 or VoiceFShaDeploy2 or VoiceFShaKocchi1 => 3,
             _ when System.Array.IndexOf(VoiceQTouch, path) >= 0
                 || System.Array.IndexOf(VoiceDDetonate, path) >= 0 => 2,
             _ => 1,

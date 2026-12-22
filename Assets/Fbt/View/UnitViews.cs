@@ -134,6 +134,7 @@ namespace Fbt.View
         [SerializeField] GameObject tohnoShikiSajuModel;
         [SerializeField] GameObject valencinaModel;
         [SerializeField] GameObject kiraModel;
+        [SerializeField] GameObject kiraKosakuModel;
         [SerializeField] GameObject kiraStandModel;
         [SerializeField] GameObject sheerHeartAttackModel;
         [SerializeField] GameObject kiritsuguModel;
@@ -286,6 +287,14 @@ namespace Fbt.View
 
         internal Simulation ActiveWorld => boundClient?.World;
         internal Unit ActiveOwnUnit => boundClient?.OwnUnit;
+        internal bool TryGetMapPropVisual(int propId, out Bounds worldBounds, out Vector3 topAnchor)
+        {
+            if (mapPropViews != null && mapPropViews.TryGetPropVisual(propId, out _, out worldBounds, out _, out topAnchor))
+                return true;
+            worldBounds = default;
+            topAnchor = default;
+            return false;
+        }
         internal bool VoidBlackBackdropActive { get; private set; }
 
         internal struct IllusionCameraFocusState
@@ -577,6 +586,16 @@ namespace Fbt.View
         static GameObject cachedSquashPrefab;
         static GameObject ResolveSquashPrefab() =>
             cachedSquashPrefab != null ? cachedSquashPrefab : (cachedSquashPrefab = Resources.Load<GameObject>("Items/Squash"));
+
+        internal GameObject ResolveKiraKosakuModel()
+        {
+            if (kiraKosakuModel != null) return kiraKosakuModel;
+#if UNITY_EDITOR
+            kiraKosakuModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/kira/kira_kosaku.fbx");
+            if (kiraKosakuModel != null) return kiraKosakuModel;
+#endif
+            return ResolveHeroPrefab(Loadouts.Kira);
+        }
 
         internal GameObject ResolveTohnoShikiModel(int form)
         {

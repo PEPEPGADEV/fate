@@ -533,6 +533,9 @@ namespace Fbt.Core
                         sim.ApplyKnockback(target, caster, moveDir, 140f, 0.18f, height: 24f, isDirect: true, source: strikeAbility);
                     if (qIdx >= 0)
                         sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, qIdx, position: target.Position, secondaryId: HeiQ.CuePropImpact);
+                    sim.NotifyMapPropUnitImpact(prop.Id, target, prop.Position, moveDir);
+                    if (!sim.IsMapPropIntact(prop.Id))
+                        break;
                 }
             }
         }

@@ -650,6 +650,8 @@ namespace Fbt.View
             bool hasAimPoint = worldInput || (!cursorSampled && combatActive && TryGetCachedGroundCursor(mouse, mousePos, out point));
             if (TryHandleRemoveZoneBind(world, commandHero, slots, combatActive, forMaster, settings, keyboard, mouse, worldInput, point, mousePos))
                 return;
+            if (TryHandleSpecialActionBind(world, commandHero, combatActive, forMaster, settings, keyboard, mouse))
+                return;
             var originUnit = forMaster && controlled != null && controlled.MasterState == MasterState.Active ? controlled : masterAnchorHero;
             var castPoint = hasAimPoint ? point : (originUnit != null ? originUnit.Position + MasterCore.SafeForward(originUnit) * 200f : default);
 
@@ -1917,7 +1919,7 @@ namespace Fbt.View
                 }
             }
 
-            if (!ValidateSlotBeforeAim(world, commandHero, caster, index, active, slot)) return false;
+            if (!ValidateSlotBeforeAim(world, commandHero, caster, index, active, slot, selfCast)) return false;
 
             if (active.RequiresUnitTargetFor(caster) && caster.Casting != active)
             {
