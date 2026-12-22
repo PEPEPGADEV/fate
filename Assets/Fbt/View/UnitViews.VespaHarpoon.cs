@@ -218,9 +218,9 @@ namespace Fbt.View
             System.Numerics.Vector2 activeProjSimPos = default;
 
             bool anchoredImpaled = t != null && (t.State == VespaHarpoonState.Impaled
-                || (t.State == VespaHarpoonState.DashingTo && t.ImpaledTargetId >= 0 && t.ActiveProjectileId < 0));
+                || (t.State == VespaHarpoonState.DashingTo && t.ImpaledTargetId >= 0));
             bool anchoredPlanted = t != null && (t.State == VespaHarpoonState.Planted
-                || (t.State == VespaHarpoonState.DashingTo && t.ImpaledTargetId < 0 && t.ActiveProjectileId < 0));
+                || (t.State == VespaHarpoonState.DashingTo && t.ImpaledTargetId < 0));
 
             if (unit.IsAlive && comboDetached && VespaCombo.Of(unit) is VespaCombo vc)
             {
@@ -509,8 +509,7 @@ namespace Fbt.View
                 vv.HasLastImpaledPos = false;
 
             // Continuous flying spear VFX: gae_bolg_proj_outline (CP3) + huskar_burning_spear_trail (CP3).
-            bool flyingOutgoing = curHarpoonState == VespaHarpoonState.FlyingOut
-                || (curHarpoonState == VespaHarpoonState.DashingTo && t != null && t.ActiveProjectileId >= 0);
+            bool flyingOutgoing = curHarpoonState == VespaHarpoonState.FlyingOut;
             bool flyingDamage = showWorldHarpoon && (comboDetached || flyingOutgoing || curHarpoonState == VespaHarpoonState.ReturningWithDamage);
             bool flyingAny = flyingDamage || (showWorldHarpoon && curHarpoonState == VespaHarpoonState.ReturningHarmless);
             bool lightningAny = flyingAny || (showWorldHarpoon && anchoredPlanted);

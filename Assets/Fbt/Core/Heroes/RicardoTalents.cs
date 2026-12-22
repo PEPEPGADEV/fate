@@ -43,7 +43,7 @@ namespace Fbt.Core
         // Yellow: Vengeance ("Книга обид")
         public const float VengeanceTriggerCooldown = 6.0f;
         public const int VengeanceTriggerStacks = 2;
-        public const float VengeanceMarkedDamagePct = 20f;
+        public const float VengeanceMarkedDamagePct = 15f;
         public const int VengeanceMarkedBleedMultiplier = 2;
 
         // Yellow: Don't Resist and Accept Your Punishments

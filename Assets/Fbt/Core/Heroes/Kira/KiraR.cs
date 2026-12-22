@@ -14,7 +14,7 @@ namespace Fbt.Core
 
     /// <summary>
     /// Yoshikage Kira R — Killer Queen Stand Rush &amp; Explosive Palm Finisher:
-    /// Killer Queen surges forward up to 340 u at 1950 u/s in a LVL 2 Stand rush (granting Kira a LVL 1 frontal 180° Stand guard).
+    /// Killer Queen surges forward up to 440 u at 1950 u/s in a LVL 2 Stand rush (granting Kira a LVL 1 frontal 180° Stand guard).
     /// Whiffs end cleanly after the ~0.17 s rush without punching empty air. On enemy contact, grabbable heroes are locked ~82 u
     /// in front of Killer Queen with <see cref="KiraRushHoldModifier"/> and driven forward across 10 rapid Stand Rush punches
     /// along Kira's aimed cast direction, followed by a synced 0.22 s palm windup and an explosive palm finisher that plants
@@ -32,7 +32,7 @@ namespace Fbt.Core
         const float FinisherLaunchHeight = 105f;
 
         public int CombatLevel { get; set; } = 2;
-        public float RushDistance { get; set; } = 340f;
+        public float RushDistance { get; set; } = 440f;
         public float RushSpeed { get; set; } = 1950f;
         public float RushHitRadius { get; set; } = 95f;
         public float BarrageDuration { get; set; } = 0.90f;
@@ -108,7 +108,7 @@ namespace Fbt.Core
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Math.Max(0f, F("custom_cast_time", 0.16f)),
                 Cooldown = Math.Max(0.5f, F("custom_cooldown", 20.0f)),
-                RushDistance = Math.Clamp(F("rush_distance", 340f), 120f, 700f),
+                RushDistance = Math.Clamp(F("rush_distance", 440f), 120f, 700f),
                 RushSpeed = Math.Clamp(F("rush_speed", 1950f), 600f, 4500f),
                 RushHitRadius = Math.Clamp(F("rush_hit_radius", 95f), 40f, 200f),
                 BarrageDuration = Math.Clamp(F("barrage_duration", 0.90f), 0.15f, 5.0f),
@@ -229,8 +229,7 @@ namespace Fbt.Core
             }
 
             var startPos = ComputeStandLaunchSpot(sim, caster, standCtrl, dir);
-            float maxLeashDist = Math.Max(100f, standCtrl.EffectiveLeashRange(caster) - StandLaunchOffset - 6f);
-            float effectiveRushDist = Math.Min(EffectiveRushDistance(caster), maxLeashDist);
+            float effectiveRushDist = EffectiveRushDistance(caster);
             float rushDur = Math.Max(0.10f, effectiveRushDist / Math.Max(200f, RushSpeed));
 
             var stand = standCtrl.CommandStand(
@@ -258,6 +257,7 @@ namespace Fbt.Core
 
             standCtrl.Returning = false;
             standCtrl.AnchorOverrideRemaining = 0f;
+            standCtrl.LeashGraceRemaining = Math.Max(standCtrl.LeashGraceRemaining, rushDur + 0.14f);
             standCtrl.ActiveRemaining = Math.Max(standCtrl.ActiveRemaining, rushDur + TotalBarrageDuration + 1.6f);
 
             int rushLevel = Simulation.BoostCombatLevel(caster, Math.Max(2, CombatLevel), out int clampDelta);
@@ -595,14 +595,19 @@ namespace Fbt.Core
             Simulation.Face(owner, dir, instant: true);
             Simulation.Face(stand, dir, instant: true);
 
-            KiraStandController.Of(owner)?.CommandStand(
-                sim,
-                owner,
-                stand.Position,
-                dir,
-                KiraStandAction.StandRushFinisher,
-                holdDuration: 0.34f,
-                respectLeash: true);
+            var standCtrl = KiraStandController.Of(owner);
+            if (standCtrl != null)
+            {
+                standCtrl.LeashGraceRemaining = Math.Max(standCtrl.LeashGraceRemaining, 0.38f);
+                standCtrl.CommandStand(
+                    sim,
+                    owner,
+                    stand.Position,
+                    dir,
+                    KiraStandAction.StandRushFinisher,
+                    holdDuration: 0.34f,
+                    respectLeash: false);
+            }
 
             if (sim.IsAuthority && target.IsAlive)
             {
@@ -655,7 +660,7 @@ namespace Fbt.Core
             }
 
             var standCtrl = KiraStandController.Of(owner);
-            ComputePinnedPositions(sim, owner, standCtrl, target.Position, dir, out var standSpot, out var pinnedVictimSpot);
+            ComputePinnedPositions(sim, target.Position, dir, out var standSpot, out var pinnedVictimSpot);
 
             VictimId = target.Id;
             VictimPos = pinnedVictimSpot;
@@ -750,6 +755,7 @@ namespace Fbt.Core
             if (Phase == KiraRPhase.RushDash)
             {
                 BarrageRemaining = Math.Max(0f, BarrageRemaining - dt);
+                standCtrl.LeashGraceRemaining = Math.Max(standCtrl.LeashGraceRemaining, 0.12f);
                 standCtrl.ActiveRemaining = Math.Max(standCtrl.ActiveRemaining, 1.5f);
                 if (stand.Dash == null)
                     AbortBarrage(sim, caster, settleVictim: false);
@@ -767,7 +773,10 @@ namespace Fbt.Core
                 return;
             }
 
-            float maxHoldDist = standCtrl.EffectiveLeashRange(caster)
+            float baseReach = Math.Max(
+                standCtrl.EffectiveLeashRange(caster),
+                EffectiveRushDistance(caster) + StandLaunchOffset + RushHitRadius);
+            float maxHoldDist = baseReach
                 + BarragePushPerHit * Math.Max(1, BarrageTicks)
                 + StandPinOffset + 240f;
             if (Vector2.DistanceSquared(caster.Position, VictimPos) > maxHoldDist * maxHoldDist)
@@ -1065,8 +1074,6 @@ namespace Fbt.Core
 
         static void ComputePinnedPositions(
             Simulation sim,
-            Unit owner,
-            KiraStandController ctrl,
             Vector2 rawTargetPos,
             Vector2 dir,
             out Vector2 standSpot,
@@ -1076,8 +1083,6 @@ namespace Fbt.Core
             var settledTarget = navLoaded ? sim.SettleOnNav(rawTargetPos) : rawTargetPos;
 
             var desiredStand = settledTarget - dir * StandPinOffset;
-            if (ctrl != null)
-                desiredStand = ctrl.ClampToLeash(owner, desiredStand);
             standSpot = navLoaded ? sim.ClampBlink(settledTarget, desiredStand) : desiredStand;
 
             var desiredVictim = standSpot + dir * StandPinOffset;
@@ -1213,7 +1218,10 @@ namespace Fbt.Core
                         }
                     }
                     if (prevPhase != KiraRPhase.None)
+                    {
                         standCtrl.AnchorOverrideRemaining = 0f;
+                        standCtrl.LeashGraceRemaining = 0f;
+                    }
                 }
             }
 

@@ -19,7 +19,7 @@ namespace Fbt.Core
         public float HitAngle { get; private set; } = 220f;
         public float ForwardStep { get; private set; } = 90f;
         public float ForwardStepDuration { get; private set; } = 0.08f;
-        public float DamageMultiplier { get; private set; } = 1.35f;
+        public float DamageMultiplier { get; private set; } = 1.2f;
         public float HarpoonStackDuration { get; private set; } = 3f;
         public int HarpoonMaxStacks { get; private set; } = 3;
         public int TremorStacks { get; private set; } = 1;
@@ -70,7 +70,7 @@ namespace Fbt.Core
                 HitAngle = Kv1.Float(values, "hit_angle", 220f),
                 ForwardStep = Kv1.Float(values, "forward_step", 90f),
                 ForwardStepDuration = Kv1.Float(values, "forward_step_duration", 0.08f),
-                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 1.35f),
+                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 1.2f),
                 HarpoonStackDuration = Kv1.Float(values, "harpoon_stack_duration", 3f),
                 HarpoonMaxStacks = Math.Max(1, (int)Kv1.Float(values, "harpoon_max_stacks", 3f)),
                 TremorStacks = (int)Kv1.Float(values, "tremor_stacks", 1f),
@@ -343,7 +343,7 @@ namespace Fbt.Core
         public float DashSpeed { get; private set; } = 3000f;
         public float HitRadius { get; private set; } = 120f;
         public float CollisionRadius { get; private set; } = 110f;
-        public float DamageMultiplier { get; private set; } = 3.0f;
+        public float DamageMultiplier { get; private set; } = 2.7f;
         public int TremorStacks { get; private set; } = 5;
         public VespaE Primary { get; internal set; }
         bool impaledThisDash;
@@ -363,7 +363,7 @@ namespace Fbt.Core
                 DashSpeed = Kv1.Float(values, "dash_speed", 3000f),
                 HitRadius = Kv1.Float(values, "hit_radius", 120f),
                 CollisionRadius = Kv1.Float(values, "collision_radius", 110f),
-                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 3.0f),
+                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 2.7f),
                 TremorStacks = (int)Kv1.Float(values, "tremor_stacks", 5f),
             };
         }

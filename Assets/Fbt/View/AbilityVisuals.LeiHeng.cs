@@ -114,8 +114,8 @@ namespace Fbt.View
                 int defLvl = d.EffectiveDefenseLevel(u);
                 int counterLvl = d.EffectiveCounterCombatLevel(u, out _);
                 var q = Core.LeiHengQ.Of(u);
-                float cMult = q?.CloseDamageMultiplier ?? 1.10f;
-                float cBonus = q?.CloseBlastBonusMultiplier ?? 0.25f;
+                float cMult = q?.CloseDamageMultiplier ?? 1.00f;
+                float cBonus = q?.CloseBlastBonusMultiplier ?? 0.22f;
                 desc.TalentPoints(
                     "yellow",
                     "THE THUMB'S OFFICER, CAPO IIII",
@@ -613,7 +613,7 @@ namespace Fbt.View
             if (!(a is Core.LeiHengCombo g)) return null;
             int passTremor = LhTremor(u, g.PassTremorStacks);
             int finTremor = LhTremor(u, g.FinisherTremorStacks);
-            float scorchPerBurn = Core.LeiHengD.Of(u)?.ScorchDamagePerBurn ?? 20f;
+            float scorchPerBurn = Core.LeiHengD.Of(u)?.ScorchDamagePerBurn ?? 18f;
             float lineWidth = g.ComboLineHalfWidth * 2f;
             float totalMult = g.PassCount * g.PassDamageMultiplier + g.FinisherDamageMultiplier;
 

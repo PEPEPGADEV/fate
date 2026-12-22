@@ -30,7 +30,7 @@ namespace Fbt.Core
         // Gameplay tuning defaults (KV-backed values live on VespaD / VespaT / VespaW / VespaE where applicable)
         public const int HigherSpeedBonusCharges = 1;
         public const int HarpoonReverbBonusTremor = 2;
-        public const float RelicAgiPerTremor = 0.2f;
+        public const float RelicAgiPerTremor = 0.18f;
         public const float MaximizeSpeedCooldownReduction = 1.0f;
         public const float ShinMasteryBonusDrPercent = 10f;
         public const float ShinMasteryBonusMoveSpeed = 30f;
@@ -43,6 +43,8 @@ namespace Fbt.Core
         public const float GungnirBaseCooldown = 20f;
         public const float GungnirHitCooldownReduction = 1f;
         public const float GungnirMinCooldown = 15f;
+        public const float GungnirDashDamageMultiplier = 1.15f;
+        public const int GungnirDashTremorStacks = 1;
         public const int InstinctR1ShieldLevel = 1;
         public const float HwandoShinLifestealPercent = 20f;
         public const float HwandoWSlashStartDelay = 0.06f;
@@ -53,7 +55,7 @@ namespace Fbt.Core
         public const int HwandoECombatLevel = 1;
         public const float HwandoECastTime = 0.45f;
         public const float HwandoECooldown = 14f;
-        public const float HwandoEDamageMultiplier = 3.8f;
+        public const float HwandoEDamageMultiplier = 3.4f;
         public const float HwandoEWaveRange = 1050f;
         public const float HwandoEWaveSpeed = 2850f;
         public const float HwandoEWaveRadius = 320f;

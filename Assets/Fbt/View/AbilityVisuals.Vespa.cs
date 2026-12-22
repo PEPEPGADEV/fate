@@ -330,7 +330,7 @@ namespace Fbt.View
 
             bool hasBeesting = VespaTalents.HasBeesting(u);
             bool hasWaspsting = VespaTalents.HasWaspsting(u);
-            string bleedDmg = DescriptionBlocks.Damage(AgiDmg(u, d.BleedAgiMultiplier), $"{DescriptionBlocks.Num(d.BleedAgiMultiplier, "0.##")} × ЛОВ", isPure: false);
+            string bleedDmg = DescriptionBlocks.Damage(AgiDmg(u, d.BleedAgiMultiplier), $"{DescriptionBlocks.Num(d.BleedAgiMultiplier, "0.###")} × ЛОВ", isPure: false);
             if (hasBeesting && hasWaspsting)
             {
                 desc.TalentPoints(
@@ -441,16 +441,19 @@ namespace Fbt.View
                 var td = t.DashAbility;
                 int tdLvl = td != null ? td.EffectiveCombatLevel(u) : t.EffectiveCombatLevel(u);
                 float tdWidth = (td?.HitRadius ?? 120f) * 2f;
+                float tdMult = td?.DamageMultiplier ?? VespaTalents.GungnirDashDamageMultiplier;
+                int tdTremor = td?.TremorStacks ?? VespaTalents.GungnirDashTremorStacks;
+                string tdDmg = DescriptionBlocks.Damage(AgiDmg(u, tdMult), $"{DescriptionBlocks.Num(tdMult, "0.##")} × ЛОВ", isPure: false);
                 desc.Recast(
                     "D · GUNGNIR RUSH",
-                    $"Мгновенный рывок {DescriptionBlocks.Muted($"(LVL {tdLvl} · радиус {DescriptionBlocks.Num(t.ReturnMaxRange, "0")} · ширина {DescriptionBlocks.Num(tdWidth, "0")})")} сквозь препятствия к летящему, воткнутому в землю или в цель гарпуну: прорезает всех на пути на {retDmg}, {DescriptionBlocks.Accent($"+{tremor}")} Тремора, {DescriptionBlocks.Ctrl("Tremor Burst")} и {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(t.GungnirHitCooldownReduction, "0.#")}")} КД R за цель.",
+                    $"Мгновенный рывок {DescriptionBlocks.Muted($"(LVL {tdLvl} · радиус {DescriptionBlocks.Num(t.ReturnMaxRange, "0")} · ширина {DescriptionBlocks.Num(tdWidth, "0")})")} сквозь препятствия к воткнутому в землю или в цель гарпуну: прорезает всех на пути на {tdDmg}, {DescriptionBlocks.Accent($"+{tdTremor}")} Тремора (без Tremor Burst и бонусов талантов на R) и {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(t.GungnirHitCooldownReduction, "0.#")}")} КД R за цель.",
                     "Hud/vespa_e2");
             }
 
             if (VespaTalents.HasRelic(u))
             {
                 string relicDmg = DescriptionBlocks.Damage(AgiDmg(u, VespaTalents.RelicAgiPerTremor), $"{DescriptionBlocks.Num(VespaTalents.RelicAgiPerTremor, "0.##")} × ЛОВ", isPure: false);
-                desc.Talent("white", "RELIC", $"{(gungnir ? "Возврат R2 и рывок D" : "Возврат R2 по цели")} наносят дополнительно {relicDmg} за каждый взорванный стак Тремора.");
+                desc.Talent("white", "RELIC", $"{(gungnir ? "Возврат R2 по всем поражённым целям" : "Возврат R2 по цели")} наносит дополнительно {relicDmg} за каждый взорванный стак Тремора.");
             }
             if (VespaTalents.HasPerfectAttunement(u))
             {
@@ -519,20 +522,13 @@ namespace Fbt.View
         static string DescribeVespaTDash(Ability a, Unit u)
         {
             if (!(a is Core.VespaTDash td) || !(td.Primary is Core.VespaT t)) return null;
-            int tremor = t.TremorStacks + (VespaTalents.HasHarpoonOfReverberation(u) ? VespaTalents.HarpoonReverbBonusTremor : 0);
 
             var desc = DescriptionBlocks.Create()
-                .Summary("Мгновенный рывок сквозь препятствия к летящему, воткнутому в землю или застрявшему в цели гарпуну. Прорезает всех врагов на пути с Tremor Burst и возвращает гарпун в руку.")
-                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, t.ReturnDamageMultiplier), $"{DescriptionBlocks.Num(t.ReturnDamageMultiplier, "0.##")} × ЛОВ", isPure: false))
+                .Summary("Мгновенный рывок сквозь препятствия к воткнутому в землю или застрявшему в цели гарпуну. Прорезает всех врагов на пути без Tremor Burst и возвращает гарпун в руку.")
+                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, td.DamageMultiplier), $"{DescriptionBlocks.Num(td.DamageMultiplier, "0.##")} × ЛОВ", isPure: false))
                 .Stat("Рывок", $"радиус активации {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ReturnMaxRange, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(td.HitRadius * 2f, "0"))} {DescriptionBlocks.Muted($"· проход за цель {DescriptionBlocks.Num(td.ImpaledOvershoot, "0")}")}")
-                .Stat("Тремор", $"{DescriptionBlocks.Accent($"+{tremor}")} Тремора + {DescriptionBlocks.Ctrl("Tremor Burst")} {DescriptionBlocks.Muted("всем на пути")}")
+                .Stat("Тремор", $"{DescriptionBlocks.Accent($"+{td.TremorStacks}")} Тремора всем на пути {DescriptionBlocks.Muted("(без Tremor Burst и бонусов талантов на R)")}")
                 .Stat("Снижение КД R", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(t.GungnirHitCooldownReduction, "0.#")}")} за цель {DescriptionBlocks.Muted($"(мин. {DescriptionBlocks.Sec(t.GungnirMinCooldown, "0.#")})")}");
-
-            if (VespaTalents.HasRelic(u))
-            {
-                string relicDmg = DescriptionBlocks.Damage(AgiDmg(u, VespaTalents.RelicAgiPerTremor), $"{DescriptionBlocks.Num(VespaTalents.RelicAgiPerTremor, "0.##")} × ЛОВ", isPure: false);
-                desc.Talent("white", "RELIC", $"Дополнительно {relicDmg} за каждый взорванный стак Тремора.");
-            }
             return desc.ToString();
         }
 

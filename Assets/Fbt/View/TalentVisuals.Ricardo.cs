@@ -790,7 +790,7 @@ namespace Fbt.View
                     .Summary("Превращает вражеский контроль в топливо для расправы и резко усиливает удары по целям с Меткой мести.")
                     .TalentPoints("yellow", "VENGEANCE · КНИГА ОБИД", "Hud/ricardo_vendetta",
                         $"Если вражеский герой оглушает Рикардо или прерывает подготовку его способности, обидчик сразу получает {DescriptionBlocks.Ctrl("Метку мести")}, а Рикардо — {DescriptionBlocks.Guard($"+{RicardoTalents.VengeanceTriggerStacks}")} заряда Мести {DescriptionBlocks.Muted($"(не чаще раза в {DescriptionBlocks.Sec(RicardoTalents.VengeanceTriggerCooldown, "0")} на каждого врага)")}.",
-                        $"Способности Рикардо наносят дополнительно {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(RicardoTalents.VengeanceMarkedDamagePct, "0")}%")} урона по целям с Меткой мести {DescriptionBlocks.Muted("(10% → 30%)")}.",
+                        $"Способности Рикардо наносят дополнительно {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(RicardoTalents.VengeanceMarkedDamagePct, "0")}%")} урона по целям с Меткой мести {DescriptionBlocks.Muted("(5% → 20%)")}.",
                         $"Накладываемое Кровотечение по отмеченной цели удваивается ({DescriptionBlocks.Accent($"×{RicardoTalents.VengeanceMarkedBleedMultiplier}")} зарядов).")
                     .ToString(),
                 RicardoTalents.DontResist => DescriptionBlocks.Create()

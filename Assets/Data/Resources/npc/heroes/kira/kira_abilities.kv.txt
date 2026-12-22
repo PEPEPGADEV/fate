@@ -134,7 +134,7 @@
 		{
 			"custom_cast_time"		"0.16"
 			"custom_cooldown"		"20.0"
-			"rush_distance"		"340"
+			"rush_distance"		"440"
 			"rush_speed"		"1950"
 			"rush_hit_radius"		"95"
 			"barrage_duration"		"0.90"

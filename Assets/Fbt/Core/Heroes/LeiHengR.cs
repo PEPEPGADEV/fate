@@ -23,9 +23,9 @@ namespace Fbt.Core
         public float LeapArcHeight { get; private set; } = 300f;
         public float SlamRadius { get; private set; } = 290f;
         public float BlastOuterRadius { get; private set; } = 420f;
-        public float DamageMultiplier { get; private set; } = 1.55f;
-        public float TigermarkBonusMultiplier { get; private set; } = 0.24f;
-        public float SavageBonusMultiplier { get; private set; } = 0.90f;
+        public float DamageMultiplier { get; private set; } = 1.40f;
+        public float TigermarkBonusMultiplier { get; private set; } = 0.22f;
+        public float SavageBonusMultiplier { get; private set; } = 0.80f;
         public float SlowPercent { get; private set; } = 35f;
         public float SlowDuration { get; private set; } = 2.0f;
         public float SlamStunDuration { get; private set; } = 0.30f;
@@ -62,9 +62,9 @@ namespace Fbt.Core
                 LeapArcHeight = Kv1.Float(v, "leap_arc_height", 300f),
                 SlamRadius = Kv1.Float(v, "slam_radius", 290f),
                 BlastOuterRadius = Kv1.Float(v, "blast_outer_radius", 420f),
-                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.55f),
-                TigermarkBonusMultiplier = Kv1.Float(v, "tigermark_bonus_multiplier", 0.24f),
-                SavageBonusMultiplier = Kv1.Float(v, "savage_bonus_multiplier", 0.90f),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.40f),
+                TigermarkBonusMultiplier = Kv1.Float(v, "tigermark_bonus_multiplier", 0.22f),
+                SavageBonusMultiplier = Kv1.Float(v, "savage_bonus_multiplier", 0.80f),
                 SlowPercent = Kv1.Float(v, "slow_percent", 35f),
                 SlowDuration = Kv1.Float(v, "slow_duration", 2.0f),
                 SlamStunDuration = Math.Max(0f, Kv1.Float(v, "slam_stun_duration", 0.30f)),

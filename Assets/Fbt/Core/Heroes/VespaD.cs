@@ -23,7 +23,7 @@ namespace Fbt.Core
 
         public const float DefaultBleedDuration = 9f;
         public const int DefaultBleedMaxStacks = 10;
-        public const float DefaultBleedAgiMultiplier = 0.15f;
+        public const float DefaultBleedAgiMultiplier = 0.135f;
         public const int DefaultBleedStackDecay = 2;
         public const float DefaultBleedTremorBurstRatio = 0.5f;
 
@@ -82,7 +82,7 @@ namespace Fbt.Core
         protected internal override Ability ActiveForm(Simulation sim, Unit caster)
         {
             if (HarpoonDash != null && VespaTalents.HasGungnirMastery(caster)
-                && VespaT.Of(caster) is VespaT t && t.CanOfferDash(sim))
+                && VespaT.Of(caster) is VespaT t && t.IsAnchoredOut)
                 return HarpoonDash;
             if (HwandoActive != null && VespaTalents.HasHwando(caster))
                 return HwandoActive;

@@ -8,30 +8,6 @@ namespace Fbt.Core
     {
         internal void BeginDashTo(Simulation sim, Unit caster, VespaTDash dashAbility)
         {
-            if (State == VespaHarpoonState.FlyingOut && FindActiveProjectile(sim) is Projectile proj && !proj.Parried)
-            {
-                Vector2 initialDest = proj.Position + proj.Direction * Math.Max(150f, proj.Distance - proj.Traveled);
-                var dir = Simulation.SafeDirection(caster.Position, initialDest, proj.Direction, out _);
-                State = VespaHarpoonState.DashingTo;
-                ImpaleRemaining = 0f;
-                returnHitDealt = false;
-                Simulation.Face(caster, dir, instant: true);
-                float speed = Math.Max(100f, dashAbility.DashSpeed);
-                var dp = new DashParams
-                {
-                    Duration = 2.5f,
-                    HitRadius = dashAbility.HitRadius,
-                    ForwardRadius = -1f,
-                    CollisionRadius = dashAbility.CollisionRadius,
-                    Level = dashAbility.EffectiveCombatLevel(caster),
-                    StopOnHit = false,
-                    TerrainMode = DashTerrainMode.PassThroughAndSettle,
-                };
-                caster.Knockback = null;
-                sim.StartDash(caster, dashAbility, initialDest, speed, dp);
-                return;
-            }
-
             if (!TryGetAnchorPosition(sim, out var anchorPos, out var victim))
             {
                 ResetToHand();
@@ -54,7 +30,7 @@ namespace Fbt.Core
                     var u = sim.Units[i];
                     if (!sim.CanHitEnemy(caster, u, isDirect: false)) continue;
                     if (Vector2.DistanceSquared(anchorPos, sim.SeenPosition(caster, u)) <= hitDistSq)
-                        ApplyDirectReturnHit(sim, caster, u, level, recordCdReduction: true, ref returnHitDealt);
+                        dashAbility.ApplyDirectHit(sim, caster, u, level, ref returnHitDealt);
                 }
                 ResetToHand();
                 return;
@@ -83,15 +59,6 @@ namespace Fbt.Core
         internal void OnDashToFinished(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
             if (State != VespaHarpoonState.DashingTo) return;
-            if (ActiveProjectileId >= 0)
-            {
-                if (FindActiveProjectile(sim) != null)
-                {
-                    State = VespaHarpoonState.FlyingOut;
-                    return;
-                }
-                ActiveProjectileId = -1;
-            }
             if ((reason == DashEnd.Completed || reason == DashEnd.Duration) && caster.IsAlive && !caster.IsStunned)
             {
                 if (ImpaledTargetId >= 0 && sim.GetUnit(ImpaledTargetId) is Unit victim)
@@ -103,7 +70,7 @@ namespace Fbt.Core
                         if (Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, victim)) <= reach * reach)
                         {
                             bool fReduced = dash.DealtSkillDamage;
-                            ApplyDirectReturnHit(sim, caster, victim, dash.Params.Level, recordCdReduction: true, ref fReduced);
+                            DashAbility?.ApplyDirectHit(sim, caster, victim, dash.Params.Level, ref fReduced);
                             dash.DealtSkillDamage = fReduced;
                         }
                     }
@@ -166,31 +133,10 @@ namespace Fbt.Core
             {
                 if (!IsOwnHarpoonDash(caster, caster.Dash))
                 {
-                    if (ActiveProjectileId >= 0 && FindActiveProjectile(sim) != null)
-                        State = VespaHarpoonState.FlyingOut;
-                    else
-                        TriggerReturn(sim, caster, withDamage: false);
+                    TriggerReturn(sim, caster, withDamage: false);
                     return;
                 }
-                if (ActiveProjectileId >= 0)
-                {
-                    var active = FindActiveProjectile(sim);
-                    if (active == null || active.Parried)
-                    {
-                        ActiveProjectileId = -1;
-                        if (DashAbility != null) caster.Dash.Speed = Math.Max(100f, DashAbility.DashSpeed);
-                        return;
-                    }
-                    float maxSpeed = DashAbility != null ? Math.Max(100f, DashAbility.DashSpeed) : 5500f;
-                    caster.Dash.Destination = active.Position + active.Direction * Math.Max(150f, active.Distance - active.Traveled);
-                    float along = Vector2.Dot(active.Position - caster.Position, active.Direction);
-                    float projEffSpeed = active.CurrentSpeed * active.Clock.Scale;
-                    caster.Dash.Speed = along <= 140f
-                        ? Math.Max(200f, Math.Min(maxSpeed, projEffSpeed * (along <= 70f ? 0.75f : 0.98f)))
-                        : maxSpeed;
-                    Simulation.Face(caster, caster.Dash.Destination - caster.Position, instant: true);
-                }
-                else if (ImpaledTargetId >= 0 && !caster.Dash.hitIds.Contains(ImpaledTargetId)
+                if (ImpaledTargetId >= 0 && !caster.Dash.hitIds.Contains(ImpaledTargetId)
                     && sim.GetUnit(ImpaledTargetId) is Unit victim && victim.IsAlive)
                 {
                     var curDir = Simulation.SafeDirection(caster.Position, caster.Dash.Destination, Simulation.SafeForward(caster), out _);
@@ -383,10 +329,10 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Vespa Gungnir mastery D active cast (vespa_t_dash): replaces D while the harpoon is flying out,
-    /// planted in the ground, or impaled in an enemy within 2000 units. Vespa dashes rapidly to the harpoon
-    /// over terrain, slicing all enemies along the path for Return damage + all R talent bonuses + Tremor Burst
-    /// and reclaiming the harpoon.
+    /// Vespa Gungnir mastery D active cast (vespa_t_dash): replaces D while the harpoon is planted in the ground
+    /// or impaled in an enemy within 2000 units (not while flying out). Vespa dashes rapidly to the harpoon over
+    /// terrain, slicing enemies along the path for reduced magical damage and base Tremor (no Tremor Burst, Relic,
+    /// or Harpoon of Reverberation bonuses) and reclaiming the harpoon.
     /// </summary>
     public sealed class VespaTDash : Ability
     {
@@ -397,6 +343,8 @@ namespace Fbt.Core
         public float HitRadius { get; private set; } = 120f;
         public float CollisionRadius { get; private set; } = 100f;
         public float ImpaledOvershoot { get; private set; } = 200f;
+        public float DamageMultiplier { get; private set; } = VespaTalents.GungnirDashDamageMultiplier;
+        public int TremorStacks { get; private set; } = VespaTalents.GungnirDashTremorStacks;
         public VespaT Primary { get; internal set; }
 
         public static VespaTDash Of(Unit unit)
@@ -422,6 +370,8 @@ namespace Fbt.Core
                 HitRadius = Kv1.Float(values, "hit_radius", 120f),
                 CollisionRadius = Kv1.Float(values, "collision_radius", 100f),
                 ImpaledOvershoot = Kv1.Float(values, "impaled_overshoot", 200f),
+                DamageMultiplier = Kv1.Float(values, "damage_multiplier", VespaTalents.GungnirDashDamageMultiplier),
+                TremorStacks = Math.Max(0, (int)Kv1.Float(values, "tremor_stacks", VespaTalents.GungnirDashTremorStacks)),
             };
         }
 
@@ -443,18 +393,34 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) =>
             Primary?.BeginDashTo(sim, caster, this);
 
-        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
+        internal void ApplyDirectHit(Simulation sim, Unit caster, Unit victim, int attackLevel, ref bool fReducedFlag)
         {
-            if (Primary == null) return 0f;
-            float mult = Primary.ResolveReturnHitMultiplier(sim, caster, target, out _);
-            return sim.EstimateHitDamage(caster, target, caster.Agility * mult, magical: true);
+            if (Primary == null || victim == null || !sim.CanHitEnemy(caster, victim, isDirect: false)) return;
+            var seen = sim.SeenPosition(caster, victim);
+            var strikeDir = Simulation.SafeDirection(caster.Position, seen, Simulation.SafeForward(caster), out _);
+            float raw = caster.Agility * DamageMultiplier;
+            var def = sim.ResolveDefense(victim, attackLevel, strikeDir, caster.Position, canParry: false, out _, seen,
+                blockedDamage: sim.EstimateHitDamage(caster, victim, raw, magical: true), attacker: caster);
+            if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
+
+            float dealt = sim.ApplyMagicalDamage(caster, victim, raw);
+            if (sim.WasHitCountered(caster, victim, dealt)) return;
+            if (!fReducedFlag && VespaF.HitDealtSkillDamage(sim, caster, victim, dealt, raw))
+            {
+                fReducedFlag = true;
+                VespaF.OnSkillDamageDealt(caster);
+            }
+            VespaD.ApplyTremor(sim, caster, victim, TremorStacks);
+            Primary.OnGungnirHitCooldownReduction(sim, caster);
         }
+
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
+            Primary != null ? sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier, magical: true) : 0f;
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             if (Primary == null) return;
-            float mult = Primary.ResolveReturnHitMultiplier(sim, caster, target, out int tremorToApply);
-            float raw = caster.Agility * mult;
+            float raw = caster.Agility * DamageMultiplier;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
             if (sim.WasHitCountered(caster, target, dealt)) return;
             bool parried = caster.Dash != null && caster.Dash.Parried;
@@ -464,8 +430,7 @@ namespace Fbt.Core
                 caster.Dash.DealtSkillDamage = true;
                 VespaF.OnSkillDamageDealt(caster);
             }
-            VespaD.ApplyTremor(sim, caster, target, tremorToApply);
-            VespaD.TriggerTremorBurst(sim, caster, target);
+            VespaD.ApplyTremor(sim, caster, target, TremorStacks);
             if (!parried)
                 Primary.OnGungnirHitCooldownReduction(sim, caster);
         }

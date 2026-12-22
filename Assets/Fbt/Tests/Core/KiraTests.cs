@@ -717,10 +717,45 @@ namespace Fbt.Core.Tests
             {
                 var simWhiff = new Simulation();
                 var kiraWhiff = SpawnKira(simWhiff, 0, Vector2.Zero);
+                var kiraRWhiff = KiraR.Of(kiraWhiff);
                 int rIdx = SimTest.AbilityIndex<KiraR>(kiraWhiff);
-                Assert.IsTrue(simWhiff.Apply(kiraWhiff, Order.Cast(rIdx, new Vector2(300f, 0f))));
-                SimTest.StepSeconds(simWhiff, 0.36f);
-                Assert.IsFalse(KiraR.Of(kiraWhiff).IsBarraging, "Whiffed R must end right after Killer Queen's short rush instead of punching empty air");
+                Assert.IsTrue(simWhiff.Apply(kiraWhiff, Order.Cast(rIdx, new Vector2(600f, 0f))));
+                float maxStandX = 0f;
+                for (int i = 0; i < TestTime.Ticks(0.45f); i++)
+                {
+                    simWhiff.Step();
+                    var standWhiff = KiraStandController.Of(kiraWhiff).GetActiveStand(simWhiff);
+                    if (standWhiff != null && standWhiff.Position.X > maxStandX)
+                        maxStandX = standWhiff.Position.X;
+                }
+                Assert.IsFalse(kiraRWhiff.IsBarraging, "Whiffed R must end right after Killer Queen's short rush instead of punching empty air");
+                Assert.Greater(maxStandX, kiraRWhiff.EffectiveRushDistance(kiraWhiff) + 30f, "KiraR rush must travel its full EffectiveRushDistance beyond Stand leash_range");
+
+                // Long-range R rush grabs near max reach beyond leash_range without yanking the victim backward or aborting the barrage.
+                {
+                    var simFar = new Simulation();
+                    var kiraFar = SpawnKira(simFar, 0, Vector2.Zero);
+                    var kiraRFar = KiraR.Of(kiraFar);
+                    float farX = kiraRFar.EffectiveRushDistance(kiraFar) + 100f;
+                    var victimFar = simFar.Spawn(1, new Vector2(farX, 0f), 2500f, 330f, Loadouts.MetalBat);
+                    int rFarIdx = SimTest.AbilityIndex<KiraR>(kiraFar);
+                    Assert.IsTrue(simFar.Apply(kiraFar, Order.Cast(rFarIdx, victimFar.Position)));
+                    bool grabbedFar = false;
+                    for (int i = 0; i < TestTime.Ticks(0.60f); i++)
+                    {
+                        simFar.Step();
+                        if (KiraRushHoldModifier.Of(victimFar, kiraFar) != null)
+                        {
+                            grabbedFar = true;
+                            Assert.GreaterOrEqual(kiraRFar.VictimPos.X, farX - 2f, "Long-range KiraR grab must not yank victim backward to Stand leash_range");
+                            break;
+                        }
+                    }
+                    Assert.IsTrue(grabbedFar, "KiraR must reach and grab an enemy at full EffectiveRushDistance without being clipped by Stand leash_range");
+                    SimTest.StepSeconds(simFar, 1.45f);
+                    Assert.IsFalse(kiraRFar.IsBarraging, "Long-range KiraR barrage must complete cleanly");
+                    Assert.AreEqual(kiraRFar.AppliedContactStacks, KiraContactBombModifier.Of(victimFar)?.Stacks, "Long-range KiraR must finish and apply contact stacks");
+                }
 
                 var simGrab = new Simulation();
                 var kira = SpawnKira(simGrab, 0, Vector2.Zero);

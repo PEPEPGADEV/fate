@@ -379,9 +379,12 @@ namespace Fbt.Core.Tests
 
             float expectedDmg = (w.Hit12DamageMultiplier * 2f + w.Hit3DamageMultiplier) * 72f * (1f - enemy.MagicResistance);
             Assert.AreEqual(3000f - expectedDmg, enemy.Health, 1.0f);
+            Assert.AreEqual(0f, w.Hit3Stun, 1e-4f, "W finishing hit must not apply post-stun.");
+            Assert.AreEqual(0f, w.EmpoweredBonusStun, 1e-4f, "Empowered W finishing hit must not apply post-stun.");
+            Assert.IsFalse(enemy.IsStunned, "Victim must not be stunned after W drive finishes.");
             Assert.IsNotNull(RicardoSlowModifier.Of(enemy));
             Assert.IsTrue(VespaBleedModifier.Of(enemy).ScaleWithStrength);
-            Assert.AreEqual(3, VespaBleedModifier.Of(enemy).Stacks);
+            Assert.AreEqual(1, VespaBleedModifier.Of(enemy).Stacks);
             Assert.AreEqual(RicardoWStage.None, w.Stage);
         }
 
@@ -569,7 +572,7 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(5000f - expected, enemy.Health, 1.5f);
                 Assert.GreaterOrEqual(peakStun, e.WallSlamStun - 0.05f);
                 Assert.Less(enemy.Position.X, wallEnemyPos.X - 20f);
-                Assert.AreEqual(4, VespaBleedModifier.Of(enemy).Stacks);
+                Assert.AreEqual(2, VespaBleedModifier.Of(enemy).Stacks);
             }
 
             // 3. 10-stack E (without Mark) still strikes twice and knocks enemy back, but does not stun without a wall.
@@ -708,7 +711,7 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(RicardoF.CounterEBaseStun, tier2Stun, 0.05f);
                 Assert.Greater(tier2Damage, unmarkedDamage * 1.4f, "6-stack counter E must deal noticeably more damage than 0-stack counter F.");
                 Assert.Greater(tier2Stun, unmarkedStun + 0.05f, "6-stack counter E must stun longer than 0-stack counter F.");
-                Assert.Greater(VespaBleedModifier.Of(enemy).Stacks, unmarkedBleed, "6-stack counter E must apply more bleed stacks than 0-stack counter F.");
+                Assert.GreaterOrEqual(VespaBleedModifier.Of(enemy).Stacks, unmarkedBleed, "6-stack counter E must apply at least as much bleed as 0-stack counter F.");
             }
 
             // 3. 10 stacks: executes free T ground slam IN PLACE (never teleports Ricardo) without putting T on cooldown.
@@ -858,7 +861,7 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(t.StunDuration, MaxStunRemaining(unmarked), 0.12f);
                 Assert.AreEqual(t.MarkedStunDuration, MaxStunRemaining(marked), 0.12f);
                 Assert.IsNull(RicardoVendettaModifier.Of(marked, ric));
-                Assert.AreEqual(3, VespaBleedModifier.Of(marked).Stacks);
+                Assert.AreEqual(2, VespaBleedModifier.Of(marked).Stacks);
 
                 // Direct stun (without piercing shield) now interrupts T cast immediately.
                 Run(sim, 0.60);

@@ -348,7 +348,7 @@ namespace Fbt.View
             bool relentless = u != null && u.HasTalent(KiraTalents.RelentlessRush);
             bool show = u != null && u.HasTalent(KiraTalents.DetonatorShow);
             float dmgScale = relentless ? KiraTalents.RelentlessRushRDamageMultiplier : 1f;
-            float rushDist = KiraKv("kira_r", "rush_distance", 340f) + (relentless ? KiraTalents.RelentlessRushBonusRangeRT : 0f);
+            float rushDist = KiraKv("kira_r", "rush_distance", 440f) + (relentless ? KiraTalents.RelentlessRushBonusRangeRT : 0f);
             float dur = KiraKv("kira_r", "barrage_duration", 0.90f);
             float windup = KiraKv("kira_r", "finisher_windup_duration", 0.22f);
             int ticks = Mathf.RoundToInt(KiraKv("kira_r", "barrage_ticks", 10f));

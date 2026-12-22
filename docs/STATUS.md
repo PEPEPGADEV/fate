@@ -32,12 +32,14 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-22)
 
+- **Vespa, Lei Heng & Ricardo balance pass (patch `0.6.20`)** (`vespa_abilities.kv.txt`, `lei_heng_abilities.kv.txt`, `ricardo_abilities.kv.txt`, `VespaTDash.cs`, `RicardoW.cs`, `RicardoR.cs`, `RicardoD.cs`, `RicardoTalents.cs`, `PatchNotesPanel.cs`, `VespaTests.cs`, `LeiHengTests.cs`, `RicardoTests.cs`):
+  nerfed `VespaTDash` to anchored-only mobility (`1.15×` AGI, `+1` Tremor, no `VespaHarpoonState.FlyingOut`/Burst/`VespaTalents.Relic`/`VespaTalents.HarpoonOfReverberation`), cut non-combo Vespa & Lei Heng damage by ~10%, and toned down Ricardo (R `0.65` s carry / `0.45+0.15` s stun / `3.0+0.75` dmg, W `0.88` s drive / `0` s post-stun, Mark `+5%` / `RicardoTalents.Vengeance` `+15%`, lower Bleed stacks across Q/W/E/R/T/G).
+- **Kira R base range buff (patch `0.6.20`)** (`kira_abilities.kv.txt`, `KiraR.cs`, `AbilityVisuals.Kira.cs`, `PatchNotesPanel.cs`, `PatchNotesPanel.Archive.cs`, `KiraTests.cs`):
+  `KiraR.RushDistance` `340` → `440` (+100 base; `530` w/ `KiraTalents.RelentlessRush`), removed `leash_range` rush-distance clipping via `StandControllerAbility.LeashGraceRemaining`, archived `0.6.19`, and opened `0.6.20`.
 - **Kira playable release (`v0.1.31` / patch `0.6.19`)** (`Loadouts.cs`, `HeroVisuals.cs`, `PatchNotesPanel.cs`, `PatchNotesPanel.Archive.cs`, `KiraTests.cs`):
   promoted `Loadouts.Kira` from sandbox-only into `Loadouts.PlayableHeroes` (14th Servant, draft/match/Codex/relic), archived `0.6.18`, opened `0.6.19`, and published Windows delta release `v0.1.31`.
-- **Kira base-kit balance pass** (`kira.kv.txt`, `kira_abilities.kv.txt`, `KiraQ/W/E/D/F/R/T/Combo.cs`, `AbilityVisuals.Kira.cs`, `CodexCatalog.cs`, `KiraTests.cs`, `KiraFTests.cs`):
-  1950 HP / 10% MR; Q 7.5 s / 0.14 s; W 6 s; E LVL 1; D spacing 225 / rad 220 / 1.25× mine / 1.15× contact / 3× chain cap / 5.5 s Blast Jump CD (unarmed coin = 0 dmg); F SHA 400 HP / 55% MR (punt 35 / intercept 90), locked in G; R 20 s / 0.16 s / 0.13×+1.20× / +1 stack; T 28 s / 0.16 s / 1350 range / 0.48 s grab & 0.28/0.30/0.65 s stuns / strong-dispelable; G 8 s / 5.5 s min loop / heroes-only / 50% killer vs 30% assisters (≥5% HP).
-- **Kira 14-node talent tree rework & BTD T0 rewind** (`KiraTalents.cs`, `KiraSeveredHand.cs`, `KiraCombo.cs`, `SimulationState.RewindBuffer.cs`, `KiraBtdCinematicView.cs`, `KiraD.cs`, `InputBind.cs`, `GameSettings.cs`, `PlayerInput.cs`, `TalentVisuals.Kira.cs`):
-  8 whites, 4 yellows (`KiraTalents.SeveredHand` Z, `KiraTalents.StrayCatVacuum`, `KiraTalents.DetonatorShow`, `KiraTalents.StrayCatMath` + Alt+E 15 s LVL 2 Air Shield), 2 reds (`KiraTalents.NoWeaknesses` 3 s F control + Alt+F recall, `KiraTalents.AlreadyTouched`); on-demand T0 rewind + Kosaku model/cinematic; flight root on D & armed launched props.
+- **Kira base-kit balance & 14-node talent tree** (`kira.kv.txt`, `kira_abilities.kv.txt`, `KiraTalents.cs`, `KiraCombo.cs`, `SimulationState.RewindBuffer.cs`, `KiraBtdCinematicView.cs`):
+  1950 HP / 10% MR, full Q/W/E/D/F/R/T/G balance pass, 8 whites + 4 yellows + 2 reds, on-demand BTD T0 rewind + Kosaku cinematic, and flight root on D / launched props.
 
 ## Not committed
 
