@@ -54,7 +54,7 @@ namespace Fbt.Core
         public const string Valencina = "valencina";
         public const string ValencinaHero = "npc_dota_hero_valencina_template";
 
-        /// <summary>Yoshikage Kira (JoJo Part 4): sandbox-only hero with Killer Queen Stand and Sheer Heart Attack summon.</summary>
+        /// <summary>Yoshikage Kira (JoJo Part 4): playable hero with Killer Queen Stand and Sheer Heart Attack summon.</summary>
         public const string Kira = "kira";
         public const string KiraHero = "npc_dota_hero_kira_template";
         public const string KiraStand = "kira_stand";
@@ -80,11 +80,11 @@ namespace Fbt.Core
         public const string PepsimanTargetMachine = "pepsiman_target_machine";
         public const string BigPepsiCanVehicle = "big_pepsi_can_vehicle";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira };
         public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
-        public static bool IsSandboxOnly(string loadout) => loadout == Kira;
+        public static bool IsSandboxOnly(string loadout) => false;
 
         public static bool IsMaster(string loadout) =>
             loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len || loadout == Shiro;

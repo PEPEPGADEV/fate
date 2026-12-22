@@ -4,14 +4,14 @@ Snapshot of the project; history is in git. Last update: 2026-12-22.
 
 ## Where we are
 
-Steps 1–7 done: 13 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Billy the Kid
+Steps 1–7 done: 14 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Billy the Kid
 `Loadouts.Billy`, **Ricardo** `Loadouts.Ricardo` (`ItemId.RicardoRelic`, `StrictRulesPanel`, `TalentCatalog.RicardoTree`),
 **Hei** `Loadouts.Hei` (`HeiDaggerNetwork`, `ItemId.HeiRelic`, `TalentCatalog.HeiTree`), **Bruno Bucciarati**
 `Loadouts.Bruno` (`Loadouts.BrunoStand`, `ItemId.BrunoRelic`, `TalentCatalog.BrunoTree`), **Kishibe Rohan**
 `Loadouts.Rohan` (`Loadouts.RohanStand`, `CommandBookPanel`, `ItemId.RohanRelic`, `TalentCatalog.RohanTree`),
-**Valencina** `Loadouts.Valencina` (`ItemId.ValencinaRelic`, `TalentCatalog.ValencinaTree`, `TalentVisuals.ValencinaSwords.cs`), and
-**Tohno Shiki** `Loadouts.TohnoShiki` — no personal relic, 6-node evolution tree `TalentCatalog.TohnoShikiTree`) + sandbox
-**Yoshikage Kira** `Loadouts.Kira` (`Loadouts.KiraStand`, `Loadouts.SheerHeartAttack`, `ItemId.KiraRelic`, `TalentCatalog.KiraTree`); 12 relic-bearing playable Servants + sandbox Kira have 14-node custom emblem trees via
+**Valencina** `Loadouts.Valencina` (`ItemId.ValencinaRelic`, `TalentCatalog.ValencinaTree`, `TalentVisuals.ValencinaSwords.cs`),
+**Tohno Shiki** `Loadouts.TohnoShiki` — no personal relic, 6-node evolution tree `TalentCatalog.TohnoShikiTree`, and
+**Yoshikage Kira** `Loadouts.Kira` — `Loadouts.KiraStand`, `Loadouts.SheerHeartAttack`, `ItemId.KiraRelic`, `TalentCatalog.KiraTree`); 13 relic-bearing playable Servants have 14-node custom emblem trees via
 `TalentCatalog`/`TalentTreePanel`/`TalentVisual`,
 batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`,
 `MapNavGrid.DynamicProps.cs`, `MapPropViews`, `CaptureZoneEditorWindow`, `MapNightLight`), 5 Masters & Seals (`Loadouts`,
@@ -32,12 +32,12 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-22)
 
-- **Kira base-kit balance pass** (`kira.kv.txt`, `kira_abilities.kv.txt`, `KiraQ/W/E/D/F/R/T/Combo.cs`, `AbilityVisuals.Kira.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `KiraTests.cs`, `KiraFTests.cs`):
+- **Kira playable release (`v0.1.31` / patch `0.6.19`)** (`Loadouts.cs`, `HeroVisuals.cs`, `PatchNotesPanel.cs`, `PatchNotesPanel.Archive.cs`, `KiraTests.cs`):
+  promoted `Loadouts.Kira` from sandbox-only into `Loadouts.PlayableHeroes` (14th Servant, draft/match/Codex/relic), archived `0.6.18`, opened `0.6.19`, and published Windows delta release `v0.1.31`.
+- **Kira base-kit balance pass** (`kira.kv.txt`, `kira_abilities.kv.txt`, `KiraQ/W/E/D/F/R/T/Combo.cs`, `AbilityVisuals.Kira.cs`, `CodexCatalog.cs`, `KiraTests.cs`, `KiraFTests.cs`):
   1950 HP / 10% MR; Q 7.5 s / 0.14 s; W 6 s; E LVL 1; D spacing 225 / rad 220 / 1.25× mine / 1.15× contact / 3× chain cap / 5.5 s Blast Jump CD (unarmed coin = 0 dmg); F SHA 400 HP / 55% MR (punt 35 / intercept 90), locked in G; R 20 s / 0.16 s / 0.13×+1.20× / +1 stack; T 28 s / 0.16 s / 1350 range / 0.48 s grab & 0.28/0.30/0.65 s stuns / strong-dispelable; G 8 s / 5.5 s min loop / heroes-only / 50% killer vs 30% assisters (≥5% HP).
-- **Kira 14-node talent tree rework & polish** (`KiraTalents.cs`, `KiraSeveredHand.cs`, `KiraSeveredHandMesh.cs`, `AbilityRoles.cs`, `KiraStand.cs`, `KiraD/E/F/R/T.cs`, `InputBind.cs`, `GameSettings.cs`, `PlayerInput.cs`, `TalentVisuals.Kira.cs`, `HudModifiers.Kira.cs`):
-  8 whites (zero CD/radius/weight cuts), 4 yellows (`KiraTalents.SeveredHand` on `ActionBinding.SeveredHand` Z, `KiraTalents.StrayCatVacuum`, `KiraTalents.DetonatorShow`, `KiraTalents.StrayCatMath` + Alt+E 15 s LVL 2 Air Shield), 2 reds (`KiraTalents.NoWeaknesses` 3 s F control + Alt+F recall, `KiraTalents.AlreadyTouched`); zero G buffs.
-- **Kira G (`KiraCombo`) T0 rewind & D flight root / launched props** (`SimulationState.RewindBuffer.cs`, `KiraCombo.cs`, `KiraModifiers.cs`, `KiraComboView.cs`, `KiraBtdCinematicView.cs`, `KiraD.cs`, `IMapPropImpactListener`, `MetalBatD.Props.cs`, `HeiW.SpinThrow.cs`):
-  on-demand T0 snapshot on stealth 1 s G cast, team-only overhead badge, rewinding world + slain allies on host death; flight-synced `RootModifier` on `KiraD`; launched mined props stay armed for manual D and auto-detonate on enemy hit.
+- **Kira 14-node talent tree rework & BTD T0 rewind** (`KiraTalents.cs`, `KiraSeveredHand.cs`, `KiraCombo.cs`, `SimulationState.RewindBuffer.cs`, `KiraBtdCinematicView.cs`, `KiraD.cs`, `InputBind.cs`, `GameSettings.cs`, `PlayerInput.cs`, `TalentVisuals.Kira.cs`):
+  8 whites, 4 yellows (`KiraTalents.SeveredHand` Z, `KiraTalents.StrayCatVacuum`, `KiraTalents.DetonatorShow`, `KiraTalents.StrayCatMath` + Alt+E 15 s LVL 2 Air Shield), 2 reds (`KiraTalents.NoWeaknesses` 3 s F control + Alt+F recall, `KiraTalents.AlreadyTouched`); on-demand T0 rewind + Kosaku model/cinematic; flight root on D & armed launched props.
 
 ## Not committed
 

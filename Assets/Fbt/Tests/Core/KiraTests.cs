@@ -1040,13 +1040,13 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Kira_IsSandboxOnly_NotInPlayableHeroes()
+        public void Kira_IsPlayableHero_AndNotSandboxOnly()
         {
-            Assert.IsTrue(Loadouts.IsSandboxOnly(Loadouts.Kira), "Kira must be gated as sandbox-only.");
+            Assert.IsFalse(Loadouts.IsSandboxOnly(Loadouts.Kira), "Kira must be playable in regular matches.");
             bool inPlayable = false;
             for (int i = 0; i < Loadouts.PlayableHeroes.Count; i++)
                 if (Loadouts.PlayableHeroes[i] == Loadouts.Kira) { inPlayable = true; break; }
-            Assert.IsFalse(inPlayable, "Kira must not appear in Loadouts.PlayableHeroes.");
+            Assert.IsTrue(inPlayable, "Kira must appear in Loadouts.PlayableHeroes.");
             bool inSandbox = false;
             for (int i = 0; i < Loadouts.SandboxHeroes.Count; i++)
                 if (Loadouts.SandboxHeroes[i] == Loadouts.Kira) { inSandbox = true; break; }

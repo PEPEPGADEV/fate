@@ -653,7 +653,7 @@ namespace Fbt.View
         {
             Name = "ЙОШИКАГЕ КИРА",
             ShortName = "КИРА",
-            RoleSubtitle = "Стенд Killer Queen · Векторный подрыв, рикошеты мин и петля судьбы · Полигон",
+            RoleSubtitle = "Стенд Killer Queen · Векторный подрыв, рикошеты мин и петля судьбы",
             AccentColor = new Color(0.82f, 0.42f, 0.94f, 1f),
             Portrait = "Hud/kira_portrait",
             TopBanner = "Hud/kira_top",
