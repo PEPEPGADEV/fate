@@ -32,14 +32,14 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-22)
 
+- **Startup intro video 60 FPS & 16-character expansion** (`StartupIntroVideo.cs`, `MatchMenu.cs`, `MatchMenu.Lobby.cs`, `GameHud.uxml`, `GameHud.uss`, `UnitViews.Precache.cs`, `VfxRenderFeature.cs`, `Assets/StreamingAssets/Videos/startup_intro.mp4`, `startup_intro.webm`, `Videos/baki_remake/baki_fbt_all16.mp4`):
+  rebuilt the Baki-style intro at sub-pixel 60 FPS (`1280×720`, H.264 Main `yuv420p` `bt709` `-bf 0` + VP8/Vorbis `.webm` fallback, extended 128 BPM Megalomaniac track, `23.22` s) adding Rohan, Valencina, Crying Tohno, Demon Nanaya, Bites the Dust Kira, and Squash (`16` chars in seamless panorama & solos); hardened `StartupIntroVideo` to wait for `SplashScreen.isFinished` + settle frames, suppress precache/PSO warmup/`LobbyStagePreview`/3D culling while opaque, clamp dt timeouts, guard premature clicks, auto-fallback across URL/WebM/Direct audio, and added `StartupIntroVideo.Replay` with a compact sidebar replay button in the main menu.
 - **Vespa, Lei Heng & Ricardo balance pass (patch `0.6.20`)** (`vespa_abilities.kv.txt`, `lei_heng_abilities.kv.txt`, `ricardo_abilities.kv.txt`, `VespaTDash.cs`, `RicardoW.cs`, `RicardoR.cs`, `RicardoD.cs`, `RicardoTalents.cs`, `PatchNotesPanel.cs`, `VespaTests.cs`, `LeiHengTests.cs`, `RicardoTests.cs`):
   nerfed `VespaTDash` to anchored-only mobility (`1.15×` AGI, `+1` Tremor, no `VespaHarpoonState.FlyingOut`/Burst/`VespaTalents.Relic`/`VespaTalents.HarpoonOfReverberation`), cut non-combo Vespa & Lei Heng damage by ~10%, and toned down Ricardo (R `0.65` s carry / `0.45+0.15` s stun / `3.0+0.75` dmg, W `0.88` s drive / `0` s post-stun, Mark `+5%` / `RicardoTalents.Vengeance` `+15%`, lower Bleed stacks across Q/W/E/R/T/G).
 - **Kira R base range buff (patch `0.6.20`)** (`kira_abilities.kv.txt`, `KiraR.cs`, `AbilityVisuals.Kira.cs`, `PatchNotesPanel.cs`, `PatchNotesPanel.Archive.cs`, `KiraTests.cs`):
   `KiraR.RushDistance` `340` → `440` (+100 base; `530` w/ `KiraTalents.RelentlessRush`), removed `leash_range` rush-distance clipping via `StandControllerAbility.LeashGraceRemaining`, archived `0.6.19`, and opened `0.6.20`.
 - **Kira playable release (`v0.1.31` / patch `0.6.19`)** (`Loadouts.cs`, `HeroVisuals.cs`, `PatchNotesPanel.cs`, `PatchNotesPanel.Archive.cs`, `KiraTests.cs`):
   promoted `Loadouts.Kira` from sandbox-only into `Loadouts.PlayableHeroes` (14th Servant, draft/match/Codex/relic), archived `0.6.18`, opened `0.6.19`, and published Windows delta release `v0.1.31`.
-- **Kira base-kit balance & 14-node talent tree** (`kira.kv.txt`, `kira_abilities.kv.txt`, `KiraTalents.cs`, `KiraCombo.cs`, `SimulationState.RewindBuffer.cs`, `KiraBtdCinematicView.cs`):
-  1950 HP / 10% MR, full Q/W/E/D/F/R/T/G balance pass, 8 whites + 4 yellows + 2 reds, on-demand BTD T0 rewind + Kosaku cinematic, and flight root on D / launched props.
 
 ## Not committed
 

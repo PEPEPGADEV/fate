@@ -1395,6 +1395,32 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .lobby-blade-pill.blade-pill-crimson { border-color: rgba(255, 45, 75, 0.48); border-top-color: rgb(255, 196, 72); }
 .lobby-blade-pill.blade-pill-sakura { border-color: rgba(255, 102, 168, 0.48); border-top-color: rgb(255, 102, 168); }
 .lobby-blade-pill.active { background-color: var(--accent-warm-bg); border-color: var(--border-bright); color: var(--text-accent-bright); }
+.lobby-intro-btn {
+    align-self: flex-start;
+    height: 24px; margin-top: 2px; margin-bottom: 6px; padding: 0 10px;
+    font-size: 10px; -unity-font-style: bold; letter-spacing: 0.8px;
+    background-color: rgba(12, 16, 26, 0.72);
+    border-width: 1px; border-color: var(--border-dim);
+    border-radius: var(--radius-btn);
+    color: var(--text-muted);
+    transition-property: background-color, border-color, color;
+    transition-duration: 0.12s;
+}
+.lobby-intro-btn:hover, .lobby-intro-btn:focus {
+    background-color: var(--accent-warm-bg);
+    border-color: var(--border-bright);
+    color: var(--text-accent-bright);
+}
+#hud-root.theme-chaldea .lobby-intro-btn {
+    background-color: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.16);
+}
+#hud-root.theme-chaldea .lobby-intro-btn:hover,
+#hud-root.theme-chaldea .lobby-intro-btn:focus {
+    background-color: rgba(245, 190, 88, 0.14);
+    border-color: rgb(245, 190, 88);
+    color: rgb(255, 226, 158);
+}
 .lobby-status { font-size: 11px; color: rgb(255, 182, 178); white-space: normal; }
 
 /* Right Main Stage Container */

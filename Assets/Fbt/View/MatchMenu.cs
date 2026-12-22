@@ -38,7 +38,7 @@ namespace Fbt.View
         readonly Label tooltipTitle, tooltipLvl, tooltipKey, tooltipType, tooltipCast, tooltipCd, tooltipBody;
         readonly VisualElement menuPanel;
         readonly Button menuButton, lobbyModeHost, lobbyModeJoin, lobbyStart;
-        Button lobbyNavPlay, lobbyNavCodex, lobbyNavPatches, lobbySettingsBtn, lobbyQuitBtn;
+        Button lobbyNavPlay, lobbyNavCodex, lobbyNavPatches, lobbySettingsBtn, lobbyQuitBtn, lobbyReplayIntroBtn;
         CodexPanel codexPanel;
         PatchNotesPanel patchNotesPanel;
         LobbySection activeSection = LobbySection.Play;
@@ -207,6 +207,19 @@ namespace Fbt.View
             lobbyNavPatches = root.Q<Button>("lobby-nav-patches");
             lobbySettingsBtn = root.Q<Button>("lobby-settings");
             lobbyQuitBtn = root.Q<Button>("lobby-quit");
+            lobbyReplayIntroBtn = root.Q<Button>("lobby-replay-intro");
+            if (lobbyReplayIntroBtn != null)
+            {
+                lobbyReplayIntroBtn.style.display = StartupIntroVideo.HasVideoAvailable ? DisplayStyle.Flex : DisplayStyle.None;
+                lobbyReplayIntroBtn.clicked += () =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    HideShowcaseTooltip();
+                    ReleaseStageDragCapture();
+                    lobbyReplayIntroBtn.Blur();
+                    StartupIntroVideo.Replay();
+                };
+            }
 
             InitLobbyStyleSwitcher(root);
 

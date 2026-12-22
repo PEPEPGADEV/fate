@@ -33,7 +33,7 @@ namespace Fbt.View
                 System.Collections.Generic.List<VfxPlayer.GpuWarmupItem> warmups = null;
                 VfxPlayer.GpuWarmupResources warmupResources = default;
                 int frame = Time.frameCount;
-                if (IsWarmupCamera(camera.cameraType, camera.camera) && lastWarmupFrame != frame && VfxPlayer.HasPendingGpuWarmup)
+                if (!StartupIntroVideo.SuppressBackgroundWork && IsWarmupCamera(camera.cameraType, camera.camera) && lastWarmupFrame != frame && VfxPlayer.HasPendingGpuWarmup)
                 {
                     warmups = VfxPlayer.TakeGpuWarmupBatch(out warmupResources);
                     if (warmups != null && warmups.Count > 0)

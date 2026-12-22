@@ -107,7 +107,7 @@ namespace Fbt.View
         /// </summary>
         void StepPrecache(Simulation world)
         {
-            if (!VfxPlayer.IsReady)
+            if (!VfxPlayer.IsReady || StartupIntroVideo.SuppressBackgroundWork)
                 return;
 
             EnqueueSharedPrecache();
