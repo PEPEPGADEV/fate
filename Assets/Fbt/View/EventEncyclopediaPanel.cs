@@ -187,6 +187,7 @@ namespace Fbt.View
             for (int i = 0; i < entries.Length; i++)
             {
                 var entry = entries[i];
+                if (entry.IsSecret) continue;
                 var id = entry.Id;
                 var itemBtn = new Button(() => { GameAudioManager.PlayUiClick(); SelectEvent(id); });
                 itemBtn.style.flexDirection = FlexDirection.Row;

@@ -1281,6 +1281,7 @@ namespace Fbt.View
         public void Reset(bool destroyImmediate)
         {
             HideBlackoutBeacon();
+            if (audioSrc != null) audioSrc.Stop();
             StepFootprints(0f, clearAll: true);
             StepStreetOmens(null, Vector3.zero, Quaternion.identity, 0, busyInCombat: false, glassesOff: false, udt: 0f, clearAll: true);
             lastDistrictRound = -1;

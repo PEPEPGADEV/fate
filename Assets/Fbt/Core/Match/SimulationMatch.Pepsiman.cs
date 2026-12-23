@@ -16,7 +16,8 @@ namespace Fbt.Core
         }
 
         internal bool ShouldTriggerPepsimanRaceRound() =>
-            Rounds.RoundNumber == PepsimanRaceState.EventRound
+            PepsimanRaceState.AutoTriggerEnabled
+            && Rounds.RoundNumber == PepsimanRaceState.EventRound
             && CountTeamRoundHeroes(0) >= PepsimanRaceState.MinPlayersPerTeam
             && CountTeamRoundHeroes(1) >= PepsimanRaceState.MinPlayersPerTeam;
 
@@ -24,6 +25,7 @@ namespace Fbt.Core
         public void StartPepsimanEventRound(bool showBriefing = true)
         {
             if (!IsAuthority || !Rounds.Enabled) return;
+            carryingVoidTrialAcrossRound = false;
             projectiles.Clear();
             ResetMapProps();
             Rounds.Active = false;
@@ -62,6 +64,7 @@ namespace Fbt.Core
         }
 
         bool forceNextPepsimanRace;
+        internal bool IsStartingForcedPepsimanRace => forceNextPepsimanRace;
 
         /// <summary>F10 / test helper: skips the 10-second Pepsiman race start delay.</summary>
         public void SkipPepsimanStartDelay()

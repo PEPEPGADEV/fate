@@ -763,8 +763,14 @@ namespace Fbt.Core
 
         internal override void OnEnemyDispelled(Simulation sim, Unit owner, Unit target, bool strong)
         {
-            if (strong && IsExecutionActive && target != null && target.Id == VictimUnitId)
+            if (target == null) return;
+            if (IsExecutionActive && target.Id == VictimUnitId)
                 ClearExecutionState(sim, owner);
+            if (wallBlastVictimId == target.Id)
+            {
+                wallBlastVictimId = -1;
+                wallBlastArmedForBlastNum = 0;
+            }
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)

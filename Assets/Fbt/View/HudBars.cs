@@ -545,7 +545,19 @@ namespace Fbt.View
             if (b3) { float y = yMax - (th3 / maxValue) * usableH; mb.AddLine(new Vector2(xMin, y), new Vector2(xMax, y), 1.7f, col); }
         }
 
-        static void AddBarSpan(
+        internal static void ComputeSculptedTrackBounds(
+            float rectW, float rectH, HudVisualStyle style, bool compact,
+            out float skew, out float point, out float xMin, out float xMax)
+        {
+            bool isBlade = HudStyleEngine.IsBlade(style);
+            bool isGrimoire = style == HudVisualStyle.Grimoire;
+            skew = !compact && isBlade ? Mathf.Min(8f, rectH * 0.34f) : 0f;
+            point = !compact && isGrimoire ? Mathf.Min(7f, rectH * 0.30f) : 0f;
+            xMin = 1f + skew * 0.5f;
+            xMax = rectW - 1f - skew * 0.5f - point;
+        }
+
+        internal static void AddBarSpan(
             HudMeshBuilder mb,
             float x0, float x1, float y0, float y1,
             float skew, float rightPoint,
@@ -566,7 +578,7 @@ namespace Fbt.View
             }
         }
 
-        static int BuildTrackOutline(float x0, float x1, float y0, float y1, float skew, float rightPoint, Vector2[] pts)
+        internal static int BuildTrackOutline(float x0, float x1, float y0, float y1, float skew, float rightPoint, Vector2[] pts)
         {
             if (rightPoint > 0.5f)
             {

@@ -976,11 +976,11 @@ namespace Fbt.View
                     if (NanayaQ.Of(unit) is NanayaQ nq)
                     {
                         var nqNode = CreateNode(nq, unit, -1, "Q · Наная", "СТОЙКА НАНАИ · самонаводящийся рывок", CodexLinkKind.StanceForm);
-                        nqNode.Tags.Add(new CodexTag("Чистый Наная и Сацудзинки: открывает E2 на E (у Чистого Нанаи — сброс за убийство)", CodexTagKind.Synergy));
+                        nqNode.Tags.Add(new CodexTag("Чистый Наная: открывает E2 на E и сбрасывает Q за убийство", CodexTagKind.Synergy));
                         node.Children.Add(nqNode);
                         if (nq.FollowUpE2 != null)
                         {
-                            var e2Node = CreateNode(nq.FollowUpE2, unit, -1, "Q → E", "ЧИСТЫЙ НАНАЯ / САЦУДЗИНКИ · продолжение после Q", CodexLinkKind.Recast);
+                            var e2Node = CreateNode(nq.FollowUpE2, unit, -1, "Q → E", "ЧИСТЫЙ НАНАЯ · продолжение после Q", CodexLinkKind.Recast);
                             e2Node.Tags.Add(new CodexTag($"Окно {nq.PostQWindowDuration:0.#} с · 3 оглушающих выпада", CodexTagKind.Combo));
                             node.Children.Add(e2Node);
                         }
@@ -991,11 +991,11 @@ namespace Fbt.View
                     if (NanayaW.Of(unit) is NanayaW nw)
                     {
                         var nwNode = CreateNode(nw, unit, -1, "W · Наная", "СТОЙКА НАНАИ · отскок, бросок ножа и сквозной проход", CodexLinkKind.StanceForm);
-                        nwNode.Tags.Add(new CodexTag("Чистый Наная и Сацудзинки: отскок и проход сквозь здания · открывает Q2 на Q", CodexTagKind.Synergy));
+                        nwNode.Tags.Add(new CodexTag("Чистый Наная: отскок и проход сквозь здания · попадание ножом открывает Q2 на Q", CodexTagKind.Synergy));
                         node.Children.Add(nwNode);
                         if (nw.FollowUpQ2 != null)
                         {
-                            var q2Node = CreateNode(nw.FollowUpQ2, unit, -1, "W → Q", "ЧИСТЫЙ НАНАЯ / САЦУДЗИНКИ · продолжение после W", CodexLinkKind.Recast);
+                            var q2Node = CreateNode(nw.FollowUpQ2, unit, -1, "W → Q", "ЧИСТЫЙ НАНАЯ · продолжение после попадания ножом W", CodexLinkKind.Recast);
                             q2Node.Tags.Add(new CodexTag($"Окно {nw.PostWWindowDuration:0.#} с · подброс и удар о землю", CodexTagKind.Combo));
                             node.Children.Add(q2Node);
                         }
@@ -1011,7 +1011,7 @@ namespace Fbt.View
                     break;
                 case TohnoShikiR:
                     node.Tags.Add(new CodexTag("Без боевого уровня LVL", CodexTagKind.Neutral));
-                    node.Tags.Add(new CodexTag("Истинный Тоно и Сацудзинки: раскрывает отложенный урон", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Истинный Тоно: раскрывает отложенный урон", CodexTagKind.Synergy));
                     if (NanayaR.Of(unit) is NanayaR nr)
                     {
                         var nrNode = CreateNode(nr, unit, -1, "R · Наная", "СТОЙКА НАНАИ · нож и чистое добивание", CodexLinkKind.StanceForm);
@@ -1021,21 +1021,19 @@ namespace Fbt.View
                     break;
                 case TohnoShikiD td:
                     node.Tags.Add(new CodexTag($"Эволюция: перевес {td.EvolutionStackDiff} очков или {td.AutoEvolutionRound}-й раунд", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("3-й путь: 50/50 до 6-го раунда → Пустота R8 → Поместье R10 (победа: Сацудзинки · поражение: Чистый Наная)", CodexTagKind.Upgrade));
                     node.Tags.Add(new CodexTag("Ночью в Нанае: убийство сбрасывает умения, кроме G", CodexTagKind.Combo));
                     break;
                 case TohnoShikiCombo:
                     node.Tags.Add(new CodexTag("Истинный Тоно: остаются на F и усиливаются (срез LVL 2, −12/с)", CodexTagKind.Upgrade));
-                    node.Tags.Add(new CodexTag("Сацудзинки: усиленные глаза на F в стойке Нанаи (срез любого LVL, −6/с)", CodexTagKind.Upgrade));
                     if (SatsujinkiF.Of(unit) is SatsujinkiF sf)
                     {
-                        var sfNode = CreateNode(sf, unit, -1, "D / F · Тоно", "ИСТИННЫЙ ТОНО (на D) / САЦУДЗИНКИ (на F в стойке Тоно)", CodexLinkKind.StanceForm);
+                        var sfNode = CreateNode(sf, unit, -1, "D · Истинный Тоно", "ИСТИННЫЙ ТОНО · заменяет смену стойки D", CodexLinkKind.StanceForm);
                         sfNode.Tags.Add(new CodexTag("Изгнание в пустоту и сброс рядом с Тоно", CodexTagKind.Combo));
                         node.Children.Add(sfNode);
                     }
                     if (NanayaF.Of(unit) is NanayaF nf)
                     {
-                        var nfNode = CreateNode(nf, unit, -1, "F · Наная", "ЧИСТЫЙ НАНАЯ · заменяет F (недоступна у Сацудзинки)", CodexLinkKind.StanceForm);
+                        var nfNode = CreateNode(nf, unit, -1, "F · Наная", "ЧИСТЫЙ НАНАЯ · заменяет F", CodexLinkKind.StanceForm);
                         nfNode.Tags.Add(new CodexTag("Бессрочная невидимость на здании · до 4 рикошетов", CodexTagKind.Combo));
                         node.Children.Add(nfNode);
                         if (nf.RouteQ != null)
@@ -1050,18 +1048,17 @@ namespace Fbt.View
                     }
                     break;
                 case TrueTohnoT ttt:
-                    node.Tags.Add(new CodexTag("Истинный Тоно / Сацудзинки (обе стойки) · 6 сквозных разрезов и алый крест", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("Истинный Тоно · 6 сквозных разрезов и алый крест", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag($"Взрывает {(int)MathF.Round(ttt.DeferredDetonatePercent)}% отложенного урона", CodexTagKind.Synergy));
                     break;
                 case TrueTohnoCombo:
                     node.IsOncePerRound = true;
-                    node.Tags.Add(new CodexTag("Истинный Тоно и Сацудзинки (стойка Тоно) · 1× за раунд · без LVL", CodexTagKind.OncePerRound));
-                    node.Tags.Add(new CodexTag("Сацудзинки: общий лимит 1×/раунд и общая перезарядка с G Нанаи", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Истинный Тоно · 1× за раунд · без LVL", CodexTagKind.OncePerRound));
                     if (PureNanayaCombo.Of(unit) is PureNanayaCombo png)
                     {
-                        var pngNode = CreateNode(png, unit, -1, "G · Наная", "ЧИСТЫЙ НАНАЯ / САЦУДЗИНКИ (стойка Нанаи) · контрстойка на G", CodexLinkKind.ComboForm);
+                        var pngNode = CreateNode(png, unit, -1, "G · Наная", "ЧИСТЫЙ НАНАЯ · контрстойка на G", CodexLinkKind.ComboForm);
                         pngNode.IsOncePerRound = true;
-                        pngNode.Tags.Add(new CodexTag("Чистый Наная и Сацудзинки · 1× за раунд (у Сацудзинки общий с G Тоно) · без LVL", CodexTagKind.OncePerRound));
+                        pngNode.Tags.Add(new CodexTag("Чистый Наная · 1× за раунд · без LVL", CodexTagKind.OncePerRound));
                         node.Children.Add(pngNode);
                     }
                     break;

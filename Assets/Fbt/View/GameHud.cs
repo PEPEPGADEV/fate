@@ -85,6 +85,7 @@ namespace Fbt.View
         HeroPanel hero;
         BlackMarketPanel blackMarket;
         DuelMerchantPanel duelMerchant;
+        DuelVoidMirrorHud duelVoidMirror;
         EventBriefingPanel eventBriefing;
         EventEncyclopediaPanel eventEncyclopedia;
         ShiroProjectionPanel shiroProjection;
@@ -102,6 +103,7 @@ namespace Fbt.View
         QteTrialOverlay qteTrialOverlay;
         PepsimanRaceOverlayView pepsimanOverlay;
         LocalIllusionOverlay localIllusionOverlay;
+        MansionHeartbeatEdgeOverlay mansionHeartbeatEdgeOverlay;
         UnitBars bars;
         PerfSpikeOverlay perfOverlay;
         MapSky mapSky;
@@ -386,6 +388,7 @@ namespace Fbt.View
             }
             blackMarket = new BlackMarketPanel(root, net, bmThemeSource, bmSfxSource);
             duelMerchant = new DuelMerchantPanel(root, net);
+            duelVoidMirror = new DuelVoidMirrorHud(root, () => playerInput?.WalkToDuelVoidMirror());
             eventEncyclopedia = new EventEncyclopediaPanel(root, onBeforeOpen: () =>
             {
                 hero?.ClosePopovers();
@@ -444,6 +447,7 @@ namespace Fbt.View
             qteTrialOverlay = new QteTrialOverlay(root, settings);
             pepsimanOverlay = new PepsimanRaceOverlayView(root);
             localIllusionOverlay = new LocalIllusionOverlay(root, settings);
+            mansionHeartbeatEdgeOverlay = new MansionHeartbeatEdgeOverlay(root);
 
             var topSettings = root.Q<Button>("settings-button");
             if (topSettings != null)
@@ -647,6 +651,8 @@ namespace Fbt.View
             pepsimanOverlay = null;
             localIllusionOverlay?.Dispose();
             localIllusionOverlay = null;
+            mansionHeartbeatEdgeOverlay?.Dispose();
+            mansionHeartbeatEdgeOverlay = null;
             menu?.DisposeStage(HudChrome.MainCamera);
             cutInOverlay?.Dispose();
             cutInOverlay = null;
@@ -1093,6 +1099,10 @@ namespace Fbt.View
             duelMerchant.Open();
         }
 
+        internal void ToggleDuelVoidMirrorMap() => duelVoidMirror?.ToggleFromMirrorClick();
+
+        internal void OpenDuelVoidMirrorMapIfNear() => duelVoidMirror?.OpenIfNear();
+
         /// <summary>True when the screen point is over the HUD, an active pointer capture exists, or a modal is open.</summary>
         public bool BlocksWorldInput(Vector2 screenPosition)
         {
@@ -1155,6 +1165,7 @@ namespace Fbt.View
                 else if (TryCloseTopTransientModalOnEscape()) { }
                 else if (scoreboard?.Close() == true) { }
                 else if (deathRecap?.Close() == true) { }
+                else if (duelVoidMirror?.TryCloseOnEscape() == true) { }
                 else if (victoryShown && !realMatchEnded && net != null && net.PreviewPodium) net.PreviewPodium = false;
                 else if (!settingsMenu.HandleEscape()
                     && !(topBar?.ClosePopover() == true)
@@ -1300,10 +1311,28 @@ namespace Fbt.View
                 var cand = inspectedSim.GetUnit(inspId);
                 if (cand != null)
                 {
-                    inspected = cand;
-                    bool hideInspectedAlly = own != null && cand.Team == own.Team && cand.Id != own.Id
-                        && cand.Id != inspectedSim.GetMaster(own)?.Id && inspectedSim.HidesOutOfSightAllies(own);
-                    inspectedVisible = own == null || (cand.Team == own.Team && !hideInspectedAlly) || inspectedSim.IsVisibleTo(cand, own);
+                    var visUnit = cand;
+                    if (cand.Kind == UnitKind.Decoy && cand.Loadout == Loadouts.HeroDecoy)
+                    {
+                        var decoyOwner = inspectedSim.GetMasterTargetHero(cand);
+                        if (decoyOwner != null)
+                        {
+                            inspected = decoyOwner;
+                            if (!cand.IsAlive && decoyOwner.IsAlive)
+                                visUnit = decoyOwner;
+                        }
+                        else
+                        {
+                            inspected = cand;
+                        }
+                    }
+                    else
+                    {
+                        inspected = cand;
+                    }
+                    bool hideInspectedAlly = own != null && visUnit.Team == own.Team && visUnit.Id != own.Id
+                        && visUnit.Id != inspectedSim.GetMaster(own)?.Id && inspectedSim.HidesOutOfSightAllies(own);
+                    inspectedVisible = own == null || (visUnit.Team == own.Team && !hideInspectedAlly) || inspectedSim.IsVisibleTo(visUnit, own);
                 }
             }
             bool inspecting = inspected != null;
@@ -1342,6 +1371,7 @@ namespace Fbt.View
             pepsimanOverlay?.Update(world, own, suppressHud: LobbyBlocking || hideHudChrome || victoryShown);
             qteTrialOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown);
             localIllusionOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown || sideCamHideHud || qteTrialOverlay?.IsActive == true);
+            mansionHeartbeatEdgeOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown || sideCamHideHud || qteTrialOverlay?.IsActive == true);
             if (qteTrialOverlay?.IsActive == true)
             {
                 if (menu?.IsOpen == true) menu.Show(false);
@@ -1365,12 +1395,19 @@ namespace Fbt.View
             else
                 topBar?.ClosePopover();
             bool illusionHideMinimap = views != null && views.IllusionCameraFocus.HideMinimap;
-            minimap?.Update(world, remote, own, visible: !LobbyBlocking && !hideHudChrome && !ownInVoidTrial && !illusionHideMinimap && !ownInMansionEvent);
+            bool mansionFinale = ownInMansionEvent && world.Rounds.TohnoMansionEvent.FinaleActive;
+            minimap?.Update(world, remote, own, visible: !LobbyBlocking && !hideHudChrome && !ownInVoidTrial && !illusionHideMinimap && !mansionFinale);
             hero.Update(inspecting ? inspectedSim : world, own, inspecting ? inspected : controlled,
                 suppressTooltip: LobbyBlocking || cinematicHideHud, inspecting: inspecting, inspectedVisible: inspectedVisible,
                 canCommandInspected: canCommandInspected);
             blackMarket?.Update(commandSim, commandHero);
             duelMerchant?.Update(commandSim, commandHero);
+            duelVoidMirror?.Update(
+                commandSim,
+                commandHero,
+                suppressed: LobbyBlocking || SuppressCombatInput || hideHudChrome || menu?.IsOpen == true
+                    || scoreboard?.IsOpen == true || deathRecap?.IsOpen == true
+                    || qteTrialOverlay?.IsActive == true || HasOpenHudPopover || victoryShown);
             eventBriefing?.Update(lobbyOpen ? null : world, own, suppressPreview: lobbyOpen || victoryShown || hideHudChrome);
             float perfWidth = perfStats != null && !float.IsNaN(perfStats.resolvedStyle.width) ? perfStats.resolvedStyle.width : 0f;
             eventEncyclopedia?.Update(
@@ -1647,7 +1684,7 @@ namespace Fbt.View
                         : phaseKind == 2 ? "КОНЕЦ МАТЧА"
                         : phaseKind == 5 ? "ДУЭЛЬ · ВЫБОР"
                         : phaseKind == 8 ? "ДУЭЛЬ · СТАРТ"
-                        : phaseKind == 12 ? "ДУЭЛЬ · ПУСТОТА"
+                        : phaseKind == 12 ? "ДУЭЛЬ · ФИНАЛ"
                         : phaseKind == 6 ? "ДУЭЛЬ 1×1"
                         : phaseKind == 7 ? "ДУЭЛЬ · ОВЕРТАЙМ"
                         : phaseKind == 1 ? "ЗАКУПКА"
@@ -1734,11 +1771,11 @@ namespace Fbt.View
                     shownMansionGoalSec = fireRemSec;
                     goalLabel.text = goalKind == 1 ? $"ПОЖАР ЧЕРЕЗ {fireRemSec / 60:00}:{fireRemSec % 60:00}"
                         : goalKind == 7 ? $"ОСОБНЯК ГОРИТ · {fireRemSec / 60:00}:{fireRemSec % 60:00}"
-                        : goalKind == 2 ? "Поместье Тоно · без круга захвата"
+                        : goalKind == 2 ? "Поместье Тоно · закупка перед началом"
                         : goalKind == 3 ? "ВНЕ БЕЗОПАСНОГО КРУГА — ГОРЕНИЕ!"
                         : goalKind == 4 ? "В БЕЗОПАСНОМ КРУГЕ"
                         : goalKind == 5 ? "СЛЕДУЙ ПО СТРЕЛКЕ К БЕЗОПАСНОМУ КРУГУ"
-                        : goalKind == 8 ? "Ожидание выхода из Пустоты"
+                        : goalKind == 8 ? "Завершение раунда"
                         : goalKind == 6 ? "+1 жёлтый талант"
                         : $"победа — {RoundState.RoundWinTarget} очков";
                 }

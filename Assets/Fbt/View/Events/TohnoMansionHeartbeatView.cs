@@ -52,9 +52,25 @@ namespace Fbt.View
             public AudioSource Source;
         }
 
+        internal struct HeartbeatEdgePing
+        {
+            public Vector3 WorldPos;
+            public float Alpha;
+            public float BeatPulse;
+            public float Wave1Prog;
+            public float Wave1Alpha;
+            public float Wave2Prog;
+            public float Wave2Alpha;
+            public float Phase;
+        }
+
         static readonly EchoRigSlot[] rigSlots = new EchoRigSlot[TohnoMansionEventState.MaxHeartbeatPingSlots];
         static readonly List<HoverOutlineRenderFeature.MansionHeartbeatEchoEntry> activeDrawList =
             new List<HoverOutlineRenderFeature.MansionHeartbeatEchoEntry>(TohnoMansionEventState.MaxHeartbeatPingSlots);
+        static readonly List<HeartbeatEdgePing> activeEdgePings =
+            new List<HeartbeatEdgePing>(TohnoMansionEventState.MaxHeartbeatPingSlots);
+
+        internal static IReadOnlyList<HeartbeatEdgePing> ActiveEdgePings => activeEdgePings;
 
         static Shader cachedEchoShader;
         static GameObject audioHost;
@@ -86,7 +102,7 @@ namespace Fbt.View
             }
 
             var ev = world.Rounds.TohnoMansionEvent;
-            // Only opponents of Tohno's team see his allies' crimson heartbeat echoes in Fog of War.
+            // Only opponents of Tohno's team see Tohno's and his allies' crimson heartbeat echoes in Fog of War.
             if (ev.TriggerTeam < 0 || ownUnit.Team == ev.TriggerTeam || ev.HeartbeatPingSlots.Count == 0)
             {
                 HideAll();
@@ -99,11 +115,13 @@ namespace Fbt.View
             EnsureShader();
             if (cachedEchoShader == null)
             {
+                activeEdgePings.Clear();
                 HoverOutlineRenderFeature.ClearMansionHeartbeatEchoes();
                 return;
             }
 
             activeDrawList.Clear();
+            activeEdgePings.Clear();
             int count = Mathf.Min(ev.HeartbeatPingSlots.Count, rigSlots.Length);
             for (int i = 0; i < count; i++)
             {
@@ -167,6 +185,7 @@ namespace Fbt.View
                     out float wave2Alpha,
                     out float lingerAlpha);
 
+                float pingPhase = animClock + i * 1.73f;
                 activeDrawList.Add(new HoverOutlineRenderFeature.MansionHeartbeatEchoEntry
                 {
                     Renderers = rigSlot.Rig?.Renderers,
@@ -175,7 +194,7 @@ namespace Fbt.View
                     Alpha = modelAlpha,
                     BeatPulse = beatPulse,
                     Dissolve = dissolve,
-                    Phase = animClock + i * 1.73f,
+                    Phase = pingPhase,
                     Wave1Prog = wave1Prog,
                     Wave1Alpha = wave1Alpha,
                     Wave2Prog = wave2Prog,
@@ -183,6 +202,21 @@ namespace Fbt.View
                     LingerAlpha = lingerAlpha,
                     MaxWaveRadiusM = MaxWaveRadiusMeters,
                 });
+
+                if (modelAlpha > 0.004f || wave1Alpha > 0.004f || wave2Alpha > 0.004f)
+                {
+                    activeEdgePings.Add(new HeartbeatEdgePing
+                    {
+                        WorldPos = rigSlot.FrozenWorldPos,
+                        Alpha = modelAlpha,
+                        BeatPulse = beatPulse,
+                        Wave1Prog = wave1Prog,
+                        Wave1Alpha = wave1Alpha,
+                        Wave2Prog = wave2Prog,
+                        Wave2Alpha = wave2Alpha,
+                        Phase = pingPhase,
+                    });
+                }
             }
 
             // Hide any unused trailing slots.
@@ -252,6 +286,7 @@ namespace Fbt.View
         internal static void HideAll()
         {
             activeDrawList.Clear();
+            activeEdgePings.Clear();
             HoverOutlineRenderFeature.ClearMansionHeartbeatEchoes();
             for (int i = 0; i < rigSlots.Length; i++)
             {
@@ -322,11 +357,12 @@ namespace Fbt.View
                 return;
             }
 
+            bool isTohno = string.Equals(loadout, Loadouts.TohnoShiki, StringComparison.Ordinal);
             if (rigSlot.Rig == null || rigSlot.Prefab != prefab || !string.Equals(rigSlot.Loadout, loadout, StringComparison.Ordinal))
             {
                 DestroyRigSlot(rigSlot);
                 HookEditorReload();
-                rigSlot.Rig = TohnoComboCloneRig.Spawn(prefab, $"MansionHeartbeatEcho_{simSlot.UnitId}", isTohnoCaster: false);
+                rigSlot.Rig = TohnoComboCloneRig.Spawn(prefab, $"MansionHeartbeatEcho_{simSlot.UnitId}", isTohnoCaster: isTohno);
                 rigSlot.Prefab = prefab;
                 rigSlot.Loadout = loadout;
                 BuildEchoMaterials(rigSlot);
@@ -337,11 +373,11 @@ namespace Fbt.View
             rigSlot.Rig.Root.SetActive(true);
             rigSlot.Rig.Root.transform.SetPositionAndRotation(rigSlot.FrozenWorldPos, rigSlot.FrozenRot);
 
-            // Sample a frozen snapshot pose matching what the ally was doing when their heart beat.
+            // Sample a frozen snapshot pose matching what the hero was doing when their heart beat.
             var anim = rigSlot.Rig.Anim;
             string clip = ResolveSnapshotClip(world, ally, anim, simSlot.PoseHint, out float sampleTime);
             if (!string.IsNullOrEmpty(clip))
-                rigSlot.Rig.Sample(clip, sampleTime);
+                rigSlot.Rig.Sample(clip, sampleTime, forceGlassesOff: isTohno);
         }
 
         static string ResolveSnapshotClip(Simulation world, Unit ally, Animation anim, byte poseHint, out float sampleTime)
@@ -510,8 +546,8 @@ namespace Fbt.View
                 src.spatialBlend = 1f;
                 src.dopplerLevel = 0f;
                 src.rolloffMode = AudioRolloffMode.Linear;
-                src.minDistance = 22f;
-                src.maxDistance = 64f;
+                src.minDistance = 26f;
+                src.maxDistance = 88f;
                 src.priority = 64;
                 voices[i] = new HeartbeatVoice { Host = vg, Transform = vg.transform, Source = src };
             }

@@ -154,9 +154,10 @@ namespace Fbt.Core
             if (IsSimulationPaused || IsMansionFinaleActive || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
             bool inVoidTrial = IsInVoidTrial(unit);
             if (!inVoidTrial && Rounds.Duel.IsVoidEscapeHold) return false;
+            bool mansionBuyPause = Rounds.TohnoMansionEvent.Active && Rounds.InBuyPhase;
             if (order.Kind == OrderKind.UseItem)
             {
-                if (inVoidTrial || Rounds.Duel.IsPreFight) return false;
+                if (inVoidTrial || Rounds.Duel.IsPreFight || mansionBuyPause) return false;
                 var itemHero = unit.Kind == UnitKind.Hero ? unit : GetHero(unit);
                 if (itemHero != null)
                 {
@@ -211,7 +212,7 @@ namespace Fbt.Core
             }
             if (order.Kind == OrderKind.RemoveZone)
             {
-                if (inVoidTrial || Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
+                if (inVoidTrial || Rounds.Duel.IsPreFight || mansionBuyPause || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
                 return TryApplyGroundZoneRemove(unit, order.Point);
             }
             if (order.Kind == OrderKind.QteInput)
@@ -277,7 +278,7 @@ namespace Fbt.Core
             switch (order.Kind)
             {
                 case OrderKind.Move:
-                    if (IsMasterWithDeadHero(unit)) return false;
+                    if (mansionBuyPause || IsMasterWithDeadHero(unit)) return false;
                     if (!CanMoveOrInteract(unit) && !OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
                     {
                         unit.BufferOrder(order);
@@ -291,7 +292,7 @@ namespace Fbt.Core
                         facingAngle: order.Angle,
                         jumpRequested: order.RequestsJump);
                 case OrderKind.AttackMove:
-                    if (inVoidTrial || Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
+                    if (inVoidTrial || Rounds.Duel.IsPreFight || mansionBuyPause || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
                     if (!OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
                     {
                         unit.BufferOrder(order);
@@ -731,31 +732,39 @@ namespace Fbt.Core
             unit.AttackSwingRemaining = 0f;
             unit.ClearPendingItem();
             unit.ClearPendingCast();
-            if (Rounds.Duel.IsSelection && (unit.Team == 0 || unit.Team == 1))
+            if (!IsInVoidTrial(unit))
             {
-                point = ClampToDuelLobbyBox(unit.Team, point);
-                if (Nav != null && Nav.IsLoaded)
-                    point = Nav.NearestFree(point, MapNavGrid.DuelLobbyZone(unit.Team));
-            }
-            else if (IsBenchedInDuel(unit))
-            {
-                point = ClampToDuelLobbyBox(unit.Team, point);
-                if (Nav != null && Nav.IsLoaded)
-                    point = Nav.NearestFree(point, MapNavGrid.DuelLobbyZone(unit.Team));
-            }
-            else if (Rounds.InBuyPhase && (unit.Team == 0 || unit.Team == 1))
-            {
-                var spawn = Rounds.SpawnOf(unit.Team);
-                float maxRadius = RoundState.BaseShopRadius - 40f;
-                if (TryDirection(spawn, point, out var buyDir, out double buyDist) && buyDist > maxRadius)
-                    point = spawn + buyDir * maxRadius;
-                if (Nav != null && Nav.IsLoaded)
-                    point = Nav.NearestFree(point, MapNavGrid.ZoneArena);
-            }
-            else if (Rounds.Duel.IsFighting && (Nav == null || !Nav.IsLoaded)
-                && (Rounds.Duel.IsDuelist(unit) || DuelIntrusionModifier.Of(unit) != null || unit.Kind == UnitKind.Master))
-            {
-                point = ClampBlink(unit.Position, point);
+                if (Rounds.Duel.IsSelection && (unit.Team == 0 || unit.Team == 1))
+                {
+                    point = ClampToDuelLobbyBox(unit.Team, point);
+                    if (Nav != null && Nav.IsLoaded)
+                        point = Nav.NearestFree(point, MapNavGrid.DuelLobbyZone(unit.Team));
+                }
+                else if (IsBenchedInDuel(unit))
+                {
+                    point = ClampToDuelLobbyBox(unit.Team, point);
+                    if (Nav != null && Nav.IsLoaded)
+                        point = Nav.NearestFree(point, MapNavGrid.DuelLobbyZone(unit.Team));
+                }
+                else if (Rounds.InBuyPhase && Rounds.TohnoMansionEvent.Active)
+                {
+                    unit.MoveTarget = null;
+                    return false;
+                }
+                else if (Rounds.InBuyPhase && (unit.Team == 0 || unit.Team == 1))
+                {
+                    var spawn = Rounds.SpawnOf(unit.Team);
+                    float maxRadius = RoundState.BaseShopRadius - 40f;
+                    if (TryDirection(spawn, point, out var buyDir, out double buyDist) && buyDist > maxRadius)
+                        point = spawn + buyDir * maxRadius;
+                    if (Nav != null && Nav.IsLoaded)
+                        point = Nav.NearestFree(point, MapNavGrid.ZoneArena);
+                }
+                else if (Rounds.Duel.IsFighting && (Nav == null || !Nav.IsLoaded)
+                    && (Rounds.Duel.IsDuelist(unit) || DuelIntrusionModifier.Of(unit) != null || unit.Kind == UnitKind.Master))
+                {
+                    point = ClampBlink(unit.Position, point);
+                }
             }
             bool directMasterFpsMove = hasFacingAngle
                 && unit.Kind == UnitKind.Master
@@ -1674,16 +1683,16 @@ namespace Fbt.Core
             return true;
         }
 
-        public bool TryGetSecondaryResourceBar(Unit unit, out ResourceBarState state)
+        public bool TryGetSecondaryResourceBar(Unit unit, out ResourceBarState state, bool isOwnerViewer = true)
         {
             state = default;
             if (unit == null) return false;
-            for (int i = unit.abilities.Count - 1; i >= 0; i--) if (unit.abilities[i].TryGetSecondaryResourceBar(unit, out state)) return true;
+            for (int i = unit.abilities.Count - 1; i >= 0; i--) if (unit.abilities[i].TryGetSecondaryResourceBar(unit, out state, isOwnerViewer)) return true;
             if (unit.SharesOwnerHealth)
             {
                 var owner = GetHero(unit);
                 if (owner != null && owner != unit)
-                    return TryGetSecondaryResourceBar(owner, out state);
+                    return TryGetSecondaryResourceBar(owner, out state, isOwnerViewer);
             }
             return false;
         }

@@ -36,9 +36,9 @@ namespace Fbt.View
         const string SfxQ2SlamVoice = "TohnoShiki/QY_YX_E12";
         const string SfxE2Voice = "TohnoShiki/QY_YX_F22";
         // Lossless 48 kHz Remake TohnoEX voice lines for Satsujinki Nanaya stance.
-        const string SfxSajuQ2Voice = "TohnoShiki/TohnoEX4-3-1";
-        const string SfxSajuQ2SlamVoice = "TohnoShiki/TohnoEX3-1";
-        const string SfxSajuE2Voice = "TohnoShiki/TohnoEX2-2";
+        const string SfxSajuQ2Voice = TohnoShikiAudio.SajuNanayaQ3;
+        const string SfxSajuQ2SlamVoice = TohnoShikiAudio.SajuNanayaWPass;
+        const string SfxSajuE2Voice = TohnoShikiAudio.SajuNanayaE2;
         const string SfxDash = "TohnoShiki/LTL-SC";
         const string SfxKickHit = "TohnoShiki/YY-D1";
         const string SfxHeavySlam = "TohnoShiki/Hit-D2";

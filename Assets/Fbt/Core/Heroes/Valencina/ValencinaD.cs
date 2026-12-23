@@ -10,7 +10,9 @@ namespace Fbt.Core
     /// <summary>One-shot View cues of Valencina's skills (<see cref="SimEventKind.AbilityCue"/> secondary id, low 6 bits).</summary>
     public enum ValencinaCue : byte
     {
-        None, Spin, Pierce, Lunge, Cervo1, Cervo2, Cervo3, Evade, Graze,
+        None, Spin, Pierce, Lunge, Cervo1, Cervo2, Cervo3,
+        Evade /* unused since passive auto-dodge was removed; kept so the cue numbers stay */,
+        Graze /* unused since passive auto-dodge was removed; kept so the cue numbers stay */,
         CounterWon, CounterTied, CounterLost, Read, ReadMiss, Foresight, Overheat, OverheatEnd, Stance, Coniglio1, Coniglio2,
         Blast1, Blast2, Blast3, Elefante1, Elefante2, Elefante3, Elefante4,
         Hunt /* unused since T was removed; kept so the cue numbers stay */, Disposal1, Disposal2, Disposal3, Disposal4, Disposal5,
@@ -30,7 +32,7 @@ namespace Fbt.Core
 
     /// <summary>
     /// Valencina D. Passive: Eye of Precognition (only falls), Accelerating Future (AF; its peak burns the eye), golden presses
-    /// and their price, counter-hits, evasion and overheat. Active: Sezionatura di Cervo, a lunge and three rhythm hits.
+    /// and their price, counter-hits and overheat. Active: Sezionatura di Cervo, a lunge and three rhythm hits.
     /// Every other Valencina skill reads and spends these resources through this class.
     /// </summary>
     public sealed partial class ValencinaD : Ability, IClashOutcomeListener, IIncomingHitInterceptor, IIncomingControlInterceptor, IUnbreakableAttack, IRhythmScale, IPressTiming
@@ -61,11 +63,8 @@ namespace Fbt.Core
 
         public int ClashLossEye { get; private set; } = 3;
         public int HitTakenEye { get; private set; } = 1;
-        public int EvadeEye { get; private set; } = 1;
-        public int GrazeEye { get; private set; } = 2;
         /// <summary>Her own mistakes cost eye only with a visible enemy hero this close: alone she cannot burn herself into overheat.</summary>
         public float FightRange { get; private set; } = 1400f;
-        public float GrazeDamageReductionPct { get; private set; } = 50f;
         public float ReadRepeatWindow { get; private set; } = 1f;
         public int FutureMax { get; private set; } = 10;
         /// <summary>AF for the first strike of a skill that hit a hero.</summary>
@@ -160,10 +159,7 @@ namespace Fbt.Core
                 EyeDim = (int)Kv1.Float(v, "eye_dim", 10f),
                 ClashLossEye = (int)Kv1.Float(v, "clash_loss_eye", 3f),
                 HitTakenEye = (int)Kv1.Float(v, "hit_taken_eye", 1f),
-                EvadeEye = (int)Kv1.Float(v, "evade_eye", 1f),
-                GrazeEye = (int)Kv1.Float(v, "graze_eye", 2f),
                 FightRange = Math.Max(0f, Kv1.Float(v, "fight_range", 1400f)),
-                GrazeDamageReductionPct = Math.Clamp(Kv1.Float(v, "graze_damage_reduction_pct", 50f), 0f, 100f),
                 ReadRepeatWindow = Math.Max(0f, Kv1.Float(v, "read_repeat_window", 1f)),
                 FutureMax = Math.Clamp((int)Kv1.Float(v, "future_max", 10f), 1, 100),
                 FutureOpenerGain = Math.Max(0, (int)Kv1.Float(v, "future_opener_gain", 1f)),

@@ -67,7 +67,7 @@ namespace Fbt.Core
         public float CounterMinDamage { get; private set; } = DefaultCounterMinDamage;
         public float CounterAccumulatedDamage { get; private set; } = DefaultCounterAccumulatedDamage;
         public float DamageAgiMult { get; private set; } = 5.0f;
-        public float MissingHpDamagePercent { get; private set; } = 100f;
+        public float MissingHpDamagePercent { get; private set; } = 50f;
         public float PostStunDuration { get; private set; } = 0.0f;
 
         public PureNanayaComboStage Stage { get; private set; }
@@ -115,7 +115,7 @@ namespace Fbt.Core
                 CounterMinDamage = Math.Max(0f, F("counter_min_damage", DefaultCounterMinDamage)),
                 CounterAccumulatedDamage = Math.Max(0f, F("counter_accumulated_damage", DefaultCounterAccumulatedDamage)),
                 DamageAgiMult = Math.Max(0f, F("damage_agi_mult", 5.0f)),
-                MissingHpDamagePercent = Math.Max(0f, F("missing_hp_damage_percent", 100f)),
+                MissingHpDamagePercent = Math.Max(0f, F("missing_hp_damage_percent", 50f)),
                 PostStunDuration = Math.Max(0f, F("post_stun_duration", 0.0f)),
             };
         }
@@ -129,11 +129,8 @@ namespace Fbt.Core
         public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
             TohnoShikiD.IsSatsujinki(caster) ? TrueTohnoCombo.Of(caster) : null;
 
-        static bool IsSharedExhausted(Unit caster, bool ownUsed) =>
-            ownUsed || (TohnoShikiD.IsSatsujinki(caster) && TrueTohnoCombo.Of(caster)?.UsedThisRound == true);
-
         public override bool IsExhausted(Simulation sim, Unit caster) =>
-            IsSharedExhausted(caster, UsedThisRound) && !Active && (sim == null || !sim.Wtf);
+            UsedThisRound && !Active && (sim == null || !sim.Wtf);
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -159,53 +156,8 @@ namespace Fbt.Core
                 || (TohnoShikiD.IsSatsujinki(caster) && TohnoShikiD.IsNanayaStance(caster));
             if (!allowedForm) return false;
             if (TrueTohnoCombo.Of(caster)?.Active == true) return false;
-            if (sim != null && sim.Rounds.Enabled && IsSharedExhausted(caster, UsedThisRound) && !sim.Wtf) return false;
+            if (sim != null && sim.Rounds.Enabled && UsedThisRound && !sim.Wtf) return false;
             return true;
-        }
-
-        public override float CooldownRemainingFor(Unit caster)
-        {
-            float rem = CooldownRemaining;
-            if (TohnoShikiD.IsSatsujinki(caster) && TrueTohnoCombo.Of(caster) is TrueTohnoCombo ttg)
-                rem = Math.Max(rem, ttg.CooldownRemaining);
-            return rem;
-        }
-
-        public override bool IsReadyFor(Unit caster) => CooldownRemainingFor(caster) <= 0f;
-
-        public override void GetDisplayedCooldown(Simulation sim, Unit caster, out float remaining, out float total)
-        {
-            remaining = CooldownRemainingFor(caster);
-            total = Math.Max(EffectiveCooldown(caster), remaining);
-        }
-
-        void SyncSharedCooldown(Unit caster)
-        {
-            if (TohnoShikiD.IsSatsujinki(caster) && TrueTohnoCombo.Of(caster) is TrueTohnoCombo ttg)
-                ttg.CooldownRemaining = Math.Max(ttg.CooldownRemaining, CooldownRemaining);
-        }
-
-        protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster)
-        {
-            base.ApplyCompleteCooldown(sim, caster);
-            SyncSharedCooldown(caster);
-        }
-
-        protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
-        {
-            base.ApplyInterruptCooldown(sim, caster, startCooldown, beforeCastStart);
-            if (startCooldown) SyncSharedCooldown(caster);
-        }
-
-        internal override float RefreshAbilityCooldown(Unit caster)
-        {
-            float refunded = base.RefreshAbilityCooldown(caster);
-            if (TohnoShikiD.IsSatsujinki(caster) && TrueTohnoCombo.Of(caster) is TrueTohnoCombo ttg)
-            {
-                refunded = Math.Max(refunded, ttg.CooldownRemaining);
-                ttg.CooldownRemaining = 0f;
-            }
-            return refunded;
         }
 
         internal override bool BlocksActions(Unit caster) => IsCutsceneStage;
@@ -317,11 +269,7 @@ namespace Fbt.Core
         void StartCombo(Simulation sim, Unit caster, Unit victim, Vector2 dir)
         {
             if (sim.Rounds.Enabled && !sim.Wtf)
-            {
                 UsedThisRound = true;
-                if (TohnoShikiD.IsSatsujinki(caster) && TrueTohnoCombo.Of(caster) is TrueTohnoCombo ttg)
-                    ttg.UsedThisRound = true;
-            }
 
             // Cancel any in-flight Nanaya/Tohno skills / casts / dashes / stuns on caster before locking into cutscene.
             if (caster.Casting != null)

@@ -131,9 +131,9 @@ namespace Fbt.View
         readonly List<BillyMachRing> billyMachRings = new List<BillyMachRing>(64);
         readonly List<BillySlipstreamEmber> billyEmbers = new List<BillySlipstreamEmber>(128);
 
-        GameObject billyTrailRoot;
-        Mesh billySmokeMesh, billyTracerMesh, billyRingMesh, billySparkMesh;
-        MeshRenderer billySmokeMr, billyTracerMr, billyRingAlphaMr, billyRingAddMr, billySparkMr;
+        [System.NonSerialized] GameObject billyTrailRoot;
+        [System.NonSerialized] Mesh billySmokeMesh, billyTracerMesh, billyRingMesh, billySparkMesh;
+        [System.NonSerialized] MeshRenderer billySmokeMr, billyTracerMr, billyRingAlphaMr, billyRingAddMr, billySparkMr;
         float billyTrailPhase;
         int billyTrailSeedCounter = 1;
 
@@ -284,10 +284,10 @@ namespace Fbt.View
             billyMachRings.Clear();
             billyEmbers.Clear();
             ClearBillyBulletMesh();
-            billySmokeMesh?.Clear(false);
-            billyTracerMesh?.Clear(false);
-            billyRingMesh?.Clear(false);
-            billySparkMesh?.Clear(false);
+            if (billySmokeMesh != null) billySmokeMesh.Clear(false);
+            if (billyTracerMesh != null) billyTracerMesh.Clear(false);
+            if (billyRingMesh != null) billyRingMesh.Clear(false);
+            if (billySparkMesh != null) billySparkMesh.Clear(false);
             if (billyTrailRoot != null && billyTrailRoot.activeSelf) billyTrailRoot.SetActive(false);
         }
 

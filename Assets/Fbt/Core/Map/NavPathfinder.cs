@@ -8,7 +8,7 @@ namespace Fbt.Core
     /// Per-Simulation zero-allocation binary-heap A* pathfinder with cliff height-step checks
     /// and line-of-sight waypoint smoothing. Kept per Simulation so MapNavGrid stays immutable.
     /// </summary>
-    internal sealed class NavPathfinder
+    public sealed class NavPathfinder
     {
         const float Sqrt2 = 1.4142135623730951f;
         const float HeuristicWeight = 1.002f;
@@ -350,6 +350,73 @@ namespace Fbt.Core
             for (int i = 1; i < smoothed.Count; i++)
                 outFollowingWaypoints.Add(smoothed[i]);
             return true;
+        }
+
+        /// <summary>
+        /// Computes the smoothed walkable waypoint sequence from <paramref name="startPos"/> to <paramref name="goalPos"/>
+        /// (writing <c>firstTarget</c> followed by remaining waypoints into <paramref name="outPath"/>) for visual path guides.
+        /// </summary>
+        public bool TryComputeGuidePath(MapNavGrid grid, Vector2 startPos, Vector2 goalPos, List<Vector2> outPath)
+        {
+            if (outPath == null) throw new ArgumentNullException(nameof(outPath));
+            outPath.Clear();
+            if (grid == null || !grid.IsLoaded)
+                return false;
+
+            if (!FindPath(grid, startPos, goalPos, outPath, out var firstTarget))
+                return false;
+
+            outPath.Insert(0, firstTarget);
+            return outPath.Count > 0;
+        }
+
+        /// <summary>
+        /// Evaluates the normalized 2D guide direction from <paramref name="currentPos"/> along a previously computed
+        /// smoothed <paramref name="path"/> toward <paramref name="goalPos"/>, advancing past reached waypoints and
+        /// unobstructed walking shortcuts (<see cref="MapNavGrid.LineFreeForPath"/>) without cutting through walls.
+        /// </summary>
+        public static Vector2 SampleGuideDirection(MapNavGrid grid, Vector2 currentPos, Vector2 goalPos, IReadOnlyList<Vector2> path)
+        {
+            Vector2 target = goalPos;
+            if (path != null && path.Count > 0)
+            {
+                bool hasNav = grid != null && grid.IsLoaded;
+                MapNavGrid activeGrid = grid;
+                if (hasNav && grid.TryGetMansionSubGrid(currentPos.X, currentPos.Y, out var mSub))
+                    activeGrid = mSub;
+
+                Vector2 losOrigin = currentPos;
+                if (hasNav && !activeGrid.IsWalkablePoint(losOrigin.X, losOrigin.Y))
+                    losOrigin = activeGrid.NearestFree(losOrigin, activeGrid.ZoneId(losOrigin.X, losOrigin.Y));
+
+                const float ArrivalDistSq = 24f * 24f;
+                int idx = 0;
+                while (idx + 1 < path.Count)
+                {
+                    if (Vector2.DistanceSquared(currentPos, path[idx]) <= ArrivalDistSq)
+                    {
+                        idx++;
+                        continue;
+                    }
+                    if (hasNav && activeGrid.LineFreeForPath(losOrigin, path[idx + 1]))
+                    {
+                        idx++;
+                        continue;
+                    }
+                    break;
+                }
+                target = path[idx];
+            }
+
+            Vector2 delta = target - currentPos;
+            float lenSq = delta.LengthSquared();
+            if (lenSq <= 1e-6f)
+            {
+                delta = goalPos - currentPos;
+                lenSq = delta.LengthSquared();
+            }
+            if (lenSq <= 1e-6f) return Vector2.UnitY;
+            return delta / MathF.Sqrt(lenSq);
         }
     }
 }

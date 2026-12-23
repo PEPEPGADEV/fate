@@ -83,6 +83,8 @@ namespace Fbt.View
         readonly SealPipsView masterSealPips;
         readonly VisualElement resourceTrack, secondaryResourceTrack;
         readonly EyeResourceBar eyeBar = new EyeResourceBar(large: true);
+        readonly MadnessTickResourceBar madnessBar = new MadnessTickResourceBar();
+        readonly BloodlustResourceBar bloodlustBar = new BloodlustResourceBar();
         readonly RhythmBar rhythmBar;
         System.Func<Ability, string> keyOfOwnSlot;
         readonly VisualElement comboCol, comboDivider, comboBanner, comboArt, comboCurtain;
@@ -122,6 +124,8 @@ namespace Fbt.View
         int hoveredItemSlot = -1;
         int hoveredGrailBoon;
         bool hoveredRelicOffer;
+        bool hoveredBloodlustBar;
+        bool hoveredMadnessBar;
         ItemId hoveredShopItem;
         VisualElement hoveredShopAnchor;
         bool hoveredMasterService;
@@ -284,8 +288,16 @@ namespace Fbt.View
             resourceBar.SetColor(HudTheme.ManaFill);
             resourceTrack?.Insert(0, resourceBar);
             CreateSecondaryResourceTrack(out secondaryResourceTrack, out secondaryResourceBar, out secondaryResourceLabel);
+            bloodlustBar.StretchToParentSize();
+            secondaryResourceTrack?.Add(bloodlustBar);
+            bloodlustBar.RegisterCallback<PointerEnterEvent>(_ => OpenBloodlustTooltip());
+            bloodlustBar.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredBloodlustBar) HideTooltip(); });
             eyeBar.StretchToParentSize();
             resourceTrack?.Add(eyeBar);
+            madnessBar.StretchToParentSize();
+            resourceTrack?.Add(madnessBar);
+            madnessBar.RegisterCallback<PointerEnterEvent>(_ => OpenMadnessTooltip());
+            madnessBar.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredMadnessBar) HideTooltip(); });
 
             comboCol = root.Q("combo-col");
             comboDivider = root.Q("combo-divider");
@@ -381,6 +393,19 @@ namespace Fbt.View
             if (unitViews != null)
             {
                 var tr = unitViews.Drawn(unit.Id, out bool hidden);
+                if (isInspecting && hidden && world != null)
+                {
+                    for (int i = 0; i < world.Units.Count; i++)
+                    {
+                        var dec = world.Units[i];
+                        if (dec == null || !dec.IsAlive || dec.Kind != UnitKind.Decoy || dec.Loadout != Loadouts.HeroDecoy)
+                            continue;
+                        if (world.GetMasterTargetHero(dec)?.Id != unit.Id) continue;
+                        var decTr = unitViews.Drawn(dec.Id, out bool decHidden);
+                        if (decTr != null && !decHidden) { if (followCam != null) followCam.CenterOn(decTr.position); return; }
+                    }
+                    return;
+                }
                 if (isInspecting && hidden) return;
                 if (tr != null) { if (followCam != null) followCam.CenterOn(tr.position); return; }
             }
@@ -610,9 +635,13 @@ namespace Fbt.View
                 if (inspectedFogged)
                 {
                     resourceTrack.style.display = DisplayStyle.None;
+                    SetDisplay(madnessBar, DisplayStyle.None);
+                    if (hoveredMadnessBar) HideTooltip();
                     shownResTenths = -1;
                     shownResAuxTenths = -1;
                     if (secondaryResourceTrack != null) secondaryResourceTrack.style.display = DisplayStyle.None;
+                    SetDisplay(bloodlustBar, DisplayStyle.None);
+                    if (hoveredBloodlustBar) HideTooltip();
                     shownSecResTenths = -1;
                     shownSecResAuxTenths = -1;
                     ClearBuffBar();
@@ -715,6 +744,16 @@ namespace Fbt.View
                     RefreshMasterServiceTooltipContent(hoveredMasterServiceIsRefresh);
                     PositionTooltipAbove(hoveredMasterServiceAnchor, isRefresh: true);
                 }
+                else if (hoveredBloodlustBar)
+                {
+                    RefreshBloodlustTooltipContent();
+                    if (hoveredBloodlustBar) PositionTooltipAbove(bloodlustBar, isRefresh: true);
+                }
+                else if (hoveredMadnessBar)
+                {
+                    RefreshMadnessTooltipContent();
+                    if (hoveredMadnessBar) PositionTooltipAbove(madnessBar, isRefresh: true);
+                }
             }
         }
 
@@ -730,9 +769,13 @@ namespace Fbt.View
                 ClearItemDragVisuals();
                 if (statusBar != null) statusBar.style.display = DisplayStyle.None;
                 if (resourceTrack != null) resourceTrack.style.display = DisplayStyle.None;
+                SetDisplay(madnessBar, DisplayStyle.None);
+                madnessBar.ResetVisualState();
                 shownResTenths = -1;
                 shownResAuxTenths = -1;
                 if (secondaryResourceTrack != null) secondaryResourceTrack.style.display = DisplayStyle.None;
+                SetDisplay(bloodlustBar, DisplayStyle.None);
+                bloodlustBar.ResetVisualState();
                 shownSecResTenths = -1;
                 shownSecResAuxTenths = -1;
                 if (masterCard != null) masterCard.style.display = DisplayStyle.None;

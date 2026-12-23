@@ -173,6 +173,8 @@ namespace Fbt.Core
         byte doorSlamTrapCount;
         bool exitUnlockCuePlayed;
 
+        public int LobbyDecoyUnitId { get; internal set; } = -1;
+
         public VoidStrashilkaPhase StrashilkaPhase { get => stalker.Phase; internal set => stalker.Phase = value; }
         public Vector2 StrashilkaPosition { get => stalker.Position; internal set => stalker.Position = value; }
         public Vector2 StrashilkaFacing { get => stalker.Facing; internal set => stalker.Facing = value; }
@@ -419,6 +421,9 @@ namespace Fbt.Core
 
             // Cancel conflicting local states cleanly before entering the Void.
             ownerD.QteTrial.Reset();
+            ownerD.PureNanayaAwakeningTicks = 0;
+            ownerD.SatsujinkiAwakeningTicks = 0;
+            ownerD.PendingSatsujinkiAwakening = false;
             ownerD.Schizophrenia.Reset(sim: sim, caster: caster);
             if (caster.Casting != null) sim.CancelCast(caster, startCooldown: false);
             if (caster.Dash != null) sim.EndDash(caster, DashEnd.Interrupted);
@@ -511,6 +516,12 @@ namespace Fbt.Core
             // Spawn the relentless Squash Stalker (Кабачок) in a random distant room if Nanaya stacks >= 60.
             squashStalker.BeginTrial(sim, caster, ownerD, useMansion);
 
+            // Spawn an AFK/occasionally pacing decoy of Tohno inside his team's Duel waiting room so teammates see him standing there normally.
+            if (!forceSandbox && sim.Rounds.Enabled && sim.Rounds.Duel.IsActive)
+                SpawnLobbyDecoy(sim, caster);
+            else
+                LobbyDecoyUnitId = -1;
+
             ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueVoidEnter, spawn);
             return true;
         }
@@ -561,6 +572,8 @@ namespace Fbt.Core
                 SlammedTrapRemaining = MathF.Max(0f, SlammedTrapRemaining - dt);
                 if (SlammedTrapRemaining <= 0f) SlammedTrapDoorIndex = -1;
             }
+            if (sim.IsAuthority && LobbyDecoyUnitId >= 0)
+                StepLobbyDecoy(sim, caster);
 
             if (Phase == TohnoVoidTrialPhase.Searching)
             {
@@ -636,6 +649,24 @@ namespace Fbt.Core
                     if (combo != null)
                         combo.PutGlassesOn(sim, caster, startCooldown: false, customCooldown: TohnoShikiCombo.VoidGlassesCooldown);
                     ownerD?.EmitSchizoCue(sim, caster, TohnoShikiD.CueVoidDecoyShardHit, ds.Position);
+                }
+
+                // Abort the Void Trial immediately if Nanaya madness hits MaxStacks (100) on the Schizophrenic Route.
+                if (ownerD != null && ownerD.SchizoRouteActive && ownerD.Evolution == TohnoEvolution.None
+                    && ownerD.NanayaStacks(caster) >= ownerD.MaxStacks)
+                {
+                    Phase = TohnoVoidTrialPhase.Failed;
+                    Elapsed = 0f;
+                    Duration = FinishFadeDuration;
+                    EscapeCountdownActive = false;
+                    EscapeRemaining = 0f;
+                    ExitUnlockProgress = 0f;
+                    exitUnlockCuePlayed = false;
+                    caster.MoveTarget = null;
+                    caster.moveWaypoints.Clear();
+                    caster.ClearBufferedOrders();
+                    ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueVoidFail, caster.Position);
+                    return;
                 }
 
                 // Resolve Aoko's Spectacles Respite Sanctuary (+120 vision radius & clears Mystic Eyes cooldown).
@@ -735,7 +766,7 @@ namespace Fbt.Core
             if (sim != null && sim.IsAuthority && caster != null && caster.IsAlive)
                 FinishAndReturn(sim, caster);
             else
-                Reset();
+                Reset(sim);
         }
 
         void FinishAndReturn(Simulation sim, Unit caster)
@@ -751,18 +782,49 @@ namespace Fbt.Core
             caster.moveWaypoints.Clear();
             caster.ClearBufferedOrders();
 
+            DespawnLobbyDecoy(sim, out bool hadDecoyPos, out var decoyPos, out var decoyFacing);
             Vector2 returnDest = ReturnPosition;
             Reset();
 
-            if (sim.Rounds.Duel.IsActive)
+            bool returnedToDuel = sim.Rounds.Duel.IsActive;
+            if (returnedToDuel)
             {
-                sim.ReturnHeroToDuelLobbyFromVoid(caster);
-                return;
+                if (hadDecoyPos)
+                    sim.ReturnHeroToDuelLobbyFromVoid(caster, decoyPos, decoyFacing);
+                else
+                    sim.ReturnHeroToDuelLobbyFromVoid(caster);
+            }
+            else if (hadDecoyPos)
+            {
+                if (sim.Nav != null && sim.Nav.IsLoaded)
+                    decoyPos = sim.Nav.NearestFree(decoyPos, MapNavGrid.ZoneArena);
+                MasterCore.SnapUnit(sim, caster, decoyPos);
+                if (decoyFacing.LengthSquared() > 1e-4f)
+                    Simulation.Face(caster, decoyFacing, instant: true);
+            }
+            else if (sim.Rounds.Enabled)
+            {
+                MasterCore.SnapUnit(sim, caster, sim.ComputeTeamBaseSpawn(caster));
+            }
+            else
+            {
+                if (sim.Nav != null && sim.Nav.IsLoaded)
+                    returnDest = sim.Nav.NearestFree(returnDest, MapNavGrid.ZoneArena);
+                MasterCore.SnapUnit(sim, caster, returnDest);
             }
 
-            if (sim.Nav != null && sim.Nav.IsLoaded)
-                returnDest = sim.Nav.NearestFree(returnDest, MapNavGrid.ZoneArena);
-            MasterCore.SnapUnit(sim, caster, returnDest);
+            var ownerD = TohnoShikiD.Of(caster);
+            if (sim.IsAuthority && ownerD != null && ownerD.SchizoRouteActive
+                && ownerD.Evolution == TohnoEvolution.None
+                && ownerD.NanayaStacks(caster) >= ownerD.MaxStacks)
+            {
+                // Returning into the Duel Lobby (benched/pre-fight) cannot run the 13.5 s awakening freeze,
+                // so complete Pure Nanaya immediately; on open Fuyuki arena, use standard awakening rules.
+                if (returnedToDuel || sim.IsBenchedInDuel(caster))
+                    ownerD.CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya, playAwakening: false);
+                else
+                    ownerD.CheckAutoEvolution(sim, caster);
+            }
         }
 
         void GenerateMansionTrialLayout(Simulation sim, Unit caster)
@@ -1459,8 +1521,11 @@ namespace Fbt.Core
             return true;
         }
 
-        public void Reset()
+        public void Reset(Simulation sim = null)
         {
+            if (sim != null && LobbyDecoyUnitId >= 0)
+                DespawnLobbyDecoy(sim, out _, out _, out _);
+            LobbyDecoyUnitId = -1;
             Phase = TohnoVoidTrialPhase.Inactive;
             Elapsed = 0f;
             Duration = DefaultDuration;
@@ -1611,6 +1676,7 @@ namespace Fbt.Core
                 byte flags = (byte)((rec.DestExitSign >= 0 ? 1 : 0) | (rec.Traversed ? 2 : 0));
                 w.Write(flags);
             }
+            w.Write((short)Math.Clamp(LobbyDecoyUnitId, -1, short.MaxValue));
         }
 
         internal void Read(BinaryReader r)
@@ -1822,6 +1888,101 @@ namespace Fbt.Core
                     Traversed = (flags & 2) != 0,
                 };
             }
+            short decoyId = r.ReadInt16();
+            if (decoyId < -1)
+                throw new InvalidDataException("Bad TohnoVoidTrial lobby decoy state.");
+            LobbyDecoyUnitId = decoyId;
+        }
+
+        void SpawnLobbyDecoy(Simulation sim, Unit caster)
+        {
+            DespawnLobbyDecoy(sim, out _, out _, out _);
+            var decoy = sim.SpawnOrReuseCompanion(caster, UnitKind.Decoy, Loadouts.HeroDecoy, caster.MaxHealth, caster.CurrentMoveSpeed);
+            if (decoy == null)
+            {
+                LobbyDecoyUnitId = -1;
+                return;
+            }
+            decoy.MaxHealth = caster.MaxHealth;
+            decoy.Health = MathF.Max(1f, caster.Health);
+            decoy.MoveSpeed = caster.CurrentMoveSpeed;
+            var spawnPos = sim.ComputeDuelLobbySpawn(caster);
+            MasterCore.SnapUnit(sim, decoy, spawnPos);
+            var towardSeal = MapNavGrid.DuelLobbySealCenter(caster.Team) - spawnPos;
+            Simulation.Face(decoy, towardSeal.LengthSquared() > 1f ? towardSeal : new Vector2(caster.Team == 1 ? -1f : 1f, 0f), instant: true);
+            LobbyDecoyUnitId = decoy.Id;
+        }
+
+        internal void EnsureBaseDecoy(Simulation sim, Unit caster)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive || !IsActive || sim.Rounds.Duel.IsActive)
+                return;
+            if (LobbyDecoyUnitId >= 0 && sim.GetUnit(LobbyDecoyUnitId) is Unit existing && existing.IsAlive
+                && !DuelState.IsInTeamLobby(existing.Team, existing.Position))
+                return;
+
+            DespawnLobbyDecoy(sim, out _, out _, out _);
+            var decoy = sim.SpawnOrReuseCompanion(caster, UnitKind.Decoy, Loadouts.HeroDecoy, caster.MaxHealth, caster.CurrentMoveSpeed);
+            if (decoy == null)
+            {
+                LobbyDecoyUnitId = -1;
+                return;
+            }
+            decoy.MaxHealth = caster.MaxHealth;
+            decoy.Health = MathF.Max(1f, caster.Health);
+            decoy.MoveSpeed = caster.CurrentMoveSpeed;
+            var spawnPos = sim.ComputeTeamBaseSpawn(caster);
+            MasterCore.SnapUnit(sim, decoy, spawnPos);
+            var towardMid = -spawnPos;
+            Simulation.Face(decoy, towardMid.LengthSquared() > 1f ? towardMid : new Vector2(caster.Team == 1 ? -1f : 1f, 0f), instant: true);
+            LobbyDecoyUnitId = decoy.Id;
+        }
+
+        void StepLobbyDecoy(Simulation sim, Unit caster)
+        {
+            var decoy = sim.GetUnit(LobbyDecoyUnitId);
+            if (decoy == null || !decoy.IsAlive)
+            {
+                LobbyDecoyUnitId = -1;
+                return;
+            }
+            if (!sim.Rounds.Duel.IsActive && !sim.Rounds.Enabled)
+            {
+                DespawnLobbyDecoy(sim, out _, out _, out _);
+                return;
+            }
+            decoy.MaxHealth = caster.MaxHealth;
+            decoy.Health = MathF.Max(1f, MathF.Min(decoy.Health, caster.MaxHealth));
+            decoy.MoveSpeed = caster.CurrentMoveSpeed;
+        }
+
+        void DespawnLobbyDecoy(Simulation sim, out bool hadPos, out Vector2 lastPos, out Vector2 lastFacing)
+        {
+            hadPos = false;
+            lastPos = Vector2.Zero;
+            lastFacing = Vector2.UnitX;
+            if (LobbyDecoyUnitId < 0 || sim == null)
+            {
+                LobbyDecoyUnitId = -1;
+                return;
+            }
+            var decoy = sim.GetUnit(LobbyDecoyUnitId);
+            if (decoy != null)
+            {
+                if (decoy.IsAlive && (!sim.Rounds.Duel.IsActive || DuelState.IsInTeamLobby(decoy.Team, decoy.Position)))
+                {
+                    hadPos = true;
+                    lastPos = decoy.Position;
+                    lastFacing = decoy.Facing;
+                }
+                decoy.Dash = null;
+                decoy.MoveTarget = null;
+                decoy.moveWaypoints.Clear();
+                decoy.Knockback = null;
+                decoy.Casting = null;
+                decoy.Health = 0f;
+            }
+            LobbyDecoyUnitId = -1;
         }
     }
 }

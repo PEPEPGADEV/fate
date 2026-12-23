@@ -332,13 +332,28 @@ namespace Fbt.View
                 hasBase = true;
             }
 
-            if (ownUnit != null && ownUnit.Id != unit.Id && IsLocallyDisguisedAsHostile(ownUnit, unit.Id))
+            if (ownUnit != null && ownUnit.Id != unit.Id)
             {
-                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 7.5f);
-                hasBase = true;
-                baseFill = new Color(0.72f, 0.05f, 0.12f, 0.14f + 0.10f * pulse);
-                baseRim = new Color(1.00f, 0.16f, 0.24f, 0.88f);
-                baseRimPower = 1.85f;
+                bool disguised = TryGetLocalHostileDisguise(ownUnit, unit, out float flickerStrength);
+                if (flickerStrength > 0.01f)
+                {
+                    float redFlicker = EvaluateHostileAllyRedFlicker(IllusionFlickerClock, unit.Id, flickerStrength);
+                    if (redFlicker > 0.02f)
+                    {
+                        hasBase = true;
+                        baseFill = new Color(0.52f, 0.006f, 0.014f, 0.68f * redFlicker);
+                        baseRim = new Color(1.00f, 0.035f, 0.055f, 0.98f * redFlicker);
+                        baseRimPower = Mathf.Lerp(2.35f, 2.05f, redFlicker);
+                    }
+                }
+                else if (disguised)
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 7.5f);
+                    hasBase = true;
+                    baseFill = new Color(0.72f, 0.05f, 0.12f, 0.14f + 0.10f * pulse);
+                    baseRim = new Color(1.00f, 0.16f, 0.24f, 0.88f);
+                    baseRimPower = 1.85f;
+                }
             }
 
             if (e.HitFlashRemaining > 0f)

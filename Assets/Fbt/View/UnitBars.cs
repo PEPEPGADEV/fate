@@ -563,14 +563,16 @@ namespace Fbt.View
             bool isOwnBar = own != null && (unit.Id == own.Id || (controlled != null && unit.Id == controlled.Id));
             HudChrome.ResolveTeamRelation(unit, own, out bool isAlly, out bool isTeamColorMode);
             bool isWardEnemy = own != null && unit.Team != own.Team;
+            bool disguisedHostile = !isOwnBar && IsLocallyDisguisedAsHostile(own, unit);
+            bool perceivedEnemy = isWardEnemy || disguisedHostile;
             // 0 = own / spectator chosen ally (green), 1 = ally / spectator Team 0 (blue), 2 = enemy / spectator Team 1 (red).
             int teamStyle = isOwnBar ? 0
                 : isTeamColorMode ? (unit.Team == 0 ? 1 : 2)
                 : isAlly ? (own == null ? 0 : 1)
                 : 2;
-            if (!isOwnBar && IsLocallyDisguisedAsHostile(own, unit.Id))
+            if (disguisedHostile)
                 teamStyle = 2;
-            bool hideEnemyHp = isWardEnemy && unit.Kind != UnitKind.Ward && unit.HidesHealthFromEnemies;
+            bool hideEnemyHp = perceivedEnemy && unit.Kind != UnitKind.Ward && unit.HidesHealthFromEnemies;
             var settings = GameSettings.Current;
             var activeStyle = HudStyleEngine.ActiveStyle;
             if (bar.TeamStyle != teamStyle
@@ -608,9 +610,9 @@ namespace Fbt.View
             UpdateRoundRuleMark(bar, world, remote, own, unit, dt);
             UpdateConditionBar(bar, drawnSim, own, unit, dt);
             UpdateBadges(bar, world, remote, own, unit);
-            UpdateHeaderAndHealth(bar, drawnSim, own, unit, dt, showNumbers, isWardEnemy);
+            UpdateHeaderAndHealth(bar, drawnSim, own, unit, dt, showNumbers, perceivedEnemy);
             UpdateStunBar(bar, unit);
-            UpdateSubBar(bar, drawnSim, unit, localOwned, isWardEnemy);
+            UpdateSubBar(bar, drawnSim, unit, localOwned, perceivedEnemy);
             UpdateChargeBar(bar, unit, localOwned);
             UpdateAmmoDrum(bar, unit, localOwned, dt);
             UpdateCommandBookBadge(bar, world, remote, own, controlled, unit, dt);
@@ -768,18 +770,8 @@ namespace Fbt.View
             return false;
         }
 
-        static bool IsLocallyDisguisedAsHostile(Unit own, int targetUnitId)
-        {
-            if (own == null || !own.IsAlive || targetUnitId < 0) return false;
-            var abs = own.Abilities;
-            for (int i = 0; i < abs.Count; i++)
-            {
-                if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(own, out var state)
-                    && state.Active && state.HostileDisguiseUnitId == targetUnitId)
-                    return true;
-            }
-            return false;
-        }
+        static bool IsLocallyDisguisedAsHostile(Unit own, Unit target) =>
+            UnitViews.TryGetLocalHostileDisguise(own, target, out _);
 
         static void ApplyBarTeamPalette(Bar bar, int teamStyle, GameSettings settings, bool mysteryHp)
         {
@@ -1042,6 +1034,7 @@ namespace Fbt.View
 
         static readonly string[] IllusionGlitchNames = { "РАЗРЕЗАТЬ", "НАНАЯ", "???" };
         static readonly string[] ParanoiaGlitchNames = { "17 КУСКОВ", "РАЗРЕЗАТЬ", "УБЕЙ" };
+        static readonly string[] HostileAlliesGlitchNames = { "ВРАГ", "РАЗРЕЗАТЬ", "УБЕЙ" };
 
         static bool TryResolveIllusionNameGlitch(Unit own, Unit target, out string glitchedName)
         {
@@ -1062,6 +1055,19 @@ namespace Fbt.View
                         {
                             int pick = Mathf.Abs(Mathf.FloorToInt(now / 1.45f) + target.Id) % ParanoiaGlitchNames.Length;
                             glitchedName = ParanoiaGlitchNames[pick];
+                            return true;
+                        }
+                        return false;
+                    }
+                    if (st.Active && st.AllAlliesHostile && st.IsUnitDisguisedAsHostile(own, target))
+                    {
+                        // During HostileAllies, keep real hero name most of the time (so they read like enemies) with brief hostile glitches.
+                        float now = Time.unscaledTime + target.Id * 0.73f;
+                        float phase = now % 2.35f;
+                        if (phase < 0.34f)
+                        {
+                            int pick = Mathf.Abs(Mathf.FloorToInt(now / 2.35f) + target.Id) % HostileAlliesGlitchNames.Length;
+                            glitchedName = HostileAlliesGlitchNames[pick];
                             return true;
                         }
                         return false;

@@ -109,18 +109,24 @@ namespace Fbt.Core
         float RefillCharges(Unit caster);
     }
 
-    /// <summary>Describes one sandbox/training state preset button exposed by a hero ability in the Полигон drawer.</summary>
+    /// <summary>Describes one sandbox/training state preset exposed by a hero ability in the Полигон drawer.</summary>
     public readonly struct SandboxPresetInfo
     {
         public readonly string Label;
         public readonly string Tooltip;
         public readonly bool IsActive;
+        /// <summary>When true, rendered inside a compact dropdown selector + "Запустить" button rather than an individual button.</summary>
+        public readonly bool IsChoice;
+        /// <summary>Optional explicit preset index passed to <see cref="ISandboxPresetAbility.ApplySandboxPreset"/> (-1 = slot index).</summary>
+        public readonly int PresetId;
 
-        public SandboxPresetInfo(string label, string tooltip, bool isActive = false)
+        public SandboxPresetInfo(string label, string tooltip, bool isActive = false, bool isChoice = false, int presetId = -1)
         {
             Label = label;
             Tooltip = tooltip;
             IsActive = isActive;
+            IsChoice = isChoice;
+            PresetId = presetId;
         }
     }
 
@@ -129,9 +135,11 @@ namespace Fbt.Core
     {
         string SandboxSectionTitle { get; }
         int GetSandboxPresets(Unit caster, Span<SandboxPresetInfo> presets);
+        int GetSandboxPresets(Unit caster, Span<SandboxPresetInfo> presets, bool isSoloSandbox) => GetSandboxPresets(caster, presets);
         void ApplySandboxPreset(Simulation sim, Unit caster, int presetIndex);
         string SandboxExtraSectionTitle => null;
         int GetSandboxExtraPresets(Unit caster, Span<SandboxPresetInfo> presets) => 0;
+        int GetSandboxExtraPresets(Unit caster, Span<SandboxPresetInfo> presets, bool isSoloSandbox) => GetSandboxExtraPresets(caster, presets);
         void ApplySandboxExtraPreset(Simulation sim, Unit caster, int presetIndex) { }
     }
 
@@ -634,14 +642,24 @@ namespace Fbt.Core
             return null;
         }
 
-        public static bool HitsAllies(this Unit caster) =>
-            Find(caster, PerceptionEffect.FriendlyFire) != null;
+        public static bool HitsAllies(this Unit caster)
+        {
+            if (Find(caster, PerceptionEffect.FriendlyFire) != null)
+                return true;
+            if (caster == null || !caster.IsAlive) return false;
+            var abs = caster.abilities;
+            for (int i = 0; i < abs.Count; i++)
+                if (abs[i] is ILocalIllusionAbility ill && ill.AllowsFriendlyFire(caster))
+                    return true;
+            return false;
+        }
 
         public static bool IsSkillOpponent(this Unit caster, Unit target) =>
             caster != null && target != null && caster != target
             && (caster.Team != target.Team || (caster.HitsAllies()
                 && !(target.SharesOwnerHealth && target.OwnerUnitId == caster.Id)
-                && !(target.Kind == UnitKind.Master && target.OwnerUnitId == caster.Id)
+                && target.Kind != UnitKind.Master
+                && target.Kind != UnitKind.Decoy
                 && target.Kind != UnitKind.Ward));
     }
 
@@ -1032,6 +1050,7 @@ namespace Fbt.Core
         AnemiaAttack = 13,
         StreetBlackout = 14,
         AnemiaPutGlassesOn = 15,
+        HostileAllies = 16,
     }
 
     /// <summary>Hero-agnostic snapshot of local-only perception hallucinations and non-blocking field QTE prompts.</summary>
@@ -1072,6 +1091,11 @@ namespace Fbt.Core
         public readonly int FieldQteJudgeSeq;
         public readonly Vector2 FieldQteWorldAnchor;
         public readonly bool FieldQteHasWorldAnchor;
+        public readonly QteKey FieldQteExpectedKey2;
+        public readonly bool FieldQteKey1Done;
+        public readonly bool FieldQteKey2Done;
+        public readonly Vector2 FieldQteWorldAnchor2;
+        public readonly bool FieldQteHasWorldAnchor2;
         public readonly LocalIllusionHint Hint;
         public readonly float HintProgress01;
         public readonly int ReplaceSkillIconsAbilityIndex;
@@ -1109,6 +1133,27 @@ namespace Fbt.Core
         public readonly bool PhantomUnitGlitch;
         /// <summary>When true, View atmosphere/overlay snaps crisply to each beat without slow damping or camera roll.</summary>
         public readonly bool SnapAtmosphere;
+        /// <summary>When true, every allied unit (except self, own Master/Stand, and Wards) is locally perceived as an enemy and can be attacked.</summary>
+        public readonly bool AllAlliesHostile;
+        /// <summary>When true, the anti-misclick grace telegraph before friendly fire arms is active (allies already disguise &amp; flicker red, but cannot be harmed yet).</summary>
+        public readonly bool HostileAlliesWarnActive;
+        /// <summary>Intensity [0..1] of local crimson silhouette flickering on hostile-perceived allies.</summary>
+        public readonly float HostileAllySilhouetteFlicker01;
+
+        public bool IsUnitDisguisedAsHostile(Unit viewer, Unit target)
+        {
+            if (!Active || viewer == null || target == null || target.Id == viewer.Id)
+                return false;
+            if (HostileDisguiseUnitId == target.Id)
+                return true;
+            if (AllAlliesHostile && target.Team == viewer.Team
+                && !(target.SharesOwnerHealth && target.OwnerUnitId == viewer.Id)
+                && target.Kind != UnitKind.Master
+                && target.Kind != UnitKind.Decoy
+                && target.Kind != UnitKind.Ward)
+                return true;
+            return false;
+        }
 
         public LocalIllusionState(
             bool active,
@@ -1181,7 +1226,15 @@ namespace Fbt.Core
             float streetBlackoutSafeRadius = 0f,
             float phantomUnitCastProgress01 = 0f,
             bool phantomUnitGlitch = false,
-            bool snapAtmosphere = false)
+            bool snapAtmosphere = false,
+            QteKey fieldQteExpectedKey2 = QteKey.None,
+            bool fieldQteKey1Done = false,
+            bool fieldQteKey2Done = false,
+            Vector2 fieldQteWorldAnchor2 = default,
+            bool fieldQteHasWorldAnchor2 = false,
+            bool allAlliesHostile = false,
+            float hostileAllySilhouetteFlicker01 = 0f,
+            bool hostileAlliesWarnActive = false)
         {
             Active = active;
             ReplacePropsWithChairs = replacePropsWithChairs;
@@ -1218,6 +1271,11 @@ namespace Fbt.Core
             FieldQteJudgeSeq = fieldQteJudgeSeq;
             FieldQteWorldAnchor = fieldQteWorldAnchor;
             FieldQteHasWorldAnchor = fieldQteHasWorldAnchor;
+            FieldQteExpectedKey2 = fieldQteExpectedKey2;
+            FieldQteKey1Done = fieldQteKey1Done;
+            FieldQteKey2Done = fieldQteKey2Done;
+            FieldQteWorldAnchor2 = fieldQteWorldAnchor2;
+            FieldQteHasWorldAnchor2 = fieldQteHasWorldAnchor2;
             Hint = hint;
             HintProgress01 = hintProgress01;
             ReplaceSkillIconsAbilityIndex = replaceSkillIconsAbilityIndex;
@@ -1254,6 +1312,9 @@ namespace Fbt.Core
             PhantomUnitCastProgress01 = phantomUnitCastProgress01;
             PhantomUnitGlitch = phantomUnitGlitch;
             SnapAtmosphere = snapAtmosphere;
+            AllAlliesHostile = allAlliesHostile;
+            HostileAlliesWarnActive = hostileAlliesWarnActive;
+            HostileAllySilhouetteFlicker01 = hostileAllySilhouetteFlicker01;
         }
     }
 
@@ -1264,6 +1325,7 @@ namespace Fbt.Core
         bool TryHandleFieldQteInput(Simulation sim, Unit caster, QteKey key);
         void OnHallucinationSquashLanded(Simulation sim, Unit owner, bool hitOwner, bool directHit, bool isBigBob, Vector2 landPos);
         bool RevealsInvisibleStalkers(Unit caster);
+        bool AllowsFriendlyFire(Unit caster) => false;
     }
 
     /// <summary>
@@ -1907,7 +1969,8 @@ namespace Fbt.Core
         void GetMansionFinaleDurations(out float defeatDuration, out float victoryDuration) { defeatDuration = 9.85f; victoryDuration = 12.05f; }
         void PrepareForForcedMansionEvent(Simulation sim, Unit caster) { }
         void OnMansionEventStarted(Simulation sim, Unit caster, bool isTriggerUnit) { }
-        void OnMansionEventEnded(Simulation sim, Unit caster, int winnerTeam, bool isTriggerUnit) { }
+        void OnMansionEventEnded(Simulation sim, Unit caster, int winnerTeam, bool isTriggerUnit, bool restarted = false) { }
+        void OnRound10MansionEventMissed(Simulation sim, Unit caster) { }
     }
 
     /// <summary>

@@ -72,8 +72,8 @@ namespace Fbt.View
             bool touched = u != null && u.HasTalent(KiraTalents.AlreadyTouched);
             float dmgMult = KiraKv("kira_q", "damage_multiplier", 1.05f) + (demo ? KiraTalents.DemolitionistBonusQIntScale : 0f);
             float dashDist = KiraKv("kira_q", "dash_distance", 380f) + (demo ? KiraTalents.DemolitionistBonusQRange : 0f);
-            float contactDur = KiraKv("kira_q", "contact_duration", 7.0f);
-            float maxStacks = KiraKv("kira_q", "max_contact_stacks", 2f);
+            float contactDur = KiraKv("kira_q", "contact_duration", 8.5f);
+            float maxStacks = KiraKv("kira_q", "max_contact_stacks", 3f);
             float propRad = KiraKv("kira_q", "prop_mine_radius", 175f);
             float propDur = KiraKv("kira_q", "prop_mine_duration", 22.0f);
             float propReveal = KiraKv("kira_q", "prop_reveal_radius", 250f);
@@ -120,7 +120,7 @@ namespace Fbt.View
             float dur = KiraKv("kira_w", "coin_duration", 16.0f);
             float alertRad = KiraKv("kira_w", "coin_alert_radius", 140f);
             int charges = Mathf.RoundToInt(KiraKv("kira_w", "max_charges", 3f)) + (pocket ? KiraTalents.PocketChangeExtraCharges : 0);
-            float restore = KiraKv("kira_w", "charge_restore_time", 6.0f);
+            float restore = KiraKv("kira_w", "charge_restore_time", 7.0f);
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Бросает заряженную золотую монету, отскакивающую от стен и замирающую на земле как мина для векторного подрыва D. Звенит и вспыхивает при приближении врага.")
@@ -162,9 +162,12 @@ namespace Fbt.View
             float reveal = KiraKv("kira_e", "reveal_radius", 320f);
             int charges = Mathf.RoundToInt(KiraKv("kira_e", "max_charges", 2f));
             float restore = KiraKv("kira_e", "charge_restore_time", 8.5f);
+            float bubbleMult = KiraKv("kira_d", "bubble_damage_multiplier", 1.50f) + (compressed ? KiraTalents.CompressedAirBonusIntScale : 0f);
+            float blastRad = KiraKv("kira_d", "blast_radius", 270f);
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Выпускает плавно дрейфующий пузырь сжатого воздуха, замирающий в выбранной точке как парящая мина для подрыва D или пинка Q.")
+                .Stat("Урон взрыва", $"{DescriptionBlocks.Damage(KiraIntDmg(u, bubbleMult), $"{DescriptionBlocks.Num(bubbleMult, "0.##")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted($"· радиус {DescriptionBlocks.Num(blastRad, "0")}")}")
                 .Stat("Дальность и скорость", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(range, "0"))} · дрейф {DescriptionBlocks.Val(DescriptionBlocks.Num(drift, "0"))}")
                 .Stat("Время парения", DescriptionBlocks.Val(DescriptionBlocks.Sec(hover, "0.#")))
                 .Stat("Заметность для врагов", $"проявляется ближе {DescriptionBlocks.Val(DescriptionBlocks.Num(reveal, "0"))}")
@@ -202,27 +205,25 @@ namespace Fbt.View
             bool vacuum = u != null && u.HasTalent(KiraTalents.StrayCatVacuum);
             bool touched = u != null && u.HasTalent(KiraTalents.AlreadyTouched);
 
-            float contactMult = KiraKv("kira_d", "contact_damage_multiplier", 1.15f);
-            float coinMult = KiraKv("kira_d", "mine_damage_multiplier", 1.25f);
-            float bubbleMult = coinMult + (compressed ? KiraTalents.CompressedAirBonusIntScale : 0f);
-            float propMult = KiraKv("kira_d", "prop_damage_multiplier", 1.65f) + (demo ? KiraTalents.DemolitionistBonusPropIntScale : 0f);
-            float blastRad = kd != null ? kd.BlastRadius : KiraKv("kira_d", "blast_radius", 220f);
-            float propRad = kd != null ? kd.PropBlastRadius : KiraKv("kira_d", "prop_blast_radius", 275f);
+            float contactMult = KiraKv("kira_d", "contact_damage_multiplier", 1.50f);
+            float coinMult = KiraKv("kira_d", "mine_damage_multiplier", 1.65f);
+            float bubbleMult = KiraKv("kira_d", "bubble_damage_multiplier", 1.50f) + (compressed ? KiraTalents.CompressedAirBonusIntScale : 0f);
+            float propMult = KiraKv("kira_d", "prop_damage_multiplier", 2.15f) + (demo ? KiraTalents.DemolitionistBonusPropIntScale : 0f);
+            float blastRad = kd != null ? kd.BlastRadius : KiraKv("kira_d", "blast_radius", 270f);
+            float propRad = kd != null ? kd.PropBlastRadius : KiraKv("kira_d", "prop_blast_radius", 325f);
             float spacing = touched ? KiraTalents.AlreadyTouchedMinMineSpacing : (kd != null ? kd.MinMineSpacing : KiraKv("kira_d", "min_mine_spacing", 225f));
             int maxMines = Mathf.RoundToInt(KiraKv("kira_d", "max_mines", 5f))
                 + (jumpShield ? KiraTalents.BlastJumpExtraMaxMines : 0)
                 + (touched ? KiraTalents.AlreadyTouchedExtraMaxMines : 0);
 
-            float kbDist = KiraKv("kira_d", "knockback_distance", 380f);
+            float kbDist = KiraKv("kira_d", "knockback_distance", 330f);
             float kbDur = KiraKv("kira_d", "knockback_duration", 0.42f);
             float jumpDist = KiraKv("kira_d", "blast_jump_distance", 350f) + (jumpShield ? KiraTalents.BlastJumpBonusDistance : 0f);
             float jumpCd = KiraKv("kira_d", "blast_jump_cooldown", 5.5f);
             float chainPct = KiraKv("kira_d", "chain_bonus_percent", 15f);
             float heatDur = KiraKv("kira_d", "heat_mark_duration", 6.0f);
 
-            string mineDmgText = compressed
-                ? $"{DescriptionBlocks.Damage(KiraIntDmg(u, coinMult), $"{DescriptionBlocks.Num(coinMult, "0.##")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted($"· пузырь E {DescriptionBlocks.Num(bubbleMult, "0.##")} × ИНТ · радиус {DescriptionBlocks.Num(blastRad, "0")}")}"
-                : $"{DescriptionBlocks.Damage(KiraIntDmg(u, coinMult), $"{DescriptionBlocks.Num(coinMult, "0.##")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted($"· радиус {DescriptionBlocks.Num(blastRad, "0")}")}";
+            string mineDmgText = $"{DescriptionBlocks.Damage(KiraIntDmg(u, coinMult), $"{DescriptionBlocks.Num(coinMult, "0.##")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted($"· пузырь E {DescriptionBlocks.Num(bubbleMult, "0.##")} × ИНТ · радиус {DescriptionBlocks.Num(blastRad, "0")}")}";
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Щелчок детонатора вручную подрывает ближайшую к точке мину (W, E или объект Q) либо заряды «Первой бомбы» на враге, отбрасывая цели по выбранному вектору и помечая их «Тепловой меткой». Неподвижные мины не взрываются сами при сближении, а заминированный объект, запущенный другим героем, можно подорвать по D в полёте — либо он сам взрывается при попадании во врага.")
@@ -286,7 +287,7 @@ namespace Fbt.View
             float blastRad = KiraKv("kira_f", "blast_radius", 340f);
             float baseMult = KiraKv("kira_f", "base_damage_multiplier", 1.80f) + (heavy ? KiraTalents.HeavyArmorBonusShaIntScale : 0f);
             float markMult = baseMult + KiraKv("kira_f", "marked_bonus_multiplier", 0.55f);
-            float stun = KiraKv("kira_f", "stun_duration", 0.50f);
+            float stun = KiraKv("kira_f", "stun_duration", 0.30f);
             float rearm = KiraKv("kira_f", "rearm_delay", 2.0f);
             float interceptDmg = KiraKv("kira_f", "intercept_damage_threshold", 90f);
             float puntDmg = KiraKv("kira_f", "punt_damage_threshold", 35f);
@@ -354,8 +355,8 @@ namespace Fbt.View
             int ticks = Mathf.RoundToInt(KiraKv("kira_r", "barrage_ticks", 10f));
             float pushPerHit = KiraKv("kira_r", "barrage_push_per_hit", 18f);
             float totalPush = ticks * pushPerHit;
-            float tickMult = KiraKv("kira_r", "tick_damage_multiplier", 0.13f) * dmgScale;
-            float finMult = KiraKv("kira_r", "finisher_damage_multiplier", 1.20f) * dmgScale;
+            float tickMult = KiraKv("kira_r", "tick_damage_multiplier", 0.14f) * dmgScale;
+            float finMult = KiraKv("kira_r", "finisher_damage_multiplier", 1.35f) * dmgScale;
             float kbDist = KiraKv("kira_r", "finisher_knockback_distance", 320f);
             float stun = KiraKv("kira_r", "finisher_stun_duration", 0.42f);
             int stacks = Mathf.RoundToInt(KiraKv("kira_r", "applied_contact_stacks", 1f));
@@ -410,7 +411,7 @@ namespace Fbt.View
                 .Stat("1-й ручной взрыв (D / T)", $"{DescriptionBlocks.Damage(KiraIntDmg(u, b1), $"{DescriptionBlocks.Num(b1, "0.##")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted($"· отлёт {DescriptionBlocks.Num(d1, "0")} · оглушение {DescriptionBlocks.Sec(s1, "0.##")}")}")
                 .Stat("2-й ручной взрыв (D / T)", $"{DescriptionBlocks.Damage(KiraIntDmg(u, b2), $"{DescriptionBlocks.Num(b2, "0.##")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted($"· отлёт {DescriptionBlocks.Num(d2, "0")} · оглушение {DescriptionBlocks.Sec(s2, "0.##")}")}")
                 .Stat("3-й финальный взрыв (D / T)", $"{DescriptionBlocks.Damage(KiraIntDmg(u, b3), $"{DescriptionBlocks.Num(b3, "0.##")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted($"· отлёт {DescriptionBlocks.Num(d3, "0")} · оглушение {DescriptionBlocks.Sec(stun, "0.##")}")}")
-                .Stat("Окно подрыва", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(windowDur, "0.#"))} {DescriptionBlocks.Muted("(продлевается после каждого взрыва; снимается сильным развеиванием; без нажатия заряды гаснут)")}")
+                .Stat("Окно подрыва", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(windowDur, "0.#"))} {DescriptionBlocks.Muted("(продлевается после каждого взрыва; снимается развеиванием; без нажатия заряды гаснут)")}")
                 .Note("Кира сохраняет свободу передвижения между подрывами. Кнопка D ярко подсвечивается со счётчиком оставшихся зарядов (3/3 → 1/3), а каждый взрыв способен отбросить врага прямо в расставленные монеты W и пузыри E.");
 
             if (show)

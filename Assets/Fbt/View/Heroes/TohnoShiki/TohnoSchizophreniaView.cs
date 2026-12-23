@@ -26,41 +26,44 @@ namespace Fbt.View
         const string SfxNanayaTaunt = "TohnoShiki/QY_YX_W2";
         const string SfxNanayaTease = "TohnoShiki/QY_YX_GW";
         const string SfxDashFallback = "TohnoShiki/LTL-SC";
-        const string SfxFinalSlice = "TohnoShiki/QY-FKJ";
         const string SfxHeavySlam = "TohnoShiki/Hit-D2";
-        const string SfxParryClash = "TohnoShiki/QY-ClaHit";
         const string SfxParrySlice = "TohnoShiki/214-KJ";
-        const string SfxTohnoParryVoice = "TohnoShiki/YY-Q";
         const string SfxCalm = "TohnoShiki/YY-F2";
         const string SfxNanayaVoice = "TohnoShiki/QY_YX_W";
+        const string SfxRouteOnset = "TohnoShiki/QY-T1";
+        const string SfxSquashThump = "Items/Squash/gargantuar_thump";
+        const string SfxSquashHmm = "Items/Squash/squash_hmm";
+        const string SfxSquashHmm2 = "Items/Squash/squash_hmm2";
 
-        // Exact 1-to-1 Nanaya F-W (NanayaFView.CueFinalStrike) + QTE clash VFX palette.
-        const string VfxHitSlash = "particles/main/heroes/nanaya/nanaya_f2/test_part_small1.vpcf";
+        // Shared Schizophrenia VFX constants (PhantomNanaya-specific VFX live in TohnoPhantomNanayaView).
         const string MdxSprintRing = "war3mapimported/sprint_cast_base.mdx";
-        const string MdxSonicCone = "war3mapimported/chongfeng2.mdx";
-        const string MdxSlashArc = "war3mapimported/e_basicstrike_blue.mdx";
         const string MdxDeathLineRed = AbilityVisual.TohnoSajuDeathLineRedMdx;
-        const string MdxHitSpark = "war3mapimported/qqqqq.mdx";
-        const string MdxStarFlash = "war3mapimported/hero_skeletonking_n2s_e_star.mdx";
         const string MdxBurst = "war3mapimported/bbb.mdx";
         const string MdxGroundStomp = "war3mapimported/fuzzystomp.mdx";
-        const string MdxPaBlood1 = "war3mapimported/phantomassassin_c1.mdx";
-        const string MdxPaBlood2 = "war3mapimported/phantomassassin_c3a.mdx";
 
-        static readonly Color FinalSlashTint = new Color(1.00f, 0.15f, 1.00f, 1.00f);
         static readonly Color GhostTint = Color.white;
         static readonly Color GhostGlow = new Color(0.32f, 0.36f, 0.44f, 1f);
-        static readonly Color TohnoGhostTint = new Color(0.82f, 0.94f, 1.00f, 1f);
-        static readonly Color TohnoGhostGlow = new Color(0.18f, 0.56f, 0.92f, 1f);
-        static readonly Color ParryStarTint = new Color(0.45f, 0.94f, 1.00f, 1f);
         static readonly Color DangerGlintTint = new Color(1.00f, 0.24f, 0.34f, 1f);
+        static readonly Color RouteCrimsonTint = new Color(1.00f, 0.14f, 0.22f, 1.00f);
+        static readonly Color BigBobOmenRingTint = new Color(0.74f, 0.96f, 0.24f, 1.00f);
+        static readonly Color BigBobOmenBodyTint = new Color(0.56f, 0.68f, 0.44f, 1.00f);
+        static readonly Color BigBobOmenLandGlow = new Color(0.38f, 0.80f, 0.16f, 1.00f);
+        static readonly Color BigBobOmenGlareGlow = new Color(0.92f, 0.16f, 0.20f, 1.00f);
+        static readonly Color RouteSplitTint = new Color(0.10f, 0.03f, 0.07f, 1f);
+        static readonly Color RouteSplitGlow = new Color(1.00f, 0.10f, 0.18f, 1f);
 
-        const int MaxAfterimages = 8;
+        const float RouteEnterFxDuration = 1.95f;
+        const float RouteEnterMuffleHold = 0.68f;
+        const float BigBobOmenDuration = 1.50f;
+        const float BigBobOmenHmmDelay = 0.30f;
+        const int MaxAfterimages = 14;
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
         static Mesh sharedRingMesh;
         static Material sharedRingMat;
         static AudioClip sharedWoodCreakClip;
+        static AudioClip sharedRouteEnterClip;
+        static AudioClip sharedHorrorDroneClip;
 #if UNITY_EDITOR
         static bool ringReloadHooked;
 #endif
@@ -80,6 +83,8 @@ namespace Fbt.View
 
         GameObject audioHost;
         AudioSource heartbeatSource;
+        AudioSource stingerSource;
+        AudioSource horrorDroneSource;
         float heartbeatTimer;
 
         TohnoComboCloneRig phantomRig;
@@ -88,10 +93,8 @@ namespace Fbt.View
         GameObject phantomRigPrefab;
         float phantomAnimClock;
         TohnoSchizoSubPhase lastPhantomSubPhase;
-        bool phantomLaunchVfxDone;
-        bool phantomFailExitCloneDone;
-        int phantomWinRecoilGhosts;
         float phantomHitStopRemaining;
+        readonly TohnoPhantomNanayaView phantomNanayaView = new TohnoPhantomNanayaView();
         AbilityVisual fakeGankEngageVisual;
         string fakeGankWalkClip;
         float fakeGankWalkSpeedMult = 1f;
@@ -103,8 +106,6 @@ namespace Fbt.View
         float fakeGankLastClipTime;
         Quaternion fakeGankSmoothedRot = Quaternion.identity;
         bool fakeGankHasRot;
-        bool hasLastPhantomGhostPos;
-        Vector3 lastPhantomGhostPos;
         int afterimageCursor;
         readonly AfterimageSlot[] afterimages = new AfterimageSlot[MaxAfterimages];
 
@@ -127,14 +128,28 @@ namespace Fbt.View
         readonly TohnoSchizoFuyukiAmbienceView fuyukiAmbience = new TohnoSchizoFuyukiAmbienceView();
         readonly TohnoSchizoFuyukiDistricts fuyukiDistricts = new TohnoSchizoFuyukiDistricts();
         readonly TohnoSchizoEventFxView eventFx = new TohnoSchizoEventFxView();
+        readonly TohnoSchizoFakeSquashView fakeSquashView = new TohnoSchizoFakeSquashView();
+        UnitViews fakeSquashOwner;
+        Simulation fakeSquashWorld;
+        Unit fakeSquashUnit;
+        bool fakeSquashEligible;
         float ambientLinesLeakRemaining;
 
         bool ownsMentalMuffle;
+        bool ownsMentalDistortion;
         bool paused;
         float schizoPulseClock;
         float pendingVisionShockPulse;
         float ambientChromaSpike;
+        float routeEnterFxRemaining;
         int lastMadnessTier = -1;
+
+        // Strictly local arrival omen when Invisible Big Bob (60+ stacks) begins stalking Tohno on Fuyuki.
+        TohnoComboCloneRig bigBobOmenRig;
+        float bigBobOmenElapsed = -1f;
+        bool bigBobOmenHmmPlayed;
+        int bigBobOmenHmmToggle;
+        Vector3 bigBobOmenDir = Vector3.back;
 
         public float SchizoVisionBlend { get; private set; }
         public float SchizoVisionStrain { get; private set; }
@@ -145,12 +160,68 @@ namespace Fbt.View
         public float SchizoBloodEclipse { get; private set; }
         public bool OwnsHeroAnimation { get; private set; }
 
-        public void OnSchizoRouteEnter(bool own)
+        public void OnSchizoRouteEnter(UnitViews owner, UnitViews.Entry e, Unit unit, bool own)
         {
             if (!own) return;
+            routeEnterFxRemaining = RouteEnterFxDuration;
             TriggerVisionShock(1.00f);
-            ambientChromaSpike = 0.90f;
-            PlayLocal2D(SfxIllusionShatter, 0.72f, pitch: 0.86f);
+            ambientChromaSpike = 1.00f;
+
+            // Dedicated 2D unmuffled Tsukihime spectacles-crack + dark bell + heartbeat stinger layered with QY-T1 onset.
+            PlayLocal2DStinger(EnsureRouteEnterClip(), 0.98f);
+            PlayLocal2D(SfxRouteOnset, 0.54f, pitch: 0.94f);
+
+            FollowCamera.Shake(1.25f, 0.16f);
+            GameHud.TriggerScreenFlash(new Color(0.86f, 0.04f, 0.14f, 0.42f), new Color(0.06f, 0.005f, 0.02f, 0f), 0.42f);
+            LocalIllusionOverlay.NotifyRouteUnlock(
+                "3-Й ПУТЬ ОТКРЫТ · 50 / 50",
+                "РУТ ШИЗОФРЕНИИ",
+                "«...Кто сейчас смотрит моими глазами?..»",
+                kanjiCell: 6,
+                duration: 4.8f);
+
+            // Strictly local 3D fracture burst + twin crimson-rimmed Nanaya split-silhouettes peeling out of Tohno.
+            if (owner != null && unit != null)
+            {
+                var casterWorld = e?.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position);
+                var fwdRot = e?.Transform != null ? e.Transform.rotation : FacingRot(unit);
+                var right = fwdRot * Vector3.right;
+                var back = -(fwdRot * Vector3.forward);
+
+                var ring = SpawnLocalMdx(owner, unit, MdxSprintRing, casterWorld + Vector3.up * 0.08f, fwdRot, 1.65f, 0.64f, destroyImmediate: true);
+                if (ring != null) { ring.SetTint(RouteCrimsonTint); ring.TimeScale = 1.55f; }
+
+                var burst = SpawnLocalMdx(owner, unit, MdxBurst, casterWorld + Vector3.up * 0.14f, fwdRot, 1.25f, 0.54f, destroyImmediate: true);
+                if (burst != null) { burst.SetTint(RouteCrimsonTint); burst.TimeScale = 1.80f; }
+
+                var nanayaPrefab = owner.ResolveTohnoShikiModel(1);
+                if (nanayaPrefab != null)
+                {
+                    string splitClip = unit.MoveTarget.HasValue ? "walk" : "stand";
+                    SpawnAfterimage(
+                        nanayaPrefab,
+                        casterWorld + right * 0.42f + back * 0.14f,
+                        fwdRot,
+                        splitClip,
+                        0.08f,
+                        RouteSplitTint,
+                        RouteSplitGlow,
+                        0.78f,
+                        0.95f,
+                        right * 1.85f + back * 0.28f);
+                    SpawnAfterimage(
+                        nanayaPrefab,
+                        casterWorld - right * 0.42f + back * 0.14f,
+                        fwdRot,
+                        splitClip,
+                        0.16f,
+                        RouteSplitTint,
+                        RouteSplitGlow,
+                        0.70f,
+                        0.86f,
+                        -right * 1.85f + back * 0.28f);
+                }
+            }
         }
 
         public bool ConsumeVisionShock(out float pulse)
@@ -160,7 +231,7 @@ namespace Fbt.View
             return pulse > 0.01f;
         }
 
-        void TriggerVisionShock(float pulse)
+        internal void TriggerVisionShock(float pulse)
         {
             if (pulse > pendingVisionShockPulse)
                 pendingVisionShockPulse = pulse;
@@ -177,6 +248,16 @@ namespace Fbt.View
                 if (isPaused && heartbeatSource.isPlaying) heartbeatSource.Pause();
                 else if (!isPaused) heartbeatSource.UnPause();
             }
+            if (horrorDroneSource != null)
+            {
+                if (isPaused && horrorDroneSource.isPlaying) horrorDroneSource.Pause();
+                else if (!isPaused && ownsMentalDistortion && horrorDroneSource.volume > 0.002f) horrorDroneSource.UnPause();
+            }
+            if (stingerSource != null)
+            {
+                if (isPaused && stingerSource.isPlaying) stingerSource.Pause();
+                else if (!isPaused) stingerSource.UnPause();
+            }
         }
 
         public void OnModelSwapped()
@@ -186,6 +267,11 @@ namespace Fbt.View
 
         public void OnLateUpdate(UnitViews.Entry e)
         {
+            if (fakeSquashEligible && e != null && !e.HiddenByFog)
+                fakeSquashView.StepLateUpdate(fakeSquashOwner, e, fakeSquashWorld, fakeSquashUnit, schizoPulseClock);
+            else
+                fakeSquashView.HideAll();
+
             if (e == null || e.Transform == null)
                 return;
             if (!hasHeroPose)
@@ -209,25 +295,36 @@ namespace Fbt.View
             OwnsHeroAnimation = false;
             hasHeroPose = false;
             heroPoseOffset = Vector3.zero;
+            fakeSquashEligible = false;
+            fakeSquashOwner = null;
+            fakeSquashWorld = null;
+            fakeSquashUnit = null;
             float udt = paused ? 0f : Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             schizoPulseClock += udt;
             StepAfterimages(udt);
+            phantomNanayaView.TickUnscaled(udt);
             if (phantomHitStopRemaining > 0f && udt > 0f)
                 phantomHitStopRemaining = Mathf.Max(0f, phantomHitStopRemaining - udt);
             if (ambientChromaSpike > 0f && udt > 0f)
-                ambientChromaSpike = Mathf.Max(0f, ambientChromaSpike - udt * 1.35f);
+                ambientChromaSpike = Mathf.Max(0f, ambientChromaSpike - udt * 1.15f);
+            if (routeEnterFxRemaining > 0f && udt > 0f)
+                routeEnterFxRemaining = Mathf.Max(0f, routeEnterFxRemaining - udt);
             if (ambientLinesLeakRemaining > 0f && udt > 0f)
                 ambientLinesLeakRemaining = Mathf.Max(0f, ambientLinesLeakRemaining - udt);
 
             if (!ownHeroUnit || unit == null || !unit.IsAlive)
             {
                 ReleaseMuffleIfOwned(udt, immediate: !ownHeroUnit);
+                ReleaseDistortionIfOwned();
                 DestroyPhantomRig();
+                phantomNanayaView.Reset();
+                HideBigBobOmen();
                 HideFakeRing();
                 ReleaseMansionEcho();
                 fuyukiAmbience.Reset(destroyImmediate: false, owner);
                 fuyukiDistricts.Reset(destroyImmediate: false);
                 eventFx.Reset(destroyImmediate: false);
+                fakeSquashView.HideAll();
                 owner?.SetAmbientWorldLinesPulse(0f);
                 RestoreHeroPoseIfApplied(e, unit);
                 lastMadnessTier = -1;
@@ -239,22 +336,22 @@ namespace Fbt.View
                 || d.IsSchizophreniaSuppressed(drawnWorld))
             {
                 ReleaseMuffleIfOwned(udt, immediate: false);
+                ReleaseDistortionIfOwned();
                 DestroyPhantomRig();
+                phantomNanayaView.Reset();
+                HideBigBobOmen();
                 HideFakeRing();
                 ReleaseMansionEcho();
                 fuyukiAmbience.Reset(destroyImmediate: false, owner);
                 fuyukiDistricts.Reset(destroyImmediate: false);
                 eventFx.Reset(destroyImmediate: false);
+                fakeSquashView.HideAll();
                 owner?.SetAmbientWorldLinesPulse(0f);
                 RestoreHeroPoseIfApplied(e, unit);
                 heartbeatTimer = 0f;
                 lastPhantomSubPhase = TohnoSchizoSubPhase.None;
-                phantomLaunchVfxDone = false;
-                phantomFailExitCloneDone = false;
-                phantomWinRecoilGhosts = 0;
                 phantomHitStopRemaining = 0f;
                 ResetFakeGankVisualState();
-                hasLastPhantomGhostPos = false;
                 lastMadnessTier = -1;
                 return;
             }
@@ -263,6 +360,20 @@ namespace Fbt.View
                 UpdateAmbientMadnessTier(d, unit);
             else
                 lastMadnessTier = -1;
+
+            StepBigBobOmen(e, unit, udt);
+            if (d.Schizophrenia.ActiveKind != TohnoSchizoKind.MansionFlashback
+                && !Simulation.RevealsInvisibleStalkers(unit))
+            {
+                fakeSquashEligible = true;
+                fakeSquashOwner = owner;
+                fakeSquashWorld = drawnWorld;
+                fakeSquashUnit = unit;
+            }
+            else
+            {
+                fakeSquashView.HideAll();
+            }
 
             bool busy = IsHeroBusyWithCombatSkill(unit);
             bool activeVision = d.Schizophrenia.IsActive;
@@ -284,30 +395,46 @@ namespace Fbt.View
                     && string.Equals(MapWorld.Current.ShownZone, MapWorld.ArenaZone, StringComparison.Ordinal);
                 eventFx.Step(drawnWorld, unit, d.Schizophrenia, e.Transform.position, udt, illSt.MadnessLevel01, inArena);
                 owner.SetAmbientWorldLinesPulse(ambientLinesLeakRemaining > 0f ? Mathf.Clamp01(ambientLinesLeakRemaining / 0.24f) : 0f);
+                UpdateMentalDistortionAndDrone(unit, d, busy, activeVision, udt);
             }
             else
             {
                 fuyukiAmbience.Reset(destroyImmediate: false, owner);
                 fuyukiDistricts.Reset(destroyImmediate: false);
-                eventFx.Reset(destroyImmediate: false);
+                if (activeVision)
+                {
+                    bool inArena = MapWorld.Current != null
+                        && string.Equals(MapWorld.Current.ShownZone, MapWorld.ArenaZone, StringComparison.Ordinal);
+                    eventFx.Step(drawnWorld, unit, d.Schizophrenia, e.Transform.position, udt, ambientMadness01: 0f, inArena: inArena);
+                }
+                else
+                {
+                    eventFx.Reset(destroyImmediate: false);
+                }
                 owner.SetAmbientWorldLinesPulse(0f);
+                ReleaseDistortionIfOwned();
             }
 
             if (!activeVision)
             {
-                ReleaseMuffleIfOwned(udt, immediate: false);
+                if (routeEnterFxRemaining > RouteEnterFxDuration - RouteEnterMuffleHold)
+                {
+                    ViewClock.SetMentalMuffle(0.58f, udt);
+                    ownsMentalMuffle = true;
+                }
+                else
+                {
+                    ReleaseMuffleIfOwned(udt, immediate: false);
+                }
                 DestroyPhantomRig();
+                phantomNanayaView.Reset();
                 HideFakeRing();
                 ReleaseMansionEcho();
                 RestoreHeroPoseIfApplied(e, unit);
                 heartbeatTimer = 0f;
                 lastPhantomSubPhase = TohnoSchizoSubPhase.None;
-                phantomLaunchVfxDone = false;
-                phantomFailExitCloneDone = false;
-                phantomWinRecoilGhosts = 0;
                 phantomHitStopRemaining = 0f;
                 ResetFakeGankVisualState();
-                hasLastPhantomGhostPos = false;
                 if (d.SchizoRouteActive)
                     StepAmbientSchizoMadness(owner, e, unit, d, udt);
                 return;
@@ -341,33 +468,33 @@ namespace Fbt.View
             // 2. 3D Phantom Staging (Aerial Nanaya ambush, genuine-looking Fake Gank, or Dark Mansion Flashback echo).
             if (s.ActiveKind == TohnoSchizoKind.PhantomNanaya)
             {
+                DestroyPhantomRig();
                 HideFakeRing();
                 ReleaseMansionEcho();
-                StepPhantomNanayaVisual(owner, e, entryIndex, unit, s, dt);
+                phantomNanayaView.Step(this, owner, e, unit, s, dt);
             }
             else if (s.ActiveKind == TohnoSchizoKind.FakeGank)
             {
+                phantomNanayaView.Reset();
                 ReleaseMansionEcho();
                 StepFakeGankVisual(owner, drawnWorld, unit, s, dt);
             }
             else if (s.ActiveKind == TohnoSchizoKind.MansionFlashback && s.SubPhase == TohnoSchizoSubPhase.Active)
             {
                 DestroyPhantomRig();
+                phantomNanayaView.Reset();
                 HideFakeRing();
                 StepMansionFlashbackVisual(e, unit, d);
             }
             else
             {
                 DestroyPhantomRig();
+                phantomNanayaView.Reset();
                 HideFakeRing();
                 ReleaseMansionEcho();
                 lastPhantomSubPhase = TohnoSchizoSubPhase.None;
-                phantomLaunchVfxDone = false;
-                phantomFailExitCloneDone = false;
-                phantomWinRecoilGhosts = 0;
                 phantomHitStopRemaining = 0f;
                 ResetFakeGankVisualState();
-                hasLastPhantomGhostPos = false;
             }
 
             // 3. Fullscreen pulsating crimson Death-Lines & madness atmosphere (MysticEyes.shader) across all Schizophrenia visions!
@@ -388,6 +515,13 @@ namespace Fbt.View
             SchizoDerealization = Mathf.Clamp01(0.32f + 0.68f * madness01) * (busy ? 0.85f : 1f);
             if (!glassesOff && stacks >= 64)
                 SchizoLensCrack = Mathf.Clamp01((stacks - 62f) / 34f) * (busy ? 0.65f : 1f);
+            if (routeEnterFxRemaining > 0f)
+            {
+                float enterU = Mathf.Clamp01(routeEnterFxRemaining / RouteEnterFxDuration);
+                SchizoVisionStrain = Mathf.Max(SchizoVisionStrain, 0.52f * enterU);
+                if (!glassesOff)
+                    SchizoLensCrack = Mathf.Max(SchizoLensCrack, 0.88f * enterU * enterU);
+            }
         }
 
         void UpdateAmbientMadnessTier(TohnoShikiD d, Unit unit)
@@ -650,12 +784,45 @@ namespace Fbt.View
                     SchizoChromaticShift = s.SubPhase == TohnoSchizoSubPhase.Telegraph ? (0.34f * (1f - u)) : (0.10f * bo);
                     break;
                 }
+
+                case TohnoSchizoKind.HostileAllies:
+                {
+                    float u = s.Duration > 1e-4f ? Mathf.Clamp01(s.Elapsed / s.Duration) : 1f;
+                    if (s.SubPhase == TohnoSchizoSubPhase.Telegraph)
+                    {
+                        SchizoVisionBlend = Mathf.Lerp(0.18f, 0.42f, u) * throb;
+                        SchizoVisionStrain = Mathf.Lerp(0.24f, 0.52f, u);
+                        SchizoChromaticShift = s.Elapsed < 0.30f ? 0.42f * (1f - s.Elapsed / 0.30f) : (0.12f * u);
+                    }
+                    else if (s.SubPhase == TohnoSchizoSubPhase.Active)
+                    {
+                        SchizoVisionBlend = 0.48f * throb;
+                        SchizoVisionStrain = 0.62f * throb;
+                        SchizoChromaticShift = s.Elapsed < 0.30f ? 0.56f * (1f - s.Elapsed / 0.30f) : 0.14f;
+                    }
+                    else
+                    {
+                        float fade = 1f - Mathf.SmoothStep(0f, 1f, u);
+                        SchizoVisionBlend = 0.48f * fade * throb;
+                        SchizoVisionStrain = 0.62f * fade * throb;
+                        SchizoChromaticShift = 0.14f * fade;
+                    }
+                    break;
+                }
             }
         }
 
         public bool OnAbilityCue(UnitViews owner, UnitViews.Entry e, Unit unit, in SimEvent ev, bool own)
         {
-            if (ev.SecondaryId < TohnoShikiD.CueSchizoStart || ev.SecondaryId > TohnoShikiD.CueSchizoPulse)
+            if (ev.SecondaryId == TohnoShikiD.CueSchizoRouteEnter)
+            {
+                OnSchizoRouteEnter(owner, e, unit, own);
+                return true;
+            }
+            bool isSchizoCue = ev.SecondaryId == TohnoShikiD.CueSchizoQtePartialWin
+                || ev.SecondaryId == TohnoShikiD.CueSchizoBigBobSpawn
+                || (ev.SecondaryId >= TohnoShikiD.CueSchizoStart && ev.SecondaryId <= TohnoShikiD.CueSchizoPulse);
+            if (!isSchizoCue)
                 return false;
             if (!own || unit == null)
                 return true; // Strictly private to local Tohno!
@@ -678,10 +845,13 @@ namespace Fbt.View
                     TriggerVisionShock(0.95f);
                     if (activeKind == TohnoSchizoKind.PhantomNanaya)
                     {
+                        bool doubleQte = d != null && d.Schizophrenia.QteIsDouble;
                         // Eerie heartbeat thump + Nanaya voice (NO dash sound LTL-SC!).
-                        PlayLocal2D(SfxHeartbeat, 0.85f, pitch: 0.92f);
-                        PlayLocal2D(SfxNanayaVoice, 0.80f, pitch: 1.00f);
-                        FollowCamera.Shake(0.45f, 0.06f);
+                        PlayLocal2D(SfxHeartbeat, doubleQte ? 0.94f : 0.85f, pitch: doubleQte ? 0.86f : 0.92f);
+                        PlayLocal2D(SfxNanayaVoice, doubleQte ? 0.84f : 0.80f, pitch: 1.00f);
+                        if (doubleQte)
+                            PlayLocal2D(SfxNanayaTease, 0.44f, pitch: 0.92f);
+                        FollowCamera.Shake(doubleQte ? 0.62f : 0.45f, doubleQte ? 0.08f : 0.06f);
                     }
                     else if (activeKind == TohnoSchizoKind.SkillObsession)
                     {
@@ -740,6 +910,14 @@ namespace Fbt.View
                         PlayLocal2D(SfxCalm, 0.48f, pitch: 0.78f);
                         FollowCamera.Shake(0.45f, 0.08f);
                     }
+                    else if (activeKind == TohnoSchizoKind.HostileAllies)
+                    {
+                        ambientChromaSpike = Mathf.Max(ambientChromaSpike, 0.68f);
+                        GameHud.TriggerScreenFlash(new Color(0.86f, 0.04f, 0.12f, 0.30f), new Color(0.10f, 0.005f, 0.02f, 0f), 0.24f);
+                        PlayLocal2D(SfxHeartbeat, 0.84f, pitch: 0.84f);
+                        PlayLocal2D(SfxNanayaVoice, 0.64f, pitch: 0.94f);
+                        FollowCamera.Shake(0.55f, 0.08f);
+                    }
                     else
                     {
                         PlayLocal2D(SfxHeartbeat, 0.72f, pitch: 0.88f);
@@ -794,11 +972,36 @@ namespace Fbt.View
                         PlayLocal2D(SfxHeartbeat, 0.82f, pitch: 1.08f);
                         FollowCamera.Shake(0.50f, 0.07f);
                     }
+                    else if (activeKind == TohnoSchizoKind.HostileAllies)
+                    {
+                        bool lockIn = d != null && d.Schizophrenia.StacksDeltaCount == 0 && d.Schizophrenia.Elapsed <= 0.10f;
+                        ambientChromaSpike = Mathf.Max(ambientChromaSpike, 0.64f);
+                        GameHud.TriggerScreenFlash(new Color(0.92f, 0.06f, 0.14f, 0.24f), new Color(0.12f, 0f, 0.03f, 0f), 0.16f);
+                        PlayLocal2D(SfxHeartbeat, 0.82f, pitch: 1.08f);
+                        if (lockIn)
+                        {
+                            PlayLocal2D(SfxParrySlice, 0.54f, pitch: 1.18f);
+                        }
+                        else
+                        {
+                            SpawnLocalMdx(owner, unit, MdxDeathLineRed, cueWorld + Vector3.up * 1.05f, fwdRot * Quaternion.Euler(0f, 0f, -24f), 1.12f, 0.32f, destroyImmediate: true);
+                        }
+                        FollowCamera.Shake(0.58f, 0.07f);
+                    }
                     else
                     {
                         PlayLocal2D(SfxHeartbeat, 0.74f, pitch: 1.04f);
                         FollowCamera.Shake(0.45f, 0.06f);
                     }
+                    break;
+
+                case TohnoShikiD.CueSchizoBigBobSpawn:
+                    OnBigBobSpawnOmen(owner, e, unit, cueWorld, fwdRot);
+                    break;
+
+                case TohnoShikiD.CueSchizoQtePartialWin:
+                    if (d != null && activeKind == TohnoSchizoKind.PhantomNanaya)
+                        phantomNanayaView.OnParryCue(this, owner, e, unit, d.Schizophrenia, ev.Position, isFinalWin: false);
                     break;
 
                 case TohnoShikiD.CueSchizoQteWin:
@@ -814,7 +1017,8 @@ namespace Fbt.View
                     if (activeKind == TohnoSchizoKind.SkillObsession
                         || activeKind == TohnoSchizoKind.MirrorControls
                         || activeKind == TohnoSchizoKind.SilhouetteGaze
-                        || activeKind == TohnoSchizoKind.BloodEclipse)
+                        || activeKind == TohnoSchizoKind.BloodEclipse
+                        || activeKind == TohnoSchizoKind.HostileAllies)
                     {
                         PlayLocal2D(SfxCalm, 0.66f, pitch: 1.09f);
                         FollowCamera.Shake(0.25f, 0.05f);
@@ -854,62 +1058,9 @@ namespace Fbt.View
                         FollowCamera.Shake(0.45f, 0.07f);
                         break;
                     }
-                    var clashPos = heroWorld;
-                    var clashRot = fwdRot;
-                    float clashHeight = 1.05f;
                     if (d != null && activeKind == TohnoSchizoKind.PhantomNanaya)
                     {
-                        var anchorW = WorldScale.ToWorld(d.Schizophrenia.AnchorPos);
-                        var toPhantom = anchorW - heroWorld;
-                        toPhantom.y = 0f;
-                        var toDir = toPhantom.sqrMagnitude > 1e-4f ? toPhantom.normalized : (fwdRot * Vector3.forward);
-                        clashRot = Quaternion.LookRotation(toDir, Vector3.up);
-                        clashPos = heroWorld + toDir * 0.85f;
-                        clashHeight = 1.12f;
-                        phantomHitStopRemaining = 0.065f;
-                        phantomWinRecoilGhosts = 0;
-
-                        // Play Tohno's real forward parry lunge (attack_1 0.18 -> 0.62s) + cyan counter afterimage!
-                        if (!IsHeroBusyWithCombatSkill(unit) && e != null)
-                        {
-                            TohnoShikiLoadoutView.PlayClipAt(e, unit, "attack_1", 0.18f, 1.90f, 0.42f, 1.25f, 0.03f, fallbackClip: "attack");
-                            if (owner != null && e.ModelPrefab != null)
-                            {
-                                owner.SpawnIkkiAfterimage(
-                                    e.ModelPrefab,
-                                    heroWorld,
-                                    clashRot,
-                                    "attack_1",
-                                    0.28f,
-                                    ownerEntryIndex: -1,
-                                    timeScale: unit.TimeScale,
-                                    animRate: 0f,
-                                    freezeDuration: 0.06f,
-                                    startAlpha: 0.50f,
-                                    fadeDelay: 0.04f,
-                                    fadeDuration: 0.28f,
-                                    tint: TohnoGhostTint,
-                                    glow: TohnoGhostGlow,
-                                    hideWithOwner: false);
-                            }
-                        }
-
-                        var star = SpawnLocalMdx(owner, unit, MdxStarFlash, clashPos + Vector3.up * clashHeight, clashRot, 1.45f, 0.34f, destroyImmediate: true);
-                        star?.SetTint(ParryStarTint);
-                        var wave = SpawnLocalMdx(owner, unit, MdxBurst, clashPos + Vector3.up * clashHeight, clashRot * Quaternion.Euler(-90f, 0f, 0f), 0.78f, 0.32f, destroyImmediate: true);
-                        if (wave != null)
-                        {
-                            wave.SetTint(ParryStarTint);
-                            wave.BindClock(unit.Id, 2.40f);
-                            wave.TimeScale = 2.40f;
-                        }
-                        GameHud.TriggerScreenFlash(new Color(0.68f, 0.96f, 1.00f, 0.28f), new Color(0.40f, 0.90f, 1.00f, 0f), 0.11f);
-                        PlayLocal2D(SfxTohnoParryVoice, 0.72f, pitch: 1.04f);
-                        PlayLocal2D(SfxParryClash, 0.96f, pitch: 1.06f);
-                        PlayLocal2D(SfxParrySlice, 0.84f, pitch: 1.08f);
-                        SpawnLocalMdx(owner, unit, MdxHitSpark, clashPos + Vector3.up * clashHeight, clashRot, 1.60f, 0.38f, destroyImmediate: true);
-                        SpawnCleanSlashMdx(owner, unit, MdxSlashArc, clashPos + Vector3.up * (clashHeight - 0.10f), clashRot, 2.45f, 0.30f, 1.75f);
-                        FollowCamera.Shake(1.65f, 0.12f);
+                        phantomNanayaView.OnParryCue(this, owner, e, unit, d.Schizophrenia, ev.Position, isFinalWin: true);
                     }
                     else
                     {
@@ -924,57 +1075,7 @@ namespace Fbt.View
                     TriggerVisionShock(activeKind == TohnoSchizoKind.FakeGank ? 0.90f : 1.00f);
                     if (d != null && activeKind == TohnoSchizoKind.PhantomNanaya)
                     {
-                        // Exact 1-to-1 copy of Nanaya F-W final dive strike (NanayaFView.CueFinalStrike) + Tohno hit recoil!
-                        var startW = WorldScale.ToWorld(d.Schizophrenia.AnchorStartPos);
-                        var attackVec = heroWorld - startW;
-                        attackVec.y = 0f;
-                        var dashFwd = attackVec.sqrMagnitude > 1e-4f ? attackVec.normalized : (fwdRot * Vector3.forward);
-                        var dashRot = Quaternion.LookRotation(dashFwd, Vector3.up);
-                        var hitCenter = heroWorld + Vector3.up * 0.95f;
-                        var diveOrigin = WorldScale.ToWorld(d.Schizophrenia.AnchorPos) + Vector3.up * 1.45f;
-                        phantomHitStopRemaining = 0.055f;
-
-                        // Play Tohno's sharp stagger recoil (stand_hit_2) ignoring the phantom stun so he doesn't snap to stand!
-                        if (!IsHeroBusyWithCombatSkill(unit) && e != null)
-                        {
-                            TohnoShikiLoadoutView.PlayClipAt(e, unit, "stand_hit_2", 0.04f, 1.10f, 0.44f, 1.00f, 0.02f, fallbackClip: "stand_hit_1");
-                            e.ActionIgnoresStun = true;
-                        }
-
-                        GameHud.TriggerScreenFlash(new Color(1.00f, 1.00f, 1.00f, 0.28f), new Color(1.00f, 1.00f, 1.00f, 0.00f), 0.11f);
-
-                        SpawnNanayaFinalHitSlash(owner, unit, heroWorld, dashFwd, diveOrigin);
-
-                        SpawnLocalMdx(owner, unit, MdxHitSpark, hitCenter, dashRot, 1.30f, 0.38f, destroyImmediate: true);
-                        SpawnLocalMdx(owner, unit, MdxPaBlood1, hitCenter, dashRot * Quaternion.Euler(0f, -90f, 0f), 0.88f, 0.52f, destroyImmediate: true);
-                        SpawnLocalMdx(owner, unit, MdxPaBlood2, hitCenter, dashRot, 0.88f, 0.52f, destroyImmediate: true);
-
-                        var arc = owner != null
-                            ? owner.SpawnTimed(MdxSlashArc, unit, -1, null, 0.30f, heroWorld - dashFwd * 0.29f + Vector3.up * 0.81f, dashRot, destroyImmediate: true)
-                            : VfxPlayer.Play(MdxSlashArc, heroWorld - dashFwd * 0.29f + Vector3.up * 0.81f, dashRot);
-                        if (arc != null)
-                        {
-                            arc.Scale = 2.65f;
-                            arc.SetTint(FinalSlashTint);
-                            arc.BindClock(unit.Id, 1.75f);
-                            arc.TimeScale = 1.75f;
-                            arc.SetSuppressParticles(true);
-                        }
-
-                        SpawnLocalMdx(owner, unit, MdxGroundStomp, heroWorld + Vector3.up * 0.04f, Quaternion.identity, 0.92f, 0.72f, destroyImmediate: true);
-                        var burst = owner != null
-                            ? owner.SpawnTimed(MdxBurst, unit, -1, null, 0.36f, heroWorld + Vector3.up * 0.06f, Quaternion.identity, destroyImmediate: true)
-                            : VfxPlayer.Play(MdxBurst, heroWorld + Vector3.up * 0.06f, Quaternion.identity);
-                        if (burst != null)
-                        {
-                            burst.Scale = 1.10f;
-                            burst.BindClock(unit.Id, 1.85f);
-                            burst.TimeScale = 1.85f;
-                        }
-
-                        PlayLocal2D(SfxFinalSlice, 0.90f, pitch: 1.00f);
-                        PlayLocal2D(SfxHeavySlam, 0.58f, pitch: 1.00f);
-                        FollowCamera.Shake(1.75f, 0.14f);
+                        phantomNanayaView.OnFailCue(this, owner, e, unit, d.Schizophrenia);
                     }
                     else if (activeKind == TohnoSchizoKind.FakeGank)
                     {
@@ -1043,7 +1144,7 @@ namespace Fbt.View
             heartbeatSource.PlayOneShot(clip, vol);
         }
 
-        void PlayLocal2D(string clipPath, float volumeScale, float pitch = 1f)
+        internal void PlayLocal2D(string clipPath, float volumeScale, float pitch = 1f)
         {
             EnsureAudioSources();
             var clip = UnitViews.LoadClip(clipPath);
@@ -1059,6 +1160,29 @@ namespace Fbt.View
             if (heartbeatSource == null) return;
             heartbeatSource.pitch = pitch;
             heartbeatSource.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
+        }
+
+        void PlayLocal2DStinger(AudioClip clip, float volumeScale)
+        {
+            if (clip == null) return;
+            EnsureAudioSources();
+            if (stingerSource == null) return;
+            stingerSource.pitch = 1f;
+            stingerSource.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
+        }
+
+        static AudioClip EnsureRouteEnterClip()
+        {
+            if (sharedRouteEnterClip != null) return sharedRouteEnterClip;
+#if UNITY_EDITOR
+            if (!ringReloadHooked)
+            {
+                ringReloadHooked = true;
+                UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
+            }
+#endif
+            sharedRouteEnterClip = TohnoVoidAudioSynth.BuildSchizoRouteEnterClip();
+            return sharedRouteEnterClip;
         }
 
         static AudioClip EnsureWoodCreakClip()
@@ -1103,6 +1227,83 @@ namespace Fbt.View
             return clip;
         }
 
+        static AudioClip EnsureHorrorDroneClip()
+        {
+            if (sharedHorrorDroneClip != null) return sharedHorrorDroneClip;
+#if UNITY_EDITOR
+            if (!ringReloadHooked)
+            {
+                ringReloadHooked = true;
+                UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
+            }
+#endif
+            sharedHorrorDroneClip = TohnoVoidAudioSynth.BuildAmbientDroneClip();
+            return sharedHorrorDroneClip;
+        }
+
+        void UpdateMentalDistortionAndDrone(Unit unit, TohnoShikiD d, bool busy, bool activeVision, float udt)
+        {
+            int stacks = d.NanayaStacks(unit);
+            float madness01 = Mathf.Clamp01((stacks - d.Schizophrenia.MinNanayaStacks)
+                / Math.Max(1f, (float)(d.MaxStacks - d.Schizophrenia.MinNanayaStacks)));
+            bool deceptiveFakeGank = activeVision
+                && d.Schizophrenia.ActiveKind == TohnoSchizoKind.FakeGank
+                && d.Schizophrenia.SubPhase != TohnoSchizoSubPhase.Aftermath;
+            float shockBoost = deceptiveFakeGank
+                ? 0f
+                : Mathf.Clamp01(ambientChromaSpike) * 0.14f + (activeVision ? 0.08f : 0f);
+            float targetDistortion = Mathf.Clamp01(0.10f + 0.90f * madness01 + shockBoost);
+
+            ViewClock.SetMentalDistortion(targetDistortion, udt);
+            ownsMentalDistortion = true;
+
+            // Subtle procedural gothic horror sub-drone creeping in past 54 stacks (ducked in combat & during muffle).
+            float droneLevel = Mathf.Clamp01((madness01 - 0.08f) / 0.92f);
+            float combatDuck = busy ? 0.52f : 1.0f;
+            float muffleDuck = Mathf.Lerp(1.0f, 0.35f, ViewClock.EnvironmentMuffle);
+            float targetVol = paused
+                ? 0f
+                : GameSettings.Current.SfxVolume * (0.24f * droneLevel * droneLevel) * combatDuck * muffleDuck;
+
+            if (targetVol <= 0.002f)
+            {
+                if (horrorDroneSource != null && horrorDroneSource.isPlaying)
+                {
+                    horrorDroneSource.volume = Mathf.MoveTowards(horrorDroneSource.volume, 0f, udt * 0.45f);
+                    if (horrorDroneSource.volume <= 0.001f) horrorDroneSource.Stop();
+                }
+                return;
+            }
+
+            EnsureAudioSources();
+            if (horrorDroneSource == null) return;
+            var clip = EnsureHorrorDroneClip();
+            if (clip == null) return;
+            if (horrorDroneSource.clip != clip)
+                horrorDroneSource.clip = clip;
+            if (!horrorDroneSource.isPlaying)
+                horrorDroneSource.Play();
+
+            float breath = 0.88f + 0.12f * Mathf.Sin(schizoPulseClock * 1.05f);
+            horrorDroneSource.volume = Mathf.MoveTowards(horrorDroneSource.volume, targetVol * breath, udt * 0.25f);
+            float targetPitch = Mathf.Lerp(0.96f, 0.78f, madness01) + Mathf.Sin(schizoPulseClock * 0.67f) * (0.025f * madness01);
+            horrorDroneSource.pitch = Mathf.Clamp(targetPitch, 0.70f, 1.02f);
+        }
+
+        void ReleaseDistortionIfOwned()
+        {
+            if (ownsMentalDistortion)
+            {
+                ViewClock.SetMentalDistortion(0f, -1f);
+                ownsMentalDistortion = false;
+            }
+            if (horrorDroneSource != null && horrorDroneSource.isPlaying)
+            {
+                horrorDroneSource.Stop();
+                horrorDroneSource.volume = 0f;
+            }
+        }
+
         void EnsureAudioSources()
         {
             if (audioHost != null) return;
@@ -1112,262 +1313,32 @@ namespace Fbt.View
             heartbeatSource.spatialBlend = 0f;
             heartbeatSource.bypassListenerEffects = true;
             heartbeatSource.priority = 24;
+
+            stingerSource = audioHost.AddComponent<AudioSource>();
+            stingerSource.playOnAwake = false;
+            stingerSource.spatialBlend = 0f;
+            stingerSource.bypassListenerEffects = true;
+            stingerSource.priority = 8;
+
+            horrorDroneSource = audioHost.AddComponent<AudioSource>();
+            horrorDroneSource.playOnAwake = false;
+            horrorDroneSource.spatialBlend = 0f;
+            horrorDroneSource.loop = true;
+            horrorDroneSource.bypassListenerEffects = true;
+            horrorDroneSource.priority = 32;
+            horrorDroneSource.volume = 0f;
         }
 
-        void StepPhantomNanayaVisual(UnitViews owner, UnitViews.Entry e, int entryIndex, Unit unit, TohnoSchizophreniaState s, float dt)
+        internal void SetHeroPose(Vector3 basePos, Vector3 offset, Quaternion rot, bool ownsAnim)
         {
-            _ = entryIndex;
-            var prefab = owner != null ? owner.ResolveTohnoShikiModel(1) : null;
-            if (phantomRig == null || phantomRigKind != TohnoSchizoKind.PhantomNanaya)
-            {
-                DestroyPhantomRig();
-                if (prefab == null) return;
-                phantomRig = TohnoComboCloneRig.Spawn(prefab, "TohnoSchizoPhantomNanaya", isTohnoCaster: false);
-                phantomRigKind = TohnoSchizoKind.PhantomNanaya;
-                phantomRigLoadout = Loadouts.TohnoShiki;
-                phantomAnimClock = 0f;
-                phantomLaunchVfxDone = false;
-                phantomFailExitCloneDone = false;
-                phantomWinRecoilGhosts = 0;
-                phantomHitStopRemaining = 0f;
-                hasLastPhantomGhostPos = false;
-            }
-            if (phantomRig?.Root == null) return;
-
-            phantomAnimClock += dt;
-            var anchorWorld = WorldScale.ToWorld(s.AnchorPos);
-            var startWorld = WorldScale.ToWorld(s.AnchorStartPos);
-            var heroWorld = e?.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position);
-            var flightDir = heroWorld - startWorld;
-            flightDir.y = 0f;
-            var dirNorm = flightDir.sqrMagnitude > 1e-4f ? flightDir.normalized : Vector3.forward;
-            var baseYawRot = Quaternion.LookRotation(dirNorm, Vector3.up);
-            var heroToPhantomRot = Quaternion.LookRotation(-dirNorm, Vector3.up);
-            bool heroBusy = IsHeroBusyWithCombatSkill(unit);
-
-            // Use hero's ground elevation as the reference plane so the high aerial dive from fog of war
-            // never dips awkwardly into distant rooftops or drops under the street.
-            float refGroundY = heroWorld.y;
-            float heightY;
-            float pitchDeg;
-            float alpha;
-            Color tint;
-            Color glow;
-            string clip;
-            float clipTime;
-            Vector3 worldPos = new Vector3(anchorWorld.x, refGroundY, anchorWorld.z);
-
-            if (s.SubPhase == TohnoSchizoSubPhase.Telegraph)
-            {
-                // Emerging from fog of war ALREADY airborne in exact Nanaya F-W dive clip (spell_throw_five 0.45..0.78s)
-                // with pure-white translucent F-W afterimages + launch burst + chongfeng2 sonic cone.
-                float u = s.Duration > 1e-4f ? Mathf.Clamp01(s.Elapsed / s.Duration) : 1f;
-                heightY = Mathf.Lerp(3.10f, 1.45f, u);
-                pitchDeg = Mathf.Lerp(12f, 16f, u);
-                alpha = Mathf.Lerp(0.05f, 0.96f, Mathf.Clamp01(u * 2.8f));
-                tint = Color.white;
-                glow = new Color(0.24f, 0.28f, 0.36f, 1f);
-                clip = TohnoComboCloneRig.PickClip(phantomRig.Anim, "spell_throw_five", "spell_four", "attack");
-                clipTime = clip == "spell_throw_five" ? Mathf.Lerp(0.45f, 0.78f, u) : (0.10f + u * 0.30f);
-                phantomFailExitCloneDone = false;
-                phantomWinRecoilGhosts = 0;
-
-                if (!phantomLaunchVfxDone)
-                {
-                    phantomLaunchVfxDone = true;
-                    // Exact NanayaFView.CueDashSegment takeoff ring + bbb + chongfeng2 cone along the dive vector.
-                    var launchAir = new Vector3(worldPos.x, refGroundY + heightY + 0.55f, worldPos.z);
-                    var vertRot = baseYawRot * Quaternion.Euler(-90f, 0f, 0f);
-                    SpawnLocalMdx(owner, unit, MdxSprintRing, launchAir, vertRot, 0.92f, 0.32f, destroyImmediate: true);
-                    var launchBurst = SpawnLocalMdx(owner, unit, MdxBurst, launchAir, vertRot, 0.52f, 0.32f, destroyImmediate: true);
-                    if (launchBurst != null) { launchBurst.BindClock(unit.Id, 2.50f); launchBurst.TimeScale = 2.50f; }
-                    SpawnLocalMdx(owner, unit, MdxSonicCone, launchAir + dirNorm * 0.18f, baseYawRot * Quaternion.Euler(pitchDeg, 0f, 0f), 1.05f, 0.28f, destroyImmediate: true);
-                }
-
-                // In the final third of Telegraph, Tohno senses the ambush and turns to face the incoming blade!
-                if (!heroBusy && unit.MoveTarget == null && u > 0.62f && e?.Transform != null)
-                {
-                    float turnT = Mathf.SmoothStep(0f, 1f, (u - 0.62f) / 0.38f);
-                    heroPoseBasePos = heroWorld;
-                    heroPoseOffset = Vector3.zero;
-                    heroPoseRot = Quaternion.Slerp(e.Transform.rotation, heroToPhantomRot, turnT);
-                    hasHeroPose = true;
-                }
-
-                var airPos = new Vector3(worldPos.x, refGroundY + heightY, worldPos.z);
-                if (prefab != null && TryStepGhostDistance(airPos, spacingMeters: 0.85f))
-                {
-                    SpawnAfterimage(prefab, airPos, baseYawRot * Quaternion.Euler(pitchDeg, 0f, 0f), clip, clipTime,
-                        GhostTint, GhostGlow, 0.38f, startAlpha: 0.56f);
-                }
-            }
-            else if (s.SubPhase == TohnoSchizoSubPhase.FieldQte)
-            {
-                // Mid-air bullet-time dive right before impact + atmospheric Mystic Eyes strain + Tohno poised guard coil!
-                float u = s.Duration > 1e-4f ? Mathf.Clamp01(s.Elapsed / s.Duration) : 0.5f;
-                float ease = 1f - (1f - u) * (1f - u);
-                heightY = Mathf.Lerp(1.45f, 0.85f, ease);
-                pitchDeg = Mathf.Lerp(16f, 18f, ease);
-                alpha = 0.96f;
-                tint = Color.white;
-                glow = new Color(0.28f, 0.32f, 0.42f, 1f);
-                clip = TohnoComboCloneRig.PickClip(phantomRig.Anim, "spell_throw_five", "spell_four", "attack");
-                clipTime = clip == "spell_throw_five" ? Mathf.Lerp(0.78f, 0.98f, u) : (0.28f + u * 0.20f);
-                phantomFailExitCloneDone = false;
-                phantomWinRecoilGhosts = 0;
-
-                var airPos = new Vector3(worldPos.x, refGroundY + heightY, worldPos.z);
-                if (lastPhantomSubPhase != TohnoSchizoSubPhase.FieldQte)
-                {
-                    // Sharp heartbeat lock-in + crimson shockwave + blade glint on diving Nanaya (zero teleport/dash SFX).
-                    TriggerVisionShock(0.90f);
-                    PlayLocal2D(SfxHeartbeat, 0.88f, pitch: 1.12f);
-                    var glint = SpawnLocalMdx(owner, unit, MdxStarFlash, airPos + dirNorm * 0.45f + Vector3.up * 0.35f, baseYawRot, 1.05f, 0.30f, destroyImmediate: true);
-                    glint?.SetTint(DangerGlintTint);
-                }
-
-                // Put Tohno into his poised counter-parry stance (verified attack_1 @ 0.10..0.18s) facing Nanaya when standing!
-                if (!heroBusy && unit.MoveTarget == null && e?.Animation != null)
-                {
-                    string guardClip = e.Animation["attack_1"] != null ? "attack_1" : "attack";
-                    if (e.Animation[guardClip] is AnimationState gst)
-                    {
-                        float guardT = Mathf.Lerp(0.10f, 0.18f, ease);
-                        gst.wrapMode = WrapMode.ClampForever;
-                        gst.time = guardT;
-                        gst.speed = 0f;
-                        if (e.Clip != guardClip || !e.Animation.IsPlaying(guardClip))
-                        {
-                            e.Animation.CrossFade(guardClip, 0.06f, PlayMode.StopSameLayer);
-                            e.Clip = guardClip;
-                        }
-                        e.ActionBaseRate = 0f;
-                        e.ActionRemaining = 0.08f;
-                        e.PlayOutRate = -1f;
-                        OwnsHeroAnimation = true;
-                    }
-                    heroPoseBasePos = heroWorld;
-                    heroPoseOffset = Vector3.zero;
-                    heroPoseRot = heroToPhantomRot;
-                    hasHeroPose = true;
-                }
-
-                if (prefab != null && TryStepGhostDistance(airPos, spacingMeters: 0.85f))
-                {
-                    SpawnAfterimage(prefab, airPos, baseYawRot * Quaternion.Euler(pitchDeg, 0f, 0f), clip, clipTime,
-                        GhostTint, GhostGlow, 0.36f, startAlpha: 0.48f);
-                }
-            }
-            else
-            {
-                // Aftermath: WIN crisp HitStop + Tohno parry lunge + Nanaya aerial knockback vs FAIL HitStop + F-W flash-through!
-                float u = s.Duration > 1e-4f ? Mathf.Clamp01(s.Elapsed / s.Duration) : 1f;
-                bool won = s.QteLastJudge == QteJudge.Perfect || s.QteLastJudge == QteJudge.Good;
-                bool inHitStop = phantomHitStopRemaining > 0f;
-                alpha = Mathf.Lerp(0.96f, 0f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((u - 0.18f) / 0.82f)));
-                hasLastPhantomGhostPos = false;
-
-                if (won)
-                {
-                    if (!heroBusy && e?.Transform != null)
-                    {
-                        // Tohno lunges forward +0.42m into the parry slash, then smoothly settles back.
-                        float lungeCurve = u < 0.18f
-                            ? Mathf.SmoothStep(0f, 1f, u / 0.18f)
-                            : 1f - Mathf.SmoothStep(0f, 1f, (u - 0.18f) / 0.82f);
-                        float rotHold = u < 0.65f ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (u - 0.65f) / 0.35f);
-                        heroPoseBasePos = heroWorld;
-                        heroPoseOffset = -dirNorm * (0.42f * lungeCurve);
-                        heroPoseRot = Quaternion.Slerp(e.Transform.rotation, heroToPhantomRot, rotHold);
-                        hasHeroPose = true;
-                        if (u < 0.62f) OwnsHeroAnimation = true;
-                    }
-
-                    if (inHitStop)
-                    {
-                        // Blade-lock freeze frame right at Tohno's parry blade!
-                        worldPos = new Vector3(heroWorld.x, refGroundY, heroWorld.z) - dirNorm * 1.35f;
-                        heightY = 0.92f;
-                        pitchDeg = 14f;
-                        tint = new Color(0.86f, 0.96f, 1.00f, 1f);
-                        glow = new Color(0.45f, 0.90f, 1.00f, 1f);
-                        clip = TohnoComboCloneRig.PickClip(phantomRig.Anim, "spell_throw_five", "stand_hit_1");
-                        clipTime = 0.94f;
-                    }
-                    else
-                    {
-                        float postU = Mathf.Clamp01((s.Elapsed - 0.065f) / Mathf.Max(0.10f, s.Duration - 0.065f));
-                        float push = 1f - (1f - postU) * (1f - postU);
-                        var clashBase = new Vector3(heroWorld.x, refGroundY, heroWorld.z) - dirNorm * 1.35f;
-                        worldPos = clashBase - dirNorm * (push * 2.85f);
-                        heightY = Mathf.Lerp(0.92f, 0.25f, postU) + Mathf.Sin(postU * Mathf.PI) * 0.42f;
-                        pitchDeg = Mathf.Lerp(-16f, -4f, postU);
-                        tint = new Color(0.76f, 0.94f, 1.00f, 1f);
-                        glow = new Color(0.36f, 0.86f, 1.00f, 1f);
-                        clip = TohnoComboCloneRig.PickClip(phantomRig.Anim, "stand_hit_1", "stand", "spell_four");
-                        clipTime = 0.04f + postU * 0.42f;
-
-                        if (prefab != null && phantomWinRecoilGhosts < 2 && postU >= (phantomWinRecoilGhosts == 0 ? 0.14f : 0.36f))
-                        {
-                            phantomWinRecoilGhosts++;
-                            SpawnAfterimage(prefab, new Vector3(worldPos.x, refGroundY + heightY, worldPos.z),
-                                baseYawRot * Quaternion.Euler(pitchDeg, 0f, 0f), clip, clipTime,
-                                TohnoGhostTint, TohnoGhostGlow, 0.34f, startAlpha: 0.46f);
-                        }
-                    }
-                }
-                else
-                {
-                    if (!heroBusy && e?.Transform != null)
-                    {
-                        // Tohno reels back 0.38m from the F-W impact, then recovers.
-                        float recoilCurve = u < 0.16f
-                            ? Mathf.SmoothStep(0f, 1f, u / 0.16f)
-                            : 1f - Mathf.SmoothStep(0f, 1f, (u - 0.16f) / 0.84f);
-                        float rotHold = u < 0.60f ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (u - 0.60f) / 0.40f);
-                        heroPoseBasePos = heroWorld;
-                        heroPoseOffset = dirNorm * (0.38f * recoilCurve);
-                        heroPoseRot = Quaternion.Slerp(e.Transform.rotation, heroToPhantomRot, rotHold);
-                        hasHeroPose = true;
-                        if (u < 0.60f) OwnsHeroAnimation = true;
-                    }
-
-                    // Exact Nanaya F-W flash-through (2.25 m past victim) + grounded spell_slam_five finish pose
-                    // + frozen pure-white spell_throw_six exit clone right behind Tohno!
-                    float postElapsed = Mathf.Max(0f, s.Elapsed - 0.055f);
-                    float dashT = inHitStop ? 0.10f : Mathf.Clamp01(postElapsed / 0.14f);
-                    float dashEase = 1f - (1f - dashT) * (1f - dashT);
-                    var throughEnd = heroWorld + dirNorm * 2.25f;
-                    worldPos = Vector3.Lerp(anchorWorld, throughEnd, dashEase);
-                    worldPos.y = WorldScale.GroundY(worldPos.x, worldPos.z);
-                    heightY = Mathf.Lerp(0.85f, 0f, dashEase);
-                    pitchDeg = Mathf.Lerp(14f, 0f, dashEase);
-                    tint = Color.white;
-                    glow = GhostGlow;
-                    clip = TohnoComboCloneRig.PickClip(phantomRig.Anim, "spell_slam_five", "spell_throw_six", "spell_six");
-                    clipTime = clip == "spell_slam_five" ? (0.24f + u * 0.34f) : 0.06f;
-
-                    if (prefab != null && !phantomFailExitCloneDone && !inHitStop)
-                    {
-                        phantomFailExitCloneDone = true;
-                        var clonePos = heroWorld + dirNorm * 0.65f;
-                        clonePos.y = WorldScale.GroundY(clonePos.x, clonePos.z);
-                        string exitClip = TohnoComboCloneRig.PickClip(phantomRig.Anim, "spell_throw_six", "spell_six", "spell_four");
-                        float exitTime = exitClip == "spell_throw_six" ? 0.06f : 0.22f;
-                        SpawnAfterimage(prefab, clonePos, baseYawRot, exitClip, exitTime,
-                            GhostTint, GhostGlow, 0.56f, startAlpha: 0.58f);
-                    }
-                }
-            }
-
-            lastPhantomSubPhase = s.SubPhase;
-            var rot = baseYawRot * Quaternion.Euler(pitchDeg, 0f, 0f);
-            phantomRig.Root.transform.SetPositionAndRotation(new Vector3(worldPos.x, worldPos.y + heightY, worldPos.z), rot);
-            phantomRig.Sample(clip, clipTime);
-            phantomRig.SetTintedAlpha(alpha, tint, glow);
+            heroPoseBasePos = basePos;
+            heroPoseOffset = offset;
+            heroPoseRot = rot;
+            hasHeroPose = true;
+            if (ownsAnim) OwnsHeroAnimation = true;
         }
 
-        static bool IsHeroBusyWithCombatSkill(Unit unit) =>
+        internal static bool IsHeroBusyWithCombatSkill(Unit unit) =>
             unit == null || unit.Casting != null || unit.Dash != null || unit.Knockback != null
             || TohnoShikiD.IsAnyOwnSkillInFlightPublic(unit);
 
@@ -1393,56 +1364,6 @@ namespace Fbt.View
             e.Transform.SetPositionAndRotation(worldPos, worldRot);
             if (ringTr != null)
                 ringTr.SetPositionAndRotation(savedRingPos, savedRingRot);
-        }
-
-        bool TryStepGhostDistance(Vector3 curPos, float spacingMeters)
-        {
-            if (!hasLastPhantomGhostPos)
-            {
-                lastPhantomGhostPos = curPos;
-                hasLastPhantomGhostPos = true;
-                return false;
-            }
-            float dist = Vector3.Distance(lastPhantomGhostPos, curPos);
-            if (dist > 10f)
-            {
-                lastPhantomGhostPos = curPos;
-                return false;
-            }
-            if (dist < spacingMeters)
-                return false;
-            lastPhantomGhostPos = curPos;
-            return true;
-        }
-
-        static void SpawnNanayaFinalHitSlash(UnitViews owner, Unit unit, Vector3 victimGround, Vector3 dashFwd, Vector3 diveOrigin)
-        {
-            var dir = dashFwd.sqrMagnitude > 1e-4f ? dashFwd.normalized : Vector3.forward;
-            var victimChest = victimGround + Vector3.up * 1.05f;
-            float downwardPitchRad = 36f * Mathf.Deg2Rad;
-            var fromToVictim = victimChest - diveOrigin;
-            float horiz = Mathf.Sqrt(fromToVictim.x * fromToVictim.x + fromToVictim.z * fromToVictim.z);
-            if (horiz > 0.25f && horiz < 24f)
-            {
-                float realDrop = diveOrigin.y - victimChest.y;
-                if (realDrop > 0f)
-                    downwardPitchRad = Mathf.Clamp(Mathf.Atan2(realDrop, horiz), 30f * Mathf.Deg2Rad, 54f * Mathf.Deg2Rad);
-            }
-
-            var diveDir3D = (dir * Mathf.Cos(downwardPitchRad) - Vector3.up * Mathf.Sin(downwardPitchRad)).normalized;
-            const float beamLength = 7.4f;
-            var startPos = victimChest - diveDir3D * (beamLength * 0.533f);
-            var endPos = victimChest + diveDir3D * (beamLength * 0.467f);
-            var slashRot = Quaternion.LookRotation(dir, Vector3.up);
-
-            var fx = owner != null
-                ? owner.SpawnTimed(VfxHitSlash, unit, -1, null, 0.52f, victimChest, slashRot, destroyImmediate: false)
-                : VfxPlayer.Play(VfxHitSlash, victimChest, slashRot);
-            if (fx != null)
-            {
-                fx.SetControlPoint(3, startPos, slashRot);
-                fx.SetControlPoint(5, endPos, slashRot);
-            }
         }
 
         void ResetFakeGankVisualState()
@@ -1541,7 +1462,6 @@ namespace Fbt.View
                 phantomRigLoadout = desiredLoadout;
                 phantomRigPrefab = prefab;
                 phantomAnimClock = 0f;
-                hasLastPhantomGhostPos = false;
                 ResolveFakeGankProfile(drawnWorld, mimicked, phantomRig?.Anim);
             }
             if (phantomRig?.Root == null) return;
@@ -1612,7 +1532,6 @@ namespace Fbt.View
                 if (lastPhantomSubPhase != TohnoSchizoSubPhase.Telegraph)
                 {
                     fakeGankDashTriggered = false;
-                    hasLastPhantomGhostPos = false;
                     string castSfx = fakeGankEngageVisual?.CastSound;
                     if (!string.IsNullOrEmpty(castSfx))
                         owner?.PlayPositionalSound(castSfx, worldPos, unit.TimeScale, unit.Id, volumeScale: 0.92f, minDist: 16f, maxDist: 95f);
@@ -1631,7 +1550,6 @@ namespace Fbt.View
                     if (!fakeGankDashTriggered)
                     {
                         fakeGankDashTriggered = true;
-                        hasLastPhantomGhostPos = false;
                         string dashSfx = !string.IsNullOrEmpty(fakeGankEngageVisual?.DashSound)
                             ? fakeGankEngageVisual.DashSound
                             : (!string.IsNullOrEmpty(fakeGankEngageVisual?.ExecuteSound)
@@ -1743,7 +1661,7 @@ namespace Fbt.View
             lastPhantomSubPhase = s.SubPhase;
         }
 
-        void SpawnAfterimage(GameObject prefab, Vector3 pos, Quaternion rot, string clip, float clipTime, Color tint, Color glow, float lifetime, float startAlpha = 0.52f, Vector3 velocity = default)
+        internal void SpawnAfterimage(GameObject prefab, Vector3 pos, Quaternion rot, string clip, float clipTime, Color tint, Color glow, float lifetime, float startAlpha = 0.52f, Vector3 velocity = default)
         {
             int idx = afterimageCursor++ % MaxAfterimages;
             var slot = afterimages[idx] ??= new AfterimageSlot();
@@ -1970,7 +1888,7 @@ namespace Fbt.View
             return dir.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(dir.normalized, Vector3.up) : Quaternion.identity;
         }
 
-        static VfxPlayer.Effect SpawnLocalMdx(UnitViews owner, Unit unit, string mdxPath, Vector3 worldPos, Quaternion rot, float scale, float duration, bool destroyImmediate = false)
+        internal static VfxPlayer.Effect SpawnLocalMdx(UnitViews owner, Unit unit, string mdxPath, Vector3 worldPos, Quaternion rot, float scale, float duration, bool destroyImmediate = false)
         {
             var fx = owner != null
                 ? owner.SpawnTimed(mdxPath, unit, -1, null, duration, worldPos, rot, destroyImmediate: destroyImmediate)
@@ -1979,7 +1897,7 @@ namespace Fbt.View
             return fx;
         }
 
-        static void SpawnCleanSlashMdx(UnitViews owner, Unit unit, string mdxPath, Vector3 worldPos, Quaternion rot, float scale, float duration, float rate)
+        internal static void SpawnCleanSlashMdx(UnitViews owner, Unit unit, string mdxPath, Vector3 worldPos, Quaternion rot, float scale, float duration, float rate)
         {
             var fx = owner != null
                 ? owner.SpawnTimed(mdxPath, unit, -1, null, duration, worldPos, rot, destroyImmediate: true)
@@ -2004,6 +1922,156 @@ namespace Fbt.View
                 ownsMentalMuffle = false;
         }
 
+        void OnBigBobSpawnOmen(UnitViews owner, UnitViews.Entry e, Unit unit, Vector3 spawnWorld, Quaternion fwdRot)
+        {
+            var heroWorld = e?.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position);
+            var toSpawn = spawnWorld - heroWorld;
+            toSpawn.y = 0f;
+            var dir = toSpawn.sqrMagnitude > 1e-4f ? toSpawn.normalized : -(fwdRot * Vector3.forward);
+            bigBobOmenDir = dir;
+            bigBobOmenElapsed = 0f;
+            bigBobOmenHmmPlayed = false;
+
+            // Unmistakable seismic arrival audio (deep thud + heartbeat; eerie low "Hm?!" follows at +0.30 s).
+            TriggerVisionShock(0.92f);
+            ambientChromaSpike = Mathf.Max(ambientChromaSpike, 0.72f);
+            PlayLocal2D(SfxSquashThump, 0.90f, pitch: 0.74f);
+            PlayLocal2D(SfxHeartbeat, 0.72f, pitch: 0.78f);
+            FollowCamera.Shake(1.85f, 0.26f);
+            GameHud.TriggerScreenFlash(new Color(0.24f, 0.38f, 0.08f, 0.28f), new Color(0.76f, 0.06f, 0.14f, 0f), 0.32f);
+            LocalIllusionOverlay.NotifyVoidWhisper(
+                "«...Глухой удар из тумана... Иногда стоит проверять очки...»",
+                new Color(0.86f, 0.96f, 0.44f, 1f),
+                4.0f,
+                kanjiCell: 0,
+                important: true);
+
+            // Ground tremor under Tohno + phantom Big Bob landing impact 3.35 m toward the fog direction.
+            var omenGround = heroWorld + dir * 3.35f;
+            omenGround.y = WorldScale.GroundY(omenGround.x, omenGround.z);
+            var faceTohnoRot = Quaternion.LookRotation(-dir, Vector3.up);
+
+            SpawnLocalMdx(owner, unit, MdxGroundStomp, heroWorld + Vector3.up * 0.04f, Quaternion.identity, 1.05f, 0.80f, destroyImmediate: true);
+            var heroRing = SpawnLocalMdx(owner, unit, MdxSprintRing, heroWorld + Vector3.up * 0.08f, faceTohnoRot, 1.55f, 0.62f, destroyImmediate: true);
+            if (heroRing != null) { heroRing.SetTint(BigBobOmenRingTint); heroRing.TimeScale = 1.40f; }
+
+            SpawnLocalMdx(owner, unit, MdxGroundStomp, omenGround + Vector3.up * 0.04f, Quaternion.identity, 1.25f, 0.90f, destroyImmediate: true);
+            var omenBurst = SpawnLocalMdx(owner, unit, MdxBurst, omenGround + Vector3.up * 0.14f, faceTohnoRot, 1.05f, 0.56f, destroyImmediate: true);
+            if (omenBurst != null) { omenBurst.SetTint(BigBobOmenRingTint); omenBurst.TimeScale = 1.50f; }
+
+            EnsureBigBobOmenRig();
+            UpdateBigBobOmenTransform(heroWorld, 0f);
+        }
+
+        void EnsureBigBobOmenRig()
+        {
+            if (bigBobOmenRig?.Root != null) return;
+            var prefab = TohnoVoidSquashView.ResolveSquashPrefab();
+            if (prefab == null) return;
+            bigBobOmenRig = TohnoComboCloneRig.Spawn(prefab, "TohnoSchizoBigBobOmen", isTohnoCaster: false);
+            if (bigBobOmenRig?.Root == null) return;
+            foreach (var c in bigBobOmenRig.Root.GetComponentsInChildren<Collider>(true))
+                ViewRuntimeUtils.DestroySafe(c);
+            foreach (var l in bigBobOmenRig.Root.GetComponentsInChildren<Light>(true))
+                ViewRuntimeUtils.DestroySafe(l);
+            foreach (var a in bigBobOmenRig.Root.GetComponentsInChildren<AudioSource>(true))
+                ViewRuntimeUtils.DestroySafe(a);
+            foreach (var t in bigBobOmenRig.Root.GetComponentsInChildren<Transform>(true))
+            {
+                if (t != null && t != bigBobOmenRig.Root.transform
+                    && t.name.IndexOf("Christmas", StringComparison.OrdinalIgnoreCase) >= 0)
+                    t.gameObject.SetActive(false);
+            }
+        }
+
+        void StepBigBobOmen(UnitViews.Entry e, Unit unit, float udt)
+        {
+            if (bigBobOmenElapsed < 0f) return;
+            bigBobOmenElapsed += udt;
+            if (!bigBobOmenHmmPlayed && bigBobOmenElapsed >= BigBobOmenHmmDelay)
+            {
+                bigBobOmenHmmPlayed = true;
+                string hmmClip = (bigBobOmenHmmToggle++ & 1) == 0 ? SfxSquashHmm : SfxSquashHmm2;
+                PlayLocal2D(hmmClip, 0.86f, pitch: 0.78f);
+            }
+            if (bigBobOmenElapsed >= BigBobOmenDuration)
+            {
+                HideBigBobOmen();
+                return;
+            }
+            var heroWorld = e?.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position);
+            UpdateBigBobOmenTransform(heroWorld, bigBobOmenElapsed);
+        }
+
+        void UpdateBigBobOmenTransform(Vector3 heroWorld, float elapsed)
+        {
+            if (bigBobOmenRig?.Root == null) return;
+            float baseScale = DuelState.BigBobVisualScale;
+            var pos = heroWorld + bigBobOmenDir * 3.35f;
+            pos.y = WorldScale.GroundY(pos.x, pos.z);
+
+            float dropY = 0f;
+            float sxz = 1f;
+            float sy = 1f;
+            float tiltZ = 0f;
+            if (elapsed < 0.22f)
+            {
+                float t = elapsed / 0.22f;
+                float fall = t * t;
+                dropY = Mathf.Lerp(1.45f, 0f, fall);
+                sy = t < 0.72f ? Mathf.Lerp(1.16f, 1.04f, t / 0.72f) : Mathf.Lerp(1.04f, 0.74f, (t - 0.72f) / 0.28f);
+                sxz = t < 0.72f ? Mathf.Lerp(0.90f, 0.98f, t / 0.72f) : Mathf.Lerp(0.98f, 1.24f, (t - 0.72f) / 0.28f);
+            }
+            else if (elapsed < 0.42f)
+            {
+                float t = (elapsed - 0.22f) / 0.20f;
+                float ease = t * t * (3f - 2f * t);
+                sy = Mathf.Lerp(0.74f, 1.0f, ease);
+                sxz = Mathf.Lerp(1.24f, 1.0f, ease);
+            }
+
+            // Iconic PvZ Squash "Hm?!" brow head-cock synced with the +0.30 s audio cue!
+            float glare01 = 0f;
+            if (elapsed >= 0.26f && elapsed <= 0.98f)
+            {
+                float u = (elapsed - 0.26f) / 0.72f;
+                float cock = u < 0.20f ? (u / 0.20f) : (u < 0.78f ? 1f : 1f - (u - 0.78f) / 0.22f);
+                glare01 = cock * cock * (3f - 2f * cock);
+                tiltZ = 13f * glare01;
+            }
+
+            float fadeIn = Mathf.Clamp01(elapsed / 0.14f);
+            float fadeOut = elapsed > 0.85f ? 1f - Mathf.SmoothStep(0f, 1f, (elapsed - 0.85f) / (BigBobOmenDuration - 0.85f)) : 1f;
+            float alpha = 0.74f * fadeIn * fadeOut;
+            float mistLift = elapsed > 0.85f ? Mathf.SmoothStep(0f, 0.28f, (elapsed - 0.85f) / (BigBobOmenDuration - 0.85f)) : 0f;
+
+            var rot = Quaternion.LookRotation(-bigBobOmenDir, Vector3.up) * Quaternion.Euler(0f, 0f, tiltZ);
+            if (!bigBobOmenRig.Root.activeSelf) bigBobOmenRig.Root.SetActive(true);
+            bigBobOmenRig.Root.transform.SetPositionAndRotation(new Vector3(pos.x, pos.y + dropY + mistLift, pos.z), rot);
+            bigBobOmenRig.Root.transform.localScale = new Vector3(baseScale * sxz, baseScale * sy, baseScale * sxz);
+            var glow = Color.Lerp(BigBobOmenLandGlow, BigBobOmenGlareGlow, glare01);
+            bigBobOmenRig.SetTintedAlpha(alpha, BigBobOmenBodyTint, glow);
+        }
+
+        void HideBigBobOmen()
+        {
+            bigBobOmenElapsed = -1f;
+            bigBobOmenHmmPlayed = false;
+            if (bigBobOmenRig?.Root != null && bigBobOmenRig.Root.activeSelf)
+                bigBobOmenRig.Root.SetActive(false);
+        }
+
+        void DestroyBigBobOmenRig()
+        {
+            bigBobOmenElapsed = -1f;
+            bigBobOmenHmmPlayed = false;
+            if (bigBobOmenRig != null)
+            {
+                bigBobOmenRig.DestroyRig();
+                bigBobOmenRig = null;
+            }
+        }
+
         void DestroyPhantomRig()
         {
             if (phantomRig != null)
@@ -2016,16 +2084,28 @@ namespace Fbt.View
             phantomRigPrefab = null;
         }
 
-        public void Reset(bool destroyImmediate, UnitViews.Entry e = null)
+        public void Reset(bool destroyImmediate, UnitViews.Entry e = null, UnitViews owner = null)
         {
+            if (heartbeatSource != null) heartbeatSource.Stop();
+            if (stingerSource != null) stingerSource.Stop();
+            if (horrorDroneSource != null) horrorDroneSource.Stop();
             ReleaseMuffleIfOwned(0f, immediate: true);
+            ReleaseDistortionIfOwned();
             DestroyPhantomRig();
+            phantomNanayaView.Reset();
+            if (destroyImmediate) DestroyBigBobOmenRig();
+            else HideBigBobOmen();
             DestroyAfterimages();
             HideFakeRing();
             ReleaseMansionEcho();
-            fuyukiAmbience.Reset(destroyImmediate);
+            fuyukiAmbience.Reset(destroyImmediate, owner);
             fuyukiDistricts.Reset(destroyImmediate);
             eventFx.Reset(destroyImmediate);
+            fakeSquashEligible = false;
+            fakeSquashOwner = null;
+            fakeSquashWorld = null;
+            fakeSquashUnit = null;
+            fakeSquashView.Reset(destroyImmediate);
             hasHeroPose = false;
             OwnsHeroAnimation = false;
             RestoreHeroPoseIfApplied(e, e?.CurrentUnit);
@@ -2040,14 +2120,11 @@ namespace Fbt.View
             ambientLinesLeakRemaining = 0f;
             pendingVisionShockPulse = 0f;
             ambientChromaSpike = 0f;
+            routeEnterFxRemaining = 0f;
             lastMadnessTier = -1;
             lastPhantomSubPhase = TohnoSchizoSubPhase.None;
-            phantomLaunchVfxDone = false;
-            phantomFailExitCloneDone = false;
-            phantomWinRecoilGhosts = 0;
             phantomHitStopRemaining = 0f;
             ResetFakeGankVisualState();
-            hasLastPhantomGhostPos = false;
             if (destroyImmediate)
             {
                 ViewRuntimeUtils.DestroySafe(ref fakeRingGo);
@@ -2056,6 +2133,8 @@ namespace Fbt.View
                 mansionLight = null;
                 ViewRuntimeUtils.DestroySafe(ref audioHost);
                 heartbeatSource = null;
+                stingerSource = null;
+                horrorDroneSource = null;
             }
         }
 
@@ -2064,6 +2143,8 @@ namespace Fbt.View
             ViewRuntimeUtils.DestroySafe(ref sharedRingMesh);
             ViewRuntimeUtils.DestroySafe(ref sharedRingMat);
             ViewRuntimeUtils.DestroySafe(ref sharedWoodCreakClip);
+            ViewRuntimeUtils.DestroySafe(ref sharedRouteEnterClip);
+            ViewRuntimeUtils.DestroySafe(ref sharedHorrorDroneClip);
         }
     }
 }

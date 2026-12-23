@@ -512,7 +512,7 @@ namespace Fbt.View
                     if (own != null && sender.Team != own.Team) continue;
                     if (ev.Kind == SimEventKind.GoldTransferred)
                     {
-                        AddTransferFeedRow(sender, recipient, goldAmount: ev.AbilityIndex, itemId: ItemId.None, charges: 0, ev.UnitId, ev.Tick);
+                        AddTransferFeedRow(sender, recipient, goldAmount: ev.AbilityIndex, itemId: ItemId.None, charges: 0, ev.UnitId, ev.Tick, own);
                         if (own != null && (sender.Id == own.Id || recipient.Id == own.Id))
                             GameAudioManager.PlayGoldTransfer();
                     }
@@ -520,7 +520,7 @@ namespace Fbt.View
                     {
                         var itemId = (ItemId)(ev.AbilityIndex & 0xFF);
                         int charges = (ev.AbilityIndex >> 8) & 0xFFFF;
-                        AddTransferFeedRow(sender, recipient, goldAmount: 0, itemId: itemId, charges: charges, ev.UnitId, ev.Tick);
+                        AddTransferFeedRow(sender, recipient, goldAmount: 0, itemId: itemId, charges: charges, ev.UnitId, ev.Tick, own);
                         if (own != null && (sender.Id == own.Id || recipient.Id == own.Id))
                             GameAudioManager.PlayItemTransfer();
                     }
@@ -541,7 +541,7 @@ namespace Fbt.View
                 if (isFake && own != null && own.Team == victimHero.Team) continue;
                 var killerRaw = ev.SecondaryId >= 0 ? sim.GetUnit(ev.SecondaryId) : null;
                 var killerHero = killerRaw != null ? (sim.GetHero(killerRaw) ?? killerRaw) : null;
-                AddKillFeedRow(killerHero, victimHero, ResolveKillCauseIcon(sim, killerRaw, killerHero, ev.AbilityIndex), ev.UnitId, ev.Tick);
+                AddKillFeedRow(killerHero, victimHero, ResolveKillCauseIcon(sim, killerRaw, killerHero, ev.AbilityIndex), ev.UnitId, ev.Tick, own);
             }
         }
 
@@ -558,7 +558,7 @@ namespace Fbt.View
                 ? AbilityVisual.For(master.Abilities[abilityIndex])?.IconTexture : null;
         }
 
-        void AddKillFeedRow(Unit killer, Unit victim, Texture2D causeIcon, int victimId, long tick)
+        void AddKillFeedRow(Unit killer, Unit victim, Texture2D causeIcon, int victimId, long tick, Unit own)
         {
             while (killRows.Count >= MaxKillRows) { killFeedRoot.Remove(killRows[0].Root); killRows.RemoveAt(0); }
             var row = Row();
@@ -572,7 +572,7 @@ namespace Fbt.View
 
             if (killer != null)
             {
-                var kv = HeroVisual.For(killer);
+                var kv = HeroVisual.For(killer, isOwnerViewer: own != null && killer.Id == own.Id);
                 row.Add(MiniPortrait(kv.PortraitTexture, 20f));
                 var kLbl = AddLabel(row, kv.ShortName, 11f, TeamTextColor(killer.Team), bold: true);
                 kLbl.style.marginLeft = 5f; kLbl.style.marginRight = 6f;
@@ -584,14 +584,14 @@ namespace Fbt.View
                 row.Add(icon);
             }
             AddLabel(row, "▸", 12f, HudTheme.Gold, bold: true).style.marginRight = 6f;
-            var vv = HeroVisual.For(victim);
+            var vv = HeroVisual.For(victim, isOwnerViewer: own != null && victim.Id == own.Id);
             row.Add(MiniPortrait(vv.PortraitTexture, 20f));
             AddLabel(row, vv.ShortName, 11f, TeamTextColor(victim.Team), bold: true).style.marginLeft = 5f;
             killFeedRoot.Add(row);
             killRows.Add(new KillFeedRow { Root = row, VictimId = victimId, SimTick = tick, Remaining = KillRowDuration });
         }
 
-        void AddTransferFeedRow(Unit sender, Unit recipient, int goldAmount, ItemId itemId, int charges, int senderId, long tick)
+        void AddTransferFeedRow(Unit sender, Unit recipient, int goldAmount, ItemId itemId, int charges, int senderId, long tick, Unit own)
         {
             while (killRows.Count >= MaxKillRows) { killFeedRoot.Remove(killRows[0].Root); killRows.RemoveAt(0); }
             var row = Row();
@@ -603,7 +603,7 @@ namespace Fbt.View
             row.style.borderRightWidth = 3f;
             row.style.borderRightColor = goldAmount > 0 ? HudTheme.GoldBright : HudTheme.Health;
 
-            var sv = HeroVisual.For(sender);
+            var sv = HeroVisual.For(sender, isOwnerViewer: own != null && sender.Id == own.Id);
             row.Add(MiniPortrait(sv.PortraitTexture, 20f));
             var sLbl = AddLabel(row, sv.ShortName, 11f, TeamTextColor(sender.Team), bold: true);
             sLbl.style.marginLeft = 5f; sLbl.style.marginRight = 5f;
@@ -629,7 +629,7 @@ namespace Fbt.View
             }
 
             AddLabel(row, "▸", 11f, HudTheme.Gold, bold: true).style.marginRight = 5f;
-            var rv = HeroVisual.For(recipient);
+            var rv = HeroVisual.For(recipient, isOwnerViewer: own != null && recipient.Id == own.Id);
             row.Add(MiniPortrait(rv.PortraitTexture, 20f));
             AddLabel(row, rv.ShortName, 11f, TeamTextColor(recipient.Team), bold: true).style.marginLeft = 5f;
 
@@ -707,7 +707,7 @@ namespace Fbt.View
                     for (int s = 0; s < ItemCatalog.MainSlotCount; s++) { snap.Items[s] = unit.Inventory[s].Id; snap.Charges[s] = unit.Inventory[s].Charges; }
                     snap.HasRelic = HasRelic(unit);
                     snap.GrailMask = unit.GrailBoonsMask;
-                    snap.HeroPortrait = HeroVisual.For(unit).PortraitTexture;
+                    snap.HeroPortrait = HeroVisual.For(unit, isOwnerViewer: own != null && unit.Id == own.Id).PortraitTexture;
                 }
                 var rows = unit.Team == 0 ? team0Rows : team1Rows;
                 var host = unit.Team == 0 ? team0RowsHost : team1RowsHost;

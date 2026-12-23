@@ -91,6 +91,7 @@ namespace Fbt.View
         bool activeOwnHero;
         bool isPaused;
         bool ownsMentalMuffle;
+        bool ownedMysticEyes;
         bool awakeningMusicActive;
         float awakeningMusicElapsed;
         float awakeningMusicVolumeScale = 0.68f;
@@ -137,6 +138,7 @@ namespace Fbt.View
             }
             active = false;
             activeOwnHero = false;
+            ownedMysticEyes = false;
             lastFiredProcIndex = -1;
             finalSnapFired = false;
             lastElapsedTicks = -1;
@@ -180,8 +182,11 @@ namespace Fbt.View
             {
                 if (active)
                 {
-                    if (ownHeroUnit)
+                    if (ownHeroUnit || ownedMysticEyes)
+                    {
                         mysticEyesOverlay?.ClearIfOwned();
+                        ownedMysticEyes = false;
+                    }
                     Reset(destroyImmediate: false, preserveMusic: true);
                 }
                 StepMusic(drawnWorld, d);
@@ -279,10 +284,16 @@ namespace Fbt.View
                 float liveShockPulse = sample.InProc ? shockPulse : 0f;
                 float liveShockProg = sample.InProc ? shockProgress : 0f;
                 mysticEyesOverlay?.StepSatsujinkiAwakening(drawnWorld, unit, e, in sample, liveShockPulse, liveShockProg, udt);
+                ownedMysticEyes = mysticEyesOverlay != null;
             }
             else
             {
                 ReleaseMuffleIfOwned();
+                if (ownedMysticEyes)
+                {
+                    mysticEyesOverlay?.ClearIfOwned();
+                    ownedMysticEyes = false;
+                }
             }
 
             // 3. Update Base Tohno <-> Satsujinki flickering rigs + final snap ghost silhouette.
@@ -641,7 +652,9 @@ namespace Fbt.View
                 }
                 if (drawnWorld.Rounds.Enabled)
                 {
-                    if (drawnWorld.Rounds.MatchEnded || (awakeningMusicRound >= 0 && drawnWorld.Rounds.RoundNumber != awakeningMusicRound))
+                    if (drawnWorld.Rounds.MatchEnded
+                        || drawnWorld.Rounds.Duel.IsActive
+                        || (awakeningMusicRound >= 0 && drawnWorld.Rounds.RoundNumber != awakeningMusicRound))
                     {
                         StopMusic();
                         return;

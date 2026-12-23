@@ -14,25 +14,6 @@ namespace Fbt.View
     /// </summary>
     internal sealed class LocalIllusionOverlay
     {
-        const float QteCanvasSize = 240f;
-        const float CoreRadius = 34f;
-        const float TargetRadius = 48f;
-        const float ApproachStartRadius = 108f;
-        const float ApproachMinRadius = 37f;
-
-        static readonly Color ObsidianCore = new Color(0.028f, 0.022f, 0.052f, 0.88f);
-        static readonly Color DarkOutline = new Color(0.02f, 0.015f, 0.035f, 0.98f);
-        static readonly Color CrimsonAccent = LocalIllusionTsukihimeRenderer.CrimsonAccent;
-        static readonly Color CrimsonSoft = LocalIllusionTsukihimeRenderer.CrimsonSoft;
-        static readonly Color RingApproachIce = new Color(0.91f, 0.97f, 1.00f, 0.96f);
-        static readonly Color RingPerfectGold = new Color(1.00f, 0.89f, 0.36f, 1f);
-        static readonly Color RingPerfectFlare = LocalIllusionTsukihimeRenderer.RingPerfectFlare;
-        static readonly Color RingLateCrimson = new Color(1.00f, 0.16f, 0.28f, 0.98f);
-        static readonly Color WinCyan = new Color(0.40f, 0.93f, 1.00f, 1f);
-
-        readonly VisualElement root, fxCanvas, qteAnchor, qteRingCanvas;
-        readonly Label qteKeyLabel, qteCaptionLabel, qteJudgeLabel;
-
         const int VoidShardPipCount = 10;
         const int SchizoPipCount = 10;
         const int KanjiCellCount = 8;
@@ -52,11 +33,17 @@ namespace Fbt.View
         const float SchizoCanvasWidth = 236f;
         const float SchizoCanvasHeight = 14f;
 
+        static readonly Color CrimsonAccent = LocalIllusionTsukihimeRenderer.CrimsonAccent;
+        static readonly Color CrimsonSoft = LocalIllusionTsukihimeRenderer.CrimsonSoft;
+        static readonly Color WinCyan = new Color(0.40f, 0.93f, 1.00f, 1f);
         static readonly Color WhisperOutline = new Color(0.020f, 0.008f, 0.020f, 0.99f); // #050205
         static readonly Color WhisperBoneWhite = new Color(0.969f, 0.945f, 0.953f, 1f);  // #F7F1F3
         static readonly Color WhisperMoonIce = new Color(0.894f, 0.965f, 1.000f, 1f);    // #E4F6FF
         static readonly Color GoldCrest = LocalIllusionTsukihimeRenderer.GoldCrest;
         static readonly Color GoldSoft = new Color(1.00f, 0.90f, 0.56f, 1f);
+
+        readonly VisualElement root, fxCanvas;
+        readonly LocalIllusionFieldQteView fieldQte;
 
         static readonly string[] MadnessEchoMotifs =
         {
@@ -155,6 +142,7 @@ namespace Fbt.View
         }
 
         // Tsukihime Madness Whisper Stage (asymmetric calligraphy pillar + editorial prose + scattered peripheral echoes).
+        readonly LocalIllusionRouteBanner routeBanner;
         readonly VisualElement subliminalKanjiEl, voidMemoryKanjiEl;
         readonly Label voidMemoryGhostLabel, voidMemoryLabel, voidMemoryEchoLabel;
         readonly Label[] madnessEchoLabels = new Label[MadnessEchoCount];
@@ -174,6 +162,19 @@ namespace Fbt.View
         static string pendingVoidWhisperText, pendingSubliminalWord;
         static Color pendingVoidWhisperColor;
         static int pendingVoidWhisperKanjiCell = -1, pendingSubliminalCell;
+        static string pendingRouteEyebrow, pendingRouteTitle, pendingRouteWhisper;
+        static int pendingRouteKanjiCell = 6;
+        static float pendingRouteDuration = 4.8f;
+
+        internal static void NotifyRouteUnlock(string eyebrow, string title, string whisper, int kanjiCell = 6, float duration = 4.8f)
+        {
+            if (string.IsNullOrEmpty(title)) return;
+            pendingRouteEyebrow = eyebrow;
+            pendingRouteTitle = title;
+            pendingRouteWhisper = whisper;
+            pendingRouteKanjiCell = kanjiCell;
+            pendingRouteDuration = duration;
+        }
 
         internal static void SetVoidPhantomProximity(float proximity01) =>
             voidPhantomProximity01 = Mathf.Clamp01(proximity01);
@@ -247,25 +248,22 @@ namespace Fbt.View
         Color schizoFillColor = CrimsonAccent;
 
         bool wasSchizoAmbient, wasChairsActive, wasRoundCameraFlipped;
-        int lastSchizoMadnessTier = -1, lastChairsStacks = -1;
+        int lastSchizoMadnessTier = -1, lastChairsStacks = -1, announcedAmbientUnitId = -1, trackedOwnUnitId = -1;
         LocalIllusionHint lastSchizoHint;
         string shownSchizoCaption;
 
         readonly HudMeshBuilder fxMesh = new HudMeshBuilder(2048, 6144);
-        readonly HudMeshBuilder ringMesh = new HudMeshBuilder(1024, 3072);
         readonly HudMeshBuilder eyeMesh = new HudMeshBuilder(768, 2304);
         readonly GameSettings settings;
 
         bool visible, hasDeathTargetScreen, hasHeroScreen, hasChairObsessionThread, hasCursorPullTether;
         bool hasBlackoutLampGuide;
-        bool slashFlashIsWin, shockwaveIsWin, qteRingVisible, fxCanvasDirty;
+        bool slashFlashIsWin, fxCanvasDirty;
         float vignetteAlpha, tunnelDarkness, cornerFractureIntensity, voidGlassesRimAlpha, deathLinesIntensity;
         float blackoutLampGuideAlpha;
-        float cursorPullStrength, slashFlashRemaining, shockwaveRemaining, qteProgress, qteSweetSpot = 0.72f, judgeFlashRemaining, pulseClock;
+        float cursorPullStrength, slashFlashRemaining, pulseClock;
         Color vignetteColor = new Color(0.82f, 0.05f, 0.14f, 1f);
-        Vector2 deathTargetScreen, heroScreenNorm, cursorScreenNorm, blackoutLampScreen, shockwaveCenter = new Vector2(0.5f, 0.32f);
-        int lastJudgeSeq;
-        string shownKeyText;
+        Vector2 deathTargetScreen, heroScreenNorm, cursorScreenNorm, blackoutLampScreen;
 
         public LocalIllusionOverlay(VisualElement hudRoot, GameSettings settings)
         {
@@ -288,39 +286,9 @@ namespace Fbt.View
             subliminalKanjiEl = CreateKanjiElement("illusion-subliminal-kanji", 210, 105, centerX: false, top: 0);
             root.Add(subliminalKanjiEl);
 
-            qteAnchor = new VisualElement { name = "illusion-qte-anchor", pickingMode = PickingMode.Ignore };
-            qteAnchor.style.position = Position.Absolute;
-            qteAnchor.style.width = QteCanvasSize;
-            qteAnchor.style.height = QteCanvasSize;
-            qteAnchor.style.marginLeft = -QteCanvasSize * 0.5f;
-            qteAnchor.style.marginTop = -QteCanvasSize * 0.5f;
-            qteAnchor.style.alignItems = Align.Center;
-            qteAnchor.style.justifyContent = Justify.Center;
-            qteAnchor.style.display = DisplayStyle.None;
-            root.Add(qteAnchor);
+            routeBanner = new LocalIllusionRouteBanner(root, serifFont, GetKanjiSprite);
 
-            qteRingCanvas = new VisualElement { name = "illusion-qte-ring", pickingMode = PickingMode.Ignore };
-            qteRingCanvas.StretchToParentSize();
-            qteRingCanvas.generateVisualContent += DrawQteRing;
-            qteAnchor.Add(qteRingCanvas);
-
-            // Clean outlined keycap typography sitting directly inside the obsidian core disc (matching QteTrialOverlay).
-            qteKeyLabel = CreateQteLabel(26, 0f, Color.white, 1.4f);
-            qteKeyLabel.style.left = QteCanvasSize * 0.5f - CoreRadius;
-            qteKeyLabel.style.top = QteCanvasSize * 0.5f - CoreRadius;
-            qteKeyLabel.style.width = CoreRadius * 2f;
-            qteKeyLabel.style.height = CoreRadius * 2f;
-            qteKeyLabel.usageHints |= UsageHints.DynamicTransform | UsageHints.DynamicColor;
-            qteAnchor.Add(qteKeyLabel);
-
-            qteCaptionLabel = CreateQteLabel(11, 2.4f, CrimsonSoft, 1.2f);
-            qteCaptionLabel.style.top = 44;
-            qteAnchor.Add(qteCaptionLabel);
-
-            qteJudgeLabel = CreateQteLabel(18, 2.2f, Color.white, 1.4f);
-            qteJudgeLabel.style.top = 186;
-            qteJudgeLabel.style.display = DisplayStyle.None;
-            qteAnchor.Add(qteJudgeLabel);
+            fieldQte = new LocalIllusionFieldQteView(root, settings);
 
             // Tsukihime Madness Whisper Stage: positioned cleanly below DuelTopBar & game-speed chip (zero HUD collision!).
             voidMemoryKanjiEl = CreateKanjiElement("void-memory-kanji", 320, 158, centerX: true, top: 72);
@@ -531,20 +499,6 @@ namespace Fbt.View
             return el;
         }
 
-        static Label CreateQteLabel(float fontSize, float letterSpacing, Color color, float outlineW)
-        {
-            var lbl = new Label { pickingMode = PickingMode.Ignore };
-            lbl.style.position = Position.Absolute;
-            lbl.style.fontSize = fontSize;
-            if (letterSpacing > 0f) lbl.style.letterSpacing = letterSpacing;
-            lbl.style.unityFontStyleAndWeight = FontStyle.Bold;
-            lbl.style.color = color;
-            lbl.style.unityTextAlign = TextAnchor.MiddleCenter;
-            lbl.style.unityTextOutlineWidth = outlineW;
-            lbl.style.unityTextOutlineColor = DarkOutline;
-            return lbl;
-        }
-
         static Label CreateWhisperLabel(
             string name, UnityEngine.TextCore.Text.FontAsset serif, float fontSize, float letterSpacing,
             FontStyle fontStyle, float width, float height, float top, float outlineW, Color outlineCol, bool dynamicTransform)
@@ -644,6 +598,26 @@ namespace Fbt.View
 
         public void Update(Simulation world, Unit own, bool suppress)
         {
+            int curOwnId = own != null ? own.Id : -1;
+            bool ownerChanged = world == null || own == null || (trackedOwnUnitId >= 0 && curOwnId != trackedOwnUnitId);
+            if (ownerChanged || !own.IsAlive)
+            {
+                trackedOwnUnitId = curOwnId;
+                pendingRouteTitle = pendingRouteEyebrow = pendingRouteWhisper = null;
+                pendingVoidWhisperText = pendingSubliminalWord = null;
+                pendingVoidWhisperImportant = false;
+                pendingVoidWhisperKanjiCell = -1;
+                pendingVoidEyesRejectVisual = 0f;
+                pendingVoidEyesRejectAudio = false;
+                hudClockGlitchUntil = 0f;
+                if (visible || routeBanner.IsActive || voidMemoryTimer > 0f || cornerFractureIntensity > 0f || fieldQte.HasActiveVisual)
+                    Hide(clearAmbientAnnouncement: ownerChanged);
+                else if (ownerChanged)
+                    announcedAmbientUnitId = -1;
+                return;
+            }
+            trackedOwnUnitId = curOwnId;
+
             bool active = false;
             bool hasAmbient = false;
             LocalIllusionState state = default;
@@ -682,17 +656,37 @@ namespace Fbt.View
             }
 
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
-            if (judgeFlashRemaining > 0f)
-                judgeFlashRemaining = Mathf.Max(0f, judgeFlashRemaining - dt);
+            if (suppress)
+            {
+                pendingRouteTitle = pendingRouteEyebrow = pendingRouteWhisper = null;
+                pendingVoidWhisperText = pendingSubliminalWord = null;
+                pendingVoidWhisperImportant = false;
+                pendingVoidWhisperKanjiCell = -1;
+                pendingVoidEyesRejectVisual = 0f;
+                pendingVoidEyesRejectAudio = false;
+                hudClockGlitchUntil = 0f;
+                if (visible) Hide(clearAmbientAnnouncement: false);
+                return;
+            }
+            else if (pendingRouteTitle != null)
+            {
+                routeBanner.Trigger(pendingRouteEyebrow, pendingRouteTitle, pendingRouteWhisper, pendingRouteKanjiCell, pendingRouteDuration);
+                pendingRouteTitle = pendingRouteEyebrow = pendingRouteWhisper = null;
+                ClearWhisperStage();
+                if (own != null) announcedAmbientUnitId = own.Id;
+            }
+            else if (routeBanner.IsActive)
+            {
+                routeBanner.Update(dt);
+            }
+            fieldQte.TickTimers(dt);
             if (slashFlashRemaining > 0f)
                 slashFlashRemaining = Mathf.Max(0f, slashFlashRemaining - dt);
-            if (shockwaveRemaining > 0f)
-                shockwaveRemaining = Mathf.Max(0f, shockwaveRemaining - dt);
 
-            bool anyVisual = active || hasAmbient || voidActive || voidMemoryTimer > 0f
+            bool anyVisual = active || hasAmbient || voidActive || voidMemoryTimer > 0f || routeBanner.IsActive
                 || pendingVoidWhisperText != null || pendingSubliminalWord != null || subliminalTimer > 0f
                 || cornerFractureIntensity > 0.004f || voidGlassesRimAlpha > 0.004f
-                || judgeFlashRemaining > 0f || slashFlashRemaining > 0f || shockwaveRemaining > 0f;
+                || fieldQte.HasActiveVisual || slashFlashRemaining > 0f;
             if (!anyVisual)
             {
                 if (visible) Hide();
@@ -702,7 +696,7 @@ namespace Fbt.View
             if (!visible)
             {
                 visible = true;
-                lastJudgeSeq = state.FieldQteJudgeSeq;
+                fieldQte.SyncJudgeSeq(state.FieldQteJudgeSeq);
                 root.style.display = DisplayStyle.Flex;
             }
 
@@ -734,6 +728,14 @@ namespace Fbt.View
                     ApplyVignette(ref targetVignette, ref targetTunnel, state.ChairStrain01 * 0.32f * Pulse(8f, 0.65f), 0f, new Color(0.84f, 0.08f, 0.16f, 1f));
                 if (state.HostileDisguiseUnitId >= 0)
                     ApplyVignette(ref targetVignette, ref targetTunnel, (0.18f + 0.24f * state.ParanoiaStrain01) * Pulse(7.2f, 0.60f), 0.20f + 0.22f * state.ParanoiaStrain01, new Color(0.86f, 0.06f, 0.16f, 1f));
+                if (state.HostileAllySilhouetteFlicker01 > 0.02f)
+                {
+                    bool warn = state.HostileAlliesWarnActive;
+                    ApplyVignette(ref targetVignette, ref targetTunnel,
+                        (warn ? 0.16f : 0.24f) * Mathf.Clamp01(state.HostileAllySilhouetteFlicker01) * Pulse(warn ? 5.2f : 8.2f, 0.58f),
+                        (warn ? 0.10f : 0.18f) * Mathf.Clamp01(state.HostileAllySilhouetteFlicker01),
+                        warn ? new Color(0.90f, 0.36f, 0.10f, 1f) : new Color(0.84f, 0.04f, 0.12f, 1f));
+                }
                 if (state.FieldQteActive)
                     ApplyVignette(ref targetVignette, ref targetTunnel, 0.18f, 0.30f, new Color(0.58f, 0.02f, 0.09f, 1f));
                 if (state.SkillPressGraceActive || state.ForbidSkillPressActive)
@@ -838,10 +840,11 @@ namespace Fbt.View
                     targetGlassesRim = Mathf.Lerp(0.28f, 0.68f, Mathf.Clamp01((mad - 0.20f) / 0.80f));
                 else if (active && state.SnapAtmosphere && state.MadnessLevel01 >= 0.22f)
                     targetGlassesRim = Mathf.Lerp(0.24f, 0.58f, Mathf.Clamp01((state.MadnessLevel01 - 0.22f) / 0.78f));
-                float actStrain = active ? Mathf.Max(state.ChairStrain01, Mathf.Max(state.ParanoiaStrain01, Mathf.Max(state.HeartbeatIntensity01, state.SilhouetteBlend01))) : 0f;
+                float actStrain = active ? Mathf.Max(state.ChairStrain01, Mathf.Max(state.ParanoiaStrain01, Mathf.Max(state.HeartbeatIntensity01, Mathf.Max(state.SilhouetteBlend01, state.HostileAllySilhouetteFlicker01 * 0.72f)))) : 0f;
                 liveDread = Mathf.Max(mad, actStrain);
                 subliminalEligible = hasAmbient && mad >= 0.75f;
             }
+            targetCornerFracture = Mathf.Max(targetCornerFracture, routeBanner.CornerFracturePulse);
 
             if (state.SnapAtmosphere)
             {
@@ -860,8 +863,13 @@ namespace Fbt.View
                 voidGlassesRimAlpha = Mathf.MoveTowards(voidGlassesRimAlpha, targetGlassesRim, dt * 5.2f);
             }
 
-            // 2. Field QTE reticle.
-            UpdateFieldQte(in state, active);
+            // 2. Field QTE reticle (single or twin).
+            fieldQte.Update(in state, active, pulseClock, out bool qteWinFlash);
+            if (qteWinFlash)
+            {
+                slashFlashRemaining = 0.22f;
+                slashFlashIsWin = true;
+            }
 
             // 3. Tsukihime ocular Mystic Eyes gauge & fragmented memory whispers during Round 8 Void Trial,
             //    or Schizophrenia Tsukihime whispers & minimalist razor progress slit outside Void Trial.
@@ -879,7 +887,7 @@ namespace Fbt.View
                     ClearWhisperStage();
                     ClearSubliminalKanji();
                 }
-                UpdateSchizoHudAndWhispers(in state, active, hasAmbient);
+                UpdateSchizoHudAndWhispers(in state, active, hasAmbient, own);
             }
 
             // 4. Unified Tsukihime whisper stage + subliminal peripheral kanji flicker.
@@ -891,7 +899,7 @@ namespace Fbt.View
                 || voidKeyEdgeGlow > 0.004f || voidMemoryAlpha > 0.004f
                 || cornerFractureIntensity > 0.004f || voidGlassesRimAlpha > 0.004f
                 || hasBlackoutLampGuide
-                || slashFlashRemaining > 0f || shockwaveRemaining > 0f;
+                || slashFlashRemaining > 0f || fieldQte.HasShockwave;
             if (hasFx || fxCanvasDirty)
             {
                 fxCanvas.MarkDirtyRepaint();
@@ -943,7 +951,7 @@ namespace Fbt.View
             return false;
         }
 
-        void UpdateSchizoHudAndWhispers(in LocalIllusionState state, bool active, bool hasAmbient)
+        void UpdateSchizoHudAndWhispers(in LocalIllusionState state, bool active, bool hasAmbient, Unit own)
         {
             if (hasAmbient)
             {
@@ -951,7 +959,10 @@ namespace Fbt.View
                 if (!wasSchizoAmbient)
                 {
                     wasSchizoAmbient = true;
-                    TriggerHorrorSlashWhisper("«...Этот шум в голове... Кто сейчас смотрит моими глазами?..»", new Color(1.00f, 0.78f, 0.84f, 1f), 4.2f, 3, 0.28f);
+                    int ownId = own != null ? own.Id : -1;
+                    if (!routeBanner.IsActive && announcedAmbientUnitId != ownId)
+                        TriggerHorrorSlashWhisper("«...Этот шум в голове... Кто сейчас смотрит моими глазами?..»", new Color(1.00f, 0.78f, 0.84f, 1f), 4.2f, 3, 0.28f);
+                    announcedAmbientUnitId = ownId;
                 }
                 else if (lastSchizoMadnessTier >= 0 && tier > lastSchizoMadnessTier)
                 {
@@ -966,6 +977,8 @@ namespace Fbt.View
             {
                 wasSchizoAmbient = false;
                 lastSchizoMadnessTier = -1;
+                if (own != null && own.IsAlive && announcedAmbientUnitId == own.Id)
+                    announcedAmbientUnitId = -1;
             }
 
             bool chairsNow = active && state.ReplacePropsWithChairs;
@@ -1020,6 +1033,7 @@ namespace Fbt.View
                     LocalIllusionHint.AnemiaAttack => ("«...Опять анемия... Всё плывёт... Сними очки на миг или перетерпи...»", new Color(0.76f, 0.84f, 0.96f, 1f), 3.6f, 5),
                     LocalIllusionHint.AnemiaPutGlassesOn => ("«...Слишком много линий... Голова раскалывается... Надень очки...»", new Color(0.76f, 0.84f, 0.96f, 1f), 3.6f, 5),
                     LocalIllusionHint.StreetBlackout => ("«...Фонари гаснут один за другим... К последнему свету — или сними очки...»", new Color(1.00f, 0.84f, 0.48f, 1f), 3.8f, 0),
+                    LocalIllusionHint.HostileAllies => ("«...Ни одного знакомого лица... Кругом враги. Режь...»", new Color(1.00f, 0.34f, 0.42f, 1f), 3.6f, 6),
                     _ => (null, Color.white, 0f, -1),
                 };
                 if (wText != null)
@@ -1033,7 +1047,7 @@ namespace Fbt.View
                 string word = pendingSubliminalWord;
                 pendingSubliminalWord = null;
                 subliminalCooldown = 0f;
-                if (voidMemoryTimer <= 0.15f)
+                if ((active || hasAmbient || wasVoidTrialActive) && voidMemoryTimer <= 0.15f)
                     ShowVoidMemoryWhisper($"«...{word}...»", new Color(1.00f, 0.24f, 0.32f, 1f), 0.75f, kanjiCell: pendingSubliminalCell);
             }
 
@@ -1114,6 +1128,9 @@ namespace Fbt.View
                 LocalIllusionHint.StreetBlackout => baseFill > 0.05f
                     ? ("— ПОД ПОСЛЕДНИМ ФОНАРЁМ —", WinCyan, WinCyan, baseFill, 0.18f)
                     : ("— К ПОСЛЕДНЕМУ ФОНАРЮ · ИЛИ F —", new Color(1.00f, 0.84f, 0.46f, 1f), new Color(0.96f, 0.72f, 0.24f, 1f), baseFill, 0.78f),
+                LocalIllusionHint.HostileAllies => state.HostileAlliesWarnActive
+                    ? ("— СКОРО ОГОНЬ ПО СВОИМ · БЕРЕГИ СОЮЗНИКОВ —", new Color(1.00f, 0.80f, 0.48f, 1f), new Color(0.96f, 0.52f, 0.16f, 1f), baseFill, 0.55f)
+                    : ("— ВСЕ — ВРАГИ · ОГОНЬ ПО СВОИМ —", CrimsonSoft, CrimsonAccent, baseFill, 0.88f),
                 _ => ("", CrimsonSoft, CrimsonAccent, baseFill, 0.35f),
             };
 
@@ -1127,99 +1144,6 @@ namespace Fbt.View
             schizoFillColor = fillCol;
             schizoDangerPulse = dangerPulse;
             schizoCanvas.MarkDirtyRepaint();
-        }
-
-        void UpdateFieldQte(in LocalIllusionState state, bool active)
-        {
-            if (active && state.FieldQteJudgeSeq != lastJudgeSeq)
-            {
-                lastJudgeSeq = state.FieldQteJudgeSeq;
-                if (state.FieldQteLastJudge != QteJudge.None)
-                {
-                    judgeFlashRemaining = 0.68f;
-                    bool win = state.FieldQteLastJudge == QteJudge.Perfect || state.FieldQteLastJudge == QteJudge.Good;
-                    // Let real 3D strike VFX own FAIL impacts cleanly without a crude 2D line painted over the models.
-                    slashFlashRemaining = win ? 0.22f : 0f;
-                    slashFlashIsWin = win;
-                    shockwaveRemaining = 0.42f;
-                    shockwaveIsWin = win;
-                    qteJudgeLabel.text = win
-                        ? "ОТРАЖЕНО!"
-                        : (state.FieldQteLastJudge == QteJudge.WrongKey ? "ОШИБКА!" : "ПРОБИТ!");
-                    qteJudgeLabel.style.color = win ? WinCyan : CrimsonAccent;
-                    qteJudgeLabel.style.display = DisplayStyle.Flex;
-                }
-            }
-
-            bool showRing = active && state.FieldQteActive && state.FieldQteProgress < 0.999f;
-            bool showAnchor = showRing || judgeFlashRemaining > 0f;
-            if (!showAnchor)
-            {
-                if (qteAnchor.style.display != DisplayStyle.None)
-                    qteAnchor.style.display = DisplayStyle.None;
-                qteRingVisible = false;
-                return;
-            }
-
-            if (qteAnchor.style.display != DisplayStyle.Flex)
-                qteAnchor.style.display = DisplayStyle.Flex;
-
-            Vector2 screenPct = new Vector2(50f, 30f);
-            if (active && state.FieldQteHasWorldAnchor)
-            {
-                var cam = HudChrome.MainCamera;
-                if (cam != null)
-                {
-                    var wPos = WorldScale.ToWorld(state.FieldQteWorldAnchor) + Vector3.up * 1.05f;
-                    var vp = cam.WorldToViewportPoint(wPos);
-                    if (vp.z > 0.1f)
-                    {
-                        // Float cleanly ABOVE the 3D duel standoff so both silhouettes stay 100% unobstructed.
-                        screenPct.x = Mathf.Clamp(vp.x * 100f, 24f, 76f);
-                        screenPct.y = Mathf.Clamp((1f - vp.y) * 100f - 14f, 20f, 44f);
-                    }
-                }
-            }
-            shockwaveCenter = new Vector2(screenPct.x * 0.01f, screenPct.y * 0.01f);
-            qteAnchor.style.left = Length.Percent(screenPct.x);
-            qteAnchor.style.top = Length.Percent(screenPct.y);
-
-            qteRingVisible = showRing;
-            qteProgress = showRing ? state.FieldQteProgress : 1f;
-            qteSweetSpot = state.FieldQteSweetSpot;
-            qteRingCanvas.MarkDirtyRepaint();
-
-            if (showRing)
-            {
-                string keyLabel = FormatQteKeyLabel(state.FieldQteExpectedKey);
-                if (!string.Equals(shownKeyText, keyLabel, StringComparison.Ordinal))
-                {
-                    shownKeyText = keyLabel;
-                    qteKeyLabel.text = keyLabel;
-                    qteKeyLabel.style.fontSize = keyLabel.Length <= 1 ? 26f : (keyLabel.Length <= 3 ? 18f : 13f);
-                }
-
-                bool inSweet = Mathf.Abs(qteProgress - qteSweetSpot) <= 0.14f;
-                bool late = qteProgress > qteSweetSpot + 0.16f;
-                qteKeyLabel.style.color = inSweet
-                    ? RingPerfectFlare
-                    : (late ? CrimsonSoft : Color.white);
-                float keyScale = inSweet ? (1.07f + 0.04f * Mathf.Sin(pulseClock * 22f)) : 1.0f;
-                qteKeyLabel.style.scale = new Scale(new Vector3(keyScale, keyScale, 1f));
-                qteKeyLabel.style.display = DisplayStyle.Flex;
-
-                qteCaptionLabel.text = "ПАРИРУЙ!";
-                qteCaptionLabel.style.color = CrimsonSoft;
-                qteCaptionLabel.style.display = DisplayStyle.Flex;
-            }
-            else
-            {
-                qteKeyLabel.style.display = DisplayStyle.None;
-                qteCaptionLabel.style.display = DisplayStyle.None;
-            }
-
-            if (judgeFlashRemaining <= 0f && qteJudgeLabel.style.display != DisplayStyle.None)
-                qteJudgeLabel.style.display = DisplayStyle.None;
         }
 
         static float ComputeWhisperSeverity(Color col)
@@ -1275,7 +1199,7 @@ namespace Fbt.View
 
         void ShowVoidMemoryWhisper(string text, Color col, float duration = 3.6f, int kanjiCell = -1)
         {
-            if (string.IsNullOrEmpty(text)) return;
+            if (string.IsNullOrEmpty(text) || routeBanner.IsActive) return;
             int cell = SelectKanjiCell(text, col, kanjiCell);
             voidMemoryBaseColor = new Color(col.r, col.g, col.b, 1f);
             voidMemorySeverity = ComputeWhisperSeverity(col);
@@ -1977,25 +1901,8 @@ namespace Fbt.View
             if (hasBlackoutLampGuide && blackoutLampGuideAlpha > 0.02f)
                 LocalIllusionTsukihimeRenderer.DrawLampBeaconArrow(mb, r.width, r.height, blackoutLampScreen, blackoutLampGuideAlpha, pulseClock);
 
-            // 4. Resolution Shockwave + razor X-slash on Win.
-            if (shockwaveRemaining > 0f)
-            {
-                float t = 1f - Mathf.Clamp01(shockwaveRemaining / 0.42f);
-                float ease = 1f - (1f - t) * (1f - t);
-                float fade = (1f - t) * (1f - t);
-                var sc = new Vector2(shockwaveCenter.x * r.width, shockwaveCenter.y * r.height);
-                Color waveCol = shockwaveIsWin ? WinCyan : CrimsonAccent;
-                float mainR = TargetRadius + ease * 88f;
-                float mainW = Mathf.Lerp(5.4f, 1.2f, ease);
-                mb.AddRing(sc, mainR, mainW + 6f, WithAlpha(waveCol, 0.28f * fade), segments: 56);
-                mb.AddRing(sc, mainR, mainW, WithAlpha(waveCol, 0.96f * fade), segments: 56);
-                if (shockwaveIsWin)
-                {
-                    mb.AddRing(sc, TargetRadius + ease * 52f, Mathf.Lerp(2.8f, 0.8f, ease), WithAlpha(RingPerfectFlare, 0.88f * fade), segments: 48);
-                    float rayIn = Mathf.Lerp(14f, 40f, ease);
-                    EmitDiagonalTicks(mb, sc, rayIn, rayIn + Mathf.Lerp(58f, 14f, ease), 2.4f, WithAlpha(RingPerfectFlare, 0.92f * fade));
-                }
-            }
+            // 4. Resolution Shockwave(s) + razor X-slash on Win.
+            fieldQte.DrawShockwaves(mb, r.width, r.height);
 
             // 5. Diagonal Screen Blade Cut on Fail or subtle cyan parry flash on Win.
             if (slashFlashRemaining > 0f)
@@ -2119,77 +2026,6 @@ namespace Fbt.View
             mb.Flush(mgc);
         }
 
-        void DrawQteRing(MeshGenerationContext mgc)
-        {
-            if (!qteRingVisible) return;
-            var r = qteRingCanvas.contentRect;
-            if (r.width < 10f || r.height < 10f) return;
-
-            var mb = ringMesh;
-            mb.Clear();
-
-            var c = new Vector2(r.width * 0.5f, r.height * 0.5f);
-            float p = Mathf.Clamp01(qteProgress);
-            float sweet = Mathf.Clamp(qteSweetSpot, 0.2f, 0.92f);
-            bool inSweet = Mathf.Abs(p - sweet) <= 0.14f;
-            bool late = p > sweet + 0.16f;
-
-            // 1. Sweet-spot annulus + obsidian core disc + remaining-time arc.
-            mb.AddRing(c, TargetRadius, 12f, WithAlpha(inSweet ? RingPerfectGold : CrimsonAccent, inSweet ? 0.24f : 0.12f), segments: 56);
-            mb.AddDisc(c, CoreRadius, ObsidianCore, segments: 48);
-            mb.AddRing(c, CoreRadius, 2.2f, WithAlpha(inSweet ? RingPerfectGold : (late ? RingLateCrimson : CrimsonAccent), 0.94f), segments: 48);
-            mb.AddRing(c, CoreRadius - 3.2f, 0.9f, new Color(1f, 1f, 1f, 0.18f), segments: 44);
-
-            float remDeg = Mathf.Clamp01(1f - p) * 360f;
-            if (remDeg > 2f)
-                mb.AddArc(c, CoreRadius + 5.8f, 1.8f, -90f, remDeg, new Color(1f, 0.96f, 0.97f, 0.72f));
-
-            // 2. Target ring + halo + 4 diagonal knife-ticks.
-            Color targetCol = inSweet ? RingPerfectFlare : Color.Lerp(CrimsonSoft, Color.white, 0.52f);
-            mb.AddRing(c, TargetRadius, inSweet ? 10.5f : 6.5f, WithAlpha(inSweet ? RingPerfectGold : CrimsonAccent, inSweet ? 0.36f : 0.20f), segments: 56);
-            mb.AddRing(c, TargetRadius, inSweet ? 3.2f : 2.3f, WithAlpha(targetCol, inSweet ? 1.0f : 0.92f), segments: 56);
-            EmitDiagonalTicks(mb, c, TargetRadius - 5f, TargetRadius + (inSweet ? 9.5f : 6.5f), 1.9f, WithAlpha(inSweet ? RingPerfectFlare : CrimsonSoft, 0.90f));
-
-            // 5. Uniform-speed shrinking approach ring (bloom + dark edge + crisp core).
-            float approachR = Mathf.Max(ApproachMinRadius, TargetRadius + (sweet - p) * ((ApproachStartRadius - TargetRadius) / sweet));
-            Color approachCol = late ? RingLateCrimson : (inSweet ? RingPerfectGold : RingApproachIce);
-            mb.AddRing(c, approachR, 8.5f, WithAlpha(approachCol, inSweet ? 0.34f : 0.18f), segments: 64);
-            mb.AddRing(c, approachR, 5.0f, WithAlpha(DarkOutline, 0.44f), segments: 64);
-            mb.AddRing(c, approachR, 3.0f, WithAlpha(approachCol, 0.98f), segments: 64);
-
-            mb.Flush(mgc);
-        }
-
-        static void EmitDiagonalTicks(HudMeshBuilder mb, Vector2 c, float rIn, float rOut, float width, Color col)
-        {
-            const float D = 0.70710678f;
-            for (int sx = -1; sx <= 1; sx += 2)
-                for (int sy = -1; sy <= 1; sy += 2)
-                    mb.AddLine(c + new Vector2(sx * D * rIn, sy * D * rIn), c + new Vector2(sx * D * rOut, sy * D * rOut), width, col);
-        }
-
-        string FormatQteKeyLabel(QteKey key) => key switch
-        {
-            QteKey.Q => FormatBind(0, null, "Q"),
-            QteKey.W => FormatBind(1, null, "W"),
-            QteKey.E => FormatBind(2, null, "E"),
-            QteKey.D => FormatBind(3, null, "D"),
-            QteKey.F => FormatBind(4, null, "F"),
-            QteKey.R => FormatBind(5, null, "R"),
-            QteKey.T => FormatBind(6, null, "T"),
-            QteKey.Space => FormatBind(-1, ActionBinding.CameraCenter, "SPACE"),
-            QteKey.C => FormatBind(-1, ActionBinding.RemovePortal, "C"),
-            _ => "?",
-        };
-
-        string FormatBind(int slot, ActionBinding? action, string fallback)
-        {
-            var s = settings ?? GameSettings.Current;
-            if (s == null) return fallback;
-            string lbl = action.HasValue ? s.GetActionBind(action.Value).FormatShort() : s.GetSlotBind(slot).FormatShort();
-            return string.IsNullOrEmpty(lbl) ? fallback : lbl;
-        }
-
         static Color WithAlpha(Color c, float a) => LocalIllusionTsukihimeRenderer.WithAlpha(c, a);
 
         static float Hash01(int n) => LocalIllusionTsukihimeRenderer.Hash01(n);
@@ -2202,6 +2038,13 @@ namespace Fbt.View
             lastVoidExitLockedNotice = false;
             lastVoidEscapeActive = false;
             lastVoidStrashilkaPhase = VoidStrashilkaPhase.Inactive;
+            pendingVoidEyesRejectAudio = false;
+            pendingVoidEyesRejectVisual = 0f;
+            voidEyesRejectFlash = 0f;
+            voidPhantomProximity01 = 0f;
+            pendingVoidWhisperText = null;
+            pendingVoidWhisperImportant = false;
+            pendingVoidWhisperKanjiCell = -1;
             voidWhisperCooldown = 0f;
             lastCooldownTenth = -1;
             lastTimerDisplayKey = -1;
@@ -2224,33 +2067,41 @@ namespace Fbt.View
             voidNanayaDeltaLabel.style.display = DisplayStyle.None;
         }
 
-        void Hide()
+        void Hide(bool clearAmbientAnnouncement = true)
         {
             visible = hasDeathTargetScreen = hasHeroScreen = hasChairObsessionThread = hasCursorPullTether = false;
-            qteRingVisible = pendingVoidEyesRejectAudio = wasSchizoAmbient = wasChairsActive = wasRoundCameraFlipped = false;
+            pendingVoidEyesRejectAudio = wasSchizoAmbient = wasChairsActive = wasRoundCameraFlipped = false;
             vignetteAlpha = tunnelDarkness = cornerFractureIntensity = voidGlassesRimAlpha = deathLinesIntensity = 0f;
-            cursorPullStrength = slashFlashRemaining = shockwaveRemaining = judgeFlashRemaining = 0f;
+            cursorPullStrength = slashFlashRemaining = 0f;
             voidKeyEdgeGlow = voidEyesRejectFlash = pendingVoidEyesRejectVisual = voidPhantomProximity01 = 0f;
-            pendingVoidWhisperText = pendingSubliminalWord = shownSchizoCaption = shownKeyText = null;
+            hudClockGlitchUntil = 0f;
+            pendingVoidWhisperText = pendingSubliminalWord = shownSchizoCaption = null;
+            pendingRouteEyebrow = pendingRouteTitle = pendingRouteWhisper = null;
             pendingVoidWhisperImportant = false;
             pendingVoidWhisperKanjiCell = lastSchizoMadnessTier = lastChairsStacks = -1;
+            if (clearAmbientAnnouncement)
+                announcedAmbientUnitId = -1;
             lastSchizoHint = LocalIllusionHint.None;
             ResetVoidTrialState();
+            fieldQte.Hide();
+            routeBanner.Clear();
             ClearWhisperStage();
             ClearSubliminalKanji();
-            root.style.display = qteAnchor.style.display = schizoDock.style.display = qteJudgeLabel.style.display = DisplayStyle.None;
+            root.style.display = schizoDock.style.display = DisplayStyle.None;
         }
 
         public void Dispose()
         {
+            Hide();
             fxCanvas.generateVisualContent -= DrawAtmosphereFx;
-            qteRingCanvas.generateVisualContent -= DrawQteRing;
             voidEyeCanvas.generateVisualContent -= DrawVoidEyeGauge;
             voidShardCanvas.generateVisualContent -= DrawVoidShardCrescent;
             voidUnlockCanvas.generateVisualContent -= DrawVoidUnlockGauge;
             voidTimerCanvas.generateVisualContent -= DrawVoidTimerGauge;
             voidNanayaCanvas.generateVisualContent -= DrawVoidNanayaVessel;
             schizoCanvas.generateVisualContent -= DrawSchizoGauge;
+            fieldQte.Dispose();
+            routeBanner.Dispose();
             root.RemoveFromHierarchy();
             liveInstances = Mathf.Max(0, liveInstances - 1);
             if (liveInstances == 0)

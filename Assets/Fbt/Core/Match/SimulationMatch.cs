@@ -7,6 +7,10 @@ namespace Fbt.Core
     public sealed partial class Simulation
     {
         public RoundState Rounds { get; } = new RoundState();
+        bool carryingVoidTrialAcrossRound;
+
+        internal bool ShouldCarryVoidTrialAcrossRound(Unit hero) =>
+            carryingVoidTrialAcrossRound && hero != null && hero.IsAlive && IsInVoidTrial(hero);
 
         public static bool IsRoundHero(Unit u) =>
             u != null && u.Kind == UnitKind.Hero && !string.IsNullOrEmpty(u.Loadout) && (u.Team == 0 || u.Team == 1);
@@ -23,6 +27,7 @@ namespace Fbt.Core
             uint? zoneRngSeed = null)
         {
             if (!IsAuthority) return;
+            carryingVoidTrialAcrossRound = false;
             byte prevSeq = Rounds.FreshMatchSeq;
             Rounds.Reset();
             Rounds.FreshMatchSeq = unchecked((byte)(prevSeq + 1));
@@ -100,6 +105,7 @@ namespace Fbt.Core
 
             PrepareRoundHeroes();
             OnRoundStart();
+            carryingVoidTrialAcrossRound = false;
             OnHolyGrailRound(Rounds.RoundNumber);
             if (DuelState.IsEventRound(Rounds.RoundNumber))
             {
@@ -117,6 +123,7 @@ namespace Fbt.Core
             }
             else
             {
+                NotifyRound10MansionEventMissed();
                 StartBlackMarketAuction();
             }
         }
@@ -125,6 +132,7 @@ namespace Fbt.Core
         public void RestartRound()
         {
             if (!IsAuthority || !Rounds.Enabled) return;
+            carryingVoidTrialAcrossRound = false;
             projectiles.Clear();
             ClearPendingClashOutcomes();
             ResetMapProps();
@@ -146,7 +154,10 @@ namespace Fbt.Core
             if (Rounds.PepsimanRace.IsActive)
                 CleanupPepsimanRace(keepLastResult: false);
             if (Rounds.TohnoMansionEvent.Active)
+            {
+                NotifyMansionEventEnded(-1, restarted: true);
                 Rounds.TohnoMansionEvent.EndActive();
+            }
             CleanupActiveBigPepsiCansOnRoundReset();
             Rounds.EventBriefing.ClearActive();
             ReturnRoundHeroes();
@@ -165,6 +176,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || !Rounds.Enabled || Rounds.RoundNumber > 1 || Rounds.Team0Score > 0 || Rounds.Team1Score > 0)
                 return;
+            carryingVoidTrialAcrossRound = false;
             projectiles.Clear();
             ResetMapProps();
             Rounds.BlackMarket.Reset();
@@ -267,8 +279,19 @@ namespace Fbt.Core
 
                 if (Rounds.Duel.IsFighting && AnyAliveHeroInVoidTrial())
                 {
-                    BeginDuelVoidEscapeHold(winner, reason);
-                    return;
+                    bool willEndMatch = (winner == 0 || winner == 1) && (Rounds.ScoreOf(winner) + 1 >= RoundState.RoundWinTarget);
+                    if (!willEndMatch)
+                    {
+                        carryingVoidTrialAcrossRound = true;
+                        for (int i = 0; i < units.Count; i++)
+                        {
+                            var u = units[i];
+                            if (!IsRoundHero(u) || !u.IsAlive) continue;
+                            for (int a = 0; a < u.abilities.Count; a++)
+                                if (u.abilities[a] is IVoidTrialAbility vt && vt.IsVoidTrialActive(u))
+                                    vt.OnRound8DuelFinished(this, u, DuelState.VoidEscapeHoldDuration);
+                        }
+                    }
                 }
 
                 if (Rounds.TohnoMansionEvent.Active && !Rounds.TohnoMansionEvent.FinaleActive
@@ -326,6 +349,7 @@ namespace Fbt.Core
         public void Rematch()
         {
             if (!IsAuthority || !Rounds.Enabled) return;
+            carryingVoidTrialAcrossRound = false;
             projectiles.Clear();
             ClearPendingClashOutcomes();
             Rounds.Active = false;
@@ -438,24 +462,28 @@ namespace Fbt.Core
                 }
                 else
                     hero.modifiers.RemoveAll(m => m is ContractModifier);
+                bool keepVoid = ShouldCarryVoidTrialAcrossRound(hero);
                 hero.RoundRevivePending = false;
                 hero.BaseTimeScale = 1f;
                 hero.ClearAllChannelMultipliers();
                 hero.AttackWardId = -1;
                 hero.AttackSwingRemaining = 0f;
-                hero.ClearPendingItem();
-                hero.ClearPendingCast();
-                hero.ClearBufferedOrders();
-                if (hero.Casting != null) CancelCast(hero, startCooldown: false);
-                if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
-                hero.Knockback = null;
-                hero.MoveTarget = null;
-                hero.LockRemaining = 0f;
+                if (!keepVoid)
+                {
+                    hero.ClearPendingItem();
+                    hero.ClearPendingCast();
+                    hero.ClearBufferedOrders();
+                    if (hero.Casting != null) CancelCast(hero, startCooldown: false);
+                    if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
+                    hero.Knockback = null;
+                    hero.MoveTarget = null;
+                    hero.LockRemaining = 0f;
+                }
                 for (int a = 0; a < hero.abilities.Count; a++)
                     hero.abilities[a].OnRoundReset(this, hero);
                 bool wasDead = !hero.IsAlive;
                 hero.Health = hero.MaxHealth;
-                if (wasDead)
+                if (wasDead && !keepVoid)
                 {
                     hero.Casting = null;
                     hero.Dash = null;
@@ -466,7 +494,8 @@ namespace Fbt.Core
                     hero.ClearPendingCast();
                     SnapHeroToTeamSpawn(hero);
                 }
-                ApplyModifier<RoundStartHasteModifier>(hero, hero, RoundState.RoundStartMoveSpeedDuration);
+                if (!keepVoid)
+                    ApplyModifier<RoundStartHasteModifier>(hero, hero, RoundState.RoundStartMoveSpeedDuration);
             }
             ActivatePendingContracts();
         }
@@ -543,6 +572,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (!IsRoundHero(u)) continue;
+                bool keepVoid = ShouldCarryVoidTrialAcrossRound(u);
                 for (int a = 0; a < u.abilities.Count; a++)
                     u.abilities[a].OnRoundReset(this, u);
                 RestoreInventoryOrder(u);
@@ -551,6 +581,11 @@ namespace Fbt.Core
                 u.BaseTimeScale = 1f;
                 u.ClearAllChannelMultipliers();
                 if (!u.IsAlive) continue;
+                if (keepVoid)
+                {
+                    u.Health = u.MaxHealth;
+                    continue;
+                }
                 ForceEndHeroCombos(u);
 
                 CancelHeroActiveState(u, cancelCastWithCooldown: false);
@@ -560,7 +595,7 @@ namespace Fbt.Core
             SyncTimeScales();
         }
 
-        void SnapHeroToTeamSpawn(Unit hero)
+        internal Vector2 ComputeTeamBaseSpawn(Unit hero)
         {
             int slot = 0;
             for (int i = 0; i < units.Count; i++)
@@ -575,9 +610,10 @@ namespace Fbt.Core
             };
             var dest = basePos + offset;
             if (Nav != null && Nav.IsLoaded) dest = Nav.NearestFree(dest, MapNavGrid.ZoneArena);
-            dest = FindClearSpace(hero, dest);
-            MasterCore.SnapUnit(this, hero, dest);
+            return FindClearSpace(hero, dest);
         }
+
+        void SnapHeroToTeamSpawn(Unit hero) => MasterCore.SnapUnit(this, hero, ComputeTeamBaseSpawn(hero));
 
         public void ForceEndHeroCombos(Unit hero)
         {
@@ -949,6 +985,8 @@ namespace Fbt.Core
             if (hero == null || hero.Kind != UnitKind.Hero || !Rounds.Enabled) return false;
             if (hero.Team != 0 && hero.Team != 1) return false;
             if (Rounds.Duel.IsActive && DuelState.IsInTeamLobby(hero.Team, hero.Position))
+                return true;
+            if (Rounds.TohnoMansionEvent.Active && Rounds.InBuyPhase)
                 return true;
             var spawn = Rounds.SpawnOf(hero.Team);
             return Vector2.DistanceSquared(hero.Position, spawn) <= RoundState.BaseShopRadius * RoundState.BaseShopRadius;
@@ -1641,7 +1679,8 @@ namespace Fbt.Core
                 reason = ItemTransferFailReason.RecipientBlocked;
                 return false;
             }
-            bool inSharedBase = IsPhysicallyInOwnBase(sender) && IsPhysicallyInOwnBase(recipient);
+            bool inSharedBase = !Rounds.TohnoMansionEvent.Active
+                && IsPhysicallyInOwnBase(sender) && IsPhysicallyInOwnBase(recipient);
             if (!inSharedBase
                 && Vector2.DistanceSquared(sender.Position, recipient.Position) > ItemCatalog.ItemTransferRange * ItemCatalog.ItemTransferRange)
             {

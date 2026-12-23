@@ -791,13 +791,13 @@ ModelImporter:
       internalID: -7790370386434060807
       firstFrame: 1390
       lastFrame: 1420
-      wrapMode: 8
+      wrapMode: 2
       orientationOffsetY: 0
       level: 0
       cycleOffset: 0
       loop: 0
       hasAdditiveReferencePose: 0
-      loopTime: 0
+      loopTime: 1
       loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0

@@ -66,7 +66,6 @@ namespace Fbt.View
         void OnDisable()
         {
             if (Current == this) Current = null;
-            OnVoidDoorOpened = null;
             ResetDoorsClosed();
         }
 

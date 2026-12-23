@@ -91,7 +91,7 @@ namespace Fbt.Core
         public const float AirShieldCooldown = 15.0f;
         public const int AirShieldDefenseLevel = 2;
         public const float AirShieldBurstRadius = 260f;
-        public const float AirShieldBurstDamageMult = 1.10f;
+        public const float AirShieldBurstDamageMult = 1.32f;
         public const float AirShieldEnemyKnockback = 340f;
         public const float AirShieldSelfLeapDistance = 320f;
 

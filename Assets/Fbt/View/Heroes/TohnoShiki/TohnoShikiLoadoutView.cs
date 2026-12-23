@@ -63,17 +63,6 @@ namespace Fbt.View
         const string SfxNanayaRImpact = "TohnoShiki/ZQ";
         const string SfxNanayaRHoldVoice = "TohnoShiki/QY_YX_R41";
         const string SfxNanayaRFinishVoice = "TohnoShiki/QY_YX_R42";
-        // Lossless 48 kHz mono Remake/MBTL TohnoEX voice pack for Satsujinki Nanaya stance
-        const string SfxSajuNanayaQVoice1 = "TohnoShiki/TohnoEX4-3-2";
-        const string SfxSajuNanayaQVoice2 = "TohnoShiki/TohnoEX4-1-1";
-        const string SfxSajuNanayaQVoice3 = "TohnoShiki/TohnoEX4-3-1";
-        const string SfxSajuNanayaWBackVoice1 = "TohnoShiki/TohnoEX6-2";
-        const string SfxSajuNanayaWBackVoice2 = "TohnoShiki/TohnoEX3-2";
-        const string SfxSajuNanayaWPassVoice = "TohnoShiki/TohnoEX3-1";
-        const string SfxSajuNanayaEVoice1 = "TohnoShiki/TohnoEX2-1";
-        const string SfxSajuNanayaEVoice2 = "TohnoShiki/TohnoEX2-2";
-        const string SfxSajuNanayaRHoldVoice = "TohnoShiki/TohnoEX6-1";
-        const string SfxSajuNanayaRFinishVoice = "TohnoShiki/TohnoEX6-3";
         const string SfxDeathLineSlice = "TohnoShiki/YY-GQG";
 
         // Subtle WC3 afterimage tones (no permanent body aura)
@@ -290,24 +279,29 @@ namespace Fbt.View
             sajuHoldOffsetBone = null;
             ClearMysticEyesIfOwned();
             ClearKnives(spawnEndBurst: false, owner, null);
-            ResetAllSubViews(e);
+            ResetAllSubViews(e, owner);
         }
 
-        void ResetAllSubViews(UnitViews.Entry e)
+        void ResetActionSubViews(UnitViews owner, UnitViews.Entry e, bool destroyImmediate)
         {
-            StopFlurryLoops(destroyImmediate: true);
-            nanayaG4.Reset(destroyImmediate: true);
-            trueTohnoG.Reset(destroyImmediate: true);
-            trueTohnoT.Reset(destroyImmediate: true);
-            pureNanayaG.Reset(destroyImmediate: true);
+            StopFlurryLoops(destroyImmediate);
+            nanayaG4.Reset(destroyImmediate);
+            trueTohnoG.Reset(destroyImmediate);
+            trueTohnoT.Reset(destroyImmediate);
+            pureNanayaG.Reset(destroyImmediate);
             pureNanayaAwakening.Reset(destroyImmediate: true);
-            satsujinkiAwakening.Reset(destroyImmediate: true);
-            stage1View.Reset(destroyImmediate: true);
+            stage1View.Reset(destroyImmediate);
             nanayaFView.Reset(e);
-            postWView.Reset(destroyImmediate: true, e);
+            postWView.Reset(destroyImmediate, e);
+            schizophreniaView.Reset(destroyImmediate, e, owner);
+            voidEventView.Reset(destroyImmediate);
+        }
+
+        void ResetAllSubViews(UnitViews.Entry e, UnitViews owner = null)
+        {
+            ResetActionSubViews(owner, e, destroyImmediate: true);
+            satsujinkiAwakening.Reset(destroyImmediate: true);
             qteDirector.Reset(destroyImmediate: true);
-            schizophreniaView.Reset(destroyImmediate: true, e);
-            voidEventView.Reset(destroyImmediate: true);
             killVideo.Reset();
         }
 
@@ -449,7 +443,10 @@ namespace Fbt.View
                     PlayClipAt(e, unit, "attack_1", 0f, 2.10f, qAb.CastTimeFor(unit) + 0.04f, -1f, 0.06f);
                 else
                     PlayClipAt(e, unit, "attack", 0f, 2.00f, qAb.CastTimeFor(unit) + 0.04f, -1f, 0.08f, fallbackClip: "attack_1");
-                UnitViews.PlaySound(e, SfxQCast, 0.88f);
+                string qVoice = TohnoShikiD.IsSatsujinki(unit)
+                    ? (qVoiceToggle++ % 3) switch { 0 => TohnoShikiAudio.SajuTohnoQ1, 1 => TohnoShikiAudio.SajuTohnoQ2, _ => TohnoShikiAudio.SajuTohnoQ3 }
+                    : SfxQCast;
+                UnitViews.PlaySound(e, qVoice, 0.88f);
             }
             else if (ab is TohnoShikiW wAb)
             {
@@ -481,7 +478,7 @@ namespace Fbt.View
                 // Satsujinki Nanaya stance uses lossless 48 kHz Remake TohnoEX voice lines.
                 int pick = qVoiceToggle++ % 3;
                 string voice = TohnoShikiD.IsSatsujinki(unit)
-                    ? (pick == 0 ? SfxSajuNanayaQVoice1 : (pick == 1 ? SfxSajuNanayaQVoice2 : SfxSajuNanayaQVoice3))
+                    ? (pick == 0 ? TohnoShikiAudio.SajuNanayaQ1 : (pick == 1 ? TohnoShikiAudio.SajuNanayaQ2 : TohnoShikiAudio.SajuNanayaQ3))
                     : (pick == 0 ? SfxNanayaQVoice1 : (pick == 1 ? SfxNanayaQVoice2 : SfxNanayaQVoice3));
                 UnitViews.PlaySound(e, voice, 0.88f);
             }
@@ -527,7 +524,7 @@ namespace Fbt.View
                     ContinueOrPlayClip(e, unit, "dongzuo_2", 0.07f, 0.70f, teExec.LaunchWindupDuration + 0.08f, -1f, 0.05f);
                 else
                     ContinueOrPlayClip(e, unit, "spell_channel_one", 0.52f, 1.65f, teExec.LaunchWindupDuration + 0.08f, -1f, 0.06f);
-                UnitViews.PlaySound(e, SfxELaunchVoice, 0.88f);
+                UnitViews.PlaySound(e, TohnoShikiD.IsSatsujinki(unit) ? TohnoShikiAudio.SajuTohnoELaunch : SfxELaunchVoice, 0.88f);
                 return;
             }
 
@@ -557,7 +554,10 @@ namespace Fbt.View
                 wSoundTick = 0;
                 float wRate = form == ModelForm.Satsujinki ? SajuFlurryRate : 1.00f;
                 ContinueOrPlayClip(e, unit, "spell_two", 0f, wRate, float.PositiveInfinity, -1f, 0.10f);
-                UnitViews.PlaySound(e, SfxFlurryCast, 0.90f);
+                string wVoice = TohnoShikiD.IsSatsujinki(unit)
+                    ? (((wVoiceToggle++ & 1) == 0) ? TohnoShikiAudio.SajuTohnoW1 : TohnoShikiAudio.SajuTohnoW2)
+                    : SfxFlurryCast;
+                UnitViews.PlaySound(e, wVoice, 0.90f);
                 return;
             }
 
@@ -583,7 +583,7 @@ namespace Fbt.View
                     EnsureFrozenPose(e, unit, "spell_three", form == ModelForm.Satsujinki ? SajuNanayaEDashFreeze : 0.34f);
                     UnitViews.PlaySound(e, SfxDash, 0.78f);
                     if (TohnoShikiD.IsSatsujinki(unit))
-                        UnitViews.PlaySound(e, ((eVoiceToggle++ & 1) == 0) ? SfxSajuNanayaEVoice1 : SfxSajuNanayaEVoice2, 0.88f);
+                        UnitViews.PlaySound(e, ((eVoiceToggle++ & 1) == 0) ? TohnoShikiAudio.SajuNanayaE1 : TohnoShikiAudio.SajuNanayaE2, 0.88f);
                     SpawnNanayaDashLaunch(owner, unit, pos, fwd, withSonicCone: false, withDashCone: true, scale: 0.90f);
                 }
             }
@@ -623,6 +623,7 @@ namespace Fbt.View
             var mansionEv = drawnWorld?.Rounds.TohnoMansionEvent;
             if (mansionEv != null && mansionEv.Active && mansionEv.FinaleActive && unit.Id == mansionEv.TriggerUnitId)
             {
+                TohnoMansionEventView.ExitImmediateForFinale();
                 mansionFinaleTrial.SyncFromMansionFinale(mansionEv.FinaleIsVictory, mansionEv.FinaleElapsed, mansionEv.FinaleDuration);
                 if (qteDirector.Step(owner, e, entryIndex, drawnWorld, unit, ownHeroUnit, overrideTrial: mansionFinaleTrial))
                 {
@@ -630,18 +631,8 @@ namespace Fbt.View
                     forceGlassesOnThisFrame = false;
                     forceSajuBlindfoldOffThisFrame = false;
                     if (ownHeroUnit) ClearMysticEyesIfOwned();
-                    StopFlurryLoops(destroyImmediate: false);
-                    nanayaG4.Reset(destroyImmediate: false);
-                    trueTohnoG.Reset(destroyImmediate: false);
-                    trueTohnoT.Reset(destroyImmediate: false);
-                    pureNanayaG.Reset(destroyImmediate: false);
-                    pureNanayaAwakening.Reset(destroyImmediate: true);
                     satsujinkiAwakening.Reset(destroyImmediate: true);
-                    stage1View.Reset(destroyImmediate: false);
-                    nanayaFView.Reset(e);
-                    postWView.Reset(destroyImmediate: false, e);
-                    schizophreniaView.Reset(destroyImmediate: false);
-                    voidEventView.Reset(destroyImmediate: false);
+                    ResetActionSubViews(owner, e, destroyImmediate: false);
                     return true;
                 }
             }
@@ -656,27 +647,19 @@ namespace Fbt.View
                 forceGlassesOnThisFrame = false;
                 RestoreSajuHoldOffset();
                 if (ownHeroUnit) ClearMysticEyesIfOwned();
-                StopFlurryLoops(destroyImmediate: false);
-                nanayaG4.Reset(destroyImmediate: false);
-                trueTohnoG.Reset(destroyImmediate: false);
-                trueTohnoT.Reset(destroyImmediate: false);
-                pureNanayaG.Reset(destroyImmediate: false);
-                pureNanayaAwakening.Reset(destroyImmediate: true);
                 satsujinkiAwakening.ResetPreserveMusic();
                 satsujinkiAwakening.StepMusic(drawnWorld, TohnoShikiD.Of(unit));
-                stage1View.Reset(destroyImmediate: false);
-                nanayaFView.Reset(e);
-                postWView.Reset(destroyImmediate: false, e);
                 qteDirector.ExitMoviePreserveBgm();
                 qteDirector.StepLingeringBgm();
-                schizophreniaView.Reset(destroyImmediate: false);
-                voidEventView.Reset(destroyImmediate: false);
+                ResetActionSubViews(owner, e, destroyImmediate: false);
                 return false;
             }
 
             if (qteDirector.Step(owner, e, entryIndex, drawnWorld, unit, ownHeroUnit))
             {
-                satsujinkiAwakening.StopMusic();
+                satsujinkiAwakening.Reset(destroyImmediate: false);
+                schizophreniaView.Reset(destroyImmediate: false, e, owner);
+                voidEventView.Reset(destroyImmediate: false);
                 forceGlassesOffThisFrame = false;
                 forceGlassesOnThisFrame = false;
                 forceSajuBlindfoldOffThisFrame = false;
@@ -685,6 +668,11 @@ namespace Fbt.View
                 return true;
             }
 
+            if (TohnoShikiD.IsSatsujinkiAwakeningActive(unit))
+            {
+                schizophreniaView.Reset(destroyImmediate: false, e, owner);
+                voidEventView.Reset(destroyImmediate: false);
+            }
             if (satsujinkiAwakening.Step(owner, e, entryIndex, drawnWorld, unit, hidden, ownHeroUnit, mysticEyesOverlay))
             {
                 qteDirector.StopLingeringBgm();
@@ -692,7 +680,6 @@ namespace Fbt.View
                 forceGlassesOnThisFrame = false;
                 forceSajuBlindfoldOffThisFrame = false;
                 StopFlurryLoops(destroyImmediate: true);
-                schizophreniaView.Reset(destroyImmediate: false);
                 return true;
             }
 
@@ -701,6 +688,7 @@ namespace Fbt.View
                 || trueTohnoG.Step(owner, e, entryIndex, drawnWorld, unit, hidden, ownHeroUnit)
                 || pureNanayaG.Step(owner, e, entryIndex, drawnWorld, unit, hidden, ownHeroUnit))
             {
+                satsujinkiAwakening.ResetPreserveMusic();
                 if (nanayaG4.IsComboMusicActive)
                 {
                     qteDirector.StopLingeringBgm();
@@ -710,6 +698,8 @@ namespace Fbt.View
                 {
                     satsujinkiAwakening.StopMusic();
                 }
+                schizophreniaView.Reset(destroyImmediate: false, e, owner);
+                voidEventView.Reset(destroyImmediate: false);
                 forceGlassesOffThisFrame = false;
                 forceGlassesOnThisFrame = false;
                 if (ownHeroUnit) ClearMysticEyesIfOwned();
@@ -1050,7 +1040,8 @@ namespace Fbt.View
             if ((uint)ev.AbilityIndex >= (uint)unit.Abilities.Count) return;
 
             var ab = unit.Abilities[ev.AbilityIndex];
-            bool allowWhileDead = ab is SatsujinkiF && ev.SecondaryId >= SatsujinkiF.CueFissureErupt;
+            bool allowWhileDead = (ab is SatsujinkiF && ev.SecondaryId >= SatsujinkiF.CueFissureErupt)
+                || (ab is TohnoShikiD && ev.SecondaryId == TohnoShikiD.CueSchizoRouteEnter);
             if (!unit.IsAlive && !allowWhileDead) return;
 
             if (ab is NanayaCombo)
@@ -1095,11 +1086,9 @@ namespace Fbt.View
             // --- D: Stance Swap (purple Nanaya aura toggle + YY-EXG sound; idle/walk clips remain unchanged) ---
             if (ab is TohnoShikiD)
             {
-                if (ev.SecondaryId == TohnoShikiD.CueSchizoRouteEnter)
-                    schizophreniaView.OnSchizoRouteEnter(own);
-                if (voidEventView.OnAbilityCue(owner, unit, in ev, own))
-                    return;
                 if (schizophreniaView.OnAbilityCue(owner, e, unit, in ev, own))
+                    return;
+                if (voidEventView.OnAbilityCue(owner, unit, in ev, own))
                     return;
                 if (!hidden)
                     UnitViews.PlaySound(e, SfxFlash, 0.65f);
@@ -1278,7 +1267,7 @@ namespace Fbt.View
                         var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.36f, slamImpactPos, fwd, destroyImmediate: true);
                         if (spark != null) spark.Scale = 0.80f;
                         owner.PlayPositionalSound(SfxHeavySlam, slamImpactPos, unit.TimeScale, unit.Id, 0.90f);
-                        UnitViews.PlaySound(e, SfxESlamVoice, 0.88f);
+                        UnitViews.PlaySound(e, isSajuUnit ? TohnoShikiAudio.SajuTohnoESlam : SfxESlamVoice, 0.88f);
                     }
                     if (own) FollowCamera.Shake(2.5f, 0.15f);
                 }
@@ -1361,7 +1350,7 @@ namespace Fbt.View
                             UnitViews.PlaySound(e, SfxDash, 0.78f);
                             bool evenW = (wVoiceToggle++ & 1) == 0;
                             string backVoice = isSajuUnit
-                                ? (evenW ? SfxSajuNanayaWBackVoice1 : SfxSajuNanayaWBackVoice2)
+                                ? (evenW ? TohnoShikiAudio.SajuNanayaWBack1 : TohnoShikiAudio.SajuNanayaWBack2)
                                 : (evenW ? SfxNanayaWBackVoice1 : SfxNanayaWBackVoice2);
                             UnitViews.PlaySound(e, backVoice, 0.88f);
                             SpawnGhost(owner, e, unit, bfClip, bfStart + 0.02f, NanayaGhostTint, NanayaGhostGlow, 0.39f, 0.16f, freezeDuration: 0.02f, fadeDelay: 0.20f);
@@ -1489,7 +1478,7 @@ namespace Fbt.View
                             if (cf2 != null) cf2.Scale = 0.97f;
 
                             UnitViews.PlaySound(e, SfxDash, 0.65f);
-                            UnitViews.PlaySound(e, isSajuUnit ? SfxSajuNanayaWPassVoice : SfxNanayaWPassVoice, 0.90f);
+                            UnitViews.PlaySound(e, isSajuUnit ? TohnoShikiAudio.SajuNanayaWPass : SfxNanayaWPassVoice, 0.90f);
                         }
                         break;
 
@@ -1673,7 +1662,7 @@ namespace Fbt.View
                             else
                                 PlayClipAt(e, unit, "spell_five", 0.55f, 1.00f, 0f, -1f, 0.00f);
                             UnitViews.PlaySound(e, SfxFlash, 0.78f);
-                            UnitViews.PlaySound(e, isSajuUnit ? SfxSajuNanayaRHoldVoice : SfxNanayaRHoldVoice, 0.90f);
+                            UnitViews.PlaySound(e, isSajuUnit ? TohnoShikiAudio.SajuNanayaRHold : SfxNanayaRHoldVoice, 0.90f);
                         }
                         if (own) FollowCamera.Shake(1.45f, 0.10f);
                         break;
@@ -1710,7 +1699,7 @@ namespace Fbt.View
                             var shock = owner.SpawnTimed(MdxKuriyama, unit, -1, null, 1.70f, chestPos, fwd, destroyImmediate: false);
                             if (shock != null) shock.Scale = 1.00f;
                             owner.PlayPositionalSound(SfxFlurryHit, cutPos, unit.TimeScale, unit.Id, 0.90f);
-                            UnitViews.PlaySound(e, isSajuUnit ? SfxSajuNanayaRFinishVoice : SfxNanayaRFinishVoice, 0.94f);
+                            UnitViews.PlaySound(e, isSajuUnit ? TohnoShikiAudio.SajuNanayaRFinish : SfxNanayaRFinishVoice, 0.94f);
                         }
                         else
                         {
@@ -2307,8 +2296,13 @@ namespace Fbt.View
         public string ResolveIdleClip(Simulation world, Unit unit, Animation anim)
         {
             if (anim == null) return "stand";
-            if (TohnoShikiD.IsSatsujinki(unit) && anim["stand_ready"] != null)
-                return "stand_ready";
+            if (TohnoShikiD.IsSatsujinki(unit))
+            {
+                if (TohnoShikiCombo.IsActive(unit) && anim["stand_gold"] != null)
+                    return "stand_gold";
+                if (anim["stand_ready"] != null)
+                    return "stand_ready";
+            }
             if (TohnoShikiCombo.IsActive(unit) && anim["stand_alternate"] != null)
                 return "stand_alternate";
             return anim["stand"] != null ? "stand" : null;
@@ -2319,8 +2313,9 @@ namespace Fbt.View
             float moveSpeed = unit != null ? unit.CurrentMoveSpeed : 340f;
             speedMult = Mathf.Clamp(moveSpeed / 340f, 0.75f, 1.6f);
             if (anim == null) return null;
-            // On tohno_saju.fbx, walk_alternate is non-looping (ClampForever); always use looping walk on Satsujinki.
-            if (DetectModelForm(anim) == ModelForm.BaseTohno && TohnoShikiCombo.IsActive(unit) && anim["walk_alternate"] != null)
+            var form = DetectModelForm(anim);
+            if ((form == ModelForm.BaseTohno || form == ModelForm.Satsujinki)
+                && TohnoShikiCombo.IsActive(unit) && anim["walk_alternate"] != null)
                 return "walk_alternate";
             return anim["walk"] != null ? "walk" : null;
         }

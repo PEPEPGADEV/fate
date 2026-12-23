@@ -39,9 +39,9 @@ namespace Fbt.Core
         public float DashHitRadius { get; private set; } = 155f;
         public float CollisionRadius { get; private set; } = 95f;
 
-        public float Hit1DamageMult { get; private set; } = 0.85f;
-        public float Hit2DamageMult { get; private set; } = 1.15f;
-        public float Hit3DamageMult { get; private set; } = 1.40f;
+        public float Hit1DamageMult { get; private set; } = 0.60f;
+        public float Hit2DamageMult { get; private set; } = 0.80f;
+        public float Hit3DamageMult { get; private set; } = 1.00f;
         public float Hit1StunDuration { get; private set; } = 0f;
         public float Hit2StunDuration { get; private set; } = 0f;
         public float Hit3StunDuration { get; private set; } = 0f;
@@ -95,9 +95,9 @@ namespace Fbt.Core
                 DashMaxDuration = Math.Max(0.10f, Kv1.Float(values, "dash_max_duration", 0.65f)),
                 DashHitRadius = Math.Max(40f, Kv1.Float(values, "dash_hit_radius", 155f)),
                 CollisionRadius = Math.Max(30f, Kv1.Float(values, "collision_radius", 95f)),
-                Hit1DamageMult = Math.Max(0f, Kv1.Float(values, "hit1_damage_mult", 0.85f)),
-                Hit2DamageMult = Math.Max(0f, Kv1.Float(values, "hit2_damage_mult", 1.15f)),
-                Hit3DamageMult = Math.Max(0f, Kv1.Float(values, "hit3_damage_mult", 1.40f)),
+                Hit1DamageMult = Math.Max(0f, Kv1.Float(values, "hit1_damage_mult", 0.60f)),
+                Hit2DamageMult = Math.Max(0f, Kv1.Float(values, "hit2_damage_mult", 0.80f)),
+                Hit3DamageMult = Math.Max(0f, Kv1.Float(values, "hit3_damage_mult", 1.00f)),
                 Hit1StunDuration = Math.Max(0f, Kv1.Float(values, "hit1_stun_duration", 0f)),
                 Hit2StunDuration = Math.Max(0f, Kv1.Float(values, "hit2_stun_duration", 0f)),
                 Hit3StunDuration = Math.Max(0f, Kv1.Float(values, "hit3_stun_duration", 0f)),

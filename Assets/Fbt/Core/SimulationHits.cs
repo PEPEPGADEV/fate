@@ -130,7 +130,7 @@ namespace Fbt.Core
         /// </summary>
         internal bool IsSkillControlIntercepted(Unit source, Unit target, Ability sourceAbility)
         {
-            if (!IsAuthority || source == null || target == null || source.Team == target.Team
+            if (!IsAuthority || source == null || target == null || !SkillOpponent(source, target)
                 || activeDamageFromMaster || source.Kind == UnitKind.Master
                 || activeDamageSource != DamageSourceKind.Ability || target.Kind == UnitKind.Master) return false;
             bool asked = false;

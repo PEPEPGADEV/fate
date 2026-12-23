@@ -100,6 +100,8 @@ namespace Fbt.View
 #endif
 
         readonly VisualElement panel;
+        readonly bool mirrorMode;
+        readonly Label titleLabel;
         readonly Label statusPill;
         readonly Label detailTitleLabel;
         readonly Label detailSubLabel;
@@ -160,26 +162,40 @@ namespace Fbt.View
         float nextLiveRepaintTime = -1f;
         int lastSeqSig = int.MinValue;
         int lastDetailSig = int.MinValue;
+        string shownTitle;
         string shownStatusPill;
         string shownDetailTitle;
         string shownDetailSub;
 
         public bool IsEnabledByUser => userEnabled;
+        public bool IsPanelVisible => isPanelVisible;
 
-        public VoidMansionMapPanel(VisualElement hudRoot, VisualElement eventsPane, Action onClosed = null)
+        public void SetUserEnabled(bool enabled)
+        {
+            userEnabled = enabled;
+            SyncDrawerToggleVisual();
+        }
+
+        internal static Texture2D GetSharedBlueprintTexture() => EnsureBlueprintTexture();
+
+        public VoidMansionMapPanel(VisualElement hudRoot, VisualElement eventsPane, Action onClosed = null, bool mirrorMode = false)
         {
             onClosedByUser = onClosed;
+            this.mirrorMode = mirrorMode;
 
-            panel = new VisualElement { name = "void-map-panel" };
+            panel = new VisualElement { name = mirrorMode ? "void-mirror-map-panel" : "void-map-panel" };
             panel.AddToClassList("void-map-panel");
+            if (mirrorMode) panel.AddToClassList("is-mirror-mode");
             panel.style.display = DisplayStyle.None;
 
             // Header row: Title + live progress pill + close button.
             var header = new VisualElement();
             header.AddToClassList("void-map-header");
-            var title = new Label("КАРТА ПУСТОТЫ · ПОСЛЕДОВАТЕЛЬНОСТЬ ДВЕРЕЙ");
-            title.AddToClassList("void-map-title");
-            header.Add(title);
+            titleLabel = new Label(mirrorMode
+                ? "ЗЕРКАЛО ПУСТОТЫ · КАРТА СОЮЗНИКА"
+                : "КАРТА ПУСТОТЫ · ПОСЛЕДОВАТЕЛЬНОСТЬ ДВЕРЕЙ");
+            titleLabel.AddToClassList("void-map-title");
+            header.Add(titleLabel);
 
             statusPill = new Label("—");
             statusPill.AddToClassList("drawer-meta-pill");
@@ -195,7 +211,9 @@ namespace Fbt.View
             })
             {
                 text = "✕",
-                tooltip = "Скрыть карту (вернуть можно во вкладке ИВЕНТЫ)",
+                tooltip = mirrorMode
+                    ? "Скрыть карту (нажмите на зеркало или кнопку справа, чтобы открыть снова)"
+                    : "Скрыть карту (вернуть можно во вкладке ИВЕНТЫ)",
                 focusable = false,
             };
             closeBtn.AddToClassList("void-map-close-btn");
@@ -322,7 +340,7 @@ namespace Fbt.View
             // Compact high-contrast legend bar directly below canvas.
             var legend = new VisualElement();
             legend.AddToClassList("void-map-legend");
-            AddLegendChip(legend, "▲ Игрок", "void-leg-player");
+            AddLegendChip(legend, mirrorMode ? "▲ Союзник" : "▲ Игрок", "void-leg-player");
             AddLegendChip(legend, "● Пройдена", "void-leg-passed");
             AddLegendChip(legend, "● Открыта", "void-leg-open");
             AddLegendChip(legend, "● Заколочена", "void-leg-locked");
@@ -431,8 +449,9 @@ namespace Fbt.View
             btnRow.Add(drawerToggleBtn);
             drawerCard.Add(btnRow);
 
-            int insertIdx = eventsPane.childCount > 0 ? 1 : 0;
-            eventsPane.Insert(insertIdx, drawerCard);
+            drawerCard.style.marginTop = 0f;
+            drawerCard.style.marginBottom = 6f;
+            eventsPane.Insert(0, drawerCard);
         }
 
         public void Hide()
@@ -448,6 +467,7 @@ namespace Fbt.View
             shownDrawerMapEnabled = -1;
             lastSeqSig = int.MinValue;
             lastDetailSig = int.MinValue;
+            shownTitle = null;
             shownStatusPill = null;
             shownDetailTitle = null;
             shownDetailSub = null;
@@ -554,7 +574,21 @@ namespace Fbt.View
             exitMarkerLabel.style.left = Mathf.Clamp(ep.x - 19f, 2f, CanvasWidth - 42f);
             exitMarkerLabel.style.top = Mathf.Clamp(ep.y + 9f, 2f, CanvasHeight - 14f);
 
-            string pill = $"ИГРОК: {(playerOnUpperFloor ? "2 ЭТАЖ" : "1 ЭТАЖ")} · ПРОЙДЕНО {state.SequenceTraversedCount}/{seqCount} · ЗАКОЛОЧЕНО {state.SequenceLockedCount}";
+            if (mirrorMode)
+            {
+                string allyName = HeroVisual.For(targetHero.Loadout).Name ?? targetHero.Loadout;
+                string titleTxt = !string.IsNullOrEmpty(allyName)
+                    ? $"ЗЕРКАЛО ПУСТОТЫ · {allyName.ToUpperInvariant()}"
+                    : "ЗЕРКАЛО ПУСТОТЫ · КАРТА СОЮЗНИКА";
+                if (titleTxt != shownTitle)
+                {
+                    shownTitle = titleTxt;
+                    titleLabel.text = titleTxt;
+                }
+            }
+
+            string whoLabel = mirrorMode ? "СОЮЗНИК" : "ИГРОК";
+            string pill = $"{whoLabel}: {(playerOnUpperFloor ? "2 ЭТАЖ" : "1 ЭТАЖ")} · ПРОЙДЕНО {state.SequenceTraversedCount}/{seqCount} · ЗАКОЛОЧЕНО {state.SequenceLockedCount}";
             if (pill != shownStatusPill)
             {
                 shownStatusPill = pill;

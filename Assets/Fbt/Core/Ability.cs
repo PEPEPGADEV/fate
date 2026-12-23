@@ -5,7 +5,7 @@ namespace Fbt.Core
 {
     public enum DamageKind : byte { None, Magical, Pure, Adaptive }
 
-    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance, Barrier, PortalCharges, Tohno, Nanaya, Ink, Eye }
+    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance, Barrier, PortalCharges, Tohno, Nanaya, Ink, Eye, Bloodlust }
 
     public readonly struct ResourceBarState
     {
@@ -521,6 +521,8 @@ namespace Fbt.Core
         /// <summary>True when a self-targeted cast (<c>Alt+Key</c>) may bypass the ability's primary cooldown (e.g. separate shield CD or instant recall).</summary>
         public virtual bool CanBypassCooldownForSelfCast(Unit caster) => CanBypassCooldown(caster);
         public virtual bool IsToggleOn(Unit caster) => false;
+        /// <summary>True when an active toggle should also emit a generic "СТОЙКА" HUD buff chip (default false; most toggles highlight their ability slot or publish a dedicated modifier buff).</summary>
+        public virtual bool ShowsToggleBuffInHud => false;
         public virtual bool CanUseWhileStunned => false;
         public virtual bool IsExhausted(Simulation sim, Unit caster) => false;
         public virtual bool IsLocked(Simulation sim, Unit caster) => false;
@@ -559,11 +561,15 @@ namespace Fbt.Core
             state = default;
             return false;
         }
+        public virtual bool TryGetResourceBar(Unit caster, out ResourceBarState state, bool isOwnerViewer) =>
+            TryGetResourceBar(caster, out state);
         public virtual bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state)
         {
             state = default;
             return false;
         }
+        public virtual bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state, bool isOwnerViewer) =>
+            TryGetSecondaryResourceBar(caster, out state);
         public virtual bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
         {
             remainingSeconds = 0f;

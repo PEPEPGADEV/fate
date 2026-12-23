@@ -64,20 +64,23 @@ namespace Fbt.Core
         public const int CueVoidSquashSlam = 37;
         public const int CueVoidSequenceDoorLocked = 38;
         public const int CueVoidSequenceDoorUnlock = 39;
+        public const int CueSchizoQtePartialWin = 40;
+        public const int CueSchizoBigBobSpawn = 41;
         public const int DefaultMaxStacks = 100;
         public const int DefaultEvolutionStackDiff = 30;
-        public const int DefaultAutoEvolutionRound = 6;
+        public const int DefaultAutoEvolutionRound = 10;
         public const int DefaultMysticEyesTohnoCap = 25;
         public const int SchizoRouteMinStacks = 50;
-        public const float DefaultSchizoPassiveBaseInterval = 60f;
+        public const float DefaultSchizoPassiveBaseInterval = 45f;
         public const float DefaultSchizoPassiveMaxBaseInterval = 90f;
         public const float DefaultSchizoPassiveMinInterval = 5f;
         public const float DefaultSchizoPassiveRoundReduction = 5f;
         public const float DefaultSchizoPassivePer10NanayaReduction = 5f;
         public const float DefaultSchizoPassiveKillBonusCd = 5f;
-        public const float DefaultSchizoPassiveDamageBase = 1000f;
+        public const float DefaultSchizoPassiveDamageBase = 1100f;
         public const float DefaultSchizoPassiveDamagePerRound = 100f;
         public const float DefaultSchizoPassiveDamageBonusCd = 5f;
+        public const float BaseMansionChancePercent = 10.0f;
         public const int MaxRoundDiffBonusRounds = 6;
         public const float ChancePerRoundDiffPercent = 2.5f;
         public const float ChancePerSchizoRoundPercent = 2.5f;
@@ -108,7 +111,7 @@ namespace Fbt.Core
         public int TohnoCastGain { get; private set; } = 1;
         public int TohnoCastNanayaPenalty { get; private set; } = 1;
         public int NanayaCastGain { get; private set; } = 1;
-        public int KillNanayaGain { get; private set; } = 5;
+        public int KillNanayaGain { get; private set; } = 10;
         public int DeathNanayaPenalty { get; private set; } = 0;
         public float MysticEyesStackInterval { get; private set; } = 1.0f;
         public int MysticEyesTohnoCap { get; private set; } = DefaultMysticEyesTohnoCap;
@@ -136,6 +139,12 @@ namespace Fbt.Core
         public bool NanayaStance { get; internal set; }
         public int TohnoStacks { get; internal set; }
         public int NanayaBaseStacks { get; internal set; }
+        /// <summary>1-bit-per-ability mask armed on completed cast execute and consumed on the first enemy-hero hit so misses grant zero stacks and multi-hit skills grant at most once per cast.</summary>
+        internal uint PendingHitStackMask { get; set; }
+        // Transient same-tick causality tracking so a killing Tohno skill hit deducts Nanaya before the kill bonus rather than eating into +KillNanayaGain above floor.
+        long lastKillStackTick = -1L;
+        int lastKillVictimId = -1;
+        int preKillNanayaBase;
         public float MysticEyesStackTimer { get; internal set; }
         /// <summary>Match-persistent count of Tohno stacks earned from active Mystic Eyes (capped at <see cref="MysticEyesTohnoCap"/>).</summary>
         public int MysticEyesTohnoGained { get; internal set; }
@@ -145,9 +154,9 @@ namespace Fbt.Core
         public bool SchizoRouteActive { get; internal set; }
         /// <summary>True once Tohno enters the Round 10 Mansion Event: disables his personal Schizophrenia visions, ambient madness, and personality stack ticks.</summary>
         public bool MansionEventReached { get; internal set; }
-        /// <summary>Match-persistent base cooldown (starts at 60 s, +5 s per kill or round damage threshold, max 90 s) for passive +1 Nanaya in Schizophrenia route.</summary>
+        /// <summary>Match-persistent base cooldown (starts at 45 s, +5 s per kill or round damage threshold, max 90 s) for passive +1 Nanaya in Schizophrenia route.</summary>
         public float SchizoPassiveBaseCooldown { get; internal set; }
-        /// <summary>Accumulated effective seconds toward the next passive +1 Nanaya stack in Schizophrenia route (halved inside capture zone, paused when zone inactive).</summary>
+        /// <summary>Accumulated effective seconds toward the next passive +1 Nanaya stack in Schizophrenia route (ticks outside Buy Phase, Void Trial, Duel, and Mansion Event; persists across rounds).</summary>
         public float SchizoPassiveNanayaElapsed { get; internal set; }
         /// <summary>Completed rounds spent in Schizophrenia route since entry (0 in entry round; each new round applies −5 s CD and +100 damage threshold).</summary>
         public int SchizoRoundsCount { get; internal set; }
@@ -176,6 +185,7 @@ namespace Fbt.Core
         public float SatsujinkiAwakeningElapsed => SatsujinkiAwakeningElapsedTicks * Simulation.TickDt;
         public bool IsSatsujinkiAwakeningFinalRevealed => SatsujinkiAwakeningTicks > 0 && SatsujinkiAwakeningElapsedTicks >= SatsujinkiAwakeningFinalSnapTick;
         public bool IsAnyAwakeningActive => IsPureNanayaAwakening || IsSatsujinkiAwakening;
+        public TohnoDisguiseStacks DisguiseStacks;
         public TohnoQteTrial QteTrial { get; } = new TohnoQteTrial();
         public TohnoSchizophreniaState Schizophrenia { get; } = new TohnoSchizophreniaState();
         public TohnoVoidTrial VoidTrial { get; } = new TohnoVoidTrial();
@@ -249,7 +259,7 @@ namespace Fbt.Core
                 TohnoCastGain = Math.Clamp((int)MathF.Round(Kv1.Float(values, "tohno_cast_gain", 1f)), 0, maxStacks),
                 TohnoCastNanayaPenalty = Math.Clamp((int)MathF.Round(Kv1.Float(values, "tohno_cast_nanaya_penalty", 1f)), 0, maxStacks),
                 NanayaCastGain = Math.Clamp((int)MathF.Round(Kv1.Float(values, "nanaya_cast_gain", 1f)), 0, maxStacks),
-                KillNanayaGain = Math.Clamp((int)MathF.Round(Kv1.Float(values, "kill_nanaya_gain", 5f)), 0, maxStacks),
+                KillNanayaGain = Math.Clamp((int)MathF.Round(Kv1.Float(values, "kill_nanaya_gain", 10f)), 0, maxStacks),
                 DeathNanayaPenalty = Math.Clamp((int)MathF.Round(Kv1.Float(values, "death_nanaya_penalty", 0f)), 0, maxStacks),
                 MysticEyesStackInterval = Math.Max(0.1f, Kv1.Float(values, "mystic_eyes_stack_interval", 1.0f)),
                 MysticEyesTohnoCap = Math.Clamp((int)MathF.Round(Kv1.Float(values, "mystic_eyes_tohno_cap", DefaultMysticEyesTohnoCap)), 0, maxStacks),
@@ -277,11 +287,17 @@ namespace Fbt.Core
             s.MinNanayaStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_min_nanaya_stacks", 50f)), 1, maxStacks);
             s.CooldownMin = Math.Clamp(Kv1.Float(values, "schizo_cooldown_min", 40.0f), 4.0f, 180.0f);
             s.CooldownMax = Math.Clamp(Kv1.Float(values, "schizo_cooldown_max", s.CooldownMin), s.CooldownMin, 180.0f);
+            s.CooldownRoundReduction = Math.Clamp(Kv1.Float(values, "schizo_cooldown_round_reduction", 1.5f), 0f, 30.0f);
+            s.CooldownRoundReductionCap = Math.Clamp(Kv1.Float(values, "schizo_cooldown_round_reduction_max", 15.0f), 0f, 120.0f);
             s.ChairProximityRadius = Math.Max(80f, Kv1.Float(values, "schizo_chair_radius", 260f));
             s.ChairStackInterval = Math.Max(0.25f, Kv1.Float(values, "schizo_chair_interval", 1.0f));
             s.ChairMaxStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_chair_max_stacks", 5f)), 1, 50);
+            s.ChairMaxDuration = Math.Clamp(Kv1.Float(values, "schizo_chair_max_duration", 10.0f), 3.0f, 60.0f);
             s.PhantomAloneRadius = Math.Max(150f, Kv1.Float(values, "schizo_phantom_alone_radius", 900f));
             s.PhantomQteWindow = Math.Clamp(Kv1.Float(values, "schizo_phantom_qte_window", 1.25f), 0.5f, 4.0f);
+            s.PhantomDoubleMinNanayaStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_phantom_double_min_nanaya_stacks", 75f)), 1, maxStacks);
+            s.PhantomDoubleQteWindow = Math.Clamp(Kv1.Float(values, "schizo_phantom_double_qte_window", 1.60f), s.PhantomQteWindow, 4.5f);
+            s.PhantomWrongKeyGraceDuration = Math.Clamp(Kv1.Float(values, "schizo_phantom_wrong_key_grace", 0.50f), 0f, s.PhantomQteWindow);
             s.PhantomPenaltyStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_phantom_penalty", 3f)), 0, 25);
             s.PhantomFailDamage = Math.Clamp(Kv1.Float(values, "schizo_phantom_fail_damage", 120f), 0f, 1000f);
             s.PhantomFailStunDuration = Math.Clamp(Kv1.Float(values, "schizo_phantom_fail_stun", 0.55f), 0f, 3.0f);
@@ -296,8 +312,8 @@ namespace Fbt.Core
             s.FakeSquashHitPenaltyStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_squash_hit_penalty", 3f)), 0, 25);
             s.BigBobMinNanayaStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_bigbob_min_nanaya_stacks", 60f)), 1, maxStacks);
             s.BigBobSpawnDelay = Math.Clamp(Kv1.Float(values, "schizo_bigbob_spawn_delay", 4.5f), 0.5f, 30f);
-            s.BigBobSpawnMinDist = Math.Max(450f, Kv1.Float(values, "schizo_bigbob_spawn_min_dist", 2800f));
-            s.BigBobSpawnMaxDist = Math.Max(s.BigBobSpawnMinDist + 200f, Kv1.Float(values, "schizo_bigbob_spawn_max_dist", 4200f));
+            s.BigBobSpawnMinDist = Math.Max(450f, Kv1.Float(values, "schizo_bigbob_spawn_min_dist", 1350f));
+            s.BigBobSpawnMaxDist = Math.Max(s.BigBobSpawnMinDist + 200f, Kv1.Float(values, "schizo_bigbob_spawn_max_dist", 1950f));
             s.BigBobHitPenaltyStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_bigbob_hit_penalty", 2f)), 0, 25);
             s.SkillObsessionGraceDuration = Math.Clamp(Kv1.Float(values, "schizo_skill_lock_grace", 1.0f), 0.25f, 5.0f);
             s.SkillObsessionActiveDuration = Math.Clamp(Kv1.Float(values, "schizo_skill_lock_duration", 4.5f), 1.0f, 15.0f);
@@ -324,6 +340,11 @@ namespace Fbt.Core
             s.StreetBlackoutSafeRadius = Math.Max(120f, Kv1.Float(values, "schizo_blackout_safe_radius", 215f));
             s.StreetBlackoutHoldNeed = Math.Clamp(Kv1.Float(values, "schizo_blackout_hold_need", 1.45f), 0.4f, 4.0f);
             s.StreetBlackoutPenaltyStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_blackout_penalty", 2f)), 0, 10);
+            s.HostileAlliesMinNanayaStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_hostile_allies_min_stacks", 50f)), 1, maxStacks);
+            s.HostileAlliesTriggerRadius = Math.Max(400f, Kv1.Float(values, "schizo_hostile_allies_trigger_radius", 2600f));
+            s.HostileAlliesGraceDuration = Math.Clamp(Kv1.Float(values, "schizo_hostile_allies_grace", 1.5f), 0.25f, 5.0f);
+            s.HostileAlliesDuration = Math.Clamp(Kv1.Float(values, "schizo_hostile_allies_duration", 9.0f), 2.5f, 20.0f);
+            s.HostileAlliesMaxGain = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_hostile_allies_max_gain", 5f)), 0, 20);
             return d;
         }
 
@@ -343,21 +364,30 @@ namespace Fbt.Core
 
         protected internal override bool TryInterceptOrder(Simulation sim, Unit caster, Order order)
         {
-            if (sim != null && caster != null)
+            if (sim != null && caster != null && caster.IsAlive && !caster.IsStunned
+                && !caster.HasActionBlocker && !caster.IsComboProtected)
             {
                 if (order.Kind == OrderKind.Cast && !order.ForMaster
                     && order.AbilityIndex >= 0 && order.AbilityIndex < caster.abilities.Count
-                    && sim.IsSlotVisible(caster, order.AbilityIndex)
-                    && Schizophrenia.TryInterceptSkillObsessionCast(sim, caster, this))
+                    && sim.IsSlotVisible(caster, order.AbilityIndex))
                 {
-                    return true;
+                    var ab = sim.ActiveForm(caster, order.AbilityIndex);
+                    if (ab != null && !ab.IsPassiveFor(caster) && ab.CanUseInCurrentState(sim, caster)
+                        && Schizophrenia.TryInterceptSkillObsessionCast(sim, caster, this))
+                    {
+                        return true;
+                    }
                 }
-                if (order.Kind == OrderKind.UseItem
-                    && order.AbilityIndex >= 0 && order.AbilityIndex < ItemCatalog.MainSlotCount
-                    && !caster.inventory[order.AbilityIndex].IsEmpty
-                    && Schizophrenia.TryInterceptSkillObsessionCast(sim, caster, this))
+                if (order.Kind == OrderKind.UseItem && !caster.IsSilenced
+                    && order.AbilityIndex >= 0 && order.AbilityIndex < ItemCatalog.MainSlotCount)
                 {
-                    return true;
+                    var slot = caster.inventory[order.AbilityIndex];
+                    if (!slot.IsEmpty && ItemCatalog.IsActive(slot.Id) && slot.IsReady
+                        && sim.SharedCooldownRemaining(caster, slot.Id) <= 0f
+                        && Schizophrenia.TryInterceptSkillObsessionCast(sim, caster, this))
+                    {
+                        return true;
+                    }
                 }
             }
             return base.TryInterceptOrder(sim, caster, order);
@@ -509,10 +539,6 @@ namespace Fbt.Core
                     NanayaBaseStacks = Math.Max(NanayaBaseStacks, SchizoRouteMinStacks - NanayaFloor(caster));
                 EnterSchizoRoute(sim, caster);
             }
-            else
-            {
-                SyncSchizoRouteModifier(sim, caster);
-            }
 
             if (TohnoShikiCombo.Of(caster) is TohnoShikiCombo eyes
                 && (wasEvolved || eyes.PermanentVisionRadius <= eyes.MinVisionRadius + 1f))
@@ -524,6 +550,9 @@ namespace Fbt.Core
         void IVoidTrialAbility.OnMansionEventStarted(Simulation sim, Unit caster, bool isTriggerUnit)
         {
             if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive) return;
+            PureNanayaAwakeningTicks = 0;
+            SatsujinkiAwakeningTicks = 0;
+            PendingSatsujinkiAwakening = false;
             if (!isTriggerUnit && !SchizoRouteActive) return;
             MansionEventReached = true;
             Schizophrenia.AutoTriggersEnabled = false;
@@ -533,21 +562,33 @@ namespace Fbt.Core
             SchizoRoundCdBonusGranted = false;
             MysticEyesStackTimer = 0f;
             PassiveTohnoStackTimer = 0f;
-            SyncSchizoRouteModifier(sim, caster);
             TohnoShikiCombo.Of(caster)?.LockMysticEyesForMansionEvent(sim, caster);
         }
 
-        void IVoidTrialAbility.OnMansionEventEnded(Simulation sim, Unit caster, int winnerTeam, bool isTriggerUnit)
+        void IVoidTrialAbility.OnMansionEventEnded(Simulation sim, Unit caster, int winnerTeam, bool isTriggerUnit, bool restarted)
         {
             if (sim == null || !sim.IsAuthority || caster == null) return;
             TohnoShikiCombo.Of(caster)?.UnlockMysticEyesAfterMansionEvent(sim, caster);
             if ((isTriggerUnit || SchizoRouteActive) && Evolution == TohnoEvolution.None)
             {
-                if (winnerTeam == caster.Team)
+                if (restarted)
+                {
+                    MansionEventReached = false;
+                    Schizophrenia.AutoTriggersEnabled = SchizoRouteActive;
+                }
+                else if (winnerTeam == caster.Team)
                     CompleteEvolution(sim, caster, TohnoEvolution.Satsujinki, deferAwakeningToNextRound: true);
                 else if (winnerTeam == 0 || winnerTeam == 1)
                     CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya, playAwakening: false);
             }
+        }
+
+        void IVoidTrialAbility.OnRound10MansionEventMissed(Simulation sim, Unit caster)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null) return;
+            if (!SchizoRouteActive || Evolution != TohnoEvolution.None || IsSchizophreniaSuppressed(sim))
+                return;
+            CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya, playAwakening: false);
         }
 
         bool IQteTrialAbility.IsQteTrialActive(Unit caster) => QteTrial.Active;
@@ -633,6 +674,13 @@ namespace Fbt.Core
         bool ILocalIllusionAbility.RevealsInvisibleStalkers(Unit caster) =>
             TohnoShikiCombo.IsActive(caster);
 
+        bool ILocalIllusionAbility.AllowsFriendlyFire(Unit caster) =>
+            caster != null && caster.IsAlive
+            && Evolution == TohnoEvolution.None
+            && !QteTrial.Active
+            && !MansionEventReached
+            && Schizophrenia.IsFriendlyFireActive;
+
         void ICastAndItemObserver.OnAnyAbilityCastStarted(Simulation sim, Unit owner, Unit caster, Ability ability)
         {
             if (owner == null || caster != owner) return;
@@ -643,24 +691,65 @@ namespace Fbt.Core
         {
             if (caster == null || executed == null) return;
             Schizophrenia.OnOwnerAbilityCastExecuted(sim, caster, executed, this);
-            if (sim != null && sim.IsAuthority && Evolution == TohnoEvolution.None)
-                RecordCastStacks(sim, caster, executed);
+            if (sim != null && sim.IsAuthority && Evolution == TohnoEvolution.None
+                && !IsSchizophreniaSuppressed(sim) && IsStackTrackedSkill(executed))
+            {
+                int idx = caster.abilities.IndexOf(executed);
+                if ((uint)idx < 32u)
+                    PendingHitStackMask |= 1u << idx;
+            }
         }
 
-        void RecordCastStacks(Simulation sim, Unit caster, Ability ability)
+        static bool IsStackTrackedSkill(Ability ability) =>
+            ability is TohnoShikiQ || ability is TohnoShikiW || ability is TohnoShikiE || ability is TohnoShikiR
+            || ability is NanayaQ || ability is NanayaW || ability is NanayaE || ability is NanayaR
+            || ability is NanayaQ2 || ability is NanayaE2 || ability is NanayaF || ability is NanayaCombo;
+
+        internal static void NotifySkillHit(Simulation sim, Unit caster, Unit target, Ability sourceAbility)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null || target == null || sourceAbility == null)
+                return;
+            if (target == caster || target.Team == caster.Team || target.Kind != UnitKind.Hero)
+                return;
+            var d = Of(caster);
+            if (d == null || d.Evolution != TohnoEvolution.None || d.IsSchizophreniaSuppressed(sim))
+                return;
+            int idx = caster.abilities.IndexOf(sourceAbility);
+            if ((uint)idx >= 32u)
+                return;
+            uint bit = 1u << idx;
+            if ((d.PendingHitStackMask & bit) == 0u)
+                return;
+            d.PendingHitStackMask &= ~bit;
+            d.RecordCastStacks(sim, caster, sourceAbility, target);
+        }
+
+        void RecordCastStacks(Simulation sim, Unit caster, Ability ability, Unit target = null)
         {
             if (ability == null || IsSchizophreniaSuppressed(sim)) return;
             if (ability is TohnoShikiQ || ability is TohnoShikiW || ability is TohnoShikiE || ability is TohnoShikiR)
             {
                 if (TohnoCastGain > 0) ModifyTohnoStacks(TohnoCastGain);
-                if (!SchizoRouteActive && TohnoCastNanayaPenalty > 0) ModifyNanayaStacks(caster, -TohnoCastNanayaPenalty);
+                if (SchizoRouteActive)
+                    DisguiseStacks.Apply(TohnoCastGain, -TohnoCastNanayaPenalty, NanayaFloor(caster), MaxStacks, EvolutionStackDiff - 2);
+                else if (TohnoCastNanayaPenalty > 0)
+                {
+                    int penalty = TohnoCastNanayaPenalty;
+                    if (target != null && target.Id == lastKillVictimId && sim.Tick == lastKillStackTick)
+                        penalty = Math.Min(penalty, Math.Max(0, preKillNanayaBase));
+                    if (penalty > 0)
+                        ModifyNanayaStacks(caster, -penalty);
+                }
                 CheckAutoEvolution(sim, caster, deferPureNanayaAwakening: true);
                 return;
             }
             if (ability is NanayaQ || ability is NanayaW || ability is NanayaE || ability is NanayaR
                 || ability is NanayaQ2 || ability is NanayaE2 || ability is NanayaF || ability is NanayaCombo)
             {
-                if (!SchizoRouteActive && NanayaCastGain > 0) ModifyNanayaStacks(caster, NanayaCastGain);
+                if (SchizoRouteActive)
+                    DisguiseStacks.Apply(0, NanayaCastGain, NanayaFloor(caster), MaxStacks, EvolutionStackDiff - 2);
+                else if (NanayaCastGain > 0)
+                    ModifyNanayaStacks(caster, NanayaCastGain);
                 CheckAutoEvolution(sim, caster, deferPureNanayaAwakening: true);
             }
         }
@@ -728,7 +817,10 @@ namespace Fbt.Core
             && (sim == null || !sim.IsAbilityBlockedInDuel(caster, this))
             && IsReadyFor(sim, caster) && CanCast(sim, caster);
 
-        public override bool TryGetResourceBar(Unit caster, out ResourceBarState state)
+        public override bool TryGetResourceBar(Unit caster, out ResourceBarState state) =>
+            TryGetResourceBar(caster, out state, isOwnerViewer: true);
+
+        public override bool TryGetResourceBar(Unit caster, out ResourceBarState state, bool isOwnerViewer)
         {
             if (caster == null || Evolution != TohnoEvolution.None || MansionEventReached)
             {
@@ -737,20 +829,68 @@ namespace Fbt.Core
             }
             if (SchizoRouteActive)
             {
+                if (!isOwnerViewer)
+                {
+                    state = new ResourceBarState(ResourceBarStyle.Tohno, DisguiseStacks.Tohno, 0f, MaxStacks, stepTick: 25f);
+                    return true;
+                }
                 int floor = NanayaFloor(caster);
-                state = new ResourceBarState(ResourceBarStyle.Nanaya, NanayaStacks(caster), 0f, MaxStacks, t1: floor, stepTick: 25f);
+                int stacks = NanayaStacks(caster);
+                float interval = MathF.Max(0.1f, CurrentSchizoPassiveInterval(caster));
+                float remaining = stacks < MaxStacks
+                    ? MathF.Max(0f, interval - SchizoPassiveNanayaElapsed)
+                    : 0f;
+                state = new ResourceBarState(
+                    ResourceBarStyle.Nanaya,
+                    value: stacks,
+                    reserve: Math.Clamp(SchizoPassiveNanayaElapsed, 0f, interval),
+                    max: MaxStacks,
+                    t1: floor,
+                    t2: MadnessTier1Stacks,
+                    t3: MadnessTier2Stacks,
+                    stepTick: interval,
+                    cooldownRemaining: remaining);
                 return true;
             }
             state = new ResourceBarState(ResourceBarStyle.Tohno, TohnoStacks, 0f, MaxStacks, stepTick: 25f);
             return true;
         }
 
-        public override bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state)
+        public override bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state) =>
+            TryGetSecondaryResourceBar(caster, out state, isOwnerViewer: true);
+
+        public override bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state, bool isOwnerViewer)
         {
-            if (caster == null || Evolution != TohnoEvolution.None || SchizoRouteActive || MansionEventReached)
+            if (caster == null || Evolution != TohnoEvolution.None || MansionEventReached)
             {
                 state = default;
                 return false;
+            }
+            if (SchizoRouteActive)
+            {
+                if (!isOwnerViewer)
+                {
+                    int dFloor = NanayaFloor(caster);
+                    state = new ResourceBarState(ResourceBarStyle.Nanaya, DisguiseStacks.Nanaya(dFloor, MaxStacks), 0f, MaxStacks, t1: dFloor, stepTick: 25f);
+                    return true;
+                }
+                float threshold = MathF.Max(1f, CurrentSchizoDamageThreshold());
+                float dealt = Math.Clamp(SchizoRoundDamageAccum, 0f, threshold);
+                float interval = CurrentSchizoPassiveInterval(caster);
+                float nextTickRem = NanayaStacks(caster) < MaxStacks
+                    ? MathF.Max(0f, interval - SchizoPassiveNanayaElapsed)
+                    : 0f;
+                state = new ResourceBarState(
+                    ResourceBarStyle.Bloodlust,
+                    value: dealt,
+                    reserve: SchizoRoundCdBonusGranted ? 1f : 0f,
+                    max: threshold,
+                    t1: SchizoPassiveKillBonusCd,
+                    t2: interval,
+                    t3: EffectiveSchizoPassiveBaseCooldown,
+                    stepTick: SchizoPassiveMaxBaseInterval,
+                    cooldownRemaining: nextTickRem);
+                return true;
             }
             int floor = NanayaFloor(caster);
             state = new ResourceBarState(ResourceBarStyle.Nanaya, NanayaStacks(caster), 0f, MaxStacks, t1: floor, stepTick: 25f);
@@ -784,6 +924,8 @@ namespace Fbt.Core
             || (NanayaE2.Of(caster) is NanayaE2 ne2 && ne2.IsActive)
             || (NanayaR.Of(caster) is NanayaR nr && nr.Phase != NanayaRPhase.None)
             || (NanayaF.Of(caster) is NanayaF nf && nf.IsActive)
+            || (SatsujinkiF.Of(caster) is SatsujinkiF sf && sf.Phase != SatsujinkiFPhase.None)
+            || NanayaCombo.Of(caster)?.Active == true
             || TrueTohnoCombo.Of(caster)?.Active == true
             || TrueTohnoT.Of(caster)?.IsActive == true
             || PureNanayaCombo.Of(caster)?.Active == true;
@@ -831,6 +973,8 @@ namespace Fbt.Core
                 TohnoShikiE.Of(caster)?.CancelActive(sim, caster);
                 NanayaW.Of(caster)?.CancelActive(sim, caster);
                 NanayaE.Of(caster)?.CancelActive(sim, caster);
+                NanayaQ2.Of(caster)?.CancelActive(sim, caster);
+                NanayaE2.Of(caster)?.CancelActive(sim, caster);
                 NanayaR.Of(caster)?.CancelActive(sim, caster);
                 NanayaCombo.Of(caster)?.CancelActive(sim, caster);
                 TrueTohnoCombo.Of(caster)?.CancelActive(sim, caster);
@@ -910,6 +1054,7 @@ namespace Fbt.Core
                 return;
 
             Evolution = evo;
+            PendingHitStackMask = 0u;
             SchizoRouteActive = false;
             MansionEventReached = false;
             SchizoPassiveBaseCooldown = 0f;
@@ -920,27 +1065,21 @@ namespace Fbt.Core
             SchizoRoundCdBonusGranted = false;
             VoidMansionEscaped = false;
             Schizophrenia.AutoTriggersEnabled = false;
-            caster.modifiers.RemoveAll(m => m is TohnoSchizoRouteModifier);
             TohnoShikiTalents.SyncEvolutionTalents(caster, evo);
             Schizophrenia.Reset(sim: sim, caster: caster, resetRoundFlags: true, resetMatchFlags: true);
 
             if (evo == TohnoEvolution.Satsujinki)
             {
                 PureNanayaAwakeningTicks = 0;
+                if (sim.IsSoloSandbox)
+                {
+                    playAwakening = false;
+                    deferAwakeningToNextRound = false;
+                }
 
                 NanayaF.Of(caster)?.CancelActive(sim, caster);
                 if (caster.Casting is NanayaF)
                     sim.CancelCast(caster, startCooldown: false);
-
-                if (TrueTohnoCombo.Of(caster) is TrueTohnoCombo ttgSaju && PureNanayaCombo.Of(caster) is PureNanayaCombo pngSaju)
-                {
-                    float sharedCd = Math.Max(ttgSaju.CooldownRemaining, pngSaju.CooldownRemaining);
-                    ttgSaju.CooldownRemaining = sharedCd;
-                    pngSaju.CooldownRemaining = sharedCd;
-                    bool sharedUsed = ttgSaju.UsedThisRound || pngSaju.UsedThisRound;
-                    ttgSaju.UsedThisRound = sharedUsed;
-                    pngSaju.UsedThisRound = sharedUsed;
-                }
 
                 if (TohnoShikiCombo.Of(caster) is TohnoShikiCombo eyesSaju)
                 {
@@ -982,12 +1121,29 @@ namespace Fbt.Core
             {
                 NanayaStance = true;
 
-                if (TohnoShikiCombo.Of(caster) is TohnoShikiCombo combo && TohnoShikiCombo.IsActive(caster))
-                    combo.PutGlassesOn(sim, caster, startCooldown: false);
+                if (TohnoShikiCombo.Of(caster) is TohnoShikiCombo combo)
+                {
+                    if (TohnoShikiCombo.IsActive(caster))
+                        combo.PutGlassesOn(sim, caster, startCooldown: false, forceUnlock: true);
+                    combo.ResetVisionDebuff(caster);
+                }
 
+                TohnoShikiW.Of(caster)?.CancelActive(sim, caster);
+                TohnoShikiE.Of(caster)?.CancelActive(sim, caster);
+                TohnoShikiR.Of(caster)?.CancelActive(sim, caster);
                 NanayaCombo.Of(caster)?.CancelActive(sim, caster);
                 TrueTohnoCombo.Of(caster)?.CancelActive(sim, caster);
                 TrueTohnoT.Of(caster)?.CancelActive(sim, caster);
+
+                if (caster.Dash != null
+                    && caster.Dash.AbilityIndex >= 0 && caster.Dash.AbilityIndex < caster.abilities.Count
+                    && (caster.abilities[caster.Dash.AbilityIndex] is TohnoShikiQ
+                        || caster.abilities[caster.Dash.AbilityIndex] is TohnoShikiW
+                        || caster.abilities[caster.Dash.AbilityIndex] is TohnoShikiE
+                        || caster.abilities[caster.Dash.AbilityIndex] is TohnoShikiR))
+                {
+                    sim.EndDash(caster, DashEnd.Interrupted);
+                }
 
                 if (caster.Casting is TohnoShikiQ || caster.Casting is TohnoShikiW
                     || caster.Casting is TohnoShikiE || caster.Casting is TohnoShikiR
@@ -1053,6 +1209,7 @@ namespace Fbt.Core
 
         public readonly struct TohnoMansionChanceBreakdown
         {
+            public readonly float BaseChancePct;
             public readonly float RoundDiffPct;
             public readonly float SchizoRoundsPct;
             public readonly float ShardPct;
@@ -1062,6 +1219,7 @@ namespace Fbt.Core
             public readonly float TotalChancePct;
 
             public TohnoMansionChanceBreakdown(
+                float baseChancePct,
                 float roundDiffPct,
                 float schizoRoundsPct,
                 float shardPct,
@@ -1070,6 +1228,7 @@ namespace Fbt.Core
                 float lowVisionPct,
                 float totalChancePct)
             {
+                BaseChancePct = baseChancePct;
                 RoundDiffPct = roundDiffPct;
                 SchizoRoundsPct = schizoRoundsPct;
                 ShardPct = shardPct;
@@ -1114,11 +1273,14 @@ namespace Fbt.Core
             float vision = CurrentMysticEyesVisionRadius(caster);
             float lowVisionPct = vision < LowVisionThreshold ? LowVisionChancePercent : 0f;
 
+            float baseChancePct = BaseMansionChancePercent;
+
             float total = Math.Clamp(
-                roundDiffPct + schizoRoundsPct + shardPct + voidEscapePct + madnessPct + lowVisionPct,
+                baseChancePct + roundDiffPct + schizoRoundsPct + shardPct + voidEscapePct + madnessPct + lowVisionPct,
                 0f, 100f);
 
             return new TohnoMansionChanceBreakdown(
+                baseChancePct,
                 roundDiffPct,
                 schizoRoundsPct,
                 shardPct,
@@ -1135,13 +1297,11 @@ namespace Fbt.Core
         {
             if (MemoryShardsCollected < MaxMemoryShards)
                 MemoryShardsCollected++;
-            SyncSchizoRouteModifier(sim, caster);
         }
 
         internal void MarkVoidMansionEscaped(Simulation sim, Unit caster)
         {
             VoidMansionEscaped = true;
-            SyncSchizoRouteModifier(sim, caster);
         }
 
         public float EffectiveSchizoPassiveBaseCooldown =>
@@ -1172,10 +1332,12 @@ namespace Fbt.Core
 
         internal void EnterSchizoRoute(Simulation sim, Unit caster)
         {
-            if (sim == null || !sim.IsAuthority || caster == null || Evolution != TohnoEvolution.None)
+            if (sim == null || !sim.IsAuthority || sim.HideSecretSoloSandboxContent || caster == null || Evolution != TohnoEvolution.None)
                 return;
             if (SchizoRouteActive) return;
             SchizoRouteActive = true;
+            DisguiseStacks.Seed(TohnoStacks, NanayaBaseStacks, NanayaFloor(caster), MaxStacks, EvolutionStackDiff - 2);
+            PendingHitStackMask = 0u;
             MansionEventReached = false;
             SchizoPassiveBaseCooldown = Math.Clamp(SchizoPassiveBaseInterval, SchizoPassiveMinInterval, SchizoPassiveMaxBaseInterval);
             SchizoPassiveNanayaElapsed = 0f;
@@ -1191,32 +1353,7 @@ namespace Fbt.Core
             {
                 eyesMod.VisionDecayPerSecond = eyesSchizo.EffectiveVisionDecayPerSecond(caster);
             }
-            SyncSchizoRouteModifier(sim, caster);
             EmitSelfCue(sim, caster, CueSchizoRouteEnter);
-        }
-
-        internal void SyncSchizoRouteModifier(Simulation sim, Unit caster)
-        {
-            if (sim == null || !sim.IsAuthority || caster == null) return;
-            if (!SchizoRouteActive || Evolution != TohnoEvolution.None || IsSchizophreniaSuppressed(sim))
-            {
-                caster.modifiers.RemoveAll(m => m is TohnoSchizoRouteModifier);
-                return;
-            }
-            var mod = TohnoSchizoRouteModifier.Of(caster)
-                ?? sim.ApplyModifier<TohnoSchizoRouteModifier>(caster, caster, 9999f, bypassInvulnerability: true);
-            if (mod == null) return;
-            var ch = ComputeTohnoMansionEventChanceBreakdown(sim, caster);
-            mod.RoundDiffPct = ch.RoundDiffPct;
-            mod.SchizoRoundsPct = ch.SchizoRoundsPct;
-            mod.ShardPct = ch.ShardPct;
-            mod.VoidEscapePct = ch.VoidEscapePct;
-            mod.MadnessPct = ch.MadnessPct;
-            mod.LowVisionPct = ch.LowVisionPct;
-            mod.TotalChancePct = ch.TotalChancePct;
-            mod.SchizoRoundsCount = (byte)Math.Clamp(SchizoRoundsCount, 0, 99);
-            mod.ShardsCollected = (byte)Math.Clamp(MemoryShardsCollected, 0, MaxMemoryShards);
-            mod.VoidEscaped = VoidMansionEscaped;
         }
 
         internal void CheckAutoEvolution(Simulation sim, Unit caster, bool allowWhileDead = false, bool deferPureNanayaAwakening = false)
@@ -1230,9 +1367,15 @@ namespace Fbt.Core
 
             // Once locked onto the 3rd (Schizophrenic) route, suppress Round 6 & ±30 diff auto-evolution
             // so Shiki stays on the route through Round 8 Void Trial & 80+/90+ Nanaya madness for Round 10 Mansion Event.
+            // Reaching 100 (MaxStacks) Nanaya means Tohno lost control: terminate the route and auto-evolve into Pure Nanaya.
             if (SchizoRouteActive)
             {
-                SyncSchizoRouteModifier(sim, caster);
+                if (NanayaStacks(caster) >= MaxStacks)
+                {
+                    if (!deferPureNanayaAwakening && CanStartPureNanayaAwakeningNow(sim, caster, allowWhileDead))
+                        CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya, playAwakening: true);
+                    return;
+                }
                 return;
             }
 
@@ -1240,8 +1383,8 @@ namespace Fbt.Core
             int nanaya = NanayaStacks(caster);
             bool beforeRound6 = !sim.Rounds.Enabled || sim.Rounds.RoundNumber < AutoEvolutionRound;
 
-            // 3rd Route (Schizophrenic Route): >= 50 Tohno AND >= 50 Nanaya reached before Round 6.
-            if (beforeRound6 && tohno >= SchizoRouteMinStacks && nanaya >= SchizoRouteMinStacks)
+            // 3rd Route (Schizophrenic Route): >= 50 Tohno AND >= 50 Nanaya reached before AutoEvolutionRound (disabled in Solo Polygon unless showcase enabled).
+            if (!sim.HideSecretSoloSandboxContent && beforeRound6 && tohno >= SchizoRouteMinStacks && nanaya >= SchizoRouteMinStacks)
             {
                 EnterSchizoRoute(sim, caster);
                 return;
@@ -1268,9 +1411,12 @@ namespace Fbt.Core
                 var evo = tohno > nanaya
                     ? TohnoEvolution.TrueTohno
                     : TohnoEvolution.PureNanaya;
+                bool duelRound = sim.Rounds.Enabled && (sim.Rounds.Duel.IsActive || DuelState.IsEventRound(sim.Rounds.RoundNumber));
                 if (evo == TohnoEvolution.PureNanaya)
                 {
-                    if (CanStartPureNanayaAwakeningNow(sim, caster, allowWhileDead))
+                    if (duelRound)
+                        CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya, playAwakening: false);
+                    else if (CanStartPureNanayaAwakeningNow(sim, caster, allowWhileDead))
                         CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya, playAwakening: true);
                 }
                 else
@@ -1284,9 +1430,12 @@ namespace Fbt.Core
         {
             if (sim == null || !sim.IsAuthority || caster == null || target == null || !(dealt > 0f))
                 return;
-            if (!HasTrueTohnoPowers(caster) || caster.ArePassivesDisabled)
-                return;
             if (target == caster || target.Team == caster.Team || target.Kind != UnitKind.Hero)
+                return;
+
+            NotifySkillHit(sim, caster, target, sourceAbility);
+
+            if (!HasTrueTohnoPowers(caster) || caster.ArePassivesDisabled)
                 return;
 
             var d = Of(caster);
@@ -1603,10 +1752,12 @@ namespace Fbt.Core
                 TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
 
             if (sim != null && sim.IsAuthority && caster != null
-                && sim.Rounds.TohnoMansionEvent.Active && !MansionEventReached
-                && (sim.Rounds.TohnoMansionEvent.TriggerUnitId == caster.Id || SchizoRouteActive))
+                && sim.Rounds.TohnoMansionEvent.Active
+                && (sim.Rounds.TohnoMansionEvent.TriggerUnitId == caster.Id || MansionEventReached || SchizoRouteActive))
             {
                 MansionEventReached = true;
+                if (caster.IsAlive && !TohnoShikiCombo.IsLockedOn(caster))
+                    TohnoShikiCombo.Of(caster)?.LockMysticEyesForMansionEvent(sim, caster, applyMinFloor: false);
             }
             bool schizoSuppressed = IsSchizophreniaSuppressed(sim);
 
@@ -1622,6 +1773,8 @@ namespace Fbt.Core
                     {
                         MysticEyesTohnoGained++;
                         ModifyTohnoStacks(1);
+                        if (SchizoRouteActive)
+                            DisguiseStacks.Apply(1, 0, NanayaFloor(caster), MaxStacks, EvolutionStackDiff - 2);
                         CheckAutoEvolution(sim, caster);
                     }
                 }
@@ -1637,15 +1790,12 @@ namespace Fbt.Core
             {
                 if (Schizophrenia.IsActive) Schizophrenia.Reset(sim: sim, caster: caster);
                 VoidTrial.Step(sim, caster, this, dt);
-                if (sim != null && sim.IsAuthority && SchizoRouteActive)
-                    SyncSchizoRouteModifier(sim, caster);
                 return;
             }
 
             if (sim != null && sim.IsAuthority && caster != null && SchizoRouteActive)
             {
                 Schizophrenia.AutoTriggersEnabled = Evolution == TohnoEvolution.None && !schizoSuppressed;
-                SyncSchizoRouteModifier(sim, caster);
             }
 
             if (sim != null && caster != null && caster.IsAlive && Evolution == TohnoEvolution.None && !schizoSuppressed
@@ -1660,6 +1810,8 @@ namespace Fbt.Core
                     if (sim.IsAuthority)
                     {
                         ModifyTohnoStacks(1);
+                        if (SchizoRouteActive)
+                            DisguiseStacks.Apply(1, 0, NanayaFloor(caster), MaxStacks, EvolutionStackDiff - 2);
                         CheckAutoEvolution(sim, caster);
                     }
                 }
@@ -1671,18 +1823,13 @@ namespace Fbt.Core
 
             if (sim != null && caster != null && caster.IsAlive && Evolution == TohnoEvolution.None && SchizoRouteActive
                 && !schizoSuppressed
-                && sim.Rounds.IsCaptureZoneActive
-                && !sim.Rounds.Duel.IsPreFight && !sim.Rounds.Duel.IsIntro && !sim.IsBenchedInDuel(caster))
+                && (!sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.InBuyPhase))
+                && !sim.Rounds.Duel.IsActive)
             {
                 if (NanayaStacks(caster) < MaxStacks)
                 {
-                    float zoneR = sim.Rounds.ZoneRadius;
-                    bool inZone = zoneR > 0f
-                        && Vector2.DistanceSquared(caster.Position, sim.Rounds.ZoneCenter) <= zoneR * zoneR
-                        && !caster.IsHiddenFromMap;
-                    float tickRate = inZone ? 0.5f : 1.0f;
                     float interval = CurrentSchizoPassiveInterval(caster);
-                    SchizoPassiveNanayaElapsed += dt * tickRate;
+                    SchizoPassiveNanayaElapsed += dt;
                     while (SchizoPassiveNanayaElapsed + 1e-5f >= interval && NanayaStacks(caster) < MaxStacks)
                     {
                         SchizoPassiveNanayaElapsed = MathF.Max(0f, SchizoPassiveNanayaElapsed - interval);
@@ -1690,7 +1837,6 @@ namespace Fbt.Core
                         {
                             ModifyNanayaStacks(caster, 1);
                             EmitSchizoCue(sim, caster, CueSchizoPulse, caster.Position);
-                            SyncSchizoRouteModifier(sim, caster);
                         }
                         interval = CurrentSchizoPassiveInterval(caster);
                     }
@@ -1722,6 +1868,11 @@ namespace Fbt.Core
         internal override void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage)
         {
             if (sim == null || !sim.IsAuthority || owner == null || target == null || !(damage > 0f)) return;
+            if (target != owner && target.Team == owner.Team && target.Kind == UnitKind.Hero)
+            {
+                Schizophrenia.OnOwnerDamagedAlly(sim, owner, target, this, damage);
+                return;
+            }
             if (!SchizoRouteActive || Evolution != TohnoEvolution.None || IsSchizophreniaSuppressed(sim)) return;
             if (SchizoRoundCdBonusGranted) return;
             if (target == owner || target.Team == owner.Team || target.Kind != UnitKind.Hero) return;
@@ -1733,7 +1884,6 @@ namespace Fbt.Core
                 SchizoRoundDamageAccum = threshold;
                 SchizoRoundCdBonusGranted = true;
                 AddSchizoPassiveBaseCooldown(SchizoPassiveDamageBonusCd);
-                SyncSchizoRouteModifier(sim, owner);
             }
         }
 
@@ -1746,13 +1896,19 @@ namespace Fbt.Core
             {
                 if (!SchizoRouteActive)
                 {
+                    lastKillStackTick = sim.Tick;
+                    lastKillVictimId = victim.Id;
+                    preKillNanayaBase = NanayaBaseStacks;
                     ModifyNanayaStacks(owner, KillNanayaGain);
                 }
-                else if (Evolution == TohnoEvolution.None && !SchizoRoundCdBonusGranted)
+                else if (Evolution == TohnoEvolution.None)
                 {
-                    SchizoRoundCdBonusGranted = true;
-                    AddSchizoPassiveBaseCooldown(SchizoPassiveKillBonusCd);
-                    SyncSchizoRouteModifier(sim, owner);
+                    DisguiseStacks.Apply(0, KillNanayaGain, NanayaFloor(owner), MaxStacks, EvolutionStackDiff - 2);
+                    if (!SchizoRoundCdBonusGranted)
+                    {
+                        SchizoRoundCdBonusGranted = true;
+                        AddSchizoPassiveBaseCooldown(SchizoPassiveKillBonusCd);
+                    }
                 }
                 CheckAutoEvolution(sim, owner);
             }
@@ -1796,7 +1952,7 @@ namespace Fbt.Core
             SatsujinkiAwakeningTicks = 0;
             MysticEyesStackTimer = 0f;
             PassiveTohnoStackTimer = 0f;
-            SchizoPassiveNanayaElapsed = 0f;
+            PendingHitStackMask = 0u;
             SchizoRoundDamageAccum = 0f;
             SchizoRoundCdBonusGranted = false;
             if (SchizoRouteActive && Evolution == TohnoEvolution.None && !IsSchizophreniaSuppressed(sim)
@@ -1808,16 +1964,19 @@ namespace Fbt.Core
                 SchizoLastCountedRound = sim.Rounds.RoundNumber;
             }
             Schizophrenia.Reset(sim: sim, caster: caster, resetRoundFlags: true);
-            VoidTrial.Reset();
-            if (sim != null && sim.IsAuthority && caster != null && Evolution == TohnoEvolution.None
-                && sim.Rounds.Enabled && sim.Rounds.RoundNumber >= AutoEvolutionRound)
+            bool keepVoid = sim != null && sim.ShouldCarryVoidTrialAcrossRound(caster);
+            if (!keepVoid)
+                VoidTrial.Reset(sim);
+            if (sim != null && sim.IsAuthority && caster != null && Evolution == TohnoEvolution.None)
             {
-                CheckAutoEvolution(sim, caster, allowWhileDead: true);
+                if (!keepVoid && SchizoRouteActive && !IsSchizophreniaSuppressed(sim) && NanayaStacks(caster) >= MaxStacks)
+                    CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya, playAwakening: false);
+                else if (sim.Rounds.Enabled && sim.Rounds.RoundNumber >= AutoEvolutionRound)
+                    CheckAutoEvolution(sim, caster, allowWhileDead: true);
             }
             if (sim != null && sim.IsAuthority && caster != null)
             {
                 TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
-                SyncSchizoRouteModifier(sim, caster);
                 Schizophrenia.TryRollRoundCameraFlip(sim, caster, this);
             }
             NanayaStance = Evolution == TohnoEvolution.PureNanaya;
@@ -1826,11 +1985,17 @@ namespace Fbt.Core
                 PendingSatsujinkiAwakening = false;
                 bool willBeAlive = caster != null && (caster.IsAlive || (sim != null && sim.Rounds.Enabled && sim.Rounds.Active));
                 if (Evolution == TohnoEvolution.Satsujinki && willBeAlive
-                    && (sim == null || (!sim.Rounds.MatchEnded && !sim.Rounds.Duel.IsPreFight && !sim.Rounds.Duel.IsIntro && !sim.IsBenchedInDuel(caster))))
+                    && (sim == null || (!sim.IsSoloSandbox && !sim.Rounds.MatchEnded && !sim.Rounds.Duel.IsPreFight && !sim.Rounds.Duel.IsIntro && !sim.IsBenchedInDuel(caster))))
                 {
                     StartSatsujinkiAwakening(caster);
                 }
             }
+        }
+
+        internal override void OnRoundStarted(Simulation sim, Unit caster)
+        {
+            if (sim != null && sim.IsAuthority && caster != null && caster.IsAlive && VoidTrial.IsActive && !sim.Rounds.Duel.IsActive)
+                VoidTrial.EnsureBaseDecoy(sim, caster);
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
@@ -1839,10 +2004,11 @@ namespace Fbt.Core
             PureNanayaAwakeningTicks = 0;
             SatsujinkiAwakeningTicks = 0;
             Schizophrenia.Reset(sim: sim, caster: caster, resetRoundFlags: sim != null && !sim.Rounds.Enabled);
-            VoidTrial.Reset();
+            VoidTrial.Reset(sim);
             NanayaStance = Evolution == TohnoEvolution.PureNanaya;
             MysticEyesStackTimer = 0f;
             PassiveTohnoStackTimer = 0f;
+            PendingHitStackMask = 0u;
             if (sim != null && sim.IsAuthority && caster != null && !SchizoRouteActive && !IsSchizophreniaSuppressed(sim) && DeathNanayaPenalty > 0)
                 ModifyNanayaStacks(caster, -DeathNanayaPenalty);
         }
@@ -1874,12 +2040,12 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState =>
-            NanayaStance || TohnoStacks != 0 || NanayaBaseStacks != 0 || MysticEyesStackTimer != 0f
+            NanayaStance || TohnoStacks != 0 || NanayaBaseStacks != 0 || PendingHitStackMask != 0u || MysticEyesStackTimer != 0f
             || MysticEyesTohnoGained != 0 || PassiveTohnoStackTimer != 0f || Evolution != TohnoEvolution.None
             || SchizoRouteActive || MansionEventReached || SchizoPassiveBaseCooldown != 0f || SchizoPassiveNanayaElapsed != 0f
             || SchizoRoundsCount != 0 || SchizoLastCountedRound != 0 || SchizoRoundDamageAccum != 0f || SchizoRoundCdBonusGranted
             || MemoryShardsCollected != 0 || VoidMansionEscaped || PureNanayaAwakeningTicks != 0
-            || SatsujinkiAwakeningTicks != 0 || PendingSatsujinkiAwakening
+            || SatsujinkiAwakeningTicks != 0 || PendingSatsujinkiAwakening || DisguiseStacks.HasSnapshotState
             || QteTrial.Active || Schizophrenia.HasSnapshotState || VoidTrial.HasSnapshotState;
 
         internal override void WriteState(BinaryWriter w)
@@ -1887,6 +2053,7 @@ namespace Fbt.Core
             w.Write(NanayaStance);
             w.Write(TohnoStacks);
             w.Write(NanayaBaseStacks);
+            w.Write(PendingHitStackMask);
             w.Write(MysticEyesStackTimer);
             w.Write((ushort)Math.Clamp(MysticEyesTohnoGained, 0, MaxStacks));
             w.Write(PassiveTohnoStackTimer);
@@ -1904,6 +2071,7 @@ namespace Fbt.Core
             w.Write(PureNanayaAwakeningTicks);
             w.Write(SatsujinkiAwakeningTicks);
             w.Write(PendingSatsujinkiAwakening);
+            DisguiseStacks.Write(w);
             QteTrial.Write(w);
             Schizophrenia.Write(w);
             VoidTrial.Write(w);
@@ -1914,6 +2082,7 @@ namespace Fbt.Core
             bool stance = r.ReadBoolean();
             int tohno = r.ReadInt32();
             int nanayaBase = r.ReadInt32();
+            uint pendingHitMask = r.ReadUInt32();
             float timer = r.ReadSingle();
             ushort eyesGained = r.ReadUInt16();
             float passiveTimer = r.ReadSingle();
@@ -1948,6 +2117,7 @@ namespace Fbt.Core
             NanayaStance = stance;
             TohnoStacks = tohno;
             NanayaBaseStacks = nanayaBase;
+            PendingHitStackMask = pendingHitMask;
             MysticEyesStackTimer = timer;
             MysticEyesTohnoGained = eyesGained;
             PassiveTohnoStackTimer = passiveTimer;
@@ -1965,6 +2135,7 @@ namespace Fbt.Core
             PureNanayaAwakeningTicks = awakeningTicks;
             SatsujinkiAwakeningTicks = sajuAwakeningTicks;
             PendingSatsujinkiAwakening = pendingSajuAwakening;
+            DisguiseStacks.Read(r, MaxStacks);
             QteTrial.Read(r);
             Schizophrenia.Read(r);
             VoidTrial.Read(r);
@@ -1975,6 +2146,10 @@ namespace Fbt.Core
             NanayaStance = false;
             TohnoStacks = 0;
             NanayaBaseStacks = 0;
+            PendingHitStackMask = 0u;
+            lastKillStackTick = -1L;
+            lastKillVictimId = -1;
+            preKillNanayaBase = 0;
             MysticEyesStackTimer = 0f;
             MysticEyesTohnoGained = 0;
             PassiveTohnoStackTimer = 0f;
@@ -1993,6 +2168,7 @@ namespace Fbt.Core
             PureNanayaAwakeningTicks = 0;
             SatsujinkiAwakeningTicks = 0;
             PendingSatsujinkiAwakening = false;
+            DisguiseStacks.Reset();
             QteTrial.Reset();
             Schizophrenia.Reset(resetRoundFlags: true, resetMatchFlags: true);
             VoidTrial.Reset();
@@ -2000,319 +2176,24 @@ namespace Fbt.Core
 
         string ISandboxPresetAbility.SandboxSectionTitle => "ТОНО / НАНАЯ — СТАКИ И ЭВОЛЮЦИЯ";
 
-        int ISandboxPresetAbility.GetSandboxPresets(Unit caster, Span<SandboxPresetInfo> presets)
-        {
-            if (caster == null || presets.Length < 14) return 0;
-            presets[0] = new SandboxPresetInfo("Сброс 0/0", "Сбросить стаки, эволюцию, QTE и потерю обзора глаз", Evolution == TohnoEvolution.None && TohnoStacks == 0 && NanayaBaseStacks == 0 && !QteTrial.Active);
-            presets[1] = new SandboxPresetInfo("+10 Тоно", $"Добавить +10 зарядов Тоно (эволюция в Истинного Тоно при отрыве ≥{EvolutionStackDiff} или на {AutoEvolutionRound} раунде)");
-            presets[2] = new SandboxPresetInfo("+10 Наная", $"Добавить +10 зарядов Нанаи (эволюция в Чистого Нанаю при отрыве ≥{EvolutionStackDiff} или на {AutoEvolutionRound} раунде)");
-            presets[3] = new SandboxPresetInfo("50 / 50 (Шизо)", "Выставить 50 Тоно / 50 Наная и активировать 3-й рут шизофреника", SchizoRouteActive && Evolution == TohnoEvolution.None);
-            presets[4] = new SandboxPresetInfo("Тоно +25", "Выставить 25 Тоно / 0 Наная (за 5 очков до Истинного Тоно)", Evolution == TohnoEvolution.None && TohnoStacks == 25 && NanayaStacks(caster) == 0);
-            presets[5] = new SandboxPresetInfo("Наная +25", "Выставить 0 Тоно / 25 Наная (за 5 очков до Чистого Нанаи)", Evolution == TohnoEvolution.None && TohnoStacks == 0 && NanayaStacks(caster) == 25);
-            presets[6] = new SandboxPresetInfo("Сацудзинки", "Переход в Сацудзинки (ускоряющиеся проки сердцебиения, Глаз и шизофрении 50→99 · F — Разлом / Глаза, T — Рассечение, G — оба комбо по стойке)", Evolution == TohnoEvolution.Satsujinki);
-            presets[7] = new SandboxPresetInfo("Чистый Наная", "Пробуждение в Чистого Нанаю (сцена jo_fbt QY_G · F — Сэнса, G — контр Кёкся · Наная)", Evolution == TohnoEvolution.PureNanaya);
-            presets[8] = new SandboxPresetInfo("Истинный Тоно", "Мгновенная эволюция в Истинного Тоно (D — Разлом Смерти, F — Глаза, T — Рассечение, G — Смертельный выпад)", Evolution == TohnoEvolution.TrueTohno);
-            presets[9] = new SandboxPresetInfo("QTE: Тоно vs Наная", "Запустить QTE-битву Тоно против Нанаи (12 актов + финал G2)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.PureNanaya);
-            presets[10] = new SandboxPresetInfo("QTE: Сацу", "Запустить QTE-арену Сацудзинки (бой 1 против 2: Наная и Тоно)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.Satsujinki);
-            presets[11] = new SandboxPresetInfo("QTE: Наная vs Тоно", "Запустить QTE-битву Нанаи против Тоно (12 актов + интерактивная G4)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.TrueTohno);
-            presets[12] = new SandboxPresetInfo("Мувик 1: Кёкуси Наная", "Мувик в поместье Тоно: Наная бросает нож в сердце, ломает шею и отпрыгивает, Тоно погибает", QteTrial.Active && QteTrial.Opponent == TohnoQteOpponent.TohnoLastArcMovie);
-            presets[13] = new SandboxPresetInfo("Мувик 2: Перехват Тоно", "Мувик в поместье Тоно: Тоно вихрем перехватывает летящий нож Нанаи и проводит этим ножом G Истинного Тоно", QteTrial.Active && QteTrial.Opponent == TohnoQteOpponent.TohnoInterceptMovie);
-            return 14;
-        }
+        int ISandboxPresetAbility.GetSandboxPresets(Unit caster, Span<SandboxPresetInfo> presets) =>
+            TohnoSandboxPresets.GetPresets(this, caster, presets, isSoloSandbox: false);
 
-        string ISandboxPresetAbility.SandboxExtraSectionTitle => "3-Й РУТ ШИЗОФРЕНИКА, ПУСТОТА И ПОМЕСТЬЕ";
+        int ISandboxPresetAbility.GetSandboxPresets(Unit caster, Span<SandboxPresetInfo> presets, bool isSoloSandbox) =>
+            TohnoSandboxPresets.GetPresets(this, caster, presets, isSoloSandbox);
 
-        int ISandboxPresetAbility.GetSandboxExtraPresets(Unit caster, Span<SandboxPresetInfo> presets)
-        {
-            if (caster == null || presets.Length < 18) return 0;
-            presets[0] = new SandboxPresetInfo("Стулья", $"Все объекты и здания на карте становятся стульями (+1 стак Нанаи/с рядом, откат после {Schizophrenia.ChairMaxStacks})", Schizophrenia.ActiveKind == TohnoSchizoKind.Chairs);
-            presets[1] = new SandboxPresetInfo("Фантом Наная (QTE)", "Призвать фантомного Нанаю с быстрым QTE (отражение без штрафа / +3 стака Нанаи при ошибке)", Schizophrenia.ActiveKind == TohnoSchizoKind.PhantomNanaya);
-            presets[2] = new SandboxPresetInfo("Сердцебиение", "Приглушить все звуки и включить сердцебиение (отойди от всех и замри, иначе +2 стака Нанаи)", Schizophrenia.ActiveKind == TohnoSchizoKind.Heartbeat);
-            presets[3] = new SandboxPresetInfo("Мнимая угроза", $"Фальшивый враг выходит из тумана войны и делает выпад (выдержка без штрафа / +{Schizophrenia.FakeGankBaitPenaltyStacks} Нанаи за удар по фантому)", Schizophrenia.ActiveKind == TohnoSchizoKind.FakeGank);
-            presets[4] = new SandboxPresetInfo("17 кусков (союзник)", "Паранойя: союзник выглядит как враг (красный HP-бар и контур, +1..+4 Нанаи рядом; разрыв дистанции снимает видение)", Schizophrenia.ActiveKind == TohnoSchizoKind.AllyParanoia);
-            presets[5] = new SandboxPresetInfo("Кабачки (в тумане)", "Незаметно расставить фейковые вражеские кабачки в тумане войны (рандомно с 50+, видны и слышны только с Мистическими Глазами, +3 Нанаи при попадании)", Schizophrenia.HasActiveFakeSquashes);
-            presets[6] = new SandboxPresetInfo("Все иконки = D", "Все иконки способностей, портрет и предметы заменяются на D: 1 с защита от случайного нажатия, затем нельзя нажимать способности и предметы (выдержка без штрафа / +4 Нанаи за нажатие)", Schizophrenia.ActiveKind == TohnoSchizoKind.SkillObsession);
-            presets[7] = new SandboxPresetInfo("Зеркало (80+)", "На высоком безумии (80+ Нанаи) после 1 с предупреждения на 3,5 с инвертирует направление движения, направленных способностей и предметов с фиолетово-алым сдвигом экрана", Schizophrenia.ActiveKind == TohnoSchizoKind.MirrorControls);
-            presets[8] = new SandboxPresetInfo("Раунд: разворот 180°", "Вкл/выкл постоянный раундовый ивент шизофрении: камера развёрнута вокруг Фуюки на 180° (топ/бот и лево/право поменялись местами; прокает на 1 полный раунд за матч)", Schizophrenia.RoundCameraFlipped);
-            presets[9] = new SandboxPresetInfo("Силуэты (камера)", "Герои постепенно превращаются в тёмные силуэты, а камеру тянет к ним — отведи камеру подальше на 1,8 с (иначе +1..+4 Нанаи)", Schizophrenia.ActiveKind == TohnoSchizoKind.SilhouetteGaze);
-            presets[10] = new SandboxPresetInfo("Вспышка поместья", "Галлюцинация переноса в случайную комнату тёмного поместья Тоно без миникарты (реальный Тоно остаётся на Фуюки)", Schizophrenia.ActiveKind == TohnoSchizoKind.MansionFlashback);
-            presets[11] = new SandboxPresetInfo("Кровавое затмение (65+)", "Локальное затмение Фуюки: глухая алая ночь, сжатый обзор и 3 бегущих фантомных силуэта на кромке темноты", Schizophrenia.ActiveKind == TohnoSchizoKind.BloodEclipse);
-            presets[12] = new SandboxPresetInfo("Приступ анемии (очки)", "Экран сжимается туннельной дымкой (+1..+3 Нанаи); сними очки (F), если надеты, или надень (F), если сняты", Schizophrenia.ActiveKind == TohnoSchizoKind.AnemiaAttack);
-            presets[13] = new SandboxPresetInfo("Блэкаут квартала (65+)", "Фонари Фуюки по очереди гаснут вокруг Тоно, оставляя один островок света — постой под последним фонарём (1,45 с) или сними очки (F), иначе +2 Нанаи", Schizophrenia.ActiveKind == TohnoSchizoKind.StreetBlackout);
-            presets[14] = new SandboxPresetInfo("Невидимый Боб (60+)", "Призвать невидимого Большого Боба, идущего за Тоно (появляется каждый раунд с 60+ Нанаи; виден и слышен только с Мистическими Глазами)", Schizophrenia.HasActiveBigBob);
-            presets[15] = new SandboxPresetInfo("Выкл. шизу", "Немедленно завершить текущее видение шизофрении, убрать кабачков/Боба, сбросить разворот раунда или выйти из Пустоты", !Schizophrenia.IsActive && !Schizophrenia.RoundCameraFlipped && !Schizophrenia.HasActiveFakeSquashes && !Schizophrenia.HasActiveBigBob && !VoidTrial.IsActive);
-            presets[16] = new SandboxPresetInfo("Ивент 8 раунда (Пустота)", "Перенести Тоно в заброшенный особняк Пустоты (вижен 500 без очков, фейк-двери, 10 осколков воспоминаний +1,75%, ключ к выходу, раздельные фантомы Нанаи +3 и Кабачок-преследователь с 60+ Нанаи)", VoidTrial.IsActive);
-            presets[17] = new SandboxPresetInfo("Ивент 10 раунда (Поместье)", "Запустить ивент 10 раунда «Поместье Тоно» (ночной туман, личный обзор, канделябры, пожар и финал 3-го рута)", false);
-            return 18;
-        }
+        string ISandboxPresetAbility.SandboxExtraSectionTitle => "3-Й РУТ ШИЗОФРЕНИКА И ПУСТОТА";
 
-        void ISandboxPresetAbility.ApplySandboxExtraPreset(Simulation sim, Unit caster, int presetIndex)
-        {
-            if (sim == null || !sim.IsAuthority || caster == null) return;
-            if (presetIndex == 17)
-            {
-                ((IVoidTrialAbility)this).PrepareForForcedMansionEvent(sim, caster);
-                sim.StartTohnoMansionEventRound(showBriefing: true);
-                return;
-            }
-            if (presetIndex == 15)
-            {
-                Schizophrenia.Reset(sim: sim, caster: caster, resetRoundFlags: true);
-                Schizophrenia.BigBobSpawnedThisRound = true;
-                if (VoidTrial.IsActive) VoidTrial.ExitImmediate(sim, caster);
-                return;
-            }
-            if (presetIndex == 16)
-            {
-                if (VoidTrial.IsActive)
-                    VoidTrial.ExitImmediate(sim, caster);
-                else
-                    VoidTrial.TryEnter(sim, caster, this, forceSandbox: true);
-                return;
-            }
-            if (presetIndex == 14)
-            {
-                if (Schizophrenia.HasActiveBigBob)
-                {
-                    Schizophrenia.StopInvisibleBigBob(sim, caster);
-                    return;
-                }
-                if (VoidTrial.IsActive) VoidTrial.ExitImmediate(sim, caster);
-                QteTrial.Reset();
-                Evolution = TohnoEvolution.None;
-                if (!sim.Rounds.TohnoMansionEvent.Active) MansionEventReached = false;
-                TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
-                if (NanayaStacks(caster) < Schizophrenia.BigBobMinNanayaStacks)
-                    NanayaBaseStacks = Math.Max(0, Schizophrenia.BigBobMinNanayaStacks - NanayaFloor(caster));
-                if (Math.Abs(TohnoStacks - NanayaStacks(caster)) >= EvolutionStackDiff)
-                    TohnoStacks = NanayaStacks(caster);
-                Schizophrenia.TryStartInvisibleBigBob(sim, caster, this, forceSandbox: true);
-                return;
-            }
-            if (presetIndex == 8)
-            {
-                if (VoidTrial.IsActive) VoidTrial.ExitImmediate(sim, caster);
-                QteTrial.Reset();
-                Evolution = TohnoEvolution.None;
-                if (!sim.Rounds.TohnoMansionEvent.Active) MansionEventReached = false;
-                TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
-                Schizophrenia.SetRoundCameraFlipped(!Schizophrenia.RoundCameraFlipped);
-                return;
-            }
-            if (presetIndex < 0 || presetIndex > 13) return;
+        int ISandboxPresetAbility.GetSandboxExtraPresets(Unit caster, Span<SandboxPresetInfo> presets, bool isSoloSandbox) =>
+            TohnoSandboxPresets.GetExtraPresets(this, caster, presets, isSoloSandbox);
 
-            if (VoidTrial.IsActive) VoidTrial.ExitImmediate(sim, caster);
-            QteTrial.Reset();
-            Evolution = TohnoEvolution.None;
-            if (!sim.Rounds.TohnoMansionEvent.Active) MansionEventReached = false;
-            TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
-            int minStacks = presetIndex == 7
-                ? Schizophrenia.MirrorControlsMinNanayaStacks
-                : (presetIndex == 11 ? Schizophrenia.BloodEclipseMinNanayaStacks
-                    : (presetIndex == 13 ? Schizophrenia.StreetBlackoutMinNanayaStacks : Schizophrenia.MinNanayaStacks));
-            if (NanayaStacks(caster) < minStacks)
-                NanayaBaseStacks = Math.Max(0, Math.Max(60, minStacks) - NanayaFloor(caster));
-            if (Math.Abs(TohnoStacks - NanayaStacks(caster)) >= EvolutionStackDiff)
-                TohnoStacks = NanayaStacks(caster);
-            TohnoSchizoKind kind = presetIndex switch
-            {
-                9 => TohnoSchizoKind.SilhouetteGaze,
-                10 => TohnoSchizoKind.MansionFlashback,
-                11 => TohnoSchizoKind.BloodEclipse,
-                12 => TohnoSchizoKind.AnemiaAttack,
-                13 => TohnoSchizoKind.StreetBlackout,
-                _ => (TohnoSchizoKind)(presetIndex + 1),
-            };
-            Schizophrenia.TryStartVision(sim, caster, this, kind, ignoreAloneCheck: true, forceSandbox: true);
-        }
+        int ISandboxPresetAbility.GetSandboxExtraPresets(Unit caster, Span<SandboxPresetInfo> presets) =>
+            TohnoSandboxPresets.GetExtraPresets(this, caster, presets, isSoloSandbox: false);
 
-        void ISandboxPresetAbility.ApplySandboxPreset(Simulation sim, Unit caster, int presetIndex)
-        {
-            if (sim == null || !sim.IsAuthority || caster == null) return;
-            var combo = TohnoShikiCombo.Of(caster);
+        void ISandboxPresetAbility.ApplySandboxExtraPreset(Simulation sim, Unit caster, int presetIndex) =>
+            TohnoSandboxPresets.ApplyExtraPreset(this, sim, caster, presetIndex);
 
-            switch (presetIndex)
-            {
-                case 0: // Reset 0/0
-                    if (combo != null)
-                    {
-                        combo.PutGlassesOn(sim, caster, startCooldown: false);
-                        combo.ResetSnapshotState();
-                    }
-                    if (TrueTohnoCombo.Of(caster) is TrueTohnoCombo ttg)
-                    {
-                        ttg.CancelActive(sim, caster);
-                        ttg.ResetSnapshotState();
-                    }
-                    if (TrueTohnoT.Of(caster) is TrueTohnoT tttReset)
-                    {
-                        tttReset.CancelActive(sim, caster);
-                        tttReset.ResetSnapshotState();
-                    }
-                    if (PureNanayaCombo.Of(caster) is PureNanayaCombo png)
-                    {
-                        png.CancelActive(sim, caster);
-                        png.ResetSnapshotState();
-                    }
-                    Schizophrenia.Reset(sim: sim, caster: caster, resetRoundFlags: true, resetMatchFlags: true);
-                    ResetSnapshotState();
-                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
-                    NanayaF.Of(caster)?.CancelActive(sim, caster);
-                    caster.modifiers.RemoveAll(m => m is TohnoMysticEyesModifier || m is TohnoResonanceModifier || m is TohnoSchizoRouteModifier);
-                    for (int i = 0; i < sim.Units.Count; i++)
-                        sim.Units[i].modifiers.RemoveAll(m => m is TohnoDeferredDamageModifier dm && (dm.Caster == null || dm.Caster == caster));
-                    break;
-
-                case 1: // +10 Tohno
-                    ModifyTohnoStacks(10);
-                    CheckAutoEvolution(sim, caster);
-                    break;
-
-                case 2: // +10 Nanaya
-                    ModifyNanayaStacks(caster, 10);
-                    CheckAutoEvolution(sim, caster);
-                    break;
-
-                case 3: // 50 / 50 (Schizophrenic Route)
-                    QteTrial.Reset();
-                    PureNanayaAwakeningTicks = 0;
-                    SatsujinkiAwakeningTicks = 0;
-                    PendingSatsujinkiAwakening = false;
-                    Evolution = TohnoEvolution.None;
-                    MansionEventReached = false;
-                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
-                    TohnoStacks = 50;
-                    NanayaBaseStacks = Math.Max(0, 50 - NanayaFloor(caster));
-                    if (!SchizoRouteActive)
-                        EnterSchizoRoute(sim, caster);
-                    else
-                    {
-                        Schizophrenia.AutoTriggersEnabled = !sim.Rounds.TohnoMansionEvent.Active;
-                        SyncSchizoRouteModifier(sim, caster);
-                    }
-                    break;
-
-                case 4: // Tohno +25 (5 below evolution threshold)
-                    QteTrial.Reset();
-                    PureNanayaAwakeningTicks = 0;
-                    SatsujinkiAwakeningTicks = 0;
-                    PendingSatsujinkiAwakening = false;
-                    Evolution = TohnoEvolution.None;
-                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
-                    NanayaStance = false;
-                    TohnoStacks = Math.Max(0, EvolutionStackDiff - 5);
-                    NanayaBaseStacks = 0;
-                    break;
-
-                case 5: // Nanaya +25 (5 below evolution threshold)
-                    QteTrial.Reset();
-                    PureNanayaAwakeningTicks = 0;
-                    SatsujinkiAwakeningTicks = 0;
-                    PendingSatsujinkiAwakening = false;
-                    Evolution = TohnoEvolution.None;
-                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
-                    TohnoStacks = 0;
-                    NanayaBaseStacks = Math.Max(0, EvolutionStackDiff - 5 - NanayaFloor(caster));
-                    break;
-
-                case 6: // Satsujinki (with accelerating heartbeat/eyes/schizo awakening transition)
-                    QteTrial.Reset();
-                    if (!caster.IsComboProtected && !caster.IsComboAnchored && !caster.IsHiddenFromMap)
-                    {
-                        if (caster.Casting != null) sim.CancelCast(caster, startCooldown: false);
-                        if (caster.Dash != null) sim.EndDash(caster, DashEnd.Interrupted);
-                        caster.Knockback = null;
-                        caster.LockRemaining = 0f;
-                        TohnoShikiW.Of(caster)?.CancelActive(sim, caster);
-                        TohnoShikiE.Of(caster)?.CancelActive(sim, caster);
-                        TohnoShikiR.Of(caster)?.CancelActive(sim, caster);
-                        NanayaW.Of(caster)?.CancelActive(sim, caster);
-                        NanayaE.Of(caster)?.CancelActive(sim, caster);
-                        NanayaR.Of(caster)?.CancelActive(sim, caster);
-                        NanayaF.Of(caster)?.CancelActive(sim, caster);
-                        NanayaQ2.Of(caster)?.CancelActive(sim, caster);
-                        NanayaE2.Of(caster)?.CancelActive(sim, caster);
-                        PureNanayaCombo.Of(caster)?.CancelActive(sim, caster);
-                        SatsujinkiF.Of(caster)?.CancelActive(sim, caster);
-                        TrueTohnoT.Of(caster)?.CancelActive(sim, caster);
-                    }
-                    NanayaStance = false;
-                    TohnoStacks = MaxStacks;
-                    NanayaBaseStacks = Math.Max(0, MaxStacks - NanayaFloor(caster));
-                    CompleteEvolution(sim, caster, TohnoEvolution.Satsujinki,
-                        playAwakening: !caster.IsComboProtected && !caster.IsComboAnchored && !caster.IsHiddenFromMap);
-                    break;
-
-                case 7: // Pure Nanaya (with jo_fbt QY_G awakening visual)
-                    QteTrial.Reset();
-                    if (!caster.IsComboProtected && !caster.IsComboAnchored && !caster.IsHiddenFromMap)
-                    {
-                        if (caster.Casting != null) sim.CancelCast(caster, startCooldown: false);
-                        if (caster.Dash != null) sim.EndDash(caster, DashEnd.Interrupted);
-                        caster.Knockback = null;
-                        caster.LockRemaining = 0f;
-                        TohnoShikiW.Of(caster)?.CancelActive(sim, caster);
-                        TohnoShikiE.Of(caster)?.CancelActive(sim, caster);
-                        TohnoShikiR.Of(caster)?.CancelActive(sim, caster);
-                        NanayaW.Of(caster)?.CancelActive(sim, caster);
-                        NanayaE.Of(caster)?.CancelActive(sim, caster);
-                        NanayaR.Of(caster)?.CancelActive(sim, caster);
-                        NanayaF.Of(caster)?.CancelActive(sim, caster);
-                        NanayaQ2.Of(caster)?.CancelActive(sim, caster);
-                        NanayaE2.Of(caster)?.CancelActive(sim, caster);
-                        PureNanayaCombo.Of(caster)?.CancelActive(sim, caster);
-                        SatsujinkiF.Of(caster)?.CancelActive(sim, caster);
-                        TrueTohnoT.Of(caster)?.CancelActive(sim, caster);
-                    }
-                    NanayaBaseStacks = Math.Max(0, MaxStacks - NanayaFloor(caster));
-                    CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya,
-                        playAwakening: !caster.IsComboProtected && !caster.IsComboAnchored && !caster.IsHiddenFromMap);
-                    break;
-
-                case 8: // True Tohno (instant)
-                    QteTrial.Reset();
-                    NanayaStance = false;
-                    TohnoStacks = MaxStacks;
-                    CompleteEvolution(sim, caster, TohnoEvolution.TrueTohno);
-                    break;
-
-                case 9: // QTE: Pure Nanaya vs Enemy Nanaya
-                    QteTrial.Reset();
-                    Evolution = TohnoEvolution.None;
-                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
-                    TohnoStacks = Math.Max(0, MaxStacks - EvolutionStackDiff);
-                    NanayaBaseStacks = Math.Max(0, MaxStacks - NanayaFloor(caster));
-                    StartQteTrial(sim, caster, TohnoEvolution.PureNanaya, ResolveQteOpponent(TohnoEvolution.PureNanaya), forceFromSandbox: true);
-                    break;
-
-                case 10: // QTE: Satsujinki vs Both (Nanaya & Tohno 2v1)
-                    QteTrial.Reset();
-                    Evolution = TohnoEvolution.None;
-                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
-                    TohnoStacks = MaxStacks;
-                    NanayaBaseStacks = Math.Max(0, MaxStacks - NanayaFloor(caster));
-                    StartQteTrial(sim, caster, TohnoEvolution.Satsujinki, ResolveQteOpponent(TohnoEvolution.Satsujinki), forceFromSandbox: true);
-                    break;
-
-                case 11: // QTE: True Tohno vs Enemy Tohno
-                    QteTrial.Reset();
-                    Evolution = TohnoEvolution.None;
-                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
-                    TohnoStacks = MaxStacks;
-                    NanayaBaseStacks = Math.Max(0, MaxStacks - EvolutionStackDiff - NanayaFloor(caster));
-                    StartQteTrial(sim, caster, TohnoEvolution.TrueTohno, ResolveQteOpponent(TohnoEvolution.TrueTohno), forceFromSandbox: true);
-                    break;
-
-                case 12: // Movie 1: Kyokushi: Nanaya (neck snap + leap off + Tohno death)
-                    QteTrial.Reset();
-                    StartQteTrial(sim, caster, TohnoEvolution.None, TohnoQteOpponent.TohnoLastArcMovie, forceFromSandbox: true);
-                    break;
-
-                case 13: // Movie 2: Tohno whirlwind knife-catch -> True Tohno G with stolen knife
-                    QteTrial.Reset();
-                    StartQteTrial(sim, caster, TohnoEvolution.None, TohnoQteOpponent.TohnoInterceptMovie, forceFromSandbox: true);
-                    break;
-            }
-        }
+        void ISandboxPresetAbility.ApplySandboxPreset(Simulation sim, Unit caster, int presetIndex) =>
+            TohnoSandboxPresets.ApplyPreset(this, sim, caster, presetIndex);
     }
 }

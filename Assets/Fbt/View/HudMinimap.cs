@@ -56,6 +56,7 @@ namespace Fbt.View
         readonly Action<Num.Vector2> onMoveOrder;
         MapPingController pingController;
         readonly VisualElement container;
+        readonly VisualElement zoneRow;
         readonly VisualElement canvasHost;
         readonly VisualElement mapImage;
         readonly VisualElement fogLayer;
@@ -67,6 +68,11 @@ namespace Fbt.View
         readonly List<Texture2D> proceduralTextures = new List<Texture2D>();
         readonly List<Marker> markers = new List<Marker>(16);
         readonly HudMeshBuilder overlayMesh = new HudMeshBuilder(1024, 3072);
+        bool mansionEventActive;
+        bool hasMansionFireZone;
+        Num.Vector2 mansionSafeCenter;
+        float mansionSafeRadius;
+        readonly List<Num.Vector2> mansionGuideRoute = new List<Num.Vector2>(24);
         bool hasPepsimanRace;
         readonly List<Num.Vector2> pepsimanRoute0 = new List<Num.Vector2>(32);
         readonly List<Num.Vector2> pepsimanRoute1 = new List<Num.Vector2>(32);
@@ -134,7 +140,7 @@ namespace Fbt.View
 
             ChamferFrame.Attach(container, cut: 9f, border: HudTheme.FrameEdge, accent: HudTheme.Gold, shadow: 5f, sheen: 0.07f);
 
-            var zoneRow = container.Q("minimap-zones");
+            zoneRow = container.Q("minimap-zones");
             if (zoneRow != null)
             {
                 for (int i = 0; i < ZoneDefs.Length; i++)
@@ -267,8 +273,11 @@ namespace Fbt.View
             if (now < nextRefreshTime) return;
             nextRefreshTime = now + (1f / 30f);
 
+            mansionEventActive = world.Rounds.Enabled && world.Rounds.TohnoMansionEvent.Active;
+            if (zoneRow != null) HudChrome.SetDisplay(zoneRow, !mansionEventActive);
+
             UpdateCameraBox();
-            AutoSelectZoneFromCamera();
+            AutoSelectZoneFromCamera(mansionEventActive);
             UpdateBoundsAndTexture();
             UpdateZoneButtons();
             UpdateFogLayer();
@@ -304,8 +313,18 @@ namespace Fbt.View
                 }
                 bool sameOwnTeam = own != null && u.Team == own.Team;
                 bool alwaysShowObjective = objStyle == 1 || objStyle == 2 || objStyle == 3 || objStyle == 4;
-                if (own != null && !sameOwnTeam && !alwaysShowObjective && (u.IsHiddenFromMap || drawnWorld.IsCamouflagedFrom(u, own) || !drawnWorld.IsVisibleTo(u, own)))
-                    continue;
+                if (own != null && !isOwn && !alwaysShowObjective)
+                {
+                    if (sameOwnTeam)
+                    {
+                        if (drawnWorld.HidesOutOfSightAllies(own) && (u.IsHiddenFromMap || !drawnWorld.IsVisibleTo(u, own)))
+                            continue;
+                    }
+                    else if (u.IsHiddenFromMap || drawnWorld.IsCamouflagedFrom(u, own) || !drawnWorld.IsVisibleTo(u, own))
+                    {
+                        continue;
+                    }
+                }
                 if (own == null && u.IsHiddenFromMap)
                     continue;
 
@@ -313,7 +332,7 @@ namespace Fbt.View
                 byte colorKind = isTeamColorMode ? (u.Team == 0 ? (byte)1 : (byte)2)
                     : isAlly ? (byte)0
                     : (byte)2;
-                if (hasLocalIllusion && !isOwn && localIllusion.HostileDisguiseUnitId == u.Id)
+                if (hasLocalIllusion && !isOwn && localIllusion.IsUnitDisguisedAsHostile(own, u))
                     colorKind = 2;
                 bool disguised = circles != null && u.Kind != UnitKind.Ward
                     && (u.Kind == UnitKind.Hero || u.Kind == UnitKind.Master || u.Kind == UnitKind.Decoy || u.SharesOwnerHealth);
@@ -324,7 +343,7 @@ namespace Fbt.View
                     SimPos = u.Position,
                     IsSelf = isOwn,
                     ColorKind = colorKind,
-                    IsHero = u.Kind == UnitKind.Hero,
+                    IsHero = u.Kind == UnitKind.Hero || (u.Kind == UnitKind.Decoy && u.Loadout == Loadouts.HeroDecoy),
                     IsMaster = u.Kind == UnitKind.Master,
                     IsObjective = isObjective,
                     ObjectiveStyle = objStyle,
@@ -406,6 +425,27 @@ namespace Fbt.View
                         : new Color(0.92f, 0.83f, 0.56f, 0.90f);
             }
 
+            hasMansionFireZone = mansionEventActive
+                && world.Rounds.TohnoMansionEvent.FireActive
+                && string.Equals(activeZone, MapWorld.MansionZone, StringComparison.Ordinal);
+            mansionGuideRoute.Clear();
+            if (hasMansionFireZone)
+            {
+                var mev = world.Rounds.TohnoMansionEvent;
+                mansionSafeCenter = mev.SafeZoneCenter;
+                mansionSafeRadius = mev.SafeZoneRadius;
+                if (own != null && own.IsAlive && TohnoMansionEventView.TryGetSafeArrowPath(out var guideOrigin, out var guidePath))
+                {
+                    mansionGuideRoute.Add(guideOrigin);
+                    for (int g = 0; g < guidePath.Count; g++)
+                    {
+                        if (g == 0 && Num.Vector2.DistanceSquared(guideOrigin, guidePath[0]) <= 24f * 24f && guidePath.Count > 1)
+                            continue;
+                        mansionGuideRoute.Add(guidePath[g]);
+                    }
+                }
+            }
+
             hasPepsimanRace = world.Rounds.Enabled && world.Rounds.PepsimanRace.IsActive
                 && string.Equals(activeZone, MapWorld.ArenaZone, StringComparison.Ordinal);
             if (hasPepsimanRace)
@@ -460,6 +500,15 @@ namespace Fbt.View
                 Color32 c32 = captureZoneColor;
                 hash = MixQ(MixQ(MixQ(hash, captureZoneCenter.X), captureZoneCenter.Y), captureZoneRadius);
                 hash = Mix(hash, c32.r | (c32.g << 8) | (c32.b << 16) | (c32.a << 24));
+            }
+
+            hash = Mix(hash, hasMansionFireZone ? 1 : 0);
+            if (hasMansionFireZone)
+            {
+                hash = MixQ(MixQ(MixQ(hash, mansionSafeCenter.X), mansionSafeCenter.Y), mansionSafeRadius);
+                hash = Mix(hash, mansionGuideRoute.Count);
+                for (int i = 0; i < mansionGuideRoute.Count; i++)
+                    hash = MixQ(MixQ(hash, mansionGuideRoute[i].X), mansionGuideRoute[i].Y);
             }
 
             hash = Mix(hash, hasPepsimanRace ? 1 : 0);
@@ -618,10 +667,16 @@ namespace Fbt.View
         static string MapZoneFor(string minimapZone) =>
             minimapZone == DuelArenaOnlyZone ? MapWorld.DuelZone : minimapZone;
 
-        void AutoSelectZoneFromCamera()
+        void AutoSelectZoneFromCamera(bool forceMansionZone = false)
         {
             // Never swap zones underneath an active minimap drag (keeps bounds stable while panning).
             if (dragging) return;
+            if (forceMansionZone && zoneWalks.ContainsKey(MapWorld.MansionZone))
+            {
+                activeZone = MapWorld.MansionZone;
+                activeSnowSlot = 0;
+                return;
+            }
             if (zoneWalks.Count <= 1)
             {
                 activeZone = MapWorld.ArenaZone;
@@ -805,6 +860,7 @@ namespace Fbt.View
 
         void OnZoneClicked(string zoneId)
         {
+            if (mansionEventActive) return;
             GameAudioManager.PlayUiClick();
             activeZone = zoneId;
             if (zoneId != MapWorld.SnowZone) activeSnowSlot = 0;
@@ -992,6 +1048,25 @@ namespace Fbt.View
                             overlayMesh.AddArc(c, rx, 1.6f, d * stepDeg, stepDeg * 0.58f, captureZoneColor, segments: 2);
                     }
                 }
+            }
+
+            // 1.25. Tohno Mansion fire safe-zone ring and active escape guide route.
+            if (hasMansionFireZone)
+            {
+                var sc = ToView(mansionSafeCenter, bounds, rect.size);
+                if (mansionSafeRadius > 1f)
+                {
+                    float sr = Mathf.Max(3f, (mansionSafeRadius / bounds.width) * rect.width);
+                    overlayMesh.AddDisc(sc, sr, new Color(1.00f, 0.56f, 0.16f, 0.09f), segments: 36);
+                    overlayMesh.AddRing(sc, sr, 2.0f, new Color(1.00f, 0.44f, 0.14f, 0.92f), segments: 36);
+                }
+                if (rect.Contains(sc))
+                {
+                    overlayMesh.AddDisc(sc, 3.6f, new Color(0.14f, 0.06f, 0.02f, 0.90f), segments: 8);
+                    overlayMesh.AddDisc(sc, 2.2f, new Color(1.00f, 0.84f, 0.34f, 0.96f), segments: 8);
+                }
+                if (mansionGuideRoute.Count >= 2)
+                    DrawMinimapRoute(mansionGuideRoute, bounds, rect, new Color(1.00f, 0.80f, 0.28f, 0.82f));
             }
 
             // 1.5. Pepsiman Race routes on the minimap.

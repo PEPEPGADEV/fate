@@ -21,6 +21,7 @@ namespace Fbt.View
         const string MdxBloodMist = "war3mapimported/kuriyamaq.mdx";
 
         const string SfxTrueSlash = "TohnoShiki/YY-F1";
+        const string SfxVoiceISee = "TohnoShiki/YY-F22";
         const string SfxVoiceThisIs = "TohnoShiki/YY-FYY";
         const string SfxVoiceKills = "TohnoShiki/YY-FYY2";
         const string SfxPlungeFlash = "TohnoShiki/YY-F4";
@@ -41,11 +42,11 @@ namespace Fbt.View
         const float TM2SlowMoEnd = 4.46f;
         const float TM2NanayaEmerge = 4.50f;
         internal const float TM2TrueTohnoG = 4.76f;
-        const float TM2Aftermath = TM2TrueTohnoG + 2.96f; // 7.72 s: rise & cool spell_alternate turn-to-camera
-        const float TM2EclipseStart = 8.40f;              // gradual pitch-black darkness begins engulfing the Grand Foyer
-        const float TM2EclipseFull = 10.18f;              // full solo moonlight shaft hold
-        const float TM2FadeOutStart = 10.75f;             // gradual moonlight + silhouette fade into pure pitch-black
-        const float TM2FadeOutFull = 11.88f;
+        const float TM2Aftermath = TM2TrueTohnoG + 3.52f; // 8.28 s: linger on final plunge crouch (+0.56 s), then rise & cool spell_alternate turn-to-camera
+        const float TM2EclipseStart = 8.95f;              // gradual pitch-black darkness begins engulfing the Grand Foyer
+        const float TM2EclipseFull = 10.45f;              // full solo moonlight shaft hold
+        const float TM2FadeOutStart = 10.95f;             // gradual moonlight + silhouette fade into pure pitch-black
+        const float TM2FadeOutFull = 11.92f;
 
         TohnoQteActor tohnoSpinEcho;
         TohnoQteActor tohnoSpinEchoR;
@@ -253,7 +254,8 @@ namespace Fbt.View
                     if (!cueTohnoEyeGlintFired)
                     {
                         cueTohnoEyeGlintFired = true;
-                        dir.PlaySfx2D(SfxFlash, 0.80f);
+                        dir.PlaySfx2D(SfxFlash, 0.72f);
+                        dir.PlayVoice2D(SfxVoiceISee, 1.00f);
                     }
                     float eyeU = Mathf.Clamp01((t - 3.16f) / 0.28f);
                     float eyeEnv = Mathf.Sin(eyeU * Mathf.PI);
@@ -664,10 +666,10 @@ namespace Fbt.View
                 // Root starts angled slightly away (+Z, +18 deg) so the clip's natural ~180 deg turn spins Tohno smoothly
                 // toward the camera with a cold knife-flick, left hand tucked in pocket, right hand holding Nanaya's stolen blade!
                 float altLt = t - TM2Aftermath;
-                float altClipT = Mathf.Clamp(altLt * 0.88f, 0f, 1.18f);
+                float altClipT = Mathf.Clamp(altLt * 0.80f, 0f, 1.18f);
                 Vector3 altLook = casterRushed + new Vector3(0.30f, 0f, 0.95f);
                 tohno?.SampleChoreoPose("spell_alternate", altClipT, casterRushed, altLook,
-                    wrapLoop: false, lockHorizontalRoot: true, sealsRemoved: true, blendSec: 0.14f);
+                    wrapLoop: false, lockHorizontalRoot: true, sealsRemoved: true, blendSec: 0.24f);
                 tohnoShadowPos = casterRushed;
             }
             tohno?.SetKnifeVisible(true);
@@ -843,12 +845,12 @@ namespace Fbt.View
 
             if (t >= TM2Aftermath)
             {
-                // Gradual nocturnal eclipse (8.40 -> 10.18 s): real 3D Grand Foyer, chandelier, brass stair rods & sconces
+                // Gradual nocturnal eclipse (8.95 -> 10.45 s): real 3D Grand Foyer, chandelier, brass stair rods & sconces
                 // smoothly sink into pure velvet pitch-black void, leaving ONLY unsealed Tohno in his cool `spell_alternate`
                 // stance bathed in a diagonal silver moonlight shaft + carpet moon pool + drifting lunar motes,
-                // then gradually extinguishing both the moonlight and Tohno into complete pitch-black darkness (10.75 -> 11.88 s)!
+                // then gradually extinguishing both the moonlight and Tohno into complete pitch-black darkness (10.95 -> 11.92 s)!
                 float altLt = t - TM2Aftermath;
-                float settleRaw = Mathf.Clamp01(altLt / 0.95f);
+                float settleRaw = Mathf.Clamp01(altLt / 1.10f);
                 float poseSettle = settleRaw * settleRaw * (3f - 2f * settleRaw);
                 float rawEclipse = t < TM2EclipseStart
                     ? 0f
@@ -956,7 +958,7 @@ namespace Fbt.View
                 zWc3 = 112f;
                 rotOffsetDeg = 270f;
                 rollDeg = 0f;
-                host.CurrentCrimsonAccent = Mathf.Lerp(0.88f, 0.38f, Mathf.Clamp01((gT - 2.20f) / 1.00f));
+                host.CurrentCrimsonAccent = Mathf.Lerp(0.88f, 0.38f, Mathf.Clamp01((gT - 2.20f) / 1.32f));
                 fc.StudioKeyBoost = 0.74f;
                 fc.RimSuppress = 0.22f;
             }

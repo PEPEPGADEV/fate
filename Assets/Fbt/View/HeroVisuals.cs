@@ -719,14 +719,14 @@ namespace Fbt.View
         };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
-        public static HeroVisual For(Unit unit)
+        public static HeroVisual For(Unit unit, bool isOwnerViewer = true)
         {
             if (unit == null) return Unknown;
             if (unit.Loadout == Loadouts.TohnoShiki)
             {
                 if (TohnoShikiD.IsSatsujinki(unit)) return SatsujinkiShiki;
                 if (TohnoShikiD.IsPureNanaya(unit)) return NanayaShiki;
-                if (TohnoShikiD.IsSchizoRoute(unit)) return TohnoShikiSchizo;
+                if (TohnoShikiD.IsSchizoRoute(unit) && isOwnerViewer) return TohnoShikiSchizo;
             }
             return For(unit.Loadout);
         }

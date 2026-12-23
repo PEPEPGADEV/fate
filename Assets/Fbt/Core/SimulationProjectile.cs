@@ -973,7 +973,7 @@ namespace Fbt.Core
             float lengthSq = delta.LengthSquared();
             hitCandidates.Clear();
 
-            bool canHitAllies = !p.Parried && p.SourceItem == ItemId.None && p.AbilityIndex >= 0
+            bool canHitAllies = !p.Parried && (p.AbilityIndex >= 0 || p.SourceItem != ItemId.None)
                 && attacker != null && attacker.Team == p.Team;
             if (p.TargetUnitId >= 0)
             {

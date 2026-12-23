@@ -124,11 +124,8 @@ namespace Fbt.Core
         internal override bool IsHiddenSlot(Unit caster) =>
             !(TohnoShikiD.HasTrueTohnoPowers(caster) || TohnoShikiD.IsPureNanaya(caster));
 
-        static bool IsSharedExhausted(Unit caster, bool ownUsed) =>
-            ownUsed || (TohnoShikiD.IsSatsujinki(caster) && PureNanayaCombo.Of(caster)?.UsedThisRound == true);
-
         public override bool IsExhausted(Simulation sim, Unit caster) =>
-            IsSharedExhausted(caster, UsedThisRound) && !Active && (sim == null || !sim.Wtf);
+            UsedThisRound && !Active && (sim == null || !sim.Wtf);
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -171,53 +168,8 @@ namespace Fbt.Core
                 || (TohnoShikiD.IsSatsujinki(caster) && !TohnoShikiD.IsNanayaStance(caster));
             if (!allowedForm) return false;
             if (PureNanayaCombo.Of(caster)?.Active == true) return false;
-            if (sim != null && sim.Rounds.Enabled && IsSharedExhausted(caster, UsedThisRound) && !sim.Wtf) return false;
+            if (sim != null && sim.Rounds.Enabled && UsedThisRound && !sim.Wtf) return false;
             return true;
-        }
-
-        public override float CooldownRemainingFor(Unit caster)
-        {
-            float rem = CooldownRemaining;
-            if (TohnoShikiD.IsSatsujinki(caster) && PureNanayaCombo.Of(caster) is PureNanayaCombo png)
-                rem = Math.Max(rem, png.CooldownRemaining);
-            return rem;
-        }
-
-        public override bool IsReadyFor(Unit caster) => CooldownRemainingFor(caster) <= 0f;
-
-        public override void GetDisplayedCooldown(Simulation sim, Unit caster, out float remaining, out float total)
-        {
-            remaining = CooldownRemainingFor(caster);
-            total = Math.Max(EffectiveCooldown(caster), remaining);
-        }
-
-        void SyncSharedCooldown(Unit caster)
-        {
-            if (TohnoShikiD.IsSatsujinki(caster) && PureNanayaCombo.Of(caster) is PureNanayaCombo png)
-                png.CooldownRemaining = Math.Max(png.CooldownRemaining, CooldownRemaining);
-        }
-
-        protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster)
-        {
-            base.ApplyCompleteCooldown(sim, caster);
-            SyncSharedCooldown(caster);
-        }
-
-        protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
-        {
-            base.ApplyInterruptCooldown(sim, caster, startCooldown, beforeCastStart);
-            if (startCooldown) SyncSharedCooldown(caster);
-        }
-
-        internal override float RefreshAbilityCooldown(Unit caster)
-        {
-            float refunded = base.RefreshAbilityCooldown(caster);
-            if (TohnoShikiD.IsSatsujinki(caster) && PureNanayaCombo.Of(caster) is PureNanayaCombo png)
-            {
-                refunded = Math.Max(refunded, png.CooldownRemaining);
-                png.CooldownRemaining = 0f;
-            }
-            return refunded;
         }
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target) =>
@@ -276,11 +228,7 @@ namespace Fbt.Core
         void StartCombo(Simulation sim, Unit caster, Unit victim, Vector2 dir)
         {
             if (sim.Rounds.Enabled && !sim.Wtf)
-            {
                 UsedThisRound = true;
-                if (TohnoShikiD.IsSatsujinki(caster) && PureNanayaCombo.Of(caster) is PureNanayaCombo png)
-                    png.UsedThisRound = true;
-            }
 
             // G combo privilege: cleanly end enemy active combos before locking both units.
             sim.ForceEndHeroCombos(victim);
@@ -552,7 +500,7 @@ namespace Fbt.Core
         }
 
         static bool IsValidVictim(Unit caster, Unit u) =>
-            caster != null && u != null && u.IsAlive && u.Id != caster.Id && u.Team != caster.Team
+            caster != null && u != null && u.IsAlive && caster.IsSkillOpponent(u)
             && (u.Kind == UnitKind.Hero || (u.Kind == UnitKind.Master && u.MasterState == MasterState.Active))
             && !u.IsProtected && !u.IsHiddenFromMap && !u.IsComboProtected;
 

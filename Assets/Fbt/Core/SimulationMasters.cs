@@ -22,7 +22,8 @@ namespace Fbt.Core
         {
             var owner = GetHero(unit);
             if (owner == null) return null;
-            if (Rounds.Duel.IsFighting && unit != null && unit.Kind != UnitKind.Hero)
+            if (Rounds.Duel.IsFighting && unit != null && unit.Kind != UnitKind.Hero
+                && !(unit.Kind == UnitKind.Decoy && GetUnit(unit.OwnerUnitId)?.Kind == UnitKind.Hero))
             {
                 int duelistId = Rounds.Duel.DuelistOf(owner.Team);
                 if (duelistId >= 0 && owner.Id != duelistId && GetUnit(duelistId) is Unit duelist)
@@ -315,8 +316,9 @@ namespace Fbt.Core
         public void OnRoundStart()
         {
             if (!IsAuthority) return;
-            foreach (var u in units)
+            for (int i = 0; i < units.Count; i++)
             {
+                var u = units[i];
                 if (u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy)
                 {
                     u.Dash = null;
@@ -324,7 +326,12 @@ namespace Fbt.Core
                     u.Health = 0f;
                     foreach (var a in u.abilities) a.ResetSnapshotState();
                 }
-                else if (u.Kind == UnitKind.Master)
+            }
+            int count = units.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == UnitKind.Master)
                 {
                     for (int a = 0; a < u.abilities.Count; a++)
                         u.abilities[a].OnRoundReset(this, u);

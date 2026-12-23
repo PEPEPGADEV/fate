@@ -63,7 +63,7 @@ namespace Fbt.Core
             {
                 var a = clashAttacks[i];
                 var b = clashAttacks[j];
-                if (a.Team == b.Team) continue;
+                if (!AreAttacksOpposing(a, b)) continue;
                 if (IsDashProtectedFrom(a, b) || IsDashProtectedFrom(b, a)) continue;
                 if (AttackContactTime(a, b) is float t)
                 {
@@ -80,10 +80,10 @@ namespace Fbt.Core
                 var a = clashAttacks[ai];
                 var b = clashAttacks[bi];
                 if (!IsAttackActive(a, out int teamA, out int la) || !IsAttackActive(b, out int teamB, out int lb)) continue;
-                if (teamA == teamB) continue;
-                if (IsDashProtectedFrom(a, b) || IsDashProtectedFrom(b, a) || AlreadyClashed(a, b)) continue;
                 var ua = a.IsProjectile ? EffectiveProjectileAttacker(a.Projectile, GetUnit(a.Projectile.SourceId)) : units[a.Index];
                 var ub = b.IsProjectile ? EffectiveProjectileAttacker(b.Projectile, GetUnit(b.Projectile.SourceId)) : units[b.Index];
+                if (teamA == teamB && (ua == null || ub == null || ua == ub || (!SkillOpponent(ua, ub) && !SkillOpponent(ub, ua)))) continue;
+                if (IsDashProtectedFrom(a, b) || IsDashProtectedFrom(b, a) || AlreadyClashed(a, b)) continue;
                 if (IsHarmPrevented(ua, ub) || IsHarmPrevented(ub, ua)) continue;
                 la = BoostLevelAgainst(ua, ub, la, a.IsProjectile ? 0 : units[a.Index].Dash.Params.LevelClampDelta, a.IsProjectile ? (a.Projectile.Params.CollideWithAttacks ? 0 : 1) : (units[a.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1), isItem: a.IsProjectile && a.Projectile.SourceItem != ItemId.None);
                 lb = BoostLevelAgainst(ub, ua, lb, b.IsProjectile ? 0 : units[b.Index].Dash.Params.LevelClampDelta, b.IsProjectile ? (b.Projectile.Params.CollideWithAttacks ? 0 : 1) : (units[b.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1), isItem: b.IsProjectile && b.Projectile.SourceItem != ItemId.None);
@@ -123,6 +123,14 @@ namespace Fbt.Core
                 QueueClashOutcome(ua, ia, ca, la > lb ? ClashOutcome.Won : la == lb ? ClashOutcome.Tied : ClashOutcome.Lost, ub, ib, cb, viaDefense: false);
             }
             FlushClashOutcomes();
+        }
+
+        bool AreAttacksOpposing(MovingAttack a, MovingAttack b)
+        {
+            if (a.Team != b.Team) return true;
+            var ua = a.IsProjectile ? EffectiveProjectileAttacker(a.Projectile, GetUnit(a.Projectile.SourceId)) : units[a.Index];
+            var ub = b.IsProjectile ? EffectiveProjectileAttacker(b.Projectile, GetUnit(b.Projectile.SourceId)) : units[b.Index];
+            return ua != null && ub != null && ua != ub && (SkillOpponent(ua, ub) || SkillOpponent(ub, ua));
         }
 
         static bool IsMovingAttackCombo(Unit attacker, int abilityIndex) =>

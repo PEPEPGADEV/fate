@@ -21,6 +21,7 @@ namespace Fbt.Core
         BloodEclipse = 11,
         AnemiaAttack = 12,
         StreetBlackout = 13,
+        HostileAllies = 14,
     }
 
     public enum TohnoSchizoSubPhase : byte
@@ -52,17 +53,22 @@ namespace Fbt.Core
         public float CombatGraceSeconds = 4.0f;
         public float CooldownMin = 40.0f;
         public float CooldownMax = 40.0f;
+        public float CooldownRoundReduction = 1.5f;
+        public float CooldownRoundReductionCap = 15.0f;
         public float CombatPhantomCooldownMin = 15.0f;
         public float CombatPhantomCooldownMax = 24.0f;
 
         public float ChairProximityRadius = 260f;
         public float ChairStackInterval = 1.0f;
         public int ChairMaxStacks = 5;
-        public float ChairMaxDuration = 42.0f;
+        public float ChairMaxDuration = 10.0f;
 
         public float PhantomAloneRadius = 900f;
         public float PhantomTelegraphDuration = 0.48f;
         public float PhantomQteWindow = 1.25f;
+        public int PhantomDoubleMinNanayaStacks = 75;
+        public float PhantomDoubleQteWindow = 1.60f;
+        public float PhantomWrongKeyGraceDuration = 0.50f;
         public float PhantomAftermathDuration = 0.65f;
         public int PhantomPenaltyStacks = 3;
         public float PhantomFailDamage = 120f;
@@ -99,8 +105,8 @@ namespace Fbt.Core
 
         public int BigBobMinNanayaStacks = 60;
         public float BigBobSpawnDelay = 4.5f;
-        public float BigBobSpawnMinDist = 2800f;
-        public float BigBobSpawnMaxDist = 4200f;
+        public float BigBobSpawnMinDist = 1350f;
+        public float BigBobSpawnMaxDist = 1950f;
         public int BigBobHitPenaltyStacks = 2;
 
         public float SkillObsessionGraceDuration = 1.0f;
@@ -146,6 +152,14 @@ namespace Fbt.Core
         public float StreetBlackoutHoldNeed = 1.45f;
         public int StreetBlackoutPenaltyStacks = 2;
 
+        public int HostileAlliesMinNanayaStacks = 50;
+        public float HostileAlliesTriggerRadius = 2600f;
+        public float HostileAlliesGraceDuration = 1.5f;
+        public float HostileAlliesDuration = 9.0f;
+        public float HostileAlliesAftermathDuration = 0.55f;
+        public int HostileAlliesMaxGain = 5;
+        public float HostileAlliesHitStackCooldown = 0.45f;
+
         public float FakeSquashAmbientCooldownMin = 18.0f;
         public float FakeSquashAmbientCooldownMax = 30.0f;
 
@@ -172,6 +186,10 @@ namespace Fbt.Core
         public Vector2 LastCheckedPos { get; internal set; }
         public Vector2 FakeGankFacing { get; internal set; }
         public QteKey QteExpectedKey { get; internal set; }
+        public QteKey QteExpectedKey2 { get; internal set; }
+        public bool QteIsDouble { get; internal set; }
+        public bool QteKey1Done { get; internal set; }
+        public bool QteKey2Done { get; internal set; }
         public QteJudge QteLastJudge { get; internal set; }
         public int QteJudgeSeq { get; internal set; }
         public bool CombatPaused { get; internal set; }
@@ -201,6 +219,12 @@ namespace Fbt.Core
         public bool IsFieldQteOpen =>
             ActiveKind == TohnoSchizoKind.PhantomNanaya
             && SubPhase == TohnoSchizoSubPhase.FieldQte;
+
+        public Vector2 GetPhantomSecondaryStartPos(Unit caster) =>
+            caster != null ? caster.Position * 2f - AnchorStartPos : -AnchorStartPos;
+
+        public Vector2 GetPhantomSecondaryPos(Unit caster) =>
+            caster != null ? caster.Position * 2f - AnchorPos : -AnchorPos;
         public bool IsSkillIconDisguiseActive =>
             ActiveKind == TohnoSchizoKind.SkillObsession
             && (SubPhase == TohnoSchizoSubPhase.Telegraph || SubPhase == TohnoSchizoSubPhase.Active);
@@ -216,6 +240,9 @@ namespace Fbt.Core
         public bool IsMirrorControlsActive =>
             ActiveKind == TohnoSchizoKind.MirrorControls
             && SubPhase == TohnoSchizoSubPhase.Active;
+        public bool IsFriendlyFireActive =>
+            ActiveKind == TohnoSchizoKind.HostileAllies
+            && SubPhase == TohnoSchizoSubPhase.Active;
 
         public bool HasSnapshotState =>
             ActiveKind != TohnoSchizoKind.None || LastKind != TohnoSchizoKind.None
@@ -224,6 +251,7 @@ namespace Fbt.Core
             || Accumulator != 0f || SecondaryAccum != 0f || StacksDeltaCount != 0
             || TargetUnitId != -1 || AnchorPos != default || AnchorStartPos != default
             || LastCheckedPos != default || FakeGankFacing != default || QteExpectedKey != QteKey.None
+            || QteExpectedKey2 != QteKey.None || QteIsDouble || QteKey1Done || QteKey2Done
             || QteLastJudge != QteJudge.None || QteJudgeSeq != 0
             || CombatPaused || FakeGankBaited || FakeGankInSight || SilhouetteCamAway || LastCombatActionTick != -10000L
             || BigBobSpawnedThisRound || BigBobDelayRemaining > 0f
@@ -251,6 +279,10 @@ namespace Fbt.Core
             LastCheckedPos = default;
             FakeGankFacing = default;
             QteExpectedKey = QteKey.None;
+            QteExpectedKey2 = QteKey.None;
+            QteIsDouble = false;
+            QteKey1Done = false;
+            QteKey2Done = false;
             QteLastJudge = QteJudge.None;
             QteJudgeSeq = 0;
             CombatPaused = false;
@@ -301,9 +333,9 @@ namespace Fbt.Core
             if (round < RoundCameraFlipMinRound
                 || DuelState.IsEventRound(round)
                 || round == TohnoMansionEventState.EventRound
-                || round == PepsimanRaceState.EventRound)
+                || (PepsimanRaceState.AutoTriggerEnabled && round == PepsimanRaceState.EventRound))
                 return false;
-            if (sim.Rounds.Duel.IsActive || sim.Rounds.PepsimanRace.IsActive
+            if (sim.Rounds.Duel.IsActive || sim.Rounds.PepsimanRace.IsActive || sim.IsStartingForcedPepsimanRace
                 || sim.Rounds.TohnoMansionEvent.Active || ownerD.VoidTrial.IsActive)
                 return false;
 
@@ -332,6 +364,8 @@ namespace Fbt.Core
             AnchorStartPos = default;
             FakeGankFacing = default;
             QteExpectedKey = QteKey.None;
+            QteExpectedKey2 = QteKey.None;
+            QteIsDouble = QteKey1Done = QteKey2Done = false;
             CombatPaused = false;
             FakeGankBaited = false;
             FakeGankInSight = false;
@@ -342,7 +376,7 @@ namespace Fbt.Core
             fakeGankRepathTimer = 0f;
             if (sim != null && sim.IsAuthority && caster != null && ownerD != null)
             {
-                NextTriggerCooldown = RollNextCooldown(sim, caster, ownerD.NanayaStacks(caster), shortCooldown);
+                NextTriggerCooldown = RollNextCooldown(sim, caster, ownerD.NanayaStacks(caster), ownerD.SchizoRoundsCount, shortCooldown);
                 if (CombatPhantomCooldown <= 0f)
                     CombatPhantomCooldown = RollRange(sim, caster, 702, CombatPhantomCooldownMin, CombatPhantomCooldownMax);
             }
@@ -354,13 +388,22 @@ namespace Fbt.Core
             return min + sim.Roll(caster, salt) * (max - min);
         }
 
-        float RollNextCooldown(Simulation sim, Unit caster, int nanayaStacks, bool shortCooldown)
+        internal void ComputeEventCooldownRange(int nanayaStacks, int schizoRoundsCount, bool shortCooldown, out float min, out float max)
         {
             float t = Math.Clamp((nanayaStacks - MinNanayaStacks) / Math.Max(1f, 95f - MinNanayaStacks), 0f, 1f);
             float scale = 1f - 0.42f * t; // 1.0x at 50 stacks -> 0.58x near 95+ stacks
-            float min = CooldownMin * scale * (shortCooldown ? 0.65f : 1f);
-            float max = CooldownMax * scale * (shortCooldown ? 0.65f : 1f);
-            return RollRange(sim, caster, 701, Math.Max(4.0f, min), Math.Max(5.5f, max));
+            float roundReduction = Math.Min(
+                Math.Max(0f, CooldownRoundReductionCap),
+                Math.Max(0, schizoRoundsCount) * Math.Max(0f, CooldownRoundReduction));
+            float shortMul = shortCooldown ? 0.65f : 1f;
+            min = Math.Max(4.0f, (CooldownMin * scale - roundReduction) * shortMul);
+            max = Math.Max(5.5f, (CooldownMax * scale - roundReduction) * shortMul);
+        }
+
+        float RollNextCooldown(Simulation sim, Unit caster, int nanayaStacks, int schizoRoundsCount, bool shortCooldown)
+        {
+            ComputeEventCooldownRange(nanayaStacks, schizoRoundsCount, shortCooldown, out float min, out float max);
+            return RollRange(sim, caster, 701, min, max);
         }
 
         internal bool IsInCombat(Simulation sim, Unit caster)
@@ -388,9 +431,12 @@ namespace Fbt.Core
             if (ownerD.Evolution != TohnoEvolution.None || ownerD.QteTrial.Active || ownerD.IsSchizophreniaSuppressed(sim)) return true;
             if (caster.IsHiddenFromMap || caster.ArePassivesDisabled) return true;
             if (sim.Rounds.Enabled && sim.Rounds.InBuyPhase) return true;
-            if (sim.Rounds.Duel.IsPreFight || sim.Rounds.Duel.IsIntro || sim.IsBenchedInDuel(caster)) return true;
+            if (sim.Rounds.Duel.IsActive || sim.IsBenchedInDuel(caster)) return true;
             return false;
         }
+
+        static bool IsInAlternateArena(Simulation sim, Unit caster) =>
+            sim.Nav != null && sim.Nav.IsLoaded && sim.Nav.ZoneId(caster.Position.X, caster.Position.Y) >= MapNavGrid.ZoneAotk;
 
         internal void OnOwnerAbilityCastStarted(Simulation sim, Unit owner, Ability ability, TohnoShikiD ownerD)
         {
@@ -598,8 +644,57 @@ namespace Fbt.Core
                 if (!IsCombatQteKey(key))
                     return false;
 
+                if (QteIsDouble)
+                {
+                    bool hit1 = !QteKey1Done && key == QteExpectedKey;
+                    bool hit2 = !QteKey2Done && key == QteExpectedKey2;
+                    if (hit1 || hit2)
+                    {
+                        if (hit1) QteKey1Done = true;
+                        else QteKey2Done = true;
+                        var parryPos = hit1 ? AnchorPos : GetPhantomSecondaryPos(caster);
+                        if (QteKey1Done && QteKey2Done)
+                        {
+                            float prog = SubPhase == TohnoSchizoSubPhase.FieldQte && Duration > 1e-4f
+                                ? Math.Clamp(Elapsed / Duration, 0f, 1f)
+                                : 0.25f;
+                            QteLastJudge = prog >= 0.25f && prog <= 0.90f ? QteJudge.Perfect : QteJudge.Good;
+                            QteJudgeSeq++;
+                            SubPhase = TohnoSchizoSubPhase.Aftermath;
+                            Elapsed = 0f;
+                            Duration = PhantomAftermathDuration;
+                            if (sim.IsAuthority)
+                                ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoQteWin, parryPos);
+                        }
+                        else
+                        {
+                            if (SubPhase == TohnoSchizoSubPhase.Telegraph)
+                            {
+                                SubPhase = TohnoSchizoSubPhase.FieldQte;
+                                Elapsed = 0f;
+                                Duration = PhantomDoubleQteWindow;
+                            }
+                            if (sim.IsAuthority)
+                                ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoQtePartialWin, parryPos);
+                        }
+                        return true;
+                    }
+                    // Consume accidental double-tap on an already-parried key cleanly without failing.
+                    if ((QteKey1Done && key == QteExpectedKey) || (QteKey2Done && key == QteExpectedKey2))
+                        return true;
+
+                    // Anti-misclick grace at the start of FieldQte: absorb wrong combat keys cleanly without failing.
+                    if (SubPhase == TohnoSchizoSubPhase.Telegraph
+                        || (SubPhase == TohnoSchizoSubPhase.FieldQte && Elapsed + 1e-4f < PhantomWrongKeyGraceDuration))
+                        return true;
+
+                    ResolvePhantomFail(sim, caster, ownerD, QteJudge.WrongKey);
+                    return true;
+                }
+
                 if (key == QteExpectedKey)
                 {
+                    QteKey1Done = true;
                     float prog = SubPhase == TohnoSchizoSubPhase.FieldQte && Duration > 1e-4f
                         ? Math.Clamp(Elapsed / Duration, 0f, 1f)
                         : 0.25f;
@@ -613,7 +708,12 @@ namespace Fbt.Core
                     return true;
                 }
 
-                // Wrong Q/W/E/D/F/R/T key pressed during ambush -> Nanaya punishes immediately!
+                // Anti-misclick grace at the start of FieldQte: absorb wrong combat keys cleanly without failing.
+                if (SubPhase == TohnoSchizoSubPhase.Telegraph
+                    || (SubPhase == TohnoSchizoSubPhase.FieldQte && Elapsed + 1e-4f < PhantomWrongKeyGraceDuration))
+                    return true;
+
+                // Wrong Q/W/E/D/F/R/T key pressed after grace -> Nanaya punishes immediately!
                 ResolvePhantomFail(sim, caster, ownerD, QteJudge.WrongKey);
                 return true;
             }
@@ -641,6 +741,14 @@ namespace Fbt.Core
             {
                 if (ActiveKind != TohnoSchizoKind.None || HasActiveFakeSquashes || HasActiveBigBob)
                     Reset(preserveLastKind: true, sim: sim, caster: caster, resetRoundFlags: false);
+                return;
+            }
+            if (IsInAlternateArena(sim, caster))
+            {
+                if (ActiveKind != TohnoSchizoKind.None)
+                    EndActiveVision(sim, caster, ownerD, shortCooldown: true);
+                HasActiveFakeSquashes = sim.HasActiveHallucinationSquash(caster.Id, regularOnly: true);
+                HasActiveBigBob = sim.HasActiveHallucinationSquash(caster.Id, bigBobOnly: true);
                 return;
             }
 
@@ -761,7 +869,62 @@ namespace Fbt.Core
                 case TohnoSchizoKind.StreetBlackout:
                     StepStreetBlackout(sim, caster, ownerD, dt);
                     break;
+                case TohnoSchizoKind.HostileAllies:
+                    StepHostileAllies(sim, caster, ownerD, dt);
+                    break;
             }
+        }
+
+        void StepHostileAllies(Simulation sim, Unit caster, TohnoShikiD ownerD, float dt)
+        {
+            Elapsed += dt;
+            var nearestAlly = TohnoSchizophreniaPlacement.FindNearestAllyHero(sim, caster, HostileAlliesTriggerRadius);
+            if (nearestAlly != null)
+                AnchorPos = nearestAlly.Position;
+
+            if (SubPhase == TohnoSchizoSubPhase.Telegraph)
+            {
+                // Anti-misclick grace: allies visually warn & flicker red, but friendly fire stays off until lock-in.
+                if (Elapsed >= Duration)
+                {
+                    SubPhase = TohnoSchizoSubPhase.Active;
+                    Elapsed = 0f;
+                    Duration = HostileAlliesDuration;
+                    if (sim.IsAuthority)
+                        ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoPulse, AnchorPos != default ? AnchorPos : caster.Position);
+                }
+                return;
+            }
+
+            if (Accumulator > 0f)
+                Accumulator = Math.Max(0f, Accumulator - dt);
+
+            if (Elapsed >= Duration)
+            {
+                SubPhase = TohnoSchizoSubPhase.Aftermath;
+                Elapsed = 0f;
+                Duration = HostileAlliesAftermathDuration;
+                if (sim.IsAuthority && StacksDeltaCount == 0)
+                    ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoQteWin, caster.Position);
+            }
+        }
+
+        internal void OnOwnerDamagedAlly(Simulation sim, Unit caster, Unit target, TohnoShikiD ownerD, float damage)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null || target == null || ownerD == null || !(damage > 0f))
+                return;
+            if (!IsFriendlyFireActive || target == caster || target.Team != caster.Team || target.Kind != UnitKind.Hero)
+                return;
+            if (ownerD.Evolution != TohnoEvolution.None || ownerD.QteTrial.Active || ownerD.IsSchizophreniaSuppressed(sim))
+                return;
+            if (Accumulator > 0f || StacksDeltaCount >= HostileAlliesMaxGain)
+                return;
+
+            Accumulator = HostileAlliesHitStackCooldown;
+            StacksDeltaCount++;
+            ownerD.ModifyNanayaStacks(caster, 1);
+            ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoPulse, target.Position);
+            ownerD.CheckAutoEvolution(sim, caster);
         }
 
         void StepSilhouetteGaze(Simulation sim, Unit caster, TohnoShikiD ownerD, float dt)
@@ -805,6 +968,7 @@ namespace Fbt.Core
                                 ownerD.ModifyNanayaStacks(caster, 1);
                                 ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoPulse, AnchorPos != default ? AnchorPos : caster.Position);
                                 ownerD.CheckAutoEvolution(sim, caster);
+                                if (ownerD.Evolution != TohnoEvolution.None) return;
                             }
                         }
                     }
@@ -949,6 +1113,7 @@ namespace Fbt.Core
                             ownerD.ModifyNanayaStacks(caster, 1);
                             ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoPulse, caster.Position);
                             ownerD.CheckAutoEvolution(sim, caster);
+                            if (ownerD.Evolution != TohnoEvolution.None) return;
                         }
                     }
                 }
@@ -965,6 +1130,11 @@ namespace Fbt.Core
         void StepAftermath(Simulation sim, Unit caster, TohnoShikiD ownerD, float dt)
         {
             Elapsed += dt;
+            if (ActiveKind == TohnoSchizoKind.PhantomNanaya)
+            {
+                if (QteKey1Done) Accumulator += dt;
+                if (QteKey2Done) SecondaryAccum += dt;
+            }
             if (Elapsed >= Duration)
                 EndActiveVision(sim, caster, ownerD);
         }
@@ -1046,6 +1216,7 @@ namespace Fbt.Core
                         ownerD.ModifyNanayaStacks(caster, 1);
                         ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoPulse, AnchorPos);
                         ownerD.CheckAutoEvolution(sim, caster);
+                        if (ownerD.Evolution != TohnoEvolution.None) return;
                     }
                     if (StacksDeltaCount >= ChairMaxStacks)
                     {
@@ -1076,21 +1247,24 @@ namespace Fbt.Core
             Duration = PhantomAftermathDuration;
             if (!sim.IsAuthority || caster == null || !caster.IsAlive) return;
 
+            // Even on Double Phantom QTE failure (75+ stacks), Nanaya stack penalty stays 1x (never doubled).
             ownerD.ModifyNanayaStacks(caster, PhantomPenaltyStacks);
 
+            float failMult = QteIsDouble ? 2f : 1f;
             // Real slash impact: non-lethal pure hallucination laceration + brief stun respecting every interrupt-safety guard.
             if (!caster.IsComboProtected && !caster.IsComboAnchored && !caster.IsAnchored && !caster.IsProtected && !caster.IsHiddenFromMap
                 && (caster.Casting == null || !caster.Casting.IsComboFor(caster)))
             {
-                float dmg = MathF.Min(PhantomFailDamage, MathF.Max(0f, caster.Health - 1f));
+                float dmg = MathF.Min(PhantomFailDamage * failMult, MathF.Max(0f, caster.Health - 1f));
                 if (dmg > 0.5f)
                     sim.ApplyDamage(caster, caster, dmg, bypassInvulnerability: false, isDirect: false, breaksInvisibility: false, triggerReactions: false);
 
-                if (PhantomFailStunDuration > 0f
+                float stunDur = PhantomFailStunDuration * failMult;
+                if (stunDur > 0f
                     && !Simulation.IgnoresActiveStun(caster)
                     && !ReactionCharmModifier.IsStunGuarded(caster))
                 {
-                    sim.ApplyModifier<StunModifier>(caster, caster, PhantomFailStunDuration, isDirect: false);
+                    sim.ApplyModifier<StunModifier>(caster, caster, stunDur, isDirect: false);
                 }
             }
 
@@ -1107,6 +1281,8 @@ namespace Fbt.Core
             }
 
             Elapsed += dt;
+            if (QteKey1Done) Accumulator += dt;
+            if (QteKey2Done) SecondaryAccum += dt;
             var toHero = caster.Position - AnchorStartPos;
             var dir = toHero.LengthSquared() > 1e-4f ? Vector2.Normalize(toHero) : Simulation.SafeForward(caster);
             var strikeStop = caster.Position - dir * 185f;
@@ -1121,7 +1297,7 @@ namespace Fbt.Core
                 {
                     SubPhase = TohnoSchizoSubPhase.FieldQte;
                     Elapsed = 0f;
-                    Duration = PhantomQteWindow;
+                    Duration = QteIsDouble ? PhantomDoubleQteWindow : PhantomQteWindow;
                 }
                 return;
             }
@@ -1182,6 +1358,7 @@ namespace Fbt.Core
                         ownerD.ModifyNanayaStacks(caster, HeartbeatFailPenaltyStacks);
                         ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoPulse, caster.Position);
                         ownerD.CheckAutoEvolution(sim, caster);
+                        if (ownerD.Evolution != TohnoEvolution.None) return;
                     }
                 }
                 EndActiveVision(sim, caster, ownerD);
@@ -1368,6 +1545,7 @@ namespace Fbt.Core
                             ownerD.ModifyNanayaStacks(caster, 1);
                             ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoPulse, ally.Position);
                             ownerD.CheckAutoEvolution(sim, caster);
+                            if (ownerD.Evolution != TohnoEvolution.None) return;
                         }
                     }
                 }
@@ -1422,7 +1600,7 @@ namespace Fbt.Core
         {
             if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive || ownerD == null)
                 return false;
-            if (!forceSandbox && IsContextBlocked(sim, caster, ownerD))
+            if (!forceSandbox && (IsContextBlocked(sim, caster, ownerD) || IsInAlternateArena(sim, caster)))
                 return false;
 
             sim.ClearHallucinationSquashesFor(caster.Id, bigBobOnly: true);
@@ -1432,6 +1610,7 @@ namespace Fbt.Core
             HasActiveBigBob = true;
             BigBobSpawnedThisRound = true;
             BigBobDelayRemaining = 0f;
+            ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoBigBobSpawn, pos);
             return true;
         }
 
@@ -1472,7 +1651,7 @@ namespace Fbt.Core
 
         bool TryPickAndStartRandomVision(Simulation sim, Unit caster, TohnoShikiD ownerD)
         {
-            Span<TohnoSchizoKind> candidates = stackalloc TohnoSchizoKind[16];
+            Span<TohnoSchizoKind> candidates = stackalloc TohnoSchizoKind[18];
             int count = 0;
 
             bool hasProps = (sim.Nav != null && sim.Nav.IsLoaded && sim.Nav.PropCount > 0);
@@ -1488,6 +1667,10 @@ namespace Fbt.Core
 
             if (TohnoSchizophreniaPlacement.FindNearestAllyHero(sim, caster, AllyParanoiaTriggerRadius) != null)
                 candidates[count++] = TohnoSchizoKind.AllyParanoia;
+
+            if (ownerD.NanayaStacks(caster) >= HostileAlliesMinNanayaStacks
+                && TohnoSchizophreniaPlacement.FindNearestAllyHero(sim, caster, HostileAlliesTriggerRadius) != null)
+                candidates[count++] = TohnoSchizoKind.HostileAllies;
 
             if (TohnoSchizophreniaPlacement.FindNearestAnyOtherHero(sim, caster, 2400f, visibleOnly: true) != null)
                 candidates[count++] = TohnoSchizoKind.SilhouetteGaze;
@@ -1529,7 +1712,7 @@ namespace Fbt.Core
             if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive || ownerD == null)
                 return false;
             if (kind == TohnoSchizoKind.None) return false;
-            if (!forceSandbox && IsContextBlocked(sim, caster, ownerD))
+            if (!forceSandbox && (IsContextBlocked(sim, caster, ownerD) || IsInAlternateArena(sim, caster)))
                 return false;
 
             // FakeSquashes silently plants hidden squashes in Fog of War without interrupting or flashing crimson.
@@ -1540,7 +1723,7 @@ namespace Fbt.Core
                 if (spawned <= 0) return false;
                 LastKind = TohnoSchizoKind.FakeSquashes;
                 HasActiveFakeSquashes = true;
-                NextTriggerCooldown = RollNextCooldown(sim, caster, ownerD.NanayaStacks(caster), shortCooldown: true);
+                NextTriggerCooldown = RollNextCooldown(sim, caster, ownerD.NanayaStacks(caster), ownerD.SchizoRoundsCount, shortCooldown: true);
                 return true;
             }
 
@@ -1558,6 +1741,10 @@ namespace Fbt.Core
             LastCheckedPos = caster.Position;
             FakeGankFacing = default;
             QteExpectedKey = QteKey.None;
+            QteExpectedKey2 = QteKey.None;
+            QteIsDouble = false;
+            QteKey1Done = false;
+            QteKey2Done = false;
             QteLastJudge = QteJudge.None;
             CombatPaused = false;
             FakeGankBaited = false;
@@ -1587,7 +1774,18 @@ namespace Fbt.Core
                     Duration = PhantomTelegraphDuration;
                     AnchorStartPos = TohnoSchizophreniaPlacement.PickFlankAnchor(sim, caster, 920f, 1080f);
                     AnchorPos = AnchorStartPos;
-                    QteExpectedKey = CombatQteKeyPool[Math.Clamp((int)(sim.Roll(caster, 721) * CombatQteKeyPool.Length), 0, CombatQteKeyPool.Length - 1)];
+                    QteIsDouble = ownerD.NanayaStacks(caster) >= PhantomDoubleMinNanayaStacks;
+                    int idx1 = Math.Clamp((int)(sim.Roll(caster, 721) * CombatQteKeyPool.Length), 0, CombatQteKeyPool.Length - 1);
+                    QteExpectedKey = CombatQteKeyPool[idx1];
+                    if (QteIsDouble)
+                    {
+                        int offset = 1 + Math.Clamp((int)(sim.Roll(caster, 739) * (CombatQteKeyPool.Length - 1)), 0, CombatQteKeyPool.Length - 2);
+                        QteExpectedKey2 = CombatQteKeyPool[(idx1 + offset) % CombatQteKeyPool.Length];
+                    }
+                    else
+                    {
+                        QteExpectedKey2 = QteKey.None;
+                    }
                     ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoStart, AnchorPos);
                     return true;
 
@@ -1664,10 +1862,6 @@ namespace Fbt.Core
 
                 case TohnoSchizoKind.MansionFlashback:
                 {
-                    bool alreadyInMansion = sim.Nav != null && sim.Nav.IsLoaded
-                        && sim.Nav.ZoneId(caster.Position.X, caster.Position.Y) == MapNavGrid.ZoneMansion;
-                    if (!forceSandbox && alreadyInMansion)
-                        return false;
                     var spot = TohnoVoidTrial.PickRandomMansionInteriorSpot(sim.Roll(caster, 760), out float floorY);
                     ActiveKind = TohnoSchizoKind.MansionFlashback;
                     SubPhase = TohnoSchizoSubPhase.Active;
@@ -1681,10 +1875,6 @@ namespace Fbt.Core
 
                 case TohnoSchizoKind.BloodEclipse:
                 {
-                    bool alreadyInMansion = sim.Nav != null && sim.Nav.IsLoaded
-                        && sim.Nav.ZoneId(caster.Position.X, caster.Position.Y) == MapNavGrid.ZoneMansion;
-                    if (!forceSandbox && alreadyInMansion)
-                        return false;
                     ActiveKind = TohnoSchizoKind.BloodEclipse;
                     SubPhase = TohnoSchizoSubPhase.Telegraph;
                     Duration = BloodEclipseWarnDuration;
@@ -1706,10 +1896,6 @@ namespace Fbt.Core
 
                 case TohnoSchizoKind.StreetBlackout:
                 {
-                    bool alreadyInMansion = sim.Nav != null && sim.Nav.IsLoaded
-                        && sim.Nav.ZoneId(caster.Position.X, caster.Position.Y) == MapNavGrid.ZoneMansion;
-                    if (!forceSandbox && alreadyInMansion)
-                        return false;
                     if (!forceSandbox && ownerD.NanayaStacks(caster) < StreetBlackoutMinNanayaStacks)
                         return false;
                     ActiveKind = TohnoSchizoKind.StreetBlackout;
@@ -1721,408 +1907,29 @@ namespace Fbt.Core
                     ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoStart, AnchorPos);
                     return true;
                 }
+
+                case TohnoSchizoKind.HostileAllies:
+                {
+                    if (!forceSandbox && ownerD.NanayaStacks(caster) < HostileAlliesMinNanayaStacks)
+                        return false;
+                    var ally = TohnoSchizophreniaPlacement.FindNearestAllyHero(sim, caster, forceSandbox ? 10000f : HostileAlliesTriggerRadius);
+                    if (ally == null && !forceSandbox)
+                        return false;
+                    ActiveKind = TohnoSchizoKind.HostileAllies;
+                    SubPhase = TohnoSchizoSubPhase.Telegraph;
+                    Duration = HostileAlliesGraceDuration;
+                    TargetUnitId = ally != null ? ally.Id : -1;
+                    AnchorPos = ally != null ? ally.Position : caster.Position;
+                    ownerD.EmitSchizoCue(sim, caster, TohnoShikiD.CueSchizoStart, AnchorPos);
+                    return true;
+                }
             }
 
             return false;
         }
 
-        internal bool TryBuildIllusionState(Unit caster, TohnoShikiD ownerD, out LocalIllusionState state)
-        {
-            if (caster == null || !caster.IsAlive || ownerD == null
-                || ownerD.Evolution != TohnoEvolution.None || ownerD.QteTrial.Active
-                || ownerD.MansionEventReached)
-            {
-                state = default;
-                return false;
-            }
-            bool schizoAmbient = ownerD.SchizoRouteActive && !ownerD.VoidTrial.IsActive;
-            float madness01 = schizoAmbient
-                ? Math.Clamp((ownerD.NanayaStacks(caster) - MinNanayaStacks) / Math.Max(1f, (float)(ownerD.MaxStacks - MinNanayaStacks)), 0f, 1f)
-                : 0f;
-            float worldDereal = schizoAmbient ? Math.Clamp(0.24f + 0.76f * madness01, 0f, 1f) : 0f;
-            bool glassesOff = TohnoShikiCombo.IsActive(caster);
-            bool roundFlipActive = RoundCameraFlipped && !ownerD.VoidTrial.IsActive;
-            if (ActiveKind == TohnoSchizoKind.None)
-            {
-                if (!schizoAmbient && !roundFlipActive)
-                {
-                    state = default;
-                    return false;
-                }
-                state = new LocalIllusionState(
-                    active: false,
-                    replacePropsWithChairs: false,
-                    chairStrain01: 0f,
-                    chairsStacksGained: 0,
-                    chairsStacksMax: ChairMaxStacks,
-                    audioMuffle01: 0f,
-                    heartbeatIntensity01: 0f,
-                    heartbeatCalming: false,
-                    hasPhantomMinimap: false,
-                    phantomMinimapPos: default,
-                    hasPhantomUnit: false,
-                    phantomUnitPos: default,
-                    phantomMimicUnitId: -1,
-                    phantomUnitAlpha: 0f,
-                    hostileDisguiseUnitId: -1,
-                    paranoiaStrain01: 0f,
-                    cursorPullActive: false,
-                    cursorPullTargetPos: default,
-                    cursorPullStrength01: 0f,
-                    cameraFocusActive: false,
-                    cameraFocusPos: default,
-                    cameraFocusZoom: 1f,
-                    cameraFocusWeight: 0f,
-                    deathLinesIntensity01: 0f,
-                    hasDeathLinesTarget: false,
-                    deathLinesTargetPos: default,
-                    fieldQteActive: false,
-                    fieldQteBlocksSkillKeys: false,
-                    fieldQteExpectedKey: QteKey.None,
-                    fieldQteProgress: 0f,
-                    fieldQteSweetSpot: 0.72f,
-                    fieldQteLastJudge: QteJudge.None,
-                    fieldQteJudgeSeq: 0,
-                    fieldQteWorldAnchor: default,
-                    fieldQteHasWorldAnchor: false,
-                    hint: LocalIllusionHint.None,
-                    hintProgress01: 0f,
-                    schizoRouteAmbient: schizoAmbient,
-                    madnessLevel01: madness01,
-                    cameraOrbitYawDegrees: roundFlipActive ? 180f : 0f,
-                    worldDerealization01: worldDereal,
-                    glassesOffActive: glassesOff);
-                return true;
-            }
-
-            bool chairs = ActiveKind == TohnoSchizoKind.Chairs;
-            bool chairsAftermath = chairs && SubPhase == TohnoSchizoSubPhase.Aftermath;
-            float chairsAftermathFade = chairsAftermath && Duration > 1e-4f
-                ? Math.Clamp(1f - Elapsed / Duration, 0f, 1f)
-                : 0f;
-            float chairStrain = chairs
-                ? (chairsAftermath ? chairsAftermathFade : Math.Clamp(SecondaryAccum, 0f, 1f))
-                : 0f;
-            bool chairsCombatPaused = chairs && CombatPaused;
-            bool hasNearestChair = chairs && !CombatPaused && SubPhase == TohnoSchizoSubPhase.Active
-                && SecondaryAccum > 0.05f && AnchorPos != default;
-
-            bool heartbeat = ActiveKind == TohnoSchizoKind.Heartbeat && SubPhase == TohnoSchizoSubPhase.Active;
-            float muffle = heartbeat ? Math.Clamp(SecondaryAccum, 0f, 1f) : 0f;
-            float beatIntensity = heartbeat ? Math.Clamp(1f - Accumulator, 0f, 1f) : 0f;
-            bool heartbeatCalming = heartbeat && Accumulator > 0.04f;
-
-            bool fakeGankLive = ActiveKind == TohnoSchizoKind.FakeGank
-                && (SubPhase == TohnoSchizoSubPhase.Active || SubPhase == TohnoSchizoSubPhase.Telegraph)
-                && FakeGankInSight;
-            bool fakeGankAftermathGlitch = ActiveKind == TohnoSchizoKind.FakeGank
-                && SubPhase == TohnoSchizoSubPhase.Aftermath && Elapsed < 0.34f;
-            bool fakeGankVisible = fakeGankLive || fakeGankAftermathGlitch;
-            float fakeGankAlpha = fakeGankLive
-                ? 1f
-                : (fakeGankAftermathGlitch ? Math.Clamp(1f - Elapsed / 0.34f, 0f, 1f) : 0f);
-            float fakeGankCastProg = fakeGankLive && SubPhase == TohnoSchizoSubPhase.Telegraph && Duration > 1e-4f
-                && Elapsed <= Duration * 0.42f
-                ? Math.Clamp(Elapsed / Math.Max(0.05f, Duration * 0.36f), 0f, 1f)
-                : 0f;
-
-            int hostileAllyId = ActiveKind == TohnoSchizoKind.AllyParanoia && SubPhase == TohnoSchizoSubPhase.Active
-                ? TargetUnitId
-                : -1;
-            float paranoiaStrain = hostileAllyId >= 0
-                ? Math.Clamp(0.28f + 0.72f * (Accumulator / Math.Max(0.1f, AllyParanoiaTickInterval)), 0f, 1f)
-                : 0f;
-            bool cursorPullActive = hostileAllyId >= 0 && AnchorPos != default;
-            float cursorPullStrength = cursorPullActive
-                ? Math.Clamp(0.65f + 0.35f * paranoiaStrain, 0f, 1f)
-                : 0f;
-
-            bool phantomAttacking = ActiveKind == TohnoSchizoKind.PhantomNanaya
-                && (SubPhase == TohnoSchizoSubPhase.Telegraph || SubPhase == TohnoSchizoSubPhase.FieldQte);
-            bool phantomAftermathCam = ActiveKind == TohnoSchizoKind.PhantomNanaya
-                && SubPhase == TohnoSchizoSubPhase.Aftermath && Elapsed < 0.34f;
-            bool camFocusActive = phantomAttacking || phantomAftermathCam;
-            Vector2 camFocusPos = default;
-            float camFocusZoom = 1f;
-            float camFocusWeight = 0f;
-            if (phantomAttacking)
-            {
-                bool inQte = SubPhase == TohnoSchizoSubPhase.FieldQte;
-                camFocusPos = Vector2.Lerp(caster.Position, AnchorPos, inQte ? 0.42f : 0.26f);
-                camFocusZoom = inQte ? 0.66f : 0.88f;
-                camFocusWeight = inQte ? 1f : Math.Clamp(Elapsed / Math.Max(0.05f, Duration), 0.25f, 0.68f);
-            }
-            else if (phantomAftermathCam)
-            {
-                float hold = Math.Clamp(1f - Elapsed / 0.34f, 0f, 1f);
-                camFocusPos = Vector2.Lerp(caster.Position, AnchorPos, 0.36f);
-                camFocusZoom = 0.68f;
-                camFocusWeight = hold * hold;
-            }
-
-            float deathLines = 0f;
-            bool hasDeathLinesTarget = false;
-            Vector2 deathLinesTarget = default;
-            if (hostileAllyId >= 0)
-            {
-                deathLines = Math.Clamp(0.55f + 0.45f * paranoiaStrain, 0f, 1f);
-                hasDeathLinesTarget = AnchorPos != default;
-                deathLinesTarget = AnchorPos;
-            }
-            else if (phantomAttacking)
-            {
-                deathLines = SubPhase == TohnoSchizoSubPhase.FieldQte ? 0.85f : 0.45f;
-            }
-            else if (chairs && (chairStrain > 0.05f || chairsAftermath))
-            {
-                deathLines = chairsAftermath ? 0.90f * chairsAftermathFade : chairStrain * 0.62f;
-                if (hasNearestChair)
-                {
-                    hasDeathLinesTarget = true;
-                    deathLinesTarget = AnchorPos;
-                }
-            }
-            else if (ActiveKind == TohnoSchizoKind.FakeGank && SubPhase == TohnoSchizoSubPhase.Aftermath && FakeGankBaited)
-            {
-                float fade = Duration > 1e-4f ? Math.Clamp(1f - Elapsed / Duration, 0f, 1f) : 0f;
-                deathLines = 0.85f * fade;
-            }
-            else if (ActiveKind == TohnoSchizoKind.SkillObsession)
-            {
-                if (SubPhase == TohnoSchizoSubPhase.Active)
-                    deathLines = 0.45f;
-                else if (SubPhase == TohnoSchizoSubPhase.Aftermath && StacksDeltaCount > 0)
-                {
-                    float fade = Duration > 1e-4f ? Math.Clamp(1f - Elapsed / Duration, 0f, 1f) : 0f;
-                    deathLines = 0.85f * fade;
-                }
-            }
-
-            bool fieldQte = ActiveKind == TohnoSchizoKind.PhantomNanaya
-                && (SubPhase == TohnoSchizoSubPhase.FieldQte || SubPhase == TohnoSchizoSubPhase.Aftermath);
-            bool blocksSkillKeys = ActiveKind == TohnoSchizoKind.PhantomNanaya
-                && SubPhase == TohnoSchizoSubPhase.FieldQte;
-            float qteProg = SubPhase == TohnoSchizoSubPhase.FieldQte && Duration > 1e-4f
-                ? Math.Clamp(Elapsed / Duration, 0f, 1f)
-                : 1f;
-
-            int replaceIconAbilityIndex = IsSkillIconDisguiseActive ? caster.abilities.IndexOf(ownerD) : -1;
-            bool skillPressGrace = IsSkillPressGrace;
-            bool forbidSkillPress = IsSkillPressForbidden;
-            bool mirrorMoveWarn = IsMirrorControlsWarn;
-            bool mirrorMoveActive = IsMirrorControlsActive;
-            float chromaticShift = 0f;
-            if (ActiveKind == TohnoSchizoKind.MirrorControls)
-            {
-                float u = Duration > 1e-4f ? Math.Clamp(Elapsed / Duration, 0f, 1f) : 1f;
-                chromaticShift = SubPhase == TohnoSchizoSubPhase.Telegraph
-                    ? 0.25f + 0.35f * u
-                    : (SubPhase == TohnoSchizoSubPhase.Active ? 1.0f : (1f - u));
-            }
-            else if (chairsAftermath)
-            {
-                chromaticShift = 0.72f * chairsAftermathFade;
-            }
-            else if (ActiveKind == TohnoSchizoKind.MansionFlashback)
-            {
-                chromaticShift = Elapsed < 0.45f ? 0.75f * (1f - Elapsed / 0.45f) : 0.14f;
-            }
-
-            bool mansionFlashback = ActiveKind == TohnoSchizoKind.MansionFlashback && SubPhase == TohnoSchizoSubPhase.Active;
-            float cameraOrbitYawDeg = roundFlipActive && !mansionFlashback ? 180f : 0f;
-
-            float silhouetteBlend = 0f;
-            bool camPullActive = false;
-            Vector2 camPullTarget = default;
-            float camPullStrength = 0f;
-            if (ActiveKind == TohnoSchizoKind.SilhouetteGaze)
-            {
-                if (SubPhase == TohnoSchizoSubPhase.Active)
-                {
-                    silhouetteBlend = SilhouetteGazeRampDuration > 1e-4f
-                        ? Math.Clamp(Elapsed / SilhouetteGazeRampDuration, 0f, 1f)
-                        : 1f;
-                    camPullActive = silhouetteBlend > 0.12f;
-                    camPullTarget = AnchorPos != default ? AnchorPos : caster.Position;
-                    camPullStrength = Math.Clamp(0.35f + 0.58f * silhouetteBlend, 0f, 1f);
-                }
-                else if (SubPhase == TohnoSchizoSubPhase.Aftermath)
-                {
-                    float u = Duration > 1e-4f ? Math.Clamp(Elapsed / Duration, 0f, 1f) : 1f;
-                    silhouetteBlend = 1f - u;
-                }
-            }
-
-            Vector2 mansionVisualPos = default;
-            float mansionElev = 0f;
-            if (mansionFlashback)
-            {
-                var rel = caster.Position - AnchorStartPos;
-                var raw = AnchorPos + rel;
-                float minX = MapNavGrid.MansionCenter.X - (MapNavGrid.MansionHalfWidth - 180f);
-                float maxX = MapNavGrid.MansionCenter.X + (MapNavGrid.MansionHalfWidth - 180f);
-                float minY = MapNavGrid.MansionCenter.Y - (MapNavGrid.MansionHalfDepth - 180f);
-                float maxY = MapNavGrid.MansionCenter.Y + (MapNavGrid.MansionHalfDepth - 180f);
-                mansionVisualPos = new Vector2(Math.Clamp(raw.X, minX, maxX), Math.Clamp(raw.Y, minY, maxY));
-                mansionElev = MapNavGrid.SampleMansionHeight(mansionVisualPos.X, mansionVisualPos.Y);
-            }
-
-            bool bloodEclipse = ActiveKind == TohnoSchizoKind.BloodEclipse;
-            float bloodEclipse01 = 0f;
-            if (bloodEclipse)
-            {
-                float u = Duration > 1e-4f ? Math.Clamp(Elapsed / Duration, 0f, 1f) : 1f;
-                bloodEclipse01 = SubPhase == TohnoSchizoSubPhase.Telegraph ? u
-                    : (SubPhase == TohnoSchizoSubPhase.Active ? 1f : (1f - u));
-            }
-            bool bloodEclipseActive = bloodEclipse && (SubPhase == TohnoSchizoSubPhase.Telegraph || SubPhase == TohnoSchizoSubPhase.Active);
-
-            bool anemia = ActiveKind == TohnoSchizoKind.AnemiaAttack;
-            float anemia01 = 0f;
-            if (anemia)
-            {
-                if (SubPhase == TohnoSchizoSubPhase.Active)
-                    anemia01 = Math.Clamp(0.28f + 0.72f * Math.Clamp(Elapsed / 0.85f, 0f, 1f), 0f, 1f);
-                else if (SubPhase == TohnoSchizoSubPhase.Aftermath)
-                    anemia01 = Duration > 1e-4f ? Math.Clamp(1f - Elapsed / Duration, 0f, 1f) * 0.6f : 0f;
-            }
-
-            bool blackout = ActiveKind == TohnoSchizoKind.StreetBlackout;
-            float blackout01 = 0f;
-            if (blackout)
-            {
-                float u = Duration > 1e-4f ? Math.Clamp(Elapsed / Duration, 0f, 1f) : 1f;
-                blackout01 = SubPhase == TohnoSchizoSubPhase.Telegraph ? u
-                    : (SubPhase == TohnoSchizoSubPhase.Active ? 1f : (1f - u));
-            }
-            bool blackoutActive = blackout && (SubPhase == TohnoSchizoSubPhase.Telegraph || SubPhase == TohnoSchizoSubPhase.Active);
-
-            LocalIllusionHint hint = LocalIllusionHint.None;
-            float hintProg = 0f;
-            if (chairs && !CombatPaused)
-            {
-                hint = LocalIllusionHint.Chairs;
-                hintProg = Math.Clamp(StacksDeltaCount / (float)Math.Max(1, ChairMaxStacks), 0f, 1f);
-            }
-            else if (heartbeat)
-            {
-                hint = heartbeatCalming ? LocalIllusionHint.HeartbeatCalming : LocalIllusionHint.HeartbeatCalm;
-                hintProg = Math.Clamp(Accumulator, 0f, 1f);
-            }
-            else if (hostileAllyId >= 0)
-            {
-                hint = LocalIllusionHint.AllyParanoia;
-                hintProg = Math.Clamp(SecondaryAccum / Math.Max(0.1f, AllyParanoiaCalmNeed), 0f, 1f);
-            }
-            else if (ActiveKind == TohnoSchizoKind.SkillObsession && (skillPressGrace || forbidSkillPress))
-            {
-                hint = LocalIllusionHint.SkillObsession;
-                hintProg = forbidSkillPress && Duration > 1e-4f ? Math.Clamp(Elapsed / Duration, 0f, 1f) : 0f;
-            }
-            else if (ActiveKind == TohnoSchizoKind.MirrorControls && (mirrorMoveWarn || mirrorMoveActive))
-            {
-                hint = LocalIllusionHint.MirrorControls;
-                hintProg = mirrorMoveActive && Duration > 1e-4f ? Math.Clamp(Elapsed / Duration, 0f, 1f) : 0f;
-            }
-            else if (ActiveKind == TohnoSchizoKind.SilhouetteGaze && SubPhase == TohnoSchizoSubPhase.Active)
-            {
-                hint = SilhouetteCamAway ? LocalIllusionHint.SilhouetteGazeSafe : LocalIllusionHint.SilhouetteGaze;
-                hintProg = Math.Clamp(SecondaryAccum / Math.Max(0.1f, SilhouetteGazeAwayNeed), 0f, 1f);
-            }
-            else if (mansionFlashback)
-            {
-                hint = LocalIllusionHint.MansionFlashback;
-                hintProg = Duration > 1e-4f ? Math.Clamp(Elapsed / Duration, 0f, 1f) : 0f;
-            }
-            else if (bloodEclipseActive)
-            {
-                hint = LocalIllusionHint.BloodEclipse;
-                hintProg = SubPhase == TohnoSchizoSubPhase.Active && Duration > 1e-4f ? Math.Clamp(Elapsed / Duration, 0f, 1f) : 0f;
-            }
-            else if (anemia && SubPhase == TohnoSchizoSubPhase.Active)
-            {
-                hint = AnemiaStartedWithEyesOn ? LocalIllusionHint.AnemiaPutGlassesOn : LocalIllusionHint.AnemiaAttack;
-                hintProg = Duration > 1e-4f ? Math.Clamp(Elapsed / Duration, 0f, 1f) : 0f;
-            }
-            else if (blackoutActive)
-            {
-                hint = LocalIllusionHint.StreetBlackout;
-                hintProg = Math.Clamp(SecondaryAccum / Math.Max(0.1f, StreetBlackoutHoldNeed), 0f, 1f);
-            }
-
-            state = new LocalIllusionState(
-                active: true,
-                replacePropsWithChairs: chairs,
-                chairStrain01: chairStrain,
-                chairsStacksGained: chairs ? StacksDeltaCount : 0,
-                chairsStacksMax: ChairMaxStacks,
-                audioMuffle01: muffle,
-                heartbeatIntensity01: beatIntensity,
-                heartbeatCalming: heartbeatCalming,
-                hasPhantomMinimap: fakeGankVisible,
-                phantomMinimapPos: fakeGankVisible ? AnchorPos : default,
-                hasPhantomUnit: fakeGankVisible,
-                phantomUnitPos: fakeGankVisible ? AnchorPos : default,
-                phantomMimicUnitId: fakeGankVisible ? TargetUnitId : -1,
-                phantomUnitAlpha: fakeGankAlpha,
-                hostileDisguiseUnitId: hostileAllyId,
-                paranoiaStrain01: paranoiaStrain,
-                cursorPullActive: cursorPullActive,
-                cursorPullTargetPos: cursorPullActive ? AnchorPos : default,
-                cursorPullStrength01: cursorPullStrength,
-                cameraFocusActive: camFocusActive,
-                cameraFocusPos: camFocusPos,
-                cameraFocusZoom: camFocusZoom,
-                cameraFocusWeight: camFocusWeight,
-                deathLinesIntensity01: deathLines,
-                hasDeathLinesTarget: hasDeathLinesTarget,
-                deathLinesTargetPos: deathLinesTarget,
-                fieldQteActive: fieldQte,
-                fieldQteBlocksSkillKeys: blocksSkillKeys,
-                fieldQteExpectedKey: fieldQte ? QteExpectedKey : QteKey.None,
-                fieldQteProgress: qteProg,
-                fieldQteSweetSpot: 0.72f,
-                fieldQteLastJudge: QteLastJudge,
-                fieldQteJudgeSeq: QteJudgeSeq,
-                fieldQteWorldAnchor: ActiveKind == TohnoSchizoKind.PhantomNanaya ? Vector2.Lerp(caster.Position, AnchorPos, 0.50f) : caster.Position,
-                fieldQteHasWorldAnchor: ActiveKind == TohnoSchizoKind.PhantomNanaya,
-                hint: hint,
-                hintProgress01: hintProg,
-                replaceSkillIconsAbilityIndex: replaceIconAbilityIndex,
-                skillPressGraceActive: skillPressGrace,
-                forbidSkillPressActive: forbidSkillPress,
-                mirrorMoveWarnActive: mirrorMoveWarn,
-                mirrorMoveActive: mirrorMoveActive,
-                chromaticShift01: chromaticShift,
-                schizoRouteAmbient: schizoAmbient,
-                madnessLevel01: madness01,
-                chairsCombatPaused: chairsCombatPaused,
-                hasNearestChair: hasNearestChair,
-                nearestChairPos: hasNearestChair ? AnchorPos : default,
-                chairDangerRadius: chairs ? ChairProximityRadius : 0f,
-                cameraOrbitYawDegrees: cameraOrbitYawDeg,
-                silhouetteBlend01: silhouetteBlend,
-                cameraPullActive: camPullActive,
-                cameraPullTargetPos: camPullTarget,
-                cameraPullStrength01: camPullStrength,
-                silhouetteSafeDist: ActiveKind == TohnoSchizoKind.SilhouetteGaze ? SilhouetteGazeSafeCamDist : 0f,
-                mansionFlashbackActive: mansionFlashback,
-                mansionVisualPos: mansionVisualPos,
-                mansionVisualElevation: mansionElev,
-                hideMinimap: mansionFlashback,
-                worldDerealization01: worldDereal,
-                bloodEclipseActive: bloodEclipseActive,
-                bloodEclipse01: bloodEclipse01,
-                anemiaIntensity01: anemia01,
-                glassesOffActive: glassesOff,
-                streetBlackoutActive: blackoutActive,
-                streetBlackout01: blackout01,
-                streetBlackoutLampPos: blackout ? AnchorPos : default,
-                streetBlackoutSafeRadius: blackout ? StreetBlackoutSafeRadius : 0f,
-                phantomUnitCastProgress01: fakeGankCastProg,
-                phantomUnitGlitch: fakeGankAftermathGlitch);
-            return true;
-        }
+        internal bool TryBuildIllusionState(Unit caster, TohnoShikiD ownerD, out LocalIllusionState state) =>
+            TohnoSchizophreniaIllusionBuilder.TryBuild(this, caster, ownerD, out state);
 
         internal void Write(BinaryWriter w)
         {
@@ -2149,6 +1956,7 @@ namespace Fbt.Core
             w.Write(FakeGankFacing.X);
             w.Write(FakeGankFacing.Y);
             w.Write((byte)QteExpectedKey);
+            w.Write((byte)QteExpectedKey2);
             w.Write((byte)QteLastJudge);
             w.Write(QteJudgeSeq);
             w.Write(CombatPaused);
@@ -2162,7 +1970,10 @@ namespace Fbt.Core
                 | (RoundCameraFlipped ? 32 : 0)
                 | (RoundFlipUsedInMatch ? 64 : 0)
                 | (BlackoutGlassesArmed ? 128 : 0)
-                | (AnemiaStartedWithEyesOn ? 256 : 0));
+                | (AnemiaStartedWithEyesOn ? 256 : 0)
+                | (QteIsDouble ? 512 : 0)
+                | (QteKey1Done ? 1024 : 0)
+                | (QteKey2Done ? 2048 : 0));
             w.Write(extraFlags);
             w.Write(BigBobDelayRemaining);
             w.Write(FakeSquashAmbientCooldown);
@@ -2195,6 +2006,7 @@ namespace Fbt.Core
             float fx = r.ReadSingle();
             float fy = r.ReadSingle();
             byte key1Raw = r.ReadByte();
+            byte key2Raw = r.ReadByte();
             byte judgeRaw = r.ReadByte();
             int judgeSeq = r.ReadInt32();
             bool combatPaused = r.ReadBoolean();
@@ -2204,8 +2016,8 @@ namespace Fbt.Core
             float bigBobDelay = r.ReadSingle();
             float squashAmbCd = r.ReadSingle();
 
-            if (activeRaw > (byte)TohnoSchizoKind.StreetBlackout
-                || lastRaw > (byte)TohnoSchizoKind.StreetBlackout
+            if (activeRaw > (byte)TohnoSchizoKind.HostileAllies
+                || lastRaw > (byte)TohnoSchizoKind.HostileAllies
                 || subRaw > (byte)TohnoSchizoSubPhase.Aftermath
                 || !float.IsFinite(nextCd) || nextCd < 0f || nextCd > 300f
                 || !float.IsFinite(combatCd) || combatCd < 0f || combatCd > 300f
@@ -2219,6 +2031,7 @@ namespace Fbt.Core
                 || !float.IsFinite(lx) || !float.IsFinite(ly)
                 || !float.IsFinite(fx) || !float.IsFinite(fy)
                 || key1Raw > (byte)QteKey.CameraLookAt
+                || key2Raw > (byte)QteKey.CameraLookAt
                 || judgeRaw > (byte)QteJudge.WrongKey
                 || judgeSeq < 0
                 || !float.IsFinite(bigBobDelay) || bigBobDelay < 0f || bigBobDelay > 300f
@@ -2241,6 +2054,7 @@ namespace Fbt.Core
             LastCheckedPos = new Vector2(lx, ly);
             FakeGankFacing = new Vector2(fx, fy);
             QteExpectedKey = (QteKey)key1Raw;
+            QteExpectedKey2 = (QteKey)key2Raw;
             QteLastJudge = (QteJudge)judgeRaw;
             QteJudgeSeq = judgeSeq;
             CombatPaused = combatPaused;
@@ -2255,6 +2069,9 @@ namespace Fbt.Core
             RoundFlipUsedInMatch = (extraFlags & 64) != 0;
             BlackoutGlassesArmed = (extraFlags & 128) != 0;
             AnemiaStartedWithEyesOn = (extraFlags & 256) != 0;
+            QteIsDouble = (extraFlags & 512) != 0;
+            QteKey1Done = (extraFlags & 1024) != 0;
+            QteKey2Done = (extraFlags & 2048) != 0;
             BigBobDelayRemaining = bigBobDelay;
             FakeSquashAmbientCooldown = squashAmbCd;
             fakeGankWaypoints.Clear();

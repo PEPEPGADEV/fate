@@ -243,7 +243,6 @@ namespace Fbt.Core
                 Phase = NanayaWPhase.None;
                 if (finishedCleanly)
                 {
-                    OpenPostWWindow(caster);
                     int selfIdx = caster.abilities.IndexOf(this);
                     if (selfIdx >= 0)
                         sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: caster.Position, secondaryId: CueBackflipLand);
@@ -293,8 +292,13 @@ namespace Fbt.Core
                 return;
             }
 
-            if (!source.IsAlive || target == source || target.Team == source.Team)
+            if (!source.IsAlive || !source.IsSkillOpponent(target))
                 return;
+
+            TohnoShikiD.NotifySkillHit(sim, source, target, this);
+
+            if (target.Kind != UnitKind.Ward && !target.IsProtected && !target.IsComboProtected)
+                OpenPostWWindow(source);
 
             if (KnifeStunDuration > 0f)
                 sim.ApplyModifier<StunModifier>(target, source, KnifeStunDuration, isDirect: false);

@@ -287,7 +287,7 @@ namespace Fbt.View
                 }
 
                 bool loadoutChanged = card.ShownLoadout != unit.Loadout;
-                var vis = fogged ? HeroVisual.For(unit.Loadout) : HeroVisual.For(unit);
+                var vis = fogged ? HeroVisual.For(unit.Loadout) : HeroVisual.For(unit, isOwnerViewer: isOwn);
                 var desiredArt = (!fogged || loadoutChanged)
                     ? (vis.TopBannerTexture != null ? vis.TopBannerTexture : vis.PortraitTexture)
                     : card.ShownArt;
@@ -320,11 +320,12 @@ namespace Fbt.View
                         : StyleKeyword.Null;
                 }
 
+                bool disguisedHostile = !isOwn && own != null && UnitViews.TryGetLocalHostileDisguise(own, unit, out _);
                 HudChrome.SetClass(card.Root, "own-card", isOwn);
-                HudChrome.SetClass(card.Root, "ally-card", isLeftSide && !isOwn);
-                HudChrome.SetClass(card.Root, "enemy-card", !isLeftSide);
-                HudChrome.SetClass(card.Root, "team-blue", unit.Team == 0);
-                HudChrome.SetClass(card.Root, "team-red", unit.Team != 0);
+                HudChrome.SetClass(card.Root, "ally-card", isLeftSide && !isOwn && !disguisedHostile);
+                HudChrome.SetClass(card.Root, "enemy-card", !isLeftSide || disguisedHostile);
+                HudChrome.SetClass(card.Root, "team-blue", !disguisedHostile && unit.Team == 0);
+                HudChrome.SetClass(card.Root, "team-red", disguisedHostile || unit.Team != 0);
                 HudChrome.SetClass(card.Root, "dead", dead);
                 HudChrome.SetClass(card.Root, "fogged", fogged);
                 HudChrome.SetClass(card.Root, "stunned", !dead && !fogged && unit.IsStunned);
@@ -355,7 +356,9 @@ namespace Fbt.View
                 bool hideEnemyHp = !isFriendly && !dead && unit.HidesHealthFromEnemies;
                 bool shroudHp = hideEnemyHp || shroudAlly;
                 bool isSpectatorAlly = own == null && HudChrome.SpectatorTeam >= 0 && isLeftSide;
-                var hpTeam = (isOwn || isSpectatorAlly) ? HealthBarTeam.Own : isLeftSide ? HealthBarTeam.Ally : HealthBarTeam.Enemy;
+                var hpTeam = (isOwn || isSpectatorAlly) ? HealthBarTeam.Own
+                    : (isLeftSide && !disguisedHostile) ? HealthBarTeam.Ally
+                    : HealthBarTeam.Enemy;
                 int hpPaletteKey = ((int)hpTeam << 3) | (shroudAlly ? 4 : 0) | (fogged ? 2 : 0) | (hideEnemyHp ? 1 : 0);
                 var activeUiStyle = HudStyleEngine.ActiveStyle;
                 if (card.ShownTeamPalette != hpPaletteKey
@@ -548,15 +551,26 @@ namespace Fbt.View
                 return;
             }
 
+            var altCombo = combo.AltSlotAbility(sim, unit);
+            if (altCombo == combo || altCombo == null || !altCombo.IsComboFor(unit))
+                altCombo = null;
+
+            bool IsComboReady(Ability c) =>
+                c != null
+                && HudPerception.Cooldown(sim, own, unit, c, c.EffectiveCooldown(unit)) <= 0f
+                && (sim == null || (!sim.IsAbilityBlockedInDuel(unit, c) && !c.IsExhausted(sim, unit) && !c.IsLocked(sim, unit) && c.IsOpen(sim, unit)));
+
+            bool IsComboActive(Ability c) =>
+                c != null && (unit.Casting == c || (sim != null && c.ActiveWindowFraction(sim, unit, out _) >= 0f));
+
             bool comboProtectedByCombo = unit.IsComboProtected
                 && (unit.ComboProtectedSourceAbility == null || unit.ComboProtectedSourceAbility.IsCombo);
             int state; // 1 = cooling/dead, 2 = ready, 3 = active
             if (!unit.IsAlive)
                 state = 1;
-            else if (comboProtectedByCombo || unit.Casting == combo || (sim != null && combo.ActiveWindowFraction(sim, unit, out _) >= 0f))
+            else if (comboProtectedByCombo || IsComboActive(combo) || IsComboActive(altCombo))
                 state = 3;
-            else if (HudPerception.Cooldown(sim, own, unit, combo, combo.EffectiveCooldown(unit)) <= 0f
-                && (sim == null || (!sim.IsAbilityBlockedInDuel(unit, combo) && !combo.IsExhausted(sim, unit) && !combo.IsLocked(sim, unit) && combo.IsOpen(sim, unit))))
+            else if (IsComboReady(combo) || IsComboReady(altCombo))
                 state = 2;
             else
                 state = 1;

@@ -14,7 +14,7 @@ namespace Fbt.View
     /// </summary>
     internal sealed class TohnoVoidEventView
     {
-        const string SfxEnter = "TohnoShiki/Nanaya_Guse";
+        const string SfxEnter = "TohnoShiki/QY-T2";
         const string SfxEscape = "TohnoShiki/QY-ClaHit2";
         const string SfxFail = "TohnoShiki/QY-ClaHit";
 
@@ -478,7 +478,8 @@ namespace Fbt.View
 
         public bool OnAbilityCue(UnitViews owner, Unit unit, in SimEvent ev, bool own)
         {
-            if (ev.SecondaryId < TohnoShikiD.CueVoidEnter || ev.SecondaryId > TohnoShikiD.CueVoidSquashSlam)
+            if (ev.SecondaryId == TohnoShikiD.CueSchizoRouteEnter
+                || ev.SecondaryId < TohnoShikiD.CueVoidEnter || ev.SecondaryId > TohnoShikiD.CueVoidSequenceDoorUnlock)
                 return false;
             if (!own || unit == null)
                 return true;
@@ -486,7 +487,7 @@ namespace Fbt.View
             switch (ev.SecondaryId)
             {
                 case TohnoShikiD.CueVoidEnter:
-                    PlayLocal2D(SfxEnter, 0.72f, pitch: 0.86f);
+                    PlayLocal2D(SfxEnter, 0.92f, pitch: 0.84f);
                     FollowCamera.Shake(0.45f, 0.08f);
                     break;
                 case TohnoShikiD.CueVoidEscape:
@@ -533,11 +534,6 @@ namespace Fbt.View
                 case TohnoShikiD.CueVoidExitLocked:
                     horrorAudio.PlayFakeDoorKnock();
                     propsView.OnExitLocked(PlayLocal2D);
-                    break;
-                case TohnoShikiD.CueSchizoRouteEnter:
-                    PlayLocal2D(SfxEnter, 0.82f, pitch: 0.78f);
-                    FollowCamera.Shake(0.75f, 0.14f);
-                    GameHud.TriggerScreenFlash(new Color(0.86f, 0.04f, 0.14f, 0.34f), new Color(0.10f, 0f, 0.04f, 0f), 0.34f);
                     break;
                 case TohnoShikiD.CueVoidStrashilkaAppear:
                     FollowCamera.Shake(0.35f, 0.07f);
@@ -770,6 +766,7 @@ namespace Fbt.View
             strashilkaView.Hide();
             viewmodelView.Hide();
             horrorAudio.StopAll();
+            if (audioSource != null) audioSource.Stop();
             revealAlpha = 0f;
             waveElapsed = 0f;
             waveRadius = 0f;
@@ -817,6 +814,13 @@ namespace Fbt.View
             fpWalkBobAmp = 0f;
             fpWalkBobPhase = 0f;
             fpPrevBobSin = 0f;
+            fpStrafeRoll = 0f;
+            fpBumpStagger = 0f;
+            fpCrouchOffset = 0f;
+            fpSprintFov = 0f;
+            lastWarpSeq = 0;
+            LocalIllusionOverlay.SetVoidPhantomProximity(0f);
+            TohnoMysticEyesOverlay.SetVoidThreatIntensity(0f);
             if (destroyImmediate)
             {
                 ViewRuntimeUtils.DestroySafe(ref rootGo);

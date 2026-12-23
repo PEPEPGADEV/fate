@@ -1090,7 +1090,9 @@ namespace Fbt.View
                                 Title = "Мистические глаза восприятия смерти",
                                 Description = includeTooltipText
                                     ? DescriptionBlocks.Create()
-                                        .Summary($"Очки сняты. Повторное нажатие {DescriptionBlocks.Val(keyLabel)} возвращает очки.")
+                                        .Summary(mysticEyes.LockedOn
+                                            ? "Глаза закреплены открытыми на время ивента «Поместье Тоно»."
+                                            : $"Очки сняты. Повторное нажатие {DescriptionBlocks.Val(keyLabel)} возвращает очки.")
                                         .Stat("Бонус боя", combatBonus)
                                         .Stat("Зрение", trueTohno
                                             ? $"{DescriptionBlocks.Guard("истинное зрение")} · {DescriptionBlocks.Guard("сквозь здания")}"
@@ -1188,47 +1190,23 @@ namespace Fbt.View
                         });
                         break;
                     }
-                    case TohnoSchizoRouteModifier schizoRoute:
+                    case MansionEventHeroModifier:
                     {
-                        var icon = AbilityVisual.TohnoShikiEyesIcon;
-                        string badge = $"{schizoRoute.TotalChancePct:0.##}%";
-                        string desc = null;
-                        if (includeTooltipText)
-                        {
-                            var b = DescriptionBlocks.Create()
-                                .Summary("3-й путь открыт (50 Тоно / 50 Наная до 6-го раунда). В начале 10-го раунда проверяется шанс запуска ивента «Поместье Тоно».")
-                                .Stat("Итоговый шанс", DescriptionBlocks.Accent($"{schizoRoute.TotalChancePct:0.##}%"))
-                                .Stat("Отставание по раундам", $"+{DescriptionBlocks.Val($"{schizoRoute.RoundDiffPct:0.##}%")} {DescriptionBlocks.Muted("(+2,5% за раунд отставания, до 6 раундов)")}")
-                                .Stat("Раунды в 3-м руте", $"+{DescriptionBlocks.Val($"{schizoRoute.SchizoRoundsPct:0.##}%")} {DescriptionBlocks.Muted($"({schizoRoute.SchizoRoundsCount} р. · +2,5% за каждый)")}")
-                                .Stat("Осколки воспоминаний", $"+{DescriptionBlocks.Val($"{schizoRoute.ShardPct:0.##}%")} {DescriptionBlocks.Muted($"({schizoRoute.ShardsCollected}/{TohnoVoidTrial.MaxMemoryShards} в Пустоте · +1,75% каждый)")}")
-                                .Stat("Выход из Пустоты", $"+{DescriptionBlocks.Val($"{schizoRoute.VoidEscapePct:0.##}%")} {DescriptionBlocks.Muted(schizoRoute.VoidEscaped ? "(ключ и выход выполнены · +5%)" : "(открыть выход ключом · +5%)")}")
-                                .Stat("На грани безумия", $"+{DescriptionBlocks.Val($"{schizoRoute.MadnessPct:0.##}%")} {DescriptionBlocks.Muted("(+5% при 80+ Нанаи · +10% при 90+ Нанаи)")}")
-                                .Stat("Износ Мистических глаз", $"+{DescriptionBlocks.Val($"{schizoRoute.LowVisionPct:0.##}%")} {DescriptionBlocks.Muted($"(+5% при обзоре меньше {TohnoShikiD.LowVisionThreshold:0})")}");
-                            if (TohnoShikiD.Of(unit) is TohnoShikiD schizoD)
-                            {
-                                float interval = schizoD.CurrentSchizoPassiveInterval(unit);
-                                float rem = Mathf.Max(0f, interval - schizoD.SchizoPassiveNanayaElapsed);
-                                float baseCd = schizoD.EffectiveSchizoPassiveBaseCooldown;
-                                float dmgThresh = schizoD.CurrentSchizoDamageThreshold();
-                                b.Stat("Пассивный +1 Нанаи", $"{DescriptionBlocks.Val($"раз в {interval:0.#} с")} {DescriptionBlocks.Muted($"(база {baseCd:0.#}/{schizoD.SchizoPassiveMaxBaseInterval:0} с · до тика {rem:0.#} с)")}");
-                                b.Stat("Замедление за раунд (+5 с)", schizoD.SchizoRoundCdBonusGranted
-                                    ? $"{DescriptionBlocks.Guard("получено в этом раунде")} {DescriptionBlocks.Muted("(1 раз за раунд)")}"
-                                    : $"{DescriptionBlocks.Val($"{Mathf.FloorToInt(schizoD.SchizoRoundDamageAccum)} / {Mathf.RoundToInt(dmgThresh)}")} {DescriptionBlocks.Muted("урона или убийство (1 раз за раунд)")}");
-                            }
-                            b.Note("Очки Нанаи в этом руте растут от ошибок в видениях/Пустоте и пассивного таймера (при активной зоне) и не уменьшаются.");
-                            desc = b.ToString();
-                        }
+                        var mansionIcon = HudAssets.LoadTexture("Hud/tohno_eyes");
+                        int ms = Mathf.RoundToInt(TohnoMansionEventState.HeroMoveSpeedBonus);
                         results.Add(new HudBuffInfo
                         {
-                            Key = "tohno-schizo-route",
+                            Key = "mansion-event-ms",
                             Kind = HudBuffKind.Buff,
-                            Icon = icon,
-                            Glyph = icon == null ? "ШИЗО" : null,
-                            Badge = badge,
+                            Icon = mansionIcon,
+                            Glyph = mansionIcon == null ? "ПОМЕСТЬЕ" : null,
+                            Badge = FormatPlus(ms),
                             Remaining = -1f,
-                            Fraction = Mathf.Clamp01(schizoRoute.TotalChancePct / 100f),
-                            Title = "Рут шизофреника · Поместье Тоно (10 раунд)",
-                            Description = desc,
+                            Fraction = -1f,
+                            Title = "Поместье Тоно",
+                            Description = includeTooltipText
+                                ? $"+{ms} к скорости передвижения всех Слуг на всё время ивента «Поместье Тоно»."
+                                : null,
                         });
                         break;
                     }
@@ -1381,7 +1359,7 @@ namespace Fbt.View
             for (int i = 0; i < unit.Abilities.Count; i++)
             {
                 var ability = unit.Abilities[i];
-                if (!ability.IsToggleOn(unit) || ability is IRightClickToggleAbility) continue;
+                if (!ability.ShowsToggleBuffInHud || !ability.IsToggleOn(unit) || ability is IRightClickToggleAbility) continue;
                 var vis = AbilityVisual.For(ability, unit);
                 results.Add(new HudBuffInfo
                 {
@@ -1394,7 +1372,7 @@ namespace Fbt.View
                     Fraction = -1f,
                     Title = vis?.Title ?? "Активная стойка",
                     Description = includeTooltipText
-                        ? (vis?.GetDescription(ability, unit) ?? "Альтернативный набор способностей активен.")
+                        ? (vis?.GetDescription(ability, world, unit) ?? "Альтернативный набор способностей активен.")
                         : null,
                 });
             }

@@ -405,6 +405,7 @@ namespace Fbt.View
                 .Stat("Урон по площади", $"{DescriptionBlocks.Damage(RicStrDmg(u, r.SplashDamageMultiplier), RicStrFormula(r.SplashDamageMultiplier), isPure: false)} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.SplashStun, "0.##"))} · кровотечение {DescriptionBlocks.Val(splashBleed.ToString())} {DescriptionBlocks.Muted($"· круг радиусом {DescriptionBlocks.Num(r.SplashRadius, "0")}")}")
                 .Stat("Усиление (D)", $"по цели {DescriptionBlocks.Damage(RicStrDmg(u, empPrimary), RicStrFormula(empPrimary), isPure: false)} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(empStun, "0.##"))} · по площади {DescriptionBlocks.Damage(RicStrDmg(u, empSplash), RicStrFormula(empSplash), isPure: false)}")
                 .Stat("Захват и полёт", $"рывок {DescriptionBlocks.Val(DescriptionBlocks.Num(r.DashDistance, "0"))} {DescriptionBlocks.Muted($"(радиус захвата {DescriptionBlocks.Num(r.CatchRadius, "0")})")} · полёт {DescriptionBlocks.Val(DescriptionBlocks.Sec(r.CarryDuration, "0.##"))} · смещение падения до {DescriptionBlocks.Val(DescriptionBlocks.Num(r.ThrowRange, "0"))}")
+                .Note("Если схваченная цель погибает, исчезает или уходит далеко (например, печатью W), полёт и удар немедленно прерываются.")
                 .ToString();
         }
 

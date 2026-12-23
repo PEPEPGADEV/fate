@@ -532,6 +532,18 @@ namespace Fbt.View
             {
                 if (muffledAudioSources.Count > 0 || envRootLowPasses.Count > 0)
                     RestoreEnvironmentAudioMuffle();
+                if (ViewClock.MentalDistortion01 > 0.001f)
+                {
+                    for (int i = 0; i < lightningPool.Count; i++)
+                    {
+                        var src = lightningPool[i];
+                        if (src == null || !src.isPlaying) continue;
+                        float ts = lightningOwners[i] >= 0 ? ResolveUnitClock(lightningOwners[i]) : lightningTimeScales[i];
+                        float pitchScale = i < lightningPitchScales.Count ? lightningPitchScales[i] : 1f;
+                        float targetPitch = ViewClock.EffectiveAudioPitch(ts) * pitchScale;
+                        if (Mathf.Abs(src.pitch - targetPitch) > 1e-3f) src.pitch = targetPitch;
+                    }
+                }
                 return;
             }
 

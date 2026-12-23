@@ -241,6 +241,7 @@ namespace Fbt.View
                     var cand = new System.Numerics.Vector2(heroSim.X + Mathf.Cos(ang) * distU, heroSim.Y + Mathf.Sin(ang) * distU);
                     if (nav == null || !nav.IsLoaded || nav.IsWalkablePoint(cand.X, cand.Y))
                     {
+                        lastOwner = owner;
                         owner.SetAmbientMinimapGhost(true, cand);
                         minimapGhostShown = true;
                         minimapGhostRemaining = 1.55f;
@@ -701,14 +702,17 @@ namespace Fbt.View
             }
         }
 
+        UnitViews lastOwner;
+
         void ClearMinimapGhost(UnitViews owner)
         {
             minimapGhostRemaining = 0f;
             if (minimapGhostShown)
             {
                 minimapGhostShown = false;
-                owner?.SetAmbientMinimapGhost(false, default);
+                (owner ?? lastOwner)?.SetAmbientMinimapGhost(false, default);
             }
+            lastOwner = null;
         }
 
         void HideStalker()
@@ -752,6 +756,7 @@ namespace Fbt.View
         public void Reset(bool destroyImmediate, UnitViews owner = null)
         {
             HideAll(owner);
+            if (spatialAudio != null) spatialAudio.Stop();
             stalkerCooldown = 8.5f;
             subliminalTimer = 11f;
             fogSoundTimer = 9f;

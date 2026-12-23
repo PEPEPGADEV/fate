@@ -119,6 +119,13 @@ namespace Fbt.View
             float silhouetteBlend = !hidden && unit.IsAlive && unit != ActiveOwnUnit && unit.Kind == UnitKind.Hero
                 ? IllusionCameraFocus.SilhouetteBlend01
                 : 0f;
+            float hostileRedFlicker = 0f;
+            if (!hidden && unit.IsAlive && unit != ActiveOwnUnit && unit.Kind != UnitKind.Ward)
+            {
+                TryGetLocalHostileDisguise(ActiveOwnUnit, unit, out float flickerStrength);
+                if (flickerStrength > 0.01f)
+                    hostileRedFlicker = EvaluateHostileAllyRedFlicker(IllusionFlickerClock, unit.Id, flickerStrength);
+            }
             if (silhouetteBlend > 0.25f && e.Ring != null && e.Ring.enabled)
                 e.Ring.enabled = false;
             if (unit.Kind != UnitKind.Ward)
@@ -126,8 +133,10 @@ namespace Fbt.View
                 Color baseTint = hasDissolve ? dissolveTint : (stealth ? StealthTint : Color.white);
                 if (silhouetteBlend > 0.01f)
                     baseTint = Color.Lerp(baseTint, new Color(0.012f, 0.008f, 0.018f, 1f), silhouetteBlend);
+                else if (hostileRedFlicker > 0.01f)
+                    baseTint = Color.Lerp(baseTint, new Color(0.11f, 0.004f, 0.008f, 1f), hostileRedFlicker * 0.96f);
                 if (camouflaged && camoHidden)
-                    ApplyUnitAlpha(e, combinedAlpha * StealthAlpha, silhouetteBlend > 0.01f ? baseTint : (hasDissolve ? dissolveTint : Color.white), stealth: friendly, chameleon: true);
+                    ApplyUnitAlpha(e, combinedAlpha * StealthAlpha, (silhouetteBlend > 0.01f || hostileRedFlicker > 0.01f) ? baseTint : (hasDissolve ? dissolveTint : Color.white), stealth: friendly, chameleon: true);
                 else
                     ApplyUnitAlpha(e, combinedAlpha * (stealth ? StealthAlpha : 1f), baseTint, stealth: stealth, chameleon: false);
             }

@@ -22,6 +22,8 @@ namespace Fbt.View
 
         static float snowMuffle;
         static float mentalMuffle;
+        static float mentalDistortion;
+        static float mentalDistortionClock;
 
         /// <summary>
         /// Evaluates per-source acoustic muffling through walls and Fog of War during the Round 10 Tohno Mansion Event:
@@ -75,10 +77,49 @@ namespace Fbt.View
             mentalMuffle = Mathf.MoveTowards(mentalMuffle, target, dt * rate);
         }
 
+        /// <summary>
+        /// Progressive psychological horror audio distortion in [0..1] (e.g. escalating schizophrenia on Fuyuki;
+        /// strictly 0 in Void Trial, Mansion Event, post-evolution, or other heroes). Drives listener DSP filters,
+        /// subtle dark pitch drag, and eerie tape wow/flutter on world SFX and match music.
+        /// </summary>
+        public static float MentalDistortion01 => mentalDistortion;
+
+        public static void SetMentalDistortion(float target01, float dt = -1f)
+        {
+            float target = Mathf.Clamp01(target01);
+            if (dt <= 0f || target <= 0.0005f)
+            {
+                mentalDistortion = target <= 0.0005f ? 0f : target;
+                return;
+            }
+            float rate = target > mentalDistortion ? 1.4f : 2.6f;
+            mentalDistortion = Mathf.MoveTowards(mentalDistortion, target, dt * rate);
+        }
+
+        public static void StepMentalDistortionClock(float dt)
+        {
+            if (mentalDistortion <= 0.001f || dt <= 0f) return;
+            mentalDistortionClock = (mentalDistortionClock + Mathf.Min(dt, 0.05f)) % 6283.185f;
+        }
+
+        public static float EffectiveMusicPitch()
+        {
+            float m = mentalDistortion;
+            if (m <= 0.001f) return 1f;
+            float m2 = m * m;
+            // Smooth pitch descent (~0.99 -> 0.78) + slow incommensurate cassette wow/flutter wobble.
+            float drop = 0.03f * m + 0.19f * m2;
+            float wow = (Mathf.Sin(mentalDistortionClock * 0.91f) * 0.65f
+                + Mathf.Sin(mentalDistortionClock * 2.17f) * 0.35f) * (0.032f * m2);
+            return Mathf.Clamp(1f - drop + wow, 0.72f, 1.02f);
+        }
+
         public static void ResetEnvironmentMuffle()
         {
             snowMuffle = 0f;
             mentalMuffle = 0f;
+            mentalDistortion = 0f;
+            mentalDistortionClock = 0f;
             MansionFoWAcousticActive = false;
             MansionFoWOwnTeam = -1;
         }
@@ -91,9 +132,17 @@ namespace Fbt.View
         public static float EffectiveAudioPitch(float unitTimeScale)
         {
             float s = unitTimeScale * Mathf.Max(0.05f, Time.timeScale);
-            return s < 1f
+            float basePitch = s < 1f
                 ? 0.82f + 0.18f * Mathf.Clamp01(s)
                 : Mathf.Clamp(1f + (s - 1f) * 0.15f, 1f, 1.15f);
+            float m = mentalDistortion;
+            if (m <= 0.001f) return basePitch;
+            float m2 = m * m;
+            // Subtle dark pitch drag (1.00 -> ~0.85) + faint eerie drift so voices & impacts feel progressively uncanny.
+            float drop = 0.02f * m + 0.13f * m2;
+            float wow = (Mathf.Sin(mentalDistortionClock * 1.13f) * 0.65f
+                + Mathf.Sin(mentalDistortionClock * 2.71f) * 0.35f) * (0.018f * m2);
+            return Mathf.Clamp(basePitch * (1f - drop + wow), 0.68f, 1.15f);
         }
 
         public static float EffectiveLowPassCutoff(float unitTimeScale, out bool active, bool allowEnvironmentMuffle = true)

@@ -225,26 +225,20 @@ namespace Fbt.Core
             var fwd = Simulation.SafeForward(caster);
             float backAngle = MathF.Atan2(-fwd.Y, -fwd.X);
 
-            float p1Min = forceSandbox ? 1400f : spawnMinDist;
-            float p1Max = forceSandbox ? 2200f : Math.Max(spawnMinDist + 400f, spawnMaxDist);
+            float p1Min = forceSandbox ? 850f : spawnMinDist;
+            float p1Max = forceSandbox ? 1280f : Math.Max(spawnMinDist + 200f, spawnMaxDist);
 
             for (int pass = 0; pass < 3; pass++)
             {
                 bool requireFog = hasNav && pass < 2;
-                float dMin = pass == 0
-                    ? p1Min
-                    : (pass == 1 ? (forceSandbox ? 1000f : MathF.Max(1800f, p1Min * 0.70f))
-                        : (forceSandbox ? 850f : MathF.Max(1600f, p1Min * 0.65f)));
-                float dMax = pass == 0
-                    ? p1Max
-                    : (pass == 1 ? (forceSandbox ? 1500f : p1Min)
-                        : (forceSandbox ? 1400f : p1Max));
+                float dMin = pass == 0 ? p1Min : (pass == 1 ? 750f : 520f);
+                float dMax = pass == 0 ? p1Max : (pass == 1 ? 1350f : 980f);
 
-                for (int attempt = 0; attempt < 24; attempt++)
+                for (int attempt = 0; attempt < 16; attempt++)
                 {
-                    float aRoll = sim.Roll(caster, 770 + pass * 53 + attempt * 2);
-                    float dRoll = sim.Roll(caster, 771 + pass * 53 + attempt * 2);
-                    float angle = attempt < 12
+                    float aRoll = sim.Roll(caster, 770 + pass * 41 + attempt * 2);
+                    float dRoll = sim.Roll(caster, 771 + pass * 41 + attempt * 2);
+                    float angle = attempt < 8
                         ? backAngle + (aRoll * 2f - 1f) * 1.45f
                         : backAngle + (aRoll * 2f - 1f) * MathF.PI;
                     float dist = dMin + dRoll * Math.Max(1f, dMax - dMin);
@@ -261,7 +255,7 @@ namespace Fbt.Core
                 }
             }
 
-            return TohnoShikiD.SettleLanding(sim, caster.Position - fwd * (forceSandbox ? 1100f : MathF.Max(1800f, p1Min * 0.75f)), caster.Position);
+            return TohnoShikiD.SettleLanding(sim, caster.Position - fwd * (forceSandbox ? 750f : 1100f), caster.Position);
         }
 
         internal static bool HasOtherHeroWithin(Simulation sim, Unit caster, float radius, bool alliesOnly)
@@ -362,13 +356,13 @@ namespace Fbt.Core
         {
             outWaypoints?.Clear();
             bool hasNav = sim.Nav != null && sim.Nav.IsLoaded;
+            byte casterZone = hasNav ? sim.Nav.ZoneId(caster.Position.X, caster.Position.Y) : MapNavGrid.ZoneArena;
             var fwd = Simulation.SafeForward(caster);
             float fwdAngle = MathF.Atan2(fwd.Y, fwd.X);
             float sideSign = sim.Roll(caster, 726) < 0.5f ? 1f : -1f;
 
             if (hasNav)
             {
-                byte casterZone = sim.Nav.ZoneId(caster.Position.X, caster.Position.Y);
                 float sightR = Math.Max(550f, sim.GetUnitVision(caster).MaxRadius);
                 var tmpPath = new List<Vector2>(24);
 
@@ -412,7 +406,7 @@ namespace Fbt.Core
                 var cand = caster.Position + new Vector2(MathF.Cos(a), MathF.Sin(a)) * openDist;
                 if (hasNav)
                 {
-                    if (sim.Nav.IsWalkablePoint(cand.X, cand.Y))
+                    if (sim.Nav.IsWalkablePoint(cand.X, cand.Y) && sim.Nav.ZoneId(cand.X, cand.Y) == casterZone)
                         return cand;
                 }
                 else

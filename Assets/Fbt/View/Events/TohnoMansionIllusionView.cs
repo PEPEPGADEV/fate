@@ -19,7 +19,7 @@ namespace Fbt.View
     /// </summary>
     internal static class TohnoMansionIllusionView
     {
-        const int MaxAfterimages = 6;
+        const int MaxAfterimages = 10;
 
         // UnitViews.LoadClip automatically prepends "Audio/".
         const string SfxHeartbeat = "TohnoShiki/QY-T2";
@@ -69,7 +69,46 @@ namespace Fbt.View
         static GameObject audioHost;
         static AudioSource localAudioSource;
 
+        sealed class PhantomRigState
+        {
+            public bool LaunchVfxDone;
+            public bool FailExitDone;
+            public int WinRecoilGhosts;
+            public float HitStopRemaining;
+            public bool HasLastGhostPos;
+            public Vector3 LastGhostPos;
+
+            public void Reset()
+            {
+                LaunchVfxDone = false;
+                FailExitDone = false;
+                WinRecoilGhosts = 0;
+                HitStopRemaining = 0f;
+                HasLastGhostPos = false;
+            }
+
+            public bool TryStepGhostDistance(Vector3 curPos, float spacingMeters)
+            {
+                if (!HasLastGhostPos)
+                {
+                    LastGhostPos = curPos;
+                    HasLastGhostPos = true;
+                    return false;
+                }
+                float dist = Vector3.Distance(LastGhostPos, curPos);
+                if (dist > 10f)
+                {
+                    LastGhostPos = curPos;
+                    return false;
+                }
+                if (dist < spacingMeters) return false;
+                LastGhostPos = curPos;
+                return true;
+            }
+        }
+
         static TohnoComboCloneRig activeRig;
+        static TohnoComboCloneRig secondaryPhantomRig;
         static MansionIllusionKind rigKind;
         static string rigLoadout;
         static GameObject rigPrefab;
@@ -90,14 +129,11 @@ namespace Fbt.View
         static bool fakeHasRot;
         static Quaternion fakeSmoothedRot = Quaternion.identity;
 
-        // PhantomNanaya runtime state.
+        // PhantomNanaya runtime state (primary + burning-phase opposite-side twin).
         static float animClock;
         static MansionIllusionPhase lastPhase;
-        static bool phantomLaunchVfxDone;
-        static bool phantomFailExitDone;
-        static int phantomWinRecoilGhosts;
-        static bool hasLastGhostPos;
-        static Vector3 lastGhostPos;
+        static readonly PhantomRigState primaryPhantom = new PhantomRigState();
+        static readonly PhantomRigState secondaryPhantom = new PhantomRigState();
 
         // Event consumption state (strictly local victim cues).
         static Simulation lastCueWorld;
@@ -118,9 +154,15 @@ namespace Fbt.View
             }
 
             float stepDt = paused ? 0f : Mathf.Clamp(dt, 0f, 0.08f);
+            float unscaledDt = paused ? 0f : Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.05f);
+            if (primaryPhantom.HitStopRemaining > 0f)
+                primaryPhantom.HitStopRemaining = Mathf.Max(0f, primaryPhantom.HitStopRemaining - unscaledDt);
+            if (secondaryPhantom.HitStopRemaining > 0f)
+                secondaryPhantom.HitStopRemaining = Mathf.Max(0f, secondaryPhantom.HitStopRemaining - unscaledDt);
             StepAfterimages(stepDt);
 
             bool eventActive = active && world != null && world.Rounds.TohnoMansionEvent.Active
+                && !world.Rounds.TohnoMansionEvent.FinaleActive
                 && ownUnit != null && ownUnit.IsAlive && !world.IsInVoidTrial(ownUnit);
 
             if (!eventActive)
@@ -201,8 +243,11 @@ namespace Fbt.View
         {
             if (activeRig?.Root != null && activeRig.Root.activeSelf)
                 activeRig.Root.SetActive(false);
+            if (secondaryPhantomRig?.Root != null && secondaryPhantomRig.Root.activeSelf)
+                secondaryPhantomRig.Root.SetActive(false);
             HideFakeRing();
-            hasLastGhostPos = false;
+            primaryPhantom.Reset();
+            secondaryPhantom.Reset();
             fakeHasRot = false;
         }
 
@@ -210,11 +255,14 @@ namespace Fbt.View
         {
             activeRig?.DestroyRig();
             activeRig = null;
+            secondaryPhantomRig?.DestroyRig();
+            secondaryPhantomRig = null;
             rigKind = MansionIllusionKind.None;
             rigLoadout = null;
             rigPrefab = null;
             ResetFakeGankState();
-            hasLastGhostPos = false;
+            primaryPhantom.Reset();
+            secondaryPhantom.Reset();
         }
 
         static void ResetFakeGankState()
@@ -455,25 +503,81 @@ namespace Fbt.View
                 rigPrefab = prefab;
                 animClock = 0f;
                 lastPhase = MansionIllusionPhase.None;
-                phantomLaunchVfxDone = false;
-                phantomFailExitDone = false;
-                phantomWinRecoilGhosts = 0;
-                hasLastGhostPos = false;
+                primaryPhantom.Reset();
+                secondaryPhantom.Reset();
             }
             if (activeRig?.Root == null) return;
 
             animClock += dt;
-            Vector3 anchorWorld = WorldScale.ToWorld(slot.AnchorPos);
+            bool enteredQte = lastPhase != MansionIllusionPhase.FieldQte && slot.Phase == MansionIllusionPhase.FieldQte;
+            if (enteredQte)
+            {
+                PlayLocal2DPathOrSynth(SfxHeartbeat, heartbeatSynthClip,
+                    volume: slot.QteIsDouble ? 0.94f : 0.88f,
+                    pitch: slot.QteIsDouble ? 1.16f : 1.12f);
+            }
+
+            Vector3 anchor1World = WorldScale.ToWorld(slot.AnchorPos);
             Vector3 startWorld = WorldScale.ToWorld(slot.AnchorStartPos);
             var ownTr = views?.Drawn(ownUnit.Id, out _);
             Vector3 heroWorld = ownTr != null ? ownTr.position : WorldScale.ToWorld(ownUnit.Position);
             Vector3 flightDir = heroWorld - startWorld;
             flightDir.y = 0f;
-            Vector3 dirNorm = flightDir.sqrMagnitude > 1e-4f
+            Vector3 dir1 = flightDir.sqrMagnitude > 1e-4f
                 ? flightDir.normalized
                 : (slot.Facing.LengthSquared() > 1e-4f ? new Vector3(slot.Facing.X, 0f, slot.Facing.Y).normalized : Vector3.forward);
-            Quaternion baseYawRot = Quaternion.LookRotation(dirNorm, Vector3.up);
 
+            bool wholeWin = slot.Phase == MansionIllusionPhase.Aftermath
+                && (slot.QteLastJudge == QteJudge.Perfect || slot.QteLastJudge == QteJudge.Good);
+
+            StepPhantomNanayaSlot(ownUnit, views, prefab, activeRig, primaryPhantom, slot,
+                heroWorld, anchor1World, dir1,
+                isParried: slot.QteKey1Done || wholeWin,
+                parryAge: slot.QteKey1Done ? slot.QteParry1Age : slot.Elapsed,
+                enteredQte, playLaunchAudio: true);
+
+            if (slot.QteIsDouble)
+            {
+                if (secondaryPhantomRig == null && prefab != null)
+                {
+                    secondaryPhantomRig = TohnoComboCloneRig.Spawn(prefab, "MansionIllusionPhantomNanaya_2", isTohnoCaster: false);
+                    secondaryPhantom.Reset();
+                }
+                if (secondaryPhantomRig?.Root != null)
+                {
+                    Vector3 anchor2World = WorldScale.ToWorld(slot.GetPhantomSecondaryPos(ownUnit));
+                    StepPhantomNanayaSlot(ownUnit, views, prefab, secondaryPhantomRig, secondaryPhantom, slot,
+                        heroWorld, anchor2World, -dir1,
+                        isParried: slot.QteKey2Done || wholeWin,
+                        parryAge: slot.QteKey2Done ? slot.QteParry2Age : slot.Elapsed,
+                        enteredQte, playLaunchAudio: false);
+                }
+            }
+            else if (secondaryPhantomRig?.Root != null && secondaryPhantomRig.Root.activeSelf)
+            {
+                secondaryPhantomRig.Root.SetActive(false);
+                secondaryPhantom.Reset();
+            }
+
+            lastPhase = slot.Phase;
+        }
+
+        static void StepPhantomNanayaSlot(
+            Unit ownUnit,
+            UnitViews views,
+            GameObject prefab,
+            TohnoComboCloneRig rig,
+            PhantomRigState state,
+            MansionIllusionSlot slot,
+            Vector3 heroWorld,
+            Vector3 anchorWorld,
+            Vector3 dirNorm,
+            bool isParried,
+            float parryAge,
+            bool enteredQte,
+            bool playLaunchAudio)
+        {
+            Quaternion baseYawRot = Quaternion.LookRotation(dirNorm, Vector3.up);
             float refGroundY = heroWorld.y;
             float heightY;
             float pitchDeg;
@@ -484,7 +588,52 @@ namespace Fbt.View
             float clipTime;
             Vector3 worldPos = new Vector3(anchorWorld.x, refGroundY, anchorWorld.z);
 
-            if (slot.Phase == MansionIllusionPhase.Telegraph)
+            if (isParried)
+            {
+                float dur = Mathf.Max(0.10f, TohnoMansionEventState.IllusionPhantomAftermath);
+                float u = Mathf.Clamp01(parryAge / dur);
+                alpha = Mathf.Lerp(0.96f, 0f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((u - 0.16f) / 0.84f)));
+                state.HasLastGhostPos = false;
+                state.LaunchVfxDone = false;
+                if (alpha <= 0.004f)
+                {
+                    if (rig.Root.activeSelf) rig.Root.SetActive(false);
+                    return;
+                }
+
+                if (state.HitStopRemaining > 0f)
+                {
+                    worldPos = new Vector3(heroWorld.x, refGroundY, heroWorld.z) - dirNorm * 1.35f;
+                    heightY = 0.92f;
+                    pitchDeg = 14f;
+                    tint = new Color(0.86f, 0.96f, 1.00f, 1f);
+                    glow = new Color(0.45f, 0.90f, 1.00f, 1f);
+                    clip = TohnoComboCloneRig.PickClip(rig.Anim, "spell_throw_five", "stand_hit_1");
+                    clipTime = 0.94f;
+                }
+                else
+                {
+                    float postU = Mathf.Clamp01((parryAge - 0.065f) / Mathf.Max(0.10f, dur - 0.065f));
+                    float push = 1f - (1f - postU) * (1f - postU);
+                    Vector3 clashBase = new Vector3(heroWorld.x, refGroundY, heroWorld.z) - dirNorm * 1.35f;
+                    worldPos = clashBase - dirNorm * (push * 2.85f);
+                    heightY = Mathf.Lerp(0.92f, 0.25f, postU) + Mathf.Sin(postU * Mathf.PI) * 0.42f;
+                    pitchDeg = Mathf.Lerp(-16f, -4f, postU);
+                    tint = ParryTint;
+                    glow = ParryGlow;
+                    clip = TohnoComboCloneRig.PickClip(rig.Anim, "stand_hit_1", "stand", "spell_four");
+                    clipTime = 0.04f + postU * 0.42f;
+
+                    if (prefab != null && state.WinRecoilGhosts < 2 && postU >= (state.WinRecoilGhosts == 0 ? 0.14f : 0.36f))
+                    {
+                        state.WinRecoilGhosts++;
+                        SpawnAfterimage(prefab, new Vector3(worldPos.x, refGroundY + heightY, worldPos.z),
+                            baseYawRot * Quaternion.Euler(pitchDeg, 0f, 0f), clip, clipTime,
+                            ParryTint, ParryGlow, 0.34f, startAlpha: 0.48f);
+                    }
+                }
+            }
+            else if (slot.Phase == MansionIllusionPhase.Telegraph)
             {
                 float u = slot.Duration > 1e-4f ? Mathf.Clamp01(slot.Elapsed / slot.Duration) : 1f;
                 heightY = Mathf.Lerp(3.10f, 1.45f, u);
@@ -492,26 +641,29 @@ namespace Fbt.View
                 alpha = Mathf.Lerp(0.08f, 0.96f, Mathf.Clamp01(u * 2.8f));
                 tint = Color.white;
                 glow = new Color(0.55f, 0.14f, 0.22f, 1f);
-                clip = TohnoComboCloneRig.PickClip(activeRig.Anim, "spell_throw_five", "spell_four", "attack");
+                clip = TohnoComboCloneRig.PickClip(rig.Anim, "spell_throw_five", "spell_four", "attack");
                 clipTime = clip == "spell_throw_five" ? Mathf.Lerp(0.45f, 0.78f, u) : (0.10f + u * 0.30f);
-                phantomFailExitDone = false;
-                phantomWinRecoilGhosts = 0;
+                state.FailExitDone = false;
+                state.WinRecoilGhosts = 0;
 
                 Vector3 airPos = new Vector3(worldPos.x, refGroundY + heightY, worldPos.z);
-                if (!phantomLaunchVfxDone)
+                if (!state.LaunchVfxDone)
                 {
-                    phantomLaunchVfxDone = true;
+                    state.LaunchVfxDone = true;
                     Vector3 launchAir = airPos + Vector3.up * 0.50f;
                     Quaternion vertRot = baseYawRot * Quaternion.Euler(-90f, 0f, 0f);
                     SpawnLocalMdx(views, ownUnit, MdxSprintRing, launchAir, vertRot, 0.90f, 0.32f);
                     var launchBurst = SpawnLocalMdx(views, ownUnit, MdxBurst, launchAir, vertRot, 0.52f, 0.32f);
                     if (launchBurst != null) { launchBurst.BindClock(ownUnit.Id, 2.50f); launchBurst.TimeScale = 2.50f; }
                     SpawnLocalMdx(views, ownUnit, MdxSonicCone, launchAir + dirNorm * 0.18f, baseYawRot * Quaternion.Euler(pitchDeg, 0f, 0f), 1.02f, 0.28f);
-                    EnsureSharedAudio();
-                    PlayLocal2DClip(nanayaWhisperClip, volume: 0.72f, pitch: 1.04f);
+                    if (playLaunchAudio)
+                    {
+                        EnsureSharedAudio();
+                        PlayLocal2DClip(nanayaWhisperClip, volume: 0.72f, pitch: slot.QteIsDouble ? 1.08f : 1.04f);
+                    }
                 }
 
-                if (prefab != null && TryStepGhostDistance(airPos, spacingMeters: 0.85f))
+                if (prefab != null && state.TryStepGhostDistance(airPos, spacingMeters: 0.85f))
                 {
                     SpawnAfterimage(prefab, airPos, baseYawRot * Quaternion.Euler(pitchDeg, 0f, 0f), clip, clipTime,
                         GhostTint, new Color(0.65f, 0.14f, 0.22f, 1f), 0.38f, startAlpha: 0.56f);
@@ -526,20 +678,19 @@ namespace Fbt.View
                 alpha = 0.96f;
                 tint = Color.white;
                 glow = new Color(0.75f, 0.14f, 0.24f, 1f);
-                clip = TohnoComboCloneRig.PickClip(activeRig.Anim, "spell_throw_five", "spell_four", "attack");
+                clip = TohnoComboCloneRig.PickClip(rig.Anim, "spell_throw_five", "spell_four", "attack");
                 clipTime = clip == "spell_throw_five" ? Mathf.Lerp(0.78f, 0.98f, u) : (0.28f + u * 0.20f);
-                phantomFailExitDone = false;
-                phantomWinRecoilGhosts = 0;
+                state.FailExitDone = false;
+                state.WinRecoilGhosts = 0;
 
                 Vector3 airPos = new Vector3(worldPos.x, refGroundY + heightY, worldPos.z);
-                if (lastPhase != MansionIllusionPhase.FieldQte)
+                if (enteredQte)
                 {
-                    PlayLocal2DPathOrSynth(SfxHeartbeat, heartbeatSynthClip, volume: 0.88f, pitch: 1.12f);
                     var glint = SpawnLocalMdx(views, ownUnit, MdxStarFlash, airPos + dirNorm * 0.45f + Vector3.up * 0.35f, baseYawRot, 1.05f, 0.30f);
                     glint?.SetTint(DangerGlintTint);
                 }
 
-                if (prefab != null && TryStepGhostDistance(airPos, spacingMeters: 0.85f))
+                if (prefab != null && state.TryStepGhostDistance(airPos, spacingMeters: 0.85f))
                 {
                     SpawnAfterimage(prefab, airPos, baseYawRot * Quaternion.Euler(pitchDeg, 0f, 0f), clip, clipTime,
                         GhostTint, new Color(0.72f, 0.16f, 0.24f, 1f), 0.36f, startAlpha: 0.48f);
@@ -547,65 +698,43 @@ namespace Fbt.View
             }
             else
             {
-                // Aftermath: cyan parry recoil (WIN) vs slash-through landing (FAIL).
+                // Fail Aftermath: slash-through landing & lingering exit clone.
                 float u = slot.Duration > 1e-4f ? Mathf.Clamp01(slot.Elapsed / slot.Duration) : 1f;
-                bool won = slot.QteLastJudge == QteJudge.Perfect || slot.QteLastJudge == QteJudge.Good;
+                bool inHitStop = state.HitStopRemaining > 0f;
                 alpha = Mathf.Lerp(0.96f, 0f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((u - 0.16f) / 0.84f)));
-                hasLastGhostPos = false;
-                phantomLaunchVfxDone = false;
+                state.HasLastGhostPos = false;
+                state.LaunchVfxDone = false;
 
-                if (won)
+                float postElapsed = Mathf.Max(0f, slot.Elapsed - 0.055f);
+                float dashT = inHitStop ? 0.10f : Mathf.Clamp01(postElapsed / 0.16f);
+                float dashEase = 1f - (1f - dashT) * (1f - dashT);
+                Vector3 throughEnd = heroWorld + dirNorm * 2.25f;
+                worldPos = Vector3.Lerp(anchorWorld, throughEnd, dashEase);
+                worldPos.y = WorldScale.GroundY(worldPos.x, worldPos.z);
+                heightY = Mathf.Lerp(0.85f, 0f, dashEase);
+                pitchDeg = Mathf.Lerp(14f, 0f, dashEase);
+                tint = Color.white;
+                glow = GhostGlow;
+                clip = TohnoComboCloneRig.PickClip(rig.Anim, "spell_slam_five", "spell_throw_six", "spell_six");
+                clipTime = clip == "spell_slam_five" ? (0.24f + u * 0.34f) : 0.06f;
+
+                if (prefab != null && !state.FailExitDone && !inHitStop && dashT > 0.20f)
                 {
-                    float push = 1f - (1f - u) * (1f - u);
-                    Vector3 clashBase = new Vector3(heroWorld.x, refGroundY, heroWorld.z) - dirNorm * 1.35f;
-                    worldPos = clashBase - dirNorm * (push * 2.85f);
-                    heightY = Mathf.Lerp(0.92f, 0.25f, u) + Mathf.Sin(u * Mathf.PI) * 0.42f;
-                    pitchDeg = Mathf.Lerp(-16f, -4f, u);
-                    tint = ParryTint;
-                    glow = ParryGlow;
-                    clip = TohnoComboCloneRig.PickClip(activeRig.Anim, "stand_hit_1", "stand", "spell_four");
-                    clipTime = 0.04f + u * 0.42f;
-
-                    if (prefab != null && phantomWinRecoilGhosts < 2 && u >= (phantomWinRecoilGhosts == 0 ? 0.14f : 0.36f))
-                    {
-                        phantomWinRecoilGhosts++;
-                        SpawnAfterimage(prefab, new Vector3(worldPos.x, refGroundY + heightY, worldPos.z),
-                            baseYawRot * Quaternion.Euler(pitchDeg, 0f, 0f), clip, clipTime,
-                            ParryTint, ParryGlow, 0.34f, startAlpha: 0.48f);
-                    }
-                }
-                else
-                {
-                    float dashT = Mathf.Clamp01(slot.Elapsed / 0.16f);
-                    float dashEase = 1f - (1f - dashT) * (1f - dashT);
-                    Vector3 throughEnd = heroWorld + dirNorm * 2.25f;
-                    worldPos = Vector3.Lerp(anchorWorld, throughEnd, dashEase);
-                    worldPos.y = WorldScale.GroundY(worldPos.x, worldPos.z);
-                    heightY = Mathf.Lerp(0.85f, 0f, dashEase);
-                    pitchDeg = Mathf.Lerp(14f, 0f, dashEase);
-                    tint = Color.white;
-                    glow = GhostGlow;
-                    clip = TohnoComboCloneRig.PickClip(activeRig.Anim, "spell_slam_five", "spell_throw_six", "spell_six");
-                    clipTime = clip == "spell_slam_five" ? (0.24f + u * 0.34f) : 0.06f;
-
-                    if (prefab != null && !phantomFailExitDone && dashT > 0.20f)
-                    {
-                        phantomFailExitDone = true;
-                        Vector3 clonePos = heroWorld + dirNorm * 0.65f;
-                        clonePos.y = WorldScale.GroundY(clonePos.x, clonePos.z);
-                        string exitClip = TohnoComboCloneRig.PickClip(activeRig.Anim, "spell_throw_six", "spell_six", "spell_four");
-                        float exitTime = exitClip == "spell_throw_six" ? 0.06f : 0.22f;
-                        SpawnAfterimage(prefab, clonePos, baseYawRot, exitClip, exitTime,
-                            GhostTint, new Color(0.68f, 0.14f, 0.22f, 1f), 0.54f, startAlpha: 0.58f);
-                    }
+                    state.FailExitDone = true;
+                    Vector3 clonePos = heroWorld + dirNorm * 0.65f;
+                    clonePos.y = WorldScale.GroundY(clonePos.x, clonePos.z);
+                    string exitClip = TohnoComboCloneRig.PickClip(rig.Anim, "spell_throw_six", "spell_six", "spell_four");
+                    float exitTime = exitClip == "spell_throw_six" ? 0.06f : 0.22f;
+                    SpawnAfterimage(prefab, clonePos, baseYawRot, exitClip, exitTime,
+                        GhostTint, new Color(0.68f, 0.14f, 0.22f, 1f), 0.54f, startAlpha: 0.58f);
                 }
             }
 
-            lastPhase = slot.Phase;
+            if (!rig.Root.activeSelf) rig.Root.SetActive(true);
             Quaternion rot = baseYawRot * Quaternion.Euler(pitchDeg, 0f, 0f);
-            activeRig.Root.transform.SetPositionAndRotation(new Vector3(worldPos.x, worldPos.y + heightY, worldPos.z), rot);
-            activeRig.Sample(clip, clipTime);
-            activeRig.SetTintedAlpha(alpha, tint, glow);
+            rig.Root.transform.SetPositionAndRotation(new Vector3(worldPos.x, worldPos.y + heightY, worldPos.z), rot);
+            rig.Sample(clip, clipTime);
+            rig.SetTintedAlpha(alpha, tint, glow);
         }
 
         static void AdvanceSeenCueId(Simulation world)
@@ -648,29 +777,82 @@ namespace Fbt.View
 
                 switch (ev.SecondaryId)
                 {
+                    case TohnoMansionEventState.CueIllusionQtePartialWin:
                     case TohnoMansionEventState.CueIllusionQteWin:
                     {
-                        PlayLocal2DPathOrSynth(SfxParryClash, mirrorCrackClip, volume: 0.90f, pitch: 1.04f);
-                        PlayLocal2DClip(mirrorCrackClip, volume: 0.52f, pitch: 1.18f);
+                        bool isFinalWin = ev.SecondaryId == TohnoMansionEventState.CueIllusionQteWin;
+                        var slot = world.Rounds.TohnoMansionEvent.FindIllusionSlot(ownUnit.Id);
+                        bool isDouble = slot != null && slot.QteIsDouble;
+                        if (slot != null)
+                        {
+                            if (!isDouble)
+                            {
+                                primaryPhantom.HitStopRemaining = 0.065f;
+                                primaryPhantom.WinRecoilGhosts = 0;
+                            }
+                            else
+                            {
+                                var cueSim = ev.Position != default ? ev.Position : slot.AnchorPos;
+                                float d1 = Num.Vector2.DistanceSquared(cueSim, slot.AnchorPos);
+                                float d2 = Num.Vector2.DistanceSquared(cueSim, slot.GetPhantomSecondaryPos(ownUnit));
+                                var hitState = d1 <= d2 ? primaryPhantom : secondaryPhantom;
+                                hitState.HitStopRemaining = 0.065f;
+                                hitState.WinRecoilGhosts = 0;
+                                if (isFinalWin)
+                                {
+                                    if (slot.QteKey1Done && slot.QteParry1Age < 0.08f && primaryPhantom.HitStopRemaining <= 0f)
+                                        primaryPhantom.HitStopRemaining = 0.065f;
+                                    if (slot.QteKey2Done && slot.QteParry2Age < 0.08f && secondaryPhantom.HitStopRemaining <= 0f)
+                                        secondaryPhantom.HitStopRemaining = 0.065f;
+                                }
+                            }
+                        }
+
+                        float pitchBoost = isFinalWin && isDouble ? 0.06f : 0f;
+                        PlayLocal2DPathOrSynth(SfxParryClash, mirrorCrackClip, volume: 0.90f, pitch: 1.04f + pitchBoost);
+                        PlayLocal2DClip(mirrorCrackClip, volume: isFinalWin ? 0.52f : 0.42f, pitch: 1.18f + pitchBoost);
                         Vector3 clashPos = Vector3.Lerp(heroWorld, cueWorld, 0.45f) + Vector3.up * 1.15f;
                         var star = SpawnLocalMdx(views, ownUnit, MdxStarFlash, clashPos, Quaternion.identity, 1.45f, 0.34f);
                         star?.SetTint(ParryStarTint);
                         var wave = SpawnLocalMdx(views, ownUnit, MdxBurst, clashPos, Quaternion.Euler(-90f, 0f, 0f), 0.78f, 0.32f);
                         wave?.SetTint(ParryStarTint);
-                        FollowCamera.Shake(5.5f, 0.16f);
+                        GameHud.TriggerScreenFlash(new Color(0.68f, 0.96f, 1.00f, isFinalWin ? 0.24f : 0.16f), new Color(0.40f, 0.90f, 1.00f, 0f), 0.10f);
+                        FollowCamera.Shake(isFinalWin ? 5.5f : 4.2f, isFinalWin ? 0.16f : 0.12f);
                         break;
                     }
                     case TohnoMansionEventState.CueIllusionQteFail:
                     {
-                        PlayLocal2DPathOrSynth(SfxFinalSlice, mirrorCrackClip, volume: 0.92f, pitch: 0.96f);
-                        PlayLocal2DClip(nanayaWhisperClip, volume: 0.78f, pitch: 0.94f);
-                        Vector3 slashDir = (heroWorld - cueWorld);
+                        var slot = world.Rounds.TohnoMansionEvent.FindIllusionSlot(ownUnit.Id);
+                        bool hit1 = slot == null || !slot.QteIsDouble || !slot.QteKey1Done;
+                        bool hit2 = slot != null && slot.QteIsDouble && !slot.QteKey2Done;
+                        if (!hit1 && !hit2) hit1 = true;
+                        bool twinHit = hit1 && hit2;
+
+                        Vector3 refOrigin = slot != null && slot.AnchorStartPos != default
+                            ? WorldScale.ToWorld(slot.AnchorStartPos)
+                            : cueWorld;
+                        Vector3 slashDir = heroWorld - refOrigin;
                         slashDir.y = 0f;
                         if (slashDir.sqrMagnitude < 1e-4f) slashDir = Vector3.forward;
                         else slashDir.Normalize();
-                        SpawnHitSlashVfx(views, ownUnit, heroWorld, slashDir);
-                        SpawnLocalMdx(views, ownUnit, MdxPaBlood, heroWorld + Vector3.up * 1.0f, Quaternion.LookRotation(slashDir, Vector3.up), 1.15f, 0.48f);
-                        FollowCamera.Shake(9.5f, 0.24f);
+
+                        PlayLocal2DPathOrSynth(SfxFinalSlice, mirrorCrackClip, volume: 0.92f, pitch: 0.96f);
+                        if (twinHit)
+                            PlayLocal2DPathOrSynth(SfxFinalSlice, mirrorCrackClip, volume: 0.78f, pitch: 1.12f);
+                        PlayLocal2DClip(nanayaWhisperClip, volume: 0.78f, pitch: 0.94f);
+                        if (hit1)
+                        {
+                            primaryPhantom.HitStopRemaining = 0.055f;
+                            SpawnHitSlashVfx(views, ownUnit, heroWorld, slashDir);
+                            SpawnLocalMdx(views, ownUnit, MdxPaBlood, heroWorld + Vector3.up * 1.0f, Quaternion.LookRotation(slashDir, Vector3.up), 1.15f, 0.48f);
+                        }
+                        if (hit2)
+                        {
+                            secondaryPhantom.HitStopRemaining = 0.055f;
+                            SpawnHitSlashVfx(views, ownUnit, heroWorld, -slashDir);
+                            SpawnLocalMdx(views, ownUnit, MdxPaBlood, heroWorld + Vector3.up * 1.0f, Quaternion.LookRotation(-slashDir, Vector3.up), 1.15f, 0.48f);
+                        }
+                        FollowCamera.Shake(twinHit ? 11.5f : 9.5f, twinHit ? 0.28f : 0.24f);
                         break;
                     }
                     case TohnoMansionEventState.CueIllusionFakeGankBaited:
@@ -765,25 +947,6 @@ namespace Fbt.View
                 fakeWindupClip = TohnoComboCloneRig.PickClip(anim, "spell_four", "attack_1", "attack", "stand");
                 fakeDashClip = TohnoComboCloneRig.PickClip(anim, "spell_two", "spell_throw_five", "spell_four", "attack_1", "walk");
             }
-        }
-
-        static bool TryStepGhostDistance(Vector3 curPos, float spacingMeters)
-        {
-            if (!hasLastGhostPos)
-            {
-                lastGhostPos = curPos;
-                hasLastGhostPos = true;
-                return false;
-            }
-            float dist = Vector3.Distance(lastGhostPos, curPos);
-            if (dist > 10f)
-            {
-                lastGhostPos = curPos;
-                return false;
-            }
-            if (dist < spacingMeters) return false;
-            lastGhostPos = curPos;
-            return true;
         }
 
         static void SpawnAfterimage(GameObject prefab, Vector3 pos, Quaternion rot, string clip, float clipTime,

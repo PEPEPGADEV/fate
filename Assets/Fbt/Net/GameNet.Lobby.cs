@@ -215,7 +215,11 @@ namespace Fbt.Net
             ResetSoloTestSelection();
             server?.ReleaseDynamicOverlay();
             server = createServer ? new Simulation(isAuthority: true, nav: ActiveNav) : null;
-            if (server != null) server.WarmupNavigation();
+            if (server != null)
+            {
+                server.IsSoloSandbox = soloSandboxSession;
+                server.WarmupNavigation();
+            }
             serverNetFrame = 0;
             pausedNetFrame = 0;
             serverSnapshotSeq = 0;

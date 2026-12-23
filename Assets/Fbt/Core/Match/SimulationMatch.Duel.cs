@@ -15,6 +15,7 @@ namespace Fbt.Core
         public void StartDuelEventRound(bool showBriefing = true)
         {
             if (!IsAuthority || !Rounds.Enabled) return;
+            carryingVoidTrialAcrossRound = false;
             projectiles.Clear();
             ResetMapProps();
             RestoreDuelZoneOverrides();
@@ -88,6 +89,17 @@ namespace Fbt.Core
             }
             if (Rounds.Duel.IsSelection)
             {
+                if (AnyTeamBlockedByVoidTrial())
+                {
+                    for (int i = 0; i < units.Count; i++)
+                    {
+                        var u = units[i];
+                        if (!IsRoundHero(u)) continue;
+                        for (int a = 0; a < u.abilities.Count; a++)
+                            if (u.abilities[a] is IVoidTrialAbility vt && vt.IsVoidTrialActive(u))
+                                vt.ExitVoidTrialImmediate(this, u);
+                    }
+                }
                 BeginDuelIntro();
                 return true;
             }
@@ -354,12 +366,25 @@ namespace Fbt.Core
             return false;
         }
 
-        internal void ReturnHeroToDuelLobbyFromVoid(Unit hero)
+        internal void ReturnHeroToDuelLobbyFromVoid(Unit hero, Vector2? overridePos = null, Vector2? overrideFacing = null)
         {
             if (hero == null || !hero.IsAlive) return;
-            SnapHeroToDuelLobby(hero);
-            var towardSeal = MapNavGrid.DuelLobbySealCenter(hero.Team) - hero.Position;
-            Face(hero, towardSeal.LengthSquared() > 1f ? towardSeal : new Vector2(hero.Team == 1 ? -1f : 1f, 0f), instant: true);
+            if (overridePos.HasValue)
+            {
+                var dest = ClampToDuelLobbyBox(hero.Team, overridePos.Value);
+                if (Nav != null && Nav.IsLoaded)
+                    dest = Nav.NearestFree(dest, MapNavGrid.DuelLobbyZone(hero.Team));
+                dest = FindClearSpace(hero, dest);
+                MasterCore.SnapUnit(this, hero, dest);
+            }
+            else
+            {
+                SnapHeroToDuelLobby(hero);
+            }
+            var dir = overrideFacing.HasValue && overrideFacing.Value.LengthSquared() > 1e-4f
+                ? overrideFacing.Value
+                : MapNavGrid.DuelLobbySealCenter(hero.Team) - hero.Position;
+            Face(hero, dir.LengthSquared() > 1f ? dir : new Vector2(hero.Team == 1 ? -1f : 1f, 0f), instant: true);
             if (Rounds.Duel.IsSelection) UpdateDuelSealCandidates();
         }
 
@@ -372,6 +397,31 @@ namespace Fbt.Core
                     return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Returns the first alive round hero on <paramref name="team"/> currently inside a Void Mansion trial
+        /// (optionally excluding <paramref name="excludeUnitId"/>), or null if none.
+        /// </summary>
+        public Unit FindTeamVoidMansionHero(int team, int excludeUnitId = -1)
+        {
+            if (team != 0 && team != 1) return null;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u) || u.Team != team || !u.IsAlive || u.Id == excludeUnitId) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    if (u.abilities[a] is IVoidTrialAbility vt
+                        && vt.TryGetVoidTrialState(u, out var st)
+                        && st.Active
+                        && MapNavGrid.IsInsideMansionBounds(st.ArenaCenter.X, st.ArenaCenter.Y, 64f))
+                    {
+                        return u;
+                    }
+                }
+            }
+            return null;
         }
 
         void BeginDuelVoidEscapeHold(int winner, RoundEndReason reason)
@@ -930,7 +980,7 @@ namespace Fbt.Core
                 u.itemCooldowns[(int)id] = 0f;
         }
 
-        void SnapHeroToDuelLobby(Unit hero)
+        internal Vector2 ComputeDuelLobbySpawn(Unit hero)
         {
             int slot = 0;
             int total = 0;
@@ -945,9 +995,10 @@ namespace Fbt.Core
             dest = ClampToDuelLobbyBox(hero.Team, dest);
             if (Nav != null && Nav.IsLoaded)
                 dest = Nav.NearestFree(dest, MapNavGrid.DuelLobbyZone(hero.Team));
-            dest = FindClearSpace(hero, dest);
-            MasterCore.SnapUnit(this, hero, dest);
+            return FindClearSpace(hero, dest);
         }
+
+        void SnapHeroToDuelLobby(Unit hero) => MasterCore.SnapUnit(this, hero, ComputeDuelLobbySpawn(hero));
 
         void SnapDuelistToArena(Unit hero, int team)
         {

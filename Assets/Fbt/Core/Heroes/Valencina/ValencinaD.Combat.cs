@@ -4,11 +4,11 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
-    // Clashes, counter-hits and evasion. Everything here that moves eye or AF runs on the authority only: the mirror
+    // Clashes, counter-hits and E reads. Everything here that moves eye or AF runs on the authority only: the mirror
     // learns both from snapshots. One enemy cast has one outcome, decided by its first contact.
     public sealed partial class ValencinaD : IClashEvader
     {
-        enum Verdict : byte { Taken, Evaded, Grazed, Read, Won, Tied, Lost }
+        enum Verdict : byte { Taken, Read, Won, Tied, Lost }
 
         struct JudgedCast
         {
@@ -38,25 +38,20 @@ namespace Fbt.Core
         /// <summary>Damage scale of the next strike after an unbreakable one lost its clash in the windup.</summary>
         internal float PendingScale { get; set; } = 1f;
 
-        static bool Negates(Verdict v) => v == Verdict.Evaded || v == Verdict.Read || v == Verdict.Won || v == Verdict.Tied;
+        static bool Negates(Verdict v) => v == Verdict.Read || v == Verdict.Won || v == Verdict.Tied;
 
         bool IIncomingHitInterceptor.InterceptsItems => true;
 
         bool IIncomingHitInterceptor.InterceptHit(Simulation sim, Unit owner, in IncomingHit hit, ref float amount)
         {
             if (hit.SourceKind == DamageSourceKind.Item) return ReadsItem(sim, owner, hit);
-            var verdict = Judge(sim, owner, hit);
-            if (verdict == Verdict.Grazed) amount *= 1f - GrazeDamageReductionPct * 0.01f;
-            return Negates(verdict);
+            return Negates(Judge(sim, owner, hit));
         }
 
-        bool IIncomingControlInterceptor.InterceptControl(Simulation sim, Unit owner, in IncomingHit hit)
-        {
-            var verdict = Judge(sim, owner, hit);
-            return verdict == Verdict.Grazed || Negates(verdict);
-        }
+        bool IIncomingControlInterceptor.InterceptControl(Simulation sim, Unit owner, in IncomingHit hit) =>
+            Negates(Judge(sim, owner, hit));
 
-        /// <summary>An evaded, grazed, read or countered skill cast also loses the stuns, pushes and statuses that follow it on the same tick.</summary>
+        /// <summary>A read or countered skill cast also loses the stuns, pushes and statuses that follow it on the same tick.</summary>
         bool IIncomingHitInterceptor.BlocksSameTickAbilityFollowUp(Simulation sim, Unit owner, Unit attacker, int abilityIndex, in CastRef cast, bool includeGraze)
         {
             if (!sim.IsAuthority || attacker == null) return false;
@@ -65,7 +60,7 @@ namespace Fbt.Core
                 var entry = judged[i];
                 if (entry.LastTick != sim.Tick || entry.SourceId != attacker.Id || entry.AbilityIndex != abilityIndex) continue;
                 if (cast.IsValid && entry.CastTick != cast.Tick) continue;
-                if (Negates(entry.Verdict) || (includeGraze && entry.Verdict == Verdict.Grazed)) return true;
+                if (Negates(entry.Verdict)) return true;
             }
             return false;
         }
@@ -82,14 +77,14 @@ namespace Fbt.Core
             }
             var ability = hit.AbilityIndex >= 0 && hit.AbilityIndex < hit.Source.abilities.Count ? hit.Source.abilities[hit.AbilityIndex] : null;
             bool isCombo = sim.IsCurrentActionCombo || (ability != null && ability.IsComboFor(hit.Source));
-            // A hit without a known LVL, or any enemy G Combo, is never read, evaded, or countered.
+            // A hit without a known LVL, or any enemy G Combo, is never read or countered.
             int level = hit.Level < 0 || isCombo ? UnreadableLevel : hit.Level;
             var verdict = Decide(sim, owner, hit, level);
             Remember(sim, hit.Source.Id, hit.AbilityIndex, hit.Cast, verdict);
             return verdict;
         }
 
-        // Items meet E alone: they are neither evaded nor countered and cost no eye.
+        // Items meet E alone: they are not countered and cost no eye.
         bool ReadsItem(Simulation sim, Unit owner, in IncomingHit hit)
         {
             if (hit.Level < 0 || !TryRead(sim, owner, hit.Source, hit.Level)) return false;
@@ -149,22 +144,6 @@ namespace Fbt.Core
 
             var strike = FindActiveStrike(sim, owner, hit.Source);
             if (strike.Found) return Counter(sim, owner, hit.Source, level, strike);
-
-            if (!Overheated && !hit.Targeted && !owner.ArePassivesDisabled && !Simulation.IsEffectivelyStunned(owner))
-            {
-                if (level <= 0 && Eye >= EyeDim)
-                {
-                    LoseEye(sim, owner, EvadeEye);
-                    Cue(sim, owner, ValencinaCue.Evade);
-                    return Verdict.Evaded;
-                }
-                if (level == 1 && Eye >= EyeClear)
-                {
-                    LoseEye(sim, owner, GrazeEye);
-                    Cue(sim, owner, ValencinaCue.Graze);
-                    return Verdict.Grazed;
-                }
-            }
 
             LoseEye(sim, owner, HitTakenEye);
             return Verdict.Taken;

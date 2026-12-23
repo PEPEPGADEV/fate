@@ -27,6 +27,7 @@ namespace Fbt.View
         AudioSource musicSource;
         AudioSource previewSource;
         float lastAppliedMuffle = -1f;
+        readonly MentalAudioDistortionController mentalDistortion = new MentalAudioDistortionController();
         AudioClip uiClickClip;
 
         internal GameObject MatchAudioHost => matchAudioGo != null ? matchAudioGo : gameObject;
@@ -117,13 +118,16 @@ namespace Fbt.View
             matchAudioGo.SetActive(false);
             matchAudioGo.transform.SetParent(transform, false);
             uiSource = Create2DSource(matchAudioGo);
+            uiSource.bypassListenerEffects = true;
             musicSource = Create2DSource(matchAudioGo);
+            musicSource.bypassListenerEffects = false;
             matchLowPass = matchAudioGo.AddComponent<AudioLowPassFilter>();
             matchLowPass.cutoffFrequency = 22000f;
             matchLowPass.lowpassResonanceQ = 1.15f;
             matchLowPass.enabled = false;
             matchAudioGo.SetActive(true);
             previewSource = Create2DSource(gameObject);
+            previewSource.bypassListenerEffects = true;
             uiClickClip = Resources.Load<AudioClip>("Audio/Ui/buttonclick");
             if (uiClickClip == null)
             {
@@ -160,11 +164,13 @@ namespace Fbt.View
         {
             GameSettings.Current.Changed -= OnSettingsChanged;
             MusicLibrary.Current.Changed -= OnLibraryChanged;
+            mentalDistortion.DisableAll();
         }
 
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
+            mentalDistortion.Dispose();
             if (musicSource != null) { musicSource.Stop(); musicSource.clip = null; }
             if (previewSource != null) { previewSource.Stop(); previewSource.clip = null; }
             foreach (var clip in clipCache.Values)
@@ -365,6 +371,7 @@ namespace Fbt.View
         void Update()
         {
             SyncEnvironmentMuffle();
+            SyncMentalDistortion(Time.unscaledDeltaTime);
             if (SuppressMatchMusic != wasSuppressed)
             {
                 wasSuppressed = SuppressMatchMusic;
@@ -454,6 +461,19 @@ namespace Fbt.View
                 bool active = muffle > 0.001f;
                 if (matchLowPass.enabled != active) matchLowPass.enabled = active;
                 if (active) matchLowPass.cutoffFrequency = ViewClock.EffectiveEnvironmentLowPassCutoff();
+            }
+        }
+
+        void SyncMentalDistortion(float dt)
+        {
+            ViewClock.StepMentalDistortionClock(dt);
+            float dist = ViewClock.MentalDistortion01;
+            mentalDistortion.Sync(dist);
+            if (musicSource != null)
+            {
+                float targetPitch = ViewClock.EffectiveMusicPitch();
+                if (Mathf.Abs(musicSource.pitch - targetPitch) > 0.001f)
+                    musicSource.pitch = targetPitch;
             }
         }
 

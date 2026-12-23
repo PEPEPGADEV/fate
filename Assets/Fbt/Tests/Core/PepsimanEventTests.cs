@@ -111,7 +111,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Round12Trigger_RequiresAtLeastTwoPlayersPerTeam()
+        public void Round12AutoTrigger_IsDisabled_WhileManualEventStartStillWorks()
         {
             var sim1v1 = CreateMatchSim(1);
             sim1v1.Rounds.RoundNumber = 11;
@@ -123,7 +123,13 @@ namespace Fbt.Core.Tests
             sim2v2.Rounds.RoundNumber = 11;
             sim2v2.StartRound();
             Assert.AreEqual(12, sim2v2.Rounds.RoundNumber);
-            Assert.IsTrue(sim2v2.Rounds.PepsimanRace.IsActive, "2v2 must trigger Round 12 Pepsiman Race.");
+            Assert.IsFalse(sim2v2.Rounds.PepsimanRace.IsActive, "Round 12 auto-trigger is disabled; 2v2 Round 12 must run as a normal round.");
+            Assert.IsFalse(sim2v2.Rounds.EventBriefing.IsActive);
+
+            // Manual launch (F10 / tests) still enters Round 12 Pepsiman Race cleanly.
+            sim2v2.StartPepsimanEventRound(showBriefing: true);
+            Assert.AreEqual(12, sim2v2.Rounds.RoundNumber);
+            Assert.IsTrue(sim2v2.Rounds.PepsimanRace.IsActive, "Manual StartPepsimanEventRound must still activate Pepsiman Race.");
             Assert.AreEqual(RoundEventId.Round12Pepsiman, sim2v2.Rounds.EventBriefing.EventId);
             Assert.IsFalse(sim2v2.Rounds.HasCaptureZone, "Capture zones must be disabled during Pepsiman Race.");
             Assert.AreEqual(PepsimanRaceState.StartDelay, sim2v2.Rounds.PepsimanRace.StartDelayRemaining, 0.01f);
@@ -595,9 +601,8 @@ namespace Fbt.Core.Tests
             sim.StartMatch(s0, s1, buyTime: 0f, zoneActivationDelay: 10f);
             Assert.IsTrue(sim.Rounds.HasCaptureZone, "Normal Round 1 must have capture zone enabled.");
 
-            // Advance to Round 12 Pepsiman Race.
-            sim.Rounds.RoundNumber = 11;
-            sim.StartRound();
+            // Trigger Round 12 Pepsiman Race explicitly (auto-trigger is disabled in normal matches).
+            sim.StartPepsimanEventRound(showBriefing: true);
             AckAllBriefings(sim);
             Assert.AreEqual(12, sim.Rounds.RoundNumber);
             Assert.IsTrue(sim.Rounds.PepsimanRace.IsActive);

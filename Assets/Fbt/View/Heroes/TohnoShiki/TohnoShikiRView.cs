@@ -183,7 +183,7 @@ namespace Fbt.View
                         var circle = owner.SpawnTimed(MdxCastCircle, unit, -1, null, 0.30f, casterWorld + Vector3.up * 0.07f, fwd, destroyImmediate: true);
                         if (circle != null) circle.Scale = 2.50f;
                         UnitViews.PlaySound(e, SfxWindup, 0.90f);
-                        UnitViews.PlaySound(e, SfxWindupVoice, 0.92f);
+                        UnitViews.PlaySound(e, isSajuUnit ? TohnoShikiAudio.SajuTohnoKill1 : SfxWindupVoice, 0.92f);
                     }
                     break;
 
@@ -225,7 +225,7 @@ namespace Fbt.View
                         }
 
                         UnitViews.PlaySound(e, SfxHitFlash, 0.86f);
-                        UnitViews.PlaySound(e, SfxHitVoice, 0.95f);
+                        UnitViews.PlaySound(e, isSajuUnit ? TohnoShikiAudio.SajuTohnoKill2 : SfxHitVoice, 0.95f);
                     }
                     if (own) FollowCamera.Shake(1.35f, 0.12f);
                     break;

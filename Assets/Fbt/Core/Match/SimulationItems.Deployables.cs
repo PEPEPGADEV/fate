@@ -61,7 +61,7 @@ namespace Fbt.Core
         }
 
         internal bool IsValidAttackTarget(Unit hero, Unit target) =>
-            hero != null && target != null && target != hero && target.IsAlive && target.Team != hero.Team && !IsCamouflagedFrom(target, hero.Team)
+            hero != null && target != null && target != hero && target.IsAlive && hero.IsSkillOpponent(target) && !IsCamouflagedFrom(target, hero.Team)
             && !IsHarmPrevented(hero, target)
             && (target.Kind == UnitKind.Ward || (target.IsTargetable && !target.IsProtected && !target.IsComboProtected));
 
@@ -742,7 +742,7 @@ namespace Fbt.Core
                 case ItemTargetKind.UnitEnemy:
                 {
                     var target = GetUnit(targetUnitId);
-                    if (target?.Team == hero.Team || !CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
+                    if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
                         return false;
                     float range = ItemCatalog.CastRange(id);
                     var seen = SeenPosition(hero, target);
@@ -1379,11 +1379,11 @@ namespace Fbt.Core
 
         /// <summary>True when <paramref name="target"/> is optically camouflaged and not exposed by True Sight for <paramref name="viewerTeam"/>.</summary>
         public bool IsCamouflagedFrom(Unit target, int viewerTeam) =>
-            target != null && target.IsCamouflaged && (viewerTeam < 0 || !HasTrueSight(target, viewerTeam));
+            target != null && target.IsCamouflaged && target.Team != viewerTeam && (viewerTeam < 0 || !HasTrueSight(target, viewerTeam));
 
         /// <summary>True when <paramref name="target"/> is optically camouflaged and not exposed by True Sight for <paramref name="viewer"/>.</summary>
         public bool IsCamouflagedFrom(Unit target, Unit viewer) =>
-            target != null && target.IsCamouflaged && (viewer == null || !HasTrueSightFor(target, viewer));
+            target != null && target.IsCamouflaged && (viewer == null || (target.Team != viewer.Team && !HasTrueSightFor(target, viewer)));
 
         /// <summary>True when <paramref name="target"/> ignores non-direct AoE hits from <paramref name="attackerTeam"/>.</summary>
         public bool IsDirectOnlyFrom(Unit target, int attackerTeam) =>

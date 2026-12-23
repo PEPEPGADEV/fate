@@ -19,6 +19,8 @@ namespace Fbt.View
         public System.Func<Simulation, Unit, Ability, System.Numerics.Vector2, string> PointRejectReason;
         public System.Func<Ability, string> Describe;
         public System.Func<Ability, Unit, string> DescribeWithUnit;
+        public System.Func<Ability, Simulation, Unit, string> DescribeWithWorld;
+        public System.Func<Ability, Simulation, Unit, bool, string> DescribeWithViewer;
         /// <summary>Icon and text of the mark this ability keeps on its target; without it the HUD calls the mark a delayed strike.</summary>
         public AbilityVisual Mark;
 
@@ -55,7 +57,13 @@ namespace Fbt.View
         }
 
         public string GetDescription(Ability ability, Unit caster) =>
-            DescribeWithUnit != null ? DescribeWithUnit(ability, caster) : Describe?.Invoke(ability);
+            GetDescription(ability, null, caster, isOwnerViewer: true);
+
+        public string GetDescription(Ability ability, Simulation world, Unit caster, bool isOwnerViewer = true) =>
+            DescribeWithViewer != null ? DescribeWithViewer(ability, world, caster, isOwnerViewer)
+            : DescribeWithWorld != null ? DescribeWithWorld(ability, world, caster)
+            : DescribeWithUnit != null ? DescribeWithUnit(ability, caster)
+            : Describe?.Invoke(ability);
 
         public string Clip;
         public float Rate = 1f;
@@ -364,7 +372,7 @@ namespace Fbt.View
             return boosted && visual?.Boosted != null ? visual.Boosted : visual;
         }
 
-        public static AbilityVisual For(Ability ability, Unit caster)
+        public static AbilityVisual For(Ability ability, Unit caster, bool isOwnerViewer = true)
         {
             if (ability == null) return null;
             if (ability is Core.VespaF && VespaTalents.HasMaximizeSpeed(caster))
@@ -388,18 +396,22 @@ namespace Fbt.View
                 return HeiDActive;
             if (ability is Core.RohanMeleeQ melee && melee.IsEmpoweredFor(caster))
                 return RohanEmpoweredQ;
-            if (ability is Core.TohnoShikiD)
+            if (caster != null && ability is Core.TohnoShikiD td)
             {
-                if (Core.TohnoShikiD.IsSatsujinki(caster))
-                    return Core.TohnoShikiD.IsNanayaStance(caster) ? TohnoShikiDSatsujinkiNanaya : TohnoShikiDSatsujinki;
-                if (Core.TohnoShikiD.IsPureNanaya(caster)) return TohnoShikiDPureNanaya;
-                if (Core.TohnoShikiD.IsNanayaStance(caster)) return TohnoShikiDNanaya;
+                if (td.Evolution == Core.TohnoEvolution.Satsujinki)
+                    return td.NanayaStance ? TohnoShikiDSatsujinkiNanaya : TohnoShikiDSatsujinki;
+                if (td.Evolution == Core.TohnoEvolution.PureNanaya) return TohnoShikiDPureNanaya;
+                if (td.MansionEventReached)
+                    return td.NanayaStance ? TohnoShikiDMansionNanaya : TohnoShikiDMansion;
+                if (td.SchizoRouteActive && isOwnerViewer)
+                    return td.NanayaStance ? TohnoShikiDSchizoNanaya : TohnoShikiDSchizo;
+                if (td.NanayaStance) return TohnoShikiDNanaya;
             }
             return For(ability, caster != null && CombatBoostModifier.Of(caster) != null);
         }
 
         /// <summary>The look of the ability a slot casts now (E's slot shows the recast while the marker flies).</summary>
-        public static AbilityVisual ForSlot(Simulation world, Unit unit, int index, out Ability shown)
+        public static AbilityVisual ForSlot(Simulation world, Unit unit, int index, out Ability shown, bool isOwnerViewer = true)
         {
             shown = world.ActiveForm(unit, index);
             if (shown is Core.LeiHengCombo g && g.CooldownRemaining <= 1e-4f && !g.UsedThisRound
@@ -408,7 +420,7 @@ namespace Fbt.View
             if (shown is Core.ValencinaG disposal && disposal.IsOpen(world, unit) && !disposal.IsLocked(world, unit)
                 && (disposal.Running || Core.ValencinaD.Of(unit) is not Core.ValencinaD vd || (!vd.Overheated && vd.Eye > 0)))
                 return ValencinaGReady;
-            return For(shown, unit);
+            return For(shown, unit, isOwnerViewer);
         }
 
         public static readonly AbilityVisual BigPepsiCanQ = new AbilityVisual

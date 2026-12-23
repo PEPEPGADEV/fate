@@ -767,7 +767,7 @@ namespace Fbt.Core
             return -1f;
         }
 
-        internal void LockMysticEyesForMansionEvent(Simulation sim, Unit caster)
+        internal void LockMysticEyesForMansionEvent(Simulation sim, Unit caster, bool applyMinFloor = true)
         {
             if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive) return;
             if (caster.Casting == this) sim.CancelCast(caster, startCooldown: false);
@@ -775,7 +775,7 @@ namespace Fbt.Core
 
             // Keep Tohno's full current Mystic Eyes vision (not capped to 600 u); only other heroes suffer the 600 u mist cap.
             // If eyes were already exhausted prior to Round 10, grant a minimal 30 s floor so Round 10 never instant-loses on frame 1.
-            if (PermanentVisionRadius <= MinVisionRadius + 1f)
+            if (applyMinFloor && PermanentVisionRadius <= MinVisionRadius + 1f)
                 PermanentVisionRadius = Math.Min(StartVisionRadius, MinVisionRadius + 180f);
             float startCur = Math.Clamp(PermanentVisionRadius, MinVisionRadius, StartVisionRadius);
             var mod = TohnoMysticEyesModifier.Of(caster)
@@ -1080,6 +1080,22 @@ namespace Fbt.Core
             }
             if (clearCooldown)
                 CooldownRemaining = 0f;
+        }
+
+        internal void ResetVisionDebuff(Unit caster)
+        {
+            PermanentVisionRadius = StartVisionRadius;
+            CooldownRemaining = 0f;
+            if (caster == null) return;
+            var mod = TohnoMysticEyesModifier.Of(caster);
+            if (mod != null)
+            {
+                mod.CurrentVisionRadius = StartVisionRadius;
+                mod.Active = false;
+                mod.LockedOn = false;
+                mod.EventVisionRadius = -1f;
+                caster.modifiers.Remove(mod);
+            }
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)

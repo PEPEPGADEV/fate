@@ -12,9 +12,6 @@
 			"eye_dim"						"10"
 			"clash_loss_eye"				"3"
 			"hit_taken_eye"					"1"
-			"evade_eye"						"1"
-			"graze_eye"						"2"
-			"graze_damage_reduction_pct"	"50"
 			"read_repeat_window"			"1.0"
 			// her own mistakes (missed press, empty read) cost eye only with a visible enemy hero this close
 			"fight_range"					"1400"

@@ -59,7 +59,7 @@ namespace Fbt.Core
         public float BlastRadius { get; private set; } = 340f;
         public float BaseDamageMultiplier { get; private set; } = 1.80f;
         public float MarkedBonusMultiplier { get; private set; } = 0.55f;
-        public float StunDuration { get; private set; } = 0.50f;
+        public float StunDuration { get; private set; } = 0.30f;
         public float RearmDelay { get; private set; } = 2.0f;
         public float InterceptDamageThreshold { get; private set; } = 90f;
         public float PuntDamageThreshold { get; private set; } = 35f;
@@ -102,7 +102,7 @@ namespace Fbt.Core
                 BlastRadius = Math.Clamp(F("blast_radius", 340f), 60f, 1000f),
                 BaseDamageMultiplier = Math.Max(0f, F("base_damage_multiplier", 1.80f)),
                 MarkedBonusMultiplier = Math.Max(0f, F("marked_bonus_multiplier", 0.55f)),
-                StunDuration = Math.Clamp(F("stun_duration", 0.50f), 0f, 5.0f),
+                StunDuration = Math.Clamp(F("stun_duration", 0.30f), 0f, 5.0f),
                 RearmDelay = Math.Clamp(F("rearm_delay", 2.0f), 0.2f, 15.0f),
                 InterceptDamageThreshold = Math.Clamp(F("intercept_damage_threshold", 90f), 20f, 1000f),
                 PuntDamageThreshold = Math.Clamp(F("punt_damage_threshold", 35f), 5f, 500f),

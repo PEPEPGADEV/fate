@@ -580,7 +580,9 @@ namespace Fbt.View
         }
 
         /// <summary>
-        /// Pointed lancet-arch silver mirror plate fitting snugly inside the gothic mirror frame (front facing +Z).
+        /// Pointed lancet-arch silver mirror plate fitting snugly inside the gothic mirror frame.
+        /// Uses separate front (-Z) and back (+Z) vertex sets with explicit unit normals so double-sided
+        /// triangles never cancel out to zero normals in URP Lit (which produces NaN -> full-screen Bloom blowout).
         /// Local origin is at the bottom-center of the mirror sill so it aligns cleanly with the frame.
         /// </summary>
         static Mesh BuildGothicMirrorArchMesh()
@@ -590,14 +592,6 @@ namespace Fbt.View
             const float archH = 0.36f;
             const float totalH = straightH + archH;
             const int archSteps = 6;
-
-            var verts = new List<Vector3>(32);
-            var uvs = new List<Vector2>(32);
-            var tris = new List<int>(64);
-
-            // Center pivot for fan.
-            verts.Add(new Vector3(0f, straightH * 0.55f, 0f));
-            uvs.Add(new Vector2(0.5f, (straightH * 0.55f) / totalH));
 
             var rim = new List<Vector3>(20);
             rim.Add(new Vector3(-halfW, 0f, 0f));
@@ -618,28 +612,57 @@ namespace Fbt.View
                 rim.Add(new Vector3(x, y, 0f));
             }
 
-            for (int i = 0; i < rim.Count; i++)
+            int count = rim.Count;
+            int faceVertCount = 1 + count;
+            var verts = new List<Vector3>(faceVertCount * 2);
+            var norms = new List<Vector3>(faceVertCount * 2);
+            var uvs = new List<Vector2>(faceVertCount * 2);
+            var tris = new List<int>(count * 6);
+
+            Vector3 centerPos = new Vector3(0f, straightH * 0.55f, 0f);
+            Vector2 centerUv = new Vector2(0.5f, (straightH * 0.55f) / totalH);
+
+            // Front face (-Z, facing the candles & top-down camera).
+            verts.Add(centerPos);
+            norms.Add(Vector3.back);
+            uvs.Add(centerUv);
+            for (int i = 0; i < count; i++)
             {
                 var p = rim[i];
                 verts.Add(p);
+                norms.Add(Vector3.back);
                 uvs.Add(new Vector2(0.5f + p.x / (halfW * 2f), Mathf.Clamp01(p.y / totalH)));
             }
 
-            int count = rim.Count;
+            // Separate back face (+Z) with opposite unit normal so lighting never encounters zero-length normals.
+            int backBase = faceVertCount;
+            Vector3 backOffset = new Vector3(0f, 0f, 0.002f);
+            verts.Add(centerPos + backOffset);
+            norms.Add(Vector3.forward);
+            uvs.Add(centerUv);
+            for (int i = 0; i < count; i++)
+            {
+                var p = rim[i];
+                verts.Add(p + backOffset);
+                norms.Add(Vector3.forward);
+                uvs.Add(new Vector2(0.5f - p.x / (halfW * 2f), Mathf.Clamp01(p.y / totalH)));
+            }
+
             for (int i = 0; i < count; i++)
             {
                 int cur = 1 + i;
                 int nxt = 1 + (i + 1) % count;
-                // Double-sided so mirror reflects cleanly regardless of camera facing angle.
-                tris.Add(0); tris.Add(cur); tris.Add(nxt);
+                // Front (-Z, clockwise from -Z): (0, nxt, cur).
                 tris.Add(0); tris.Add(nxt); tris.Add(cur);
+                // Back (+Z, clockwise from +Z): (backBase, backBase + cur, backBase + nxt).
+                tris.Add(backBase); tris.Add(backBase + cur); tris.Add(backBase + nxt);
             }
 
             var mesh = new Mesh { name = "MansionGothicMirrorArch", hideFlags = HideFlags.HideAndDontSave };
             mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
             mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
         }

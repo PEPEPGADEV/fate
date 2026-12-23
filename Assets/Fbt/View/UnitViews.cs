@@ -338,9 +338,12 @@ namespace Fbt.View
             public bool HasAmbientMinimapGhost;
             public System.Numerics.Vector2 AmbientMinimapGhostPos;
             public bool SnapAtmosphere;
+            public bool AllAlliesHostile;
+            public float HostileAllySilhouetteFlicker01;
         }
 
         internal IllusionCameraFocusState IllusionCameraFocus { get; private set; }
+        internal float IllusionFlickerClock { get; private set; }
         bool ambientMinimapGhostActive;
         System.Numerics.Vector2 ambientMinimapGhostPos;
         float ambientWorldLinesPulse;
@@ -392,6 +395,7 @@ namespace Fbt.View
                 var w = boundClient?.World;
                 var own = boundClient?.OwnUnit;
                 if (w == null || own == null || !(w.Rounds.Duel.IsIntro || w.Rounds.Duel.IsFighting) || !w.IsBenchedInDuel(own)) return null;
+                if (w.Rounds.Duel.IsFighting && w.GetMaster(own) != null && playerInput != null && !playerInput.ControllingMaster) return null;
                 int duelistId = w.Rounds.Duel.DuelistOf(own.Team);
                 return duelistId >= 0 ? Drawn(duelistId, out _) : null;
             }
@@ -519,18 +523,66 @@ namespace Fbt.View
             return found != null ? found : unitModel;
         }
 
-        static bool IsLocallyDisguisedAsHostile(Unit ownUnit, int targetUnitId)
+        internal static bool TryGetLocalHostileDisguise(Unit ownUnit, Unit targetUnit, out float silhouetteFlicker01)
         {
-            if (ownUnit == null || !ownUnit.IsAlive || targetUnitId < 0) return false;
+            silhouetteFlicker01 = 0f;
+            if (ownUnit == null || !ownUnit.IsAlive || targetUnit == null || targetUnit.Id == ownUnit.Id)
+                return false;
             var abs = ownUnit.Abilities;
             for (int i = 0; i < abs.Count; i++)
             {
-                if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(ownUnit, out var st)
-                    && st.Active && st.HostileDisguiseUnitId == targetUnitId)
-                    return true;
+                if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(ownUnit, out var st) && st.Active)
+                {
+                    if (st.IsUnitDisguisedAsHostile(ownUnit, targetUnit))
+                    {
+                        silhouetteFlicker01 = st.HostileAllySilhouetteFlicker01;
+                        return true;
+                    }
+                    if (st.HostileAllySilhouetteFlicker01 > 0.01f && targetUnit.Team == ownUnit.Team
+                        && !(targetUnit.SharesOwnerHealth && targetUnit.OwnerUnitId == ownUnit.Id)
+                        && targetUnit.Kind != UnitKind.Master
+                        && targetUnit.Kind != UnitKind.Decoy
+                        && targetUnit.Kind != UnitKind.Ward)
+                    {
+                        silhouetteFlicker01 = st.HostileAllySilhouetteFlicker01;
+                        return false;
+                    }
+                }
             }
             return false;
         }
+
+        /// <summary>
+        /// Evaluates the intermittent crimson-silhouette horror flicker [0..1] on locally hostile-disguised allies:
+        /// snaps sharply into a glowing crimson silhouette for brief bursts (with an occasional double-blink glitch)
+        /// and returns to normal hero appearance between flashes.
+        /// </summary>
+        internal static float EvaluateHostileAllyRedFlicker(float time, int unitId, float strength01)
+        {
+            if (strength01 <= 0.01f) return 0f;
+            float t = time + unitId * 1.731f;
+            float raw = t * 1.32f + 0.24f * Mathf.Sin(t * 2.45f + unitId * 0.91f);
+            float phase = raw - Mathf.Floor(raw);
+            float flash = 0f;
+            if (phase < 0.21f)
+            {
+                float u = phase / 0.21f;
+                flash = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.16f))
+                    * (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((u - 0.72f) / 0.28f)));
+            }
+            else if (phase >= 0.27f && phase < 0.37f)
+            {
+                float u = (phase - 0.27f) / 0.10f;
+                flash = 0.88f * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.22f))
+                    * (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((u - 0.65f) / 0.35f)));
+            }
+            if (flash <= 0.005f) return 0f;
+            float buzz = 0.88f + 0.12f * Mathf.Sin(t * 58f);
+            return Mathf.Clamp01(flash * buzz * strength01);
+        }
+
+        static bool IsLocallyDisguisedAsHostile(Unit ownUnit, Unit targetUnit) =>
+            TryGetLocalHostileDisguise(ownUnit, targetUnit, out _);
 
         internal GameObject ResolveHeroPrefab(string loadout)
         {
@@ -971,6 +1023,8 @@ namespace Fbt.View
             bool worldPaused = world.IsSimulationPaused;
             SyncWorldPause(worldPaused);
             frameDt = worldPaused ? 0f : Time.deltaTime;
+            if (!worldPaused)
+                IllusionFlickerClock += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             bool ownComboMusicPlaying = false;
             nextNonPassiveComboMusicActive = false;
 
@@ -1384,7 +1438,7 @@ namespace Fbt.View
                     var ringColor = unit.Kind == UnitKind.Ward
                         ? (unit.Loadout == Loadouts.WardSentry ? new Color(0.28f, 0.78f, 1f, 0.90f) : new Color(0.96f, 0.80f, 0.28f, 0.90f))
                         : localOwned ? OwnColor
-                        : IsLocallyDisguisedAsHostile(ownUnit, unit.Id) ? EnemyColor
+                        : IsLocallyDisguisedAsHostile(ownUnit, unit) ? EnemyColor
                         : ringTeamColor ? (unit.Team == 0 ? AllyColor : EnemyColor)
                         : ringAlly ? (ownUnit == null ? OwnColor : AllyColor)
                         : EnemyColor;
@@ -1509,7 +1563,9 @@ namespace Fbt.View
             DuelIntroTheaterView.Update(world, inMatchWorld, frameDt, ownComboMusicPlaying);
             ApplyEnvironmentAudioMuffle();
             otherNonPassiveComboMusicActive = nextNonPassiveComboMusicActive;
-            GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying || DuelIntroTheaterView.IsEventMusicActive;
+            GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying
+                || DuelIntroTheaterView.IsEventMusicActive
+                || TohnoMansionEventView.IsEventMusicActive;
 
             for (int i = timedEffects.Count - 1; i >= 0; i--)
             {
@@ -1631,6 +1687,8 @@ namespace Fbt.View
                     HasAmbientMinimapGhost = ambientMinimapGhostActive && !st.HideMinimap,
                     AmbientMinimapGhostPos = ambientMinimapGhostPos,
                     SnapAtmosphere = st.SnapAtmosphere,
+                    AllAlliesHostile = st.AllAlliesHostile,
+                    HostileAllySilhouetteFlicker01 = st.HostileAllySilhouetteFlicker01,
                 };
                 return;
             }

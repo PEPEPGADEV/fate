@@ -45,6 +45,12 @@ namespace Fbt.View
             public Color BaseColor;
         }
 
+        internal struct RouteUnlockBannerParams
+        {
+            public float Width, Height, CenterX, CenterY, Alpha, Elapsed, Duration, PulseClock;
+            public int Seed;
+        }
+
         internal struct EyeGaugeParams
         {
             public float Width, Height, VisionFraction, CooldownProgress, RejectFlash01, TremorX, Stamina01, PulseClock;
@@ -215,6 +221,128 @@ namespace Fbt.View
                 AddTintedNeedle(mb, Vector2.Lerp(sStart, sEnd, Mathf.Max(0f, u - 0.16f) * 0.48f), Vector2.Lerp(sStart, sEnd, sweep), Mathf.Lerp(2.35f, 0.55f, u), slashA, CrimsonAccent, Color.white);
                 var c0 = new Vector2(nodePos.x - 110f, cy - 22f);
                 AddTintedNeedle(mb, c0, Vector2.Lerp(c0, new Vector2(nodePos.x + 135f, cy + 26f), sweep), Mathf.Lerp(1.15f, 0.45f, u), slashA * 0.68f, CrimsonAccent, Color.white);
+            }
+        }
+
+        /// <summary>
+        /// High-impact Tsukihime psychological-split banner backdrop for irreversible route unlocks:
+        /// deep feathered obsidian ink-wash ribbon, crimson inner heart glow, Japanese VN corner brackets
+        /// with gold filigree ticks, twin hand-drawn jagged Death-Line fracture veins + glowing concentric
+        /// Point of Death, expanding entry shock-ring, and twin razor diagonal blade cuts on arrival.
+        /// </summary>
+        internal static void DrawRouteUnlockBanner(HudMeshBuilder mb, in RouteUnlockBannerParams p)
+        {
+            float a = p.Alpha;
+            if (a <= 0.004f || p.Width < 200f || p.Height < 120f) return;
+
+            float cx = p.CenterX;
+            float cy = p.CenterY;
+            float enterEase = Mathf.Clamp01(p.Elapsed / 0.30f);
+            float easeOut = 1f - (1f - enterEase) * (1f - enterEase);
+            float ribbonHalfW = Mathf.Min(p.Width * 0.44f, 356f);
+            float innerHalfW = Mathf.Min(p.Width * 0.30f, 248f);
+
+            // 1. Feathered obsidian ink-wash ribbon + deep blood-crimson heart aura (100% legible over sunlit or dark ground).
+            AddFeatheredSmear(mb, cx, cy + 2f, innerHalfW * 0.82f, 44f, ribbonHalfW * 1.24f, 76f,
+                new Color(0.012f, 0.006f, 0.018f, a * 0.86f));
+            AddFeatheredSmear(mb, cx - 18f, cy - 2f, innerHalfW * 0.52f, 24f, innerHalfW * 1.02f, 52f,
+                new Color(0.32f, 0.014f, 0.052f, a * 0.38f));
+            AddFeatheredSmear(mb, cx + 115f, cy - 10f, 74f, 16f, 178f, 42f,
+                new Color(0.24f, 0.010f, 0.044f, a * 0.26f));
+
+            // 2. Crisp Japanese VN flanking brackets (「 top-left, 」 bottom-right) sliding sharply into lock.
+            float slide = (1f - easeOut) * 32f;
+            float bx = innerHalfW + 14f + slide;
+            float by = 52f;
+            Color bracketMain = WithAlpha(CrimsonAccent, a * 0.90f);
+            Color bracketGold = WithAlpha(GoldCrest, a * 0.62f);
+            mb.AddChevron(new Vector2(cx - bx + 22f, cy - by), new Vector2(cx - bx, cy - by), new Vector2(cx - bx, cy - by + 18f), 2.0f, bracketMain);
+            mb.AddChevron(new Vector2(cx + bx - 22f, cy + by), new Vector2(cx + bx, cy + by), new Vector2(cx + bx, cy + by - 18f), 2.0f, bracketMain);
+            mb.AddChevron(new Vector2(cx + bx - 14f, cy - by), new Vector2(cx + bx, cy - by), new Vector2(cx + bx, cy - by + 11f), 1.15f, bracketGold);
+            mb.AddChevron(new Vector2(cx - bx + 14f, cy + by), new Vector2(cx - bx, cy + by), new Vector2(cx - bx, cy + by - 11f), 1.15f, bracketGold);
+
+            // 3. Upper subtle horizontal hairline + flanking diamond crests beside eyebrow tag.
+            float topRuleY = cy - 44f;
+            float topHalf = Mathf.Min(ribbonHalfW * 0.84f, 256f) * Mathf.Lerp(0.35f, 1f, easeOut);
+            if (topHalf > 140f)
+            {
+                AddVeinSegment(mb, new Vector2(cx - topHalf, topRuleY), new Vector2(cx - 132f, topRuleY), 1.0f, a * 0.66f, CrimsonAccent, RingPerfectFlare, true, false);
+                AddVeinSegment(mb, new Vector2(cx + 132f, topRuleY), new Vector2(cx + topHalf, topRuleY), 1.0f, a * 0.66f, CrimsonAccent, RingPerfectFlare, false, true);
+            }
+            mb.AddDiamond(new Vector2(cx - 126f, topRuleY), 2.6f, WithAlpha(GoldCrest, a * 0.90f));
+            mb.AddDiamond(new Vector2(cx + 126f, topRuleY), 2.6f, WithAlpha(GoldCrest, a * 0.90f));
+
+            // 4. Primary hand-drawn 7-segment jagged crimson Death-Line vein slicing cleanly between title & whisper.
+            float veinY = cy + 20f;
+            float veinSpan = Mathf.Min(ribbonHalfW * 0.90f, 306f) * Mathf.Lerp(0.30f, 1f, easeOut);
+            float leftX = cx - veinSpan * 1.04f;
+            float rightX = cx + veinSpan * 0.96f;
+            const int nodeIdx = 4;
+
+            VeinPts[0] = new Vector2(leftX, veinY + (Hash01(p.Seed * 19 + 3) - 0.5f) * 2.0f);
+            VeinPts[7] = new Vector2(rightX, veinY + (Hash01(p.Seed * 23 + 7) - 0.5f) * 2.0f);
+            for (int i = 1; i < 7; i++)
+            {
+                float tJitter = (Hash01(p.Seed * 41 + i * 17) - 0.5f) * 0.044f;
+                float px = Mathf.Lerp(leftX, rightX, Mathf.Clamp(i / 7f + tJitter, 0.08f, 0.92f));
+                float sign = ((i + p.Seed) & 1) == 0 ? -1f : 1f;
+                float weight = i == nodeIdx ? 1.0f : (Mathf.Abs(i - nodeIdx) == 1 ? 0.72f : 0.36f);
+                float py = veinY + sign * 5.2f * weight * Mathf.Lerp(0.70f, 1.10f, Hash01(p.Seed * 67 + i * 29));
+                VeinPts[i] = new Vector2(px, py);
+            }
+
+            float veinA = a * 0.96f;
+            for (int seg = 0; seg < 7; seg++)
+            {
+                float distToNode = Mathf.Min(Mathf.Abs(seg - nodeIdx), Mathf.Abs(seg + 1 - nodeIdx));
+                float segT = 1f - Mathf.Clamp01(distToNode / 3.5f);
+                float segW = Mathf.Lerp(1.10f, 2.25f, segT);
+                AddVeinSegment(mb, VeinPts[seg], VeinPts[seg + 1], segW, veinA, CrimsonAccent, RingPerfectFlare, seg == 0, seg == 6);
+            }
+
+            // Secondary capillary fracture branches off the primary vein.
+            float branchA = a * 0.78f;
+            EmitBranchCrack(mb, VeinPts[1], new Vector2(-34f, 15f), 0.92f, branchA, CrimsonAccent, RingPerfectFlare, p.Seed * 31 + 5);
+            EmitBranchCrack(mb, VeinPts[2], new Vector2(-24f, -18f), 1.08f, branchA, CrimsonAccent, RingPerfectFlare, p.Seed * 37 + 9);
+            EmitBranchCrack(mb, VeinPts[nodeIdx], new Vector2(36f, -20f), 1.22f, branchA * 1.08f, CrimsonAccent, RingPerfectFlare, p.Seed * 43 + 13);
+            EmitBranchCrack(mb, VeinPts[5], new Vector2(32f, 14f), 0.90f, branchA * 0.94f, CrimsonAccent, RingPerfectFlare, p.Seed * 53 + 17);
+
+            // 5. Glowing concentric Point of Death pulsing on the primary fracture kink.
+            var nodePos = VeinPts[nodeIdx];
+            float nodePulse = 0.86f + 0.14f * Mathf.Sin(p.PulseClock * 10.4f);
+            mb.AddDisc(nodePos, 12.5f * nodePulse, WithAlpha(CrimsonAccent, a * 0.24f), segments: 24);
+            mb.AddRing(nodePos, 10.6f * nodePulse, 1.25f, WithAlpha(CrimsonAccent, a * 0.64f), segments: 28);
+            mb.AddRing(nodePos, 5.4f * nodePulse, 1.35f, WithAlpha(RingPerfectFlare, a * 0.84f), segments: 22);
+            float flare = 7.4f * nodePulse;
+            mb.AddLine(nodePos + new Vector2(-flare, -flare * 0.42f), nodePos + new Vector2(flare, flare * 0.42f), 1.05f, WithAlpha(RingPerfectFlare, a * 0.82f));
+            mb.AddLine(nodePos + new Vector2(-flare * 0.42f, flare), nodePos + new Vector2(flare * 0.42f, -flare), 1.05f, WithAlpha(RingPerfectFlare, a * 0.82f));
+            mb.AddDiamond(nodePos, 3.3f * nodePulse, WithAlpha(CrimsonAccent, a * 0.99f));
+            mb.AddDisc(nodePos, 1.65f, WithAlpha(Color.white, a * 0.99f), segments: 12);
+
+            // 6. Entry shock-ring burst (0.00..0.68 s) blooming from the Point of Death + twin razor diagonal cuts (0.00..0.44 s).
+            if (p.Elapsed < 0.68f)
+            {
+                float ru = Mathf.Clamp01(p.Elapsed / 0.68f);
+                float rEase = 1f - (1f - ru) * (1f - ru);
+                float rFade = (1f - ru) * (1f - ru);
+                float rad = 14f + rEase * 146f;
+                mb.AddRing(nodePos, rad, Mathf.Lerp(5.2f, 1.0f, rEase), WithAlpha(CrimsonAccent, rFade * 0.54f), segments: 56);
+                mb.AddRing(nodePos, rad * 0.72f, Mathf.Lerp(2.4f, 0.7f, rEase), WithAlpha(RingPerfectFlare, rFade * 0.66f), segments: 48);
+            }
+
+            if (p.Elapsed < 0.44f)
+            {
+                float su = Mathf.Clamp01(p.Elapsed / 0.44f);
+                float sweep = Mathf.Clamp01(su / 0.34f);
+                float cutA = (1f - su) * (1f - su);
+                var a0 = new Vector2(cx - ribbonHalfW * 1.18f, cy + 44f);
+                var a1 = new Vector2(cx + ribbonHalfW * 1.18f, cy - 42f);
+                AddTintedNeedle(mb, Vector2.Lerp(a0, a1, Mathf.Max(0f, su - 0.14f) * 0.56f), Vector2.Lerp(a0, a1, sweep),
+                    Mathf.Lerp(3.6f, 0.7f, su), cutA * 0.98f, CrimsonAccent, Color.white);
+                var b0 = new Vector2(cx + ribbonHalfW * 0.68f, cy + 40f);
+                var b1 = new Vector2(cx - ribbonHalfW * 0.62f, cy - 36f);
+                AddTintedNeedle(mb, b0, Vector2.Lerp(b0, b1, sweep),
+                    Mathf.Lerp(1.8f, 0.5f, su), cutA * 0.72f, CrimsonAccent, RingPerfectFlare);
             }
         }
 

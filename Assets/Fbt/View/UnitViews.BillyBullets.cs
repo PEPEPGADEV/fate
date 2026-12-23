@@ -70,8 +70,8 @@ namespace Fbt.View
         static readonly List<Color> bbCols = new List<Color>(2048);
         static readonly List<int> bbTris = new List<int>(6144);
 
-        Mesh billyBulletMesh;
-        MeshRenderer billyBulletMr;
+        [System.NonSerialized] Mesh billyBulletMesh;
+        [System.NonSerialized] MeshRenderer billyBulletMr;
 
         static void EnsureBillyBulletAssets()
         {
@@ -112,7 +112,7 @@ namespace Fbt.View
 
         void ClearBillyBulletMesh()
         {
-            billyBulletMesh?.Clear(false);
+            if (billyBulletMesh != null) billyBulletMesh.Clear(false);
             if (billyBulletMr != null) billyBulletMr.enabled = false;
         }
 

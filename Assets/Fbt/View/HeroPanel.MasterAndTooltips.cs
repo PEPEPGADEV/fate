@@ -21,7 +21,7 @@ namespace Fbt.View
         bool HasHoveredTooltip =>
             hoveredSlot != null || hoveredMasterSlot != null || hoveredBuff != null
             || hoveredItemSlot >= 0 || hoveredGrailBoon > 0 || hoveredRelicOffer
-            || hoveredShopItem != ItemId.None || hoveredMasterService;
+            || hoveredShopItem != ItemId.None || hoveredMasterService || hoveredBloodlustBar || hoveredMadnessBar;
 
         void ClearTooltipHoverState()
         {
@@ -35,6 +35,8 @@ namespace Fbt.View
             hoveredShopAnchor = null;
             hoveredMasterService = false;
             hoveredMasterServiceAnchor = null;
+            hoveredBloodlustBar = false;
+            hoveredMadnessBar = false;
         }
 
         void ResetTooltipPosition()
@@ -123,7 +125,9 @@ namespace Fbt.View
                 && this.ownHero.CanInspectEnemies && !world.IsVisibleTo(cardUnit, this.ownHero);
             if (masterCardSkillsFogged != fogged) nextTooltipRefresh = 0f;
             masterCardSkillsFogged = fogged;
-            var look = fogged ? HeroVisual.For(cardUnit.Loadout) : HeroVisual.For(cardUnit);
+            var look = fogged
+                ? HeroVisual.For(cardUnit.Loadout)
+                : HeroVisual.For(cardUnit, isOwnerViewer: this.ownHero != null && cardUnit.Id == this.ownHero.Id);
             bool cardDisguised = inMaster && cardUnit == this.ownHero && ownHeroIllusionDisguiseIcon != null;
             var tex = cardDisguised ? ownHeroIllusionDisguiseIcon : look.PortraitTexture;
             if (tex != shownCardPortrait && masterCardArt != null)
@@ -349,7 +353,8 @@ namespace Fbt.View
             {
                 var ms = masterSlots[i];
                 if (ms.AbilityIndex >= cardUnit.Abilities.Count) continue;
-                var look = AbilityVisual.ForSlot(world, cardUnit, ms.AbilityIndex, out var ab);
+                bool isOwnerViewer = ownHero != null && cardUnit != null && cardUnit.Id == ownHero.Id;
+                var look = AbilityVisual.ForSlot(world, cardUnit, ms.AbilityIndex, out var ab, isOwnerViewer);
                 var quickIcon = quickDisguiseIcon != null ? quickDisguiseIcon : look?.IconTexture;
                 if (quickIcon != ms.ShownIcon)
                 {
@@ -545,6 +550,7 @@ namespace Fbt.View
         void FillAbilityTooltip(Unit targetUnit, int abilityIndex, string keyText)
         {
             bool foreign = isInspecting && targetUnit == unit;
+            bool isOwnerViewer = ownHero != null && targetUnit != null && targetUnit.Id == ownHero.Id;
             bool fogged = foreign ? inspectedSkillsFogged : targetUnit == masterCardUnit && masterCardSkillsFogged;
             Ability ability;
             AbilityVisual look;
@@ -555,7 +561,7 @@ namespace Fbt.View
             }
             else
             {
-                look = AbilityVisual.ForSlot(world, targetUnit, abilityIndex, out ability);
+                look = AbilityVisual.ForSlot(world, targetUnit, abilityIndex, out ability, isOwnerViewer);
             }
             bool hideEnemyCd = foreign && hideAbilityCooldowns;
             SetLabelText(tooltipTitle, look?.Title ?? "Способность");
@@ -598,7 +604,7 @@ namespace Fbt.View
             SetDisplay(tooltipCd, string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex);
             SetDisplay(tooltipMeta, DisplayStyle.Flex);
 
-            SetTooltipBody(look?.GetDescription(ability, fogged ? null : targetUnit) ?? "");
+            SetTooltipBody(look?.GetDescription(ability, fogged ? null : world, fogged ? null : targetUnit, isOwnerViewer) ?? "");
         }
 
         void OpenBuffTooltip(BuffView view)
@@ -912,6 +918,141 @@ namespace Fbt.View
             if (!world.IsInBaseShop(hero))
                 body = DescriptionBlocks.AppendHint(body, "Покупка доступна только на базе (своей или чужой).");
             SetTooltipBody(body);
+        }
+
+        void OpenBloodlustTooltip()
+        {
+            if (world == null || unit == null || inspectedFogged || !bloodlustBar.HasState) return;
+            bool sameAnchor = bloodlustBar == positionedTooltipAnchor && hoveredBloodlustBar;
+            ClearTooltipHoverState();
+            if (!sameAnchor) ResetTooltipPosition();
+            hoveredBloodlustBar = true;
+            RefreshBloodlustTooltipContent();
+            if (!hoveredBloodlustBar) return;
+            SetDisplay(tooltip, DisplayStyle.Flex);
+            PositionTooltipAbove(bloodlustBar);
+            nextTooltipRefresh = Time.unscaledTime + 0.1f;
+        }
+
+        void RefreshBloodlustTooltipContent()
+        {
+            bool isOwnerViewer = ownHero != null && unit != null && unit.Id == ownHero.Id;
+            if (world == null || unit == null || inspectedFogged
+                || !world.TryGetSecondaryResourceBar(unit, out var secRes, isOwnerViewer)
+                || secRes.Style != ResourceBarStyle.Bloodlust || secRes.Max <= 0f)
+            {
+                HideTooltip();
+                return;
+            }
+
+            bool sated = secRes.Reserve > 0.5f;
+            float maxVal = Mathf.Max(1f, secRes.Max);
+            int dealt = Mathf.Clamp(Mathf.FloorToInt(secRes.Value + 0.001f), 0, Mathf.Max(1, Mathf.RoundToInt(maxVal)));
+            int threshold = Mathf.Max(1, Mathf.RoundToInt(maxVal));
+            bool byKill = sated && secRes.Value < maxVal - 1f;
+            float bonusSec = secRes.Threshold1 > 0f ? secRes.Threshold1 : 5f;
+            float intervalSec = secRes.Threshold2;
+            float baseCdSec = secRes.Threshold3;
+            float maxBaseCdSec = secRes.StepTick;
+            float nextTickRem = secRes.CooldownRemaining;
+
+            SetLabelText(tooltipTitle, sated ? "Жажда крови · Утолена" : "Жажда крови");
+            SetLabelText(tooltipKey, sated ? "ГОТОВО" : "РАУНД");
+            ApplyLvlBadge(0);
+            SetDisplay(tooltipMeta, DisplayStyle.Flex);
+            SetLabelText(tooltipType, "Условие раунда");
+            HudChrome.SetClass(tooltipType, "dmg-magical", false);
+            HudChrome.SetClass(tooltipType, "dmg-pure", sated);
+            HudChrome.SetClass(tooltipType, "dmg-adaptive", false);
+            SetLabelText(tooltipCast, "");
+            SetDisplay(tooltipCast, DisplayStyle.None);
+            SetLabelText(tooltipCd, "");
+            SetDisplay(tooltipCd, DisplayStyle.None);
+
+            var b = DescriptionBlocks.Create()
+                .Summary(sated
+                    ? "Жажда крови утолена в этом раунде. Базовый интервал пассивного роста безумия увеличен до конца матча."
+                    : "Нанесите достаточно урона вражеским героям или убейте врага в этом раунде, чтобы замедлить пассивный рост безумия.")
+                .Stat("Статус", sated
+                    ? $"{DescriptionBlocks.Guard("выполнено в этом раунде")} {DescriptionBlocks.Muted(byKill ? "(через убийство)" : "(через урон)")}"
+                    : DescriptionBlocks.Ctrl("не выполнено"))
+                .Stat("Условие", $"{DescriptionBlocks.Val($"{dealt:N0} / {threshold:N0}".Replace(',', ' '))} {DescriptionBlocks.Muted("урона по героям или 1 убийство")}")
+                .Stat("Награда", maxBaseCdSec > 0f
+                    ? $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Sec(bonusSec, "0.#")}")} {DescriptionBlocks.Muted($"к базе ({baseCdSec:0.#} / {maxBaseCdSec:0} с · 1 раз за раунд)")}"
+                    : $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Sec(bonusSec, "0.#")}")} {DescriptionBlocks.Muted("(1 раз за раунд)")}");
+            if (intervalSec > 0.1f)
+            {
+                string nextPart = nextTickRem > 0.05f
+                    ? $" {DescriptionBlocks.Muted($"(до следующего тика {nextTickRem:0.#} с)")}"
+                    : "";
+                b.Stat("Пассивный тик", $"{DescriptionBlocks.Val($"раз в {intervalSec:0.#} с")}{nextPart}");
+            }
+            b.Note("Сбрасывается в начале каждого нового раунда. Порог урона растёт с каждым раундом.");
+            SetTooltipBody(b.ToString());
+        }
+
+        void OpenMadnessTooltip()
+        {
+            if (world == null || unit == null || inspectedFogged || !madnessBar.HasState) return;
+            bool sameAnchor = madnessBar == positionedTooltipAnchor && hoveredMadnessBar;
+            ClearTooltipHoverState();
+            if (!sameAnchor) ResetTooltipPosition();
+            hoveredMadnessBar = true;
+            RefreshMadnessTooltipContent();
+            if (!hoveredMadnessBar) return;
+            SetDisplay(tooltip, DisplayStyle.Flex);
+            PositionTooltipAbove(madnessBar);
+            nextTooltipRefresh = Time.unscaledTime + 0.1f;
+        }
+
+        void RefreshMadnessTooltipContent()
+        {
+            bool isOwnerViewer = ownHero != null && unit != null && unit.Id == ownHero.Id;
+            if (world == null || unit == null || inspectedFogged
+                || !world.TryGetResourceBar(unit, out var res, isOwnerViewer)
+                || res.Style != ResourceBarStyle.Nanaya || res.Threshold2 <= 0f || res.Max <= 0f)
+            {
+                HideTooltip();
+                return;
+            }
+
+            int stacks = Mathf.Clamp(Mathf.RoundToInt(res.Value), 0, Mathf.Max(1, Mathf.RoundToInt(res.Max)));
+            int max = Mathf.Max(1, Mathf.RoundToInt(res.Max));
+            int t1 = Mathf.RoundToInt(res.Threshold2);
+            int t2 = Mathf.RoundToInt(res.Threshold3);
+            float interval = Mathf.Max(0.1f, res.StepTick);
+            float rem = Mathf.Clamp(res.CooldownRemaining, 0f, interval);
+            bool running = madnessBar.IsTickRunning;
+            bool urgent = running && stacks < max && rem <= 5f;
+
+            SetLabelText(tooltipTitle, "Импульс Нанаи · +1 тик");
+            SetLabelText(tooltipKey, stacks >= max ? "МАКС" : !running ? "ПАУЗА" : rem < 10f ? $"+1 · {rem:0.0} с" : $"+1 · {Mathf.CeilToInt(rem)} с");
+            ApplyLvlBadge(0);
+            SetDisplay(tooltipMeta, DisplayStyle.Flex);
+            SetLabelText(tooltipType, "Пассивное накопление");
+            HudChrome.SetClass(tooltipType, "dmg-magical", false);
+            HudChrome.SetClass(tooltipType, "dmg-pure", urgent || stacks >= t2);
+            HudChrome.SetClass(tooltipType, "dmg-adaptive", false);
+            SetLabelText(tooltipCast, "");
+            SetDisplay(tooltipCast, DisplayStyle.None);
+            SetLabelText(tooltipCd, "");
+            SetDisplay(tooltipCd, DisplayStyle.None);
+
+            string nextStr = stacks >= max
+                ? DescriptionBlocks.Ctrl("достигнут предел")
+                : !running
+                    ? DescriptionBlocks.Muted("на паузе (закуп, дуэль или смерть)")
+                    : urgent
+                        ? $"{DescriptionBlocks.Ctrl($"через {rem:0.0} с")} {DescriptionBlocks.Muted($"(интервал {interval:0.#} с)")}"
+                        : $"{DescriptionBlocks.Accent($"через {rem:0.#} с")} {DescriptionBlocks.Muted($"(интервал {interval:0.#} с)")}";
+
+            var b = DescriptionBlocks.Create()
+                .Summary("В 3-м пути очки Нанаи пассивно растут на +1 по таймеру и от ошибок в видениях. При достижении 100 очков путь обрывается пробуждением в Чистого Нанаю.")
+                .Stat("Текущий заряд", $"{DescriptionBlocks.Val($"{stacks} / {max}")} {DescriptionBlocks.Muted($"({t1}+: +5%, {t2}+: +10% к шансу Поместья)")}")
+                .Stat("Следующий +1", nextStr)
+                .Stat("Интервал тика", $"{DescriptionBlocks.Val($"раз в {interval:0.#} с")} {DescriptionBlocks.Muted("(ускоряется с раундами и каждыми 10 очками сверх 50)")}")
+                .Note("Утоляйте Жажду крови раз в раунд (+5 с к базовому интервалу), чтобы сдерживать пассивный рост.");
+            SetTooltipBody(b.ToString());
         }
 
         void RefreshRelicOfferTooltipContent()

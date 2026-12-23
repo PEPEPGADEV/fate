@@ -148,7 +148,7 @@ namespace Fbt.View
                 .Summary($"{DescriptionBlocks.Guard("Пассивно:")} удары способностей вешают Тремор, золотые — ещё и Горение. Обычная базовая атака слабая и ничего не вешает. Подробности ресурсов — в значках над панелью.")
                 .Stat("Золотой ритм", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(d.GoldenDamagePct, "0")}%")} урона, {DescriptionBlocks.Guard("+1 LVL")}, Горение")
                 .Stat("Промах ритма", $"обрыв серии, {DescriptionBlocks.Ctrl($"−{(candela ? Core.ValencinaTalents.CandelaMissEye : d.MissEye)}")} глаза{(candela ? "" : $", Разгон {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.MissFuturePct, "0")}%")}")} {DescriptionBlocks.Muted("(свои ошибки стоят глаза только рядом с видимым врагом)")}")
-                .Stat("Глаз", $"{DescriptionBlocks.Val(d.EyeMax.ToString())}, только убывает {DescriptionBlocks.Muted($"· уклоняется от LVL 0 и смягчает LVL 1, пока глаз ≥ {d.EyeDim} / {d.EyeClear}")}")
+                .Stat("Глаз", $"{DescriptionBlocks.Val(d.EyeMax.ToString())}, только убывает {DescriptionBlocks.Muted($"· определяет уровень чтения E (пороги {d.EyeDim} / {d.EyeClear}) и скорость Разгона")}")
                 .Stat("Разгон и Выдержка", $"до {DescriptionBlocks.Val(d.FutureMax.ToString())}: всё быстрее, полный жжёт глаз · до {DescriptionBlocks.Val(d.PoiseMax.ToString())}: шанс крита")
                 .Stat("Перегрев", $"при 0 глаза, ~{DescriptionBlocks.Val(DescriptionBlocks.Sec(d.OverheatExit / d.OverheatGainPerSecond, "0"))}: слабее, но несбиваема {DescriptionBlocks.Muted("· по выходе глаз полный, открыт G")}");
 

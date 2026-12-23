@@ -59,6 +59,8 @@ namespace Fbt.Core
     {
         public const int EventRound = 12;
         public const int MinPlayersPerTeam = 2;
+        /// <summary>When false, Round 12 runs as a regular round (event stays launchable manually via F10 / tests).</summary>
+        public const bool AutoTriggerEnabled = false;
         public const float StartDelay = 10f;
         public const float BaseRaceDuration = 90f;
         public const float CanonicalLength = 22500f;

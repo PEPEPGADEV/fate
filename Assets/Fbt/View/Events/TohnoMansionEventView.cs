@@ -19,7 +19,17 @@ namespace Fbt.View
         const float ArrowOrbitMeters = 2.05f;
         const float ArrowHideCenterDistSim = 300f;
         const float ArrowEdgeWarnDistSim = 350f;
+        const float ArrowPathRecomputeDistSq = 32f * 32f;
+        const float ArrowPathRecomputeInterval = 0.14f;
+        const float ArrowYawSmoothRate = 14f;
         const int SpatialVoiceCount = 8;
+
+        const string MansionBgmPath = "Audio/Events/TohnoMansion/tohno_mansion_bgm";
+        const float MansionBgmVolume = 0.72f;
+        const float MansionBgmFadeInSeconds = 0.80f;
+        const float MansionBgmFadeOutSeconds = 0.60f;
+        const float MansionBgmDuckFadeSeconds = 0.25f;
+        const float MansionBgmResumeFadeSeconds = 0.35f;
 
         // Atmosphere palettes aligned seamlessly with opaque true Fog of War (no seam at mansion outer edges).
         static readonly Color NightFogColor = new Color(0.005f, 0.008f, 0.017f, 1f);
@@ -74,10 +84,20 @@ namespace Fbt.View
         static MeshRenderer safeArrowRenderer;
         static MeshRenderer safeArrowCoreRenderer;
         static MeshRenderer safeArrowGlowRenderer;
+        static NavPathfinder safeArrowPathfinder;
+        static readonly System.Collections.Generic.List<Num.Vector2> safeArrowPath = new System.Collections.Generic.List<Num.Vector2>(24);
+        static MapNavGrid safeArrowLastNav;
+        static Num.Vector2 safeArrowLastOrigin;
+        static Num.Vector2 safeArrowLastRenderedOrigin;
+        static Num.Vector2 safeArrowLastGoal;
+        static float safeArrowLastPathTime = -10f;
+        static bool safeArrowHasYaw;
+        static float safeArrowYawDeg;
 
         static readonly System.Collections.Generic.List<Renderer> mansionWindowRends = new System.Collections.Generic.List<Renderer>(32);
         static readonly System.Collections.Generic.List<Renderer> mansionChandelierRends = new System.Collections.Generic.List<Renderer>(4);
         static readonly System.Collections.Generic.List<Renderer> mansionPlasterRends = new System.Collections.Generic.List<Renderer>(32);
+        static Transform cachedMansionRoot;
         static bool mansionRenderersCached;
         static bool mansionFireOverridesApplied;
 
@@ -90,7 +110,18 @@ namespace Fbt.View
         static AudioSource droneSource;
         static AudioSource windSource;
         static AudioSource fireSource;
+        static AudioSource bgmSource;
+        static AudioClip bgmClip;
+        static bool bgmClipLoaded;
+        static float bgmFade;
+        static bool bgmPaused;
+        static bool bgmDucked;
+        static bool bgmEventActive;
         static AudioSource cue2dSource;
+
+        internal static bool IsEventMusicActive =>
+            GameSettings.Current.MusicEnabled
+            && (bgmEventActive || (bgmSource != null && (bgmSource.isPlaying || bgmPaused)));
         static AudioLowPassFilter cue2dLowPass;
         static SpatialVoice[] spatialPool;
         static int nextSpatialVoice;
@@ -128,17 +159,37 @@ namespace Fbt.View
         static bool reloadHooked;
 #endif
 
+        /// <summary>
+        /// Immediately tears down Mansion event atmosphere, fire MaterialPropertyBlocks, and loop audio
+        /// BEFORE Round 10 Finale movie staging saves RenderSettings and applies nocturnal materials.
+        /// </summary>
+        internal static void ExitImmediateForFinale()
+        {
+            if (root != null && root.activeSelf) root.SetActive(false);
+            abandonedAtm?.Hide();
+            abandonedDressings?.Hide();
+            fireView?.Hide();
+            TohnoMansionHeartbeatView.HideAll();
+            ClearMansionFireMaterialOverrides();
+            HoverOutlineRenderFeature.ClearMansionEventAtmosphere();
+            StopAmbientAudioImmediate();
+            RestoreAtmosphere();
+            ResetSafeArrowPathState();
+        }
+
         internal static void Update(Simulation world, Unit ownUnit, UnitViews views, bool active, float dt)
         {
             bool paused = VfxPlayer.Paused;
+            bool inFinale = world != null && world.Rounds.TohnoMansionEvent.Active && world.Rounds.TohnoMansionEvent.FinaleActive;
             bool eventActive = active && world != null
-                && world.Rounds.TohnoMansionEvent.Active && !world.Rounds.TohnoMansionEvent.FinaleActive
+                && world.Rounds.TohnoMansionEvent.Active && !inFinale
                 && (MapWorld.Current == null
                     || string.IsNullOrEmpty(MapWorld.Current.ShownZone)
                     || string.Equals(MapWorld.Current.ShownZone, MapWorld.MansionZone, StringComparison.Ordinal));
 
             if (!eventActive)
             {
+                bgmEventActive = false;
                 if (world != null)
                     AdvanceSeenEventId(world);
                 else
@@ -153,7 +204,8 @@ namespace Fbt.View
                 TohnoMansionHeartbeatView.HideAll();
                 ClearMansionFireMaterialOverrides();
                 HoverOutlineRenderFeature.ClearMansionEventAtmosphere();
-                FadeOutAmbientAudio(paused ? 0f : dt, paused);
+                if (inFinale) StopAmbientAudioImmediate();
+                else FadeOutAmbientAudio(paused ? 0f : dt, paused);
                 UpdateSpatialVoices(paused);
                 RestoreAtmosphere();
                 lastPaused = paused;
@@ -163,6 +215,7 @@ namespace Fbt.View
             EnsureBuilt();
             if (root == null) return;
             if (!root.activeSelf) root.SetActive(true);
+            bgmEventActive = true;
 
             var ev = world.Rounds.TohnoMansionEvent;
             float stepDt = paused ? 0f : Mathf.Clamp(dt, 0f, 0.1f);
@@ -239,11 +292,12 @@ namespace Fbt.View
             UpdateMansionFireMaterialOverrides(shaderFire01);
             UpdateMistSheets(shaderFire01);
             fireView?.Update(ev, preFire01, igniteRamp01, effectiveFrontRadiusM, ownWorld, focusWorld, hasAliveOwn, distToSafeSim, animClock);
-            UpdateSafeZoneArrow(ev, ownSim, ownWorld, hasAliveOwn, distToSafeSim);
+            UpdateSafeZoneArrow(world.Nav, ev, ownSim, ownWorld, hasAliveOwn, distToSafeSim, stepDt);
             UpdateBeacons(ev, ownUnit);
             TohnoMansionHeartbeatView.Update(world, ownUnit, views, active: true, dt: stepDt);
             ConsumeMansionEvents(world, ownUnit);
             UpdateAmbientAudio(ev.FireActive, preFire01, fireStress01, stepDt, paused);
+            UpdateEventBgm(stepDt, paused);
             UpdateSpatialVoices(paused);
         }
 
@@ -290,9 +344,14 @@ namespace Fbt.View
             ambientAudioFade = 0f;
             fireAudioFade = 0f;
             fireSurgeTimer = 0f;
+            bgmEventActive = false;
+            bgmFade = 0f;
+            bgmPaused = false;
+            bgmDucked = false;
             if (droneSource != null && droneSource.isPlaying) droneSource.Stop();
             if (windSource != null && windSource.isPlaying) windSource.Stop();
             if (fireSource != null && fireSource.isPlaying) fireSource.Stop();
+            if (bgmSource != null && (bgmSource.isPlaying || bgmPaused)) bgmSource.Stop();
             if (cue2dSource != null && cue2dSource.isPlaying) cue2dSource.Stop();
             if (spatialPool != null)
             {
@@ -301,6 +360,7 @@ namespace Fbt.View
                         spatialPool[i].Source.Stop();
             }
             RestoreAtmosphere();
+            ResetSafeArrowPathState();
             lastEventWorld = null;
             lastSeenEventId = 0u;
             lastPaused = false;
@@ -319,6 +379,15 @@ namespace Fbt.View
 
             ViewRuntimeUtils.DestroySafe(ref root);
             ViewRuntimeUtils.DestroySafe(ref audioHost);
+            droneSource = null;
+            windSource = null;
+            fireSource = null;
+            bgmSource = null;
+            bgmClip = null;
+            bgmClipLoaded = false;
+            cue2dSource = null;
+            cue2dLowPass = null;
+            spatialPool = null;
             TohnoMansionVisualAssets.DisposeSharedAssets();
             MansionCinemaFireBatch.DisposeSharedAssets();
 
@@ -332,6 +401,8 @@ namespace Fbt.View
             safeArrowRenderer = null;
             safeArrowCoreRenderer = null;
             safeArrowGlowRenderer = null;
+            safeArrowPathfinder = null;
+            ResetSafeArrowPathState();
             Array.Clear(beaconRigs, 0, beaconRigs.Length);
             allyRevealRoot = null;
             allyRevealBeamRenderer = null;
@@ -475,19 +546,22 @@ namespace Fbt.View
                 hasSavedCamBg = false;
             }
             if (MapSky.Current != null)
+            {
+                MapSky.Current.ReapplyLighting();
                 MapSky.Current.ReapplyBackdropToCamera();
+            }
         }
 
         static void CacheMansionRenderersIfNeeded()
         {
-            if (mansionRenderersCached) return;
-            mansionWindowRends.Clear();
-            mansionChandelierRends.Clear();
-            mansionPlasterRends.Clear();
-
             var mw = MapWorld.Current != null ? MapWorld.Current : UnityEngine.Object.FindFirstObjectByType<MapWorld>();
             Transform mansionTr = mw != null && mw.ZonesExtra != null ? mw.ZonesExtra.Find(MapWorld.MansionZone) : null;
             if (mansionTr == null) return;
+            if (mansionRenderersCached && cachedMansionRoot == mansionTr) return;
+            mansionWindowRends.Clear();
+            mansionChandelierRends.Clear();
+            mansionPlasterRends.Clear();
+            cachedMansionRoot = mansionTr;
 
             var rends = mansionTr.GetComponentsInChildren<Renderer>(includeInactive: true);
             for (int i = 0; i < rends.Length; i++)
@@ -620,26 +694,101 @@ namespace Fbt.View
             }
         }
 
+        internal static bool TryGetSafeArrowPath(out Num.Vector2 origin, out System.Collections.Generic.IReadOnlyList<Num.Vector2> path)
+        {
+            if (safeArrowGo != null && safeArrowGo.activeSelf && safeArrowPath.Count > 0)
+            {
+                origin = safeArrowLastRenderedOrigin;
+                path = safeArrowPath;
+                return true;
+            }
+            origin = default;
+            path = null;
+            return false;
+        }
+
+        static void ResetSafeArrowPathState()
+        {
+            safeArrowPath.Clear();
+            safeArrowLastNav = null;
+            safeArrowLastPathTime = -10f;
+            safeArrowHasYaw = false;
+        }
+
         static void UpdateSafeZoneArrow(
-            TohnoMansionEventState ev, Num.Vector2 ownSim, Vector3 ownWorld, bool hasAliveOwn, float distToSafeSim)
+            MapNavGrid nav, TohnoMansionEventState ev, Num.Vector2 ownSim, Vector3 ownWorld, bool hasAliveOwn, float distToSafeSim, float stepDt)
         {
             if (safeArrowGo == null) return;
             bool show = ev.FireActive && hasAliveOwn && distToSafeSim > ArrowHideCenterDistSim;
             if (safeArrowGo.activeSelf != show) safeArrowGo.SetActive(show);
-            if (!show) return;
+            if (!show)
+            {
+                ResetSafeArrowPathState();
+                return;
+            }
 
-            var toCenterSim = ev.SafeZoneCenter - ownSim;
-            Vector3 dirWorld = new Vector3(toCenterSim.X, 0f, toCenterSim.Y);
-            if (dirWorld.sqrMagnitude < 1e-6f) dirWorld = Vector3.forward;
-            else dirWorld.Normalize();
+            // Route specifically along the walkable Mansion nav path (doors, corridors, staircases) instead of crow-flies.
+            safeArrowLastRenderedOrigin = ownSim;
+            var activeNav = nav != null && nav.IsLoaded ? nav : null;
+            if (activeNav != null)
+            {
+                bool goalMoved = Num.Vector2.DistanceSquared(ev.SafeZoneCenter, safeArrowLastGoal) > 16f;
+                float movedSq = Num.Vector2.DistanceSquared(ownSim, safeArrowLastOrigin);
+                bool needRecompute = !ReferenceEquals(activeNav, safeArrowLastNav)
+                    || safeArrowPath.Count == 0
+                    || goalMoved
+                    || movedSq >= ArrowPathRecomputeDistSq
+                    || (animClock - safeArrowLastPathTime >= ArrowPathRecomputeInterval && movedSq > 4f);
+                if (needRecompute)
+                {
+                    safeArrowPathfinder ??= new NavPathfinder();
+                    if (!ReferenceEquals(activeNav, safeArrowLastNav))
+                        safeArrowPathfinder.Warmup(activeNav.MansionSubGrid ?? activeNav);
+                    safeArrowPathfinder.TryComputeGuidePath(activeNav, ownSim, ev.SafeZoneCenter, safeArrowPath);
+                    safeArrowLastNav = activeNav;
+                    safeArrowLastOrigin = ownSim;
+                    safeArrowLastGoal = ev.SafeZoneCenter;
+                    safeArrowLastPathTime = animClock;
+                }
+            }
+            else if (safeArrowPath.Count > 0)
+            {
+                safeArrowPath.Clear();
+                safeArrowLastNav = null;
+            }
+
+            Num.Vector2 guideDirSim = NavPathfinder.SampleGuideDirection(activeNav, ownSim, ev.SafeZoneCenter, safeArrowPath);
+            float targetYawDeg = Mathf.Atan2(guideDirSim.X, guideDirSim.Y) * Mathf.Rad2Deg;
+            if (!safeArrowHasYaw)
+            {
+                safeArrowYawDeg = targetYawDeg;
+                safeArrowHasYaw = true;
+            }
+            else if (stepDt > 0f)
+            {
+                float blend = 1f - Mathf.Exp(-ArrowYawSmoothRate * stepDt);
+                safeArrowYawDeg = Mathf.LerpAngle(safeArrowYawDeg, targetYawDeg, blend);
+            }
+
+            float yawRad = safeArrowYawDeg * Mathf.Deg2Rad;
+            Vector3 dirWorld = new Vector3(Mathf.Sin(yawRad), 0f, Mathf.Cos(yawRad));
 
             bool urgent = distToSafeSim > ev.SafeZoneRadius || distToSafeSim > (ev.SafeZoneRadius - ArrowEdgeWarnDistSim);
             float pulse = 0.5f + 0.5f * Mathf.Sin(animClock * (urgent ? 8.2f : 3.0f));
             float bob = urgent ? pulse * 0.20f : pulse * 0.07f;
             float orbit = ArrowOrbitMeters + bob;
 
-            Vector3 arrowPos = ownWorld + dirWorld * orbit + Vector3.up * 0.54f;
-            safeArrowGo.transform.SetPositionAndRotation(arrowPos, Quaternion.LookRotation(dirWorld, Vector3.up));
+            Vector3 arrowPos = ownWorld + dirWorld * orbit;
+            float arrowGroundY = WorldScale.GroundY(arrowPos.x, arrowPos.z);
+            float stairRise = arrowGroundY - ownWorld.y;
+            bool onStairSlope = Mathf.Abs(stairRise) <= 1.65f;
+            arrowPos.y = (onStairSlope ? arrowGroundY : ownWorld.y) + 0.54f;
+
+            Vector3 lookDir = dirWorld;
+            if (onStairSlope && Mathf.Abs(stairRise) > 0.12f)
+                lookDir = new Vector3(dirWorld.x * orbit, stairRise * 0.75f, dirWorld.z * orbit).normalized;
+
+            safeArrowGo.transform.SetPositionAndRotation(arrowPos, Quaternion.LookRotation(lookDir, Vector3.up));
             float scale = urgent ? Mathf.Lerp(1.24f, 1.44f, pulse) : 1.04f;
             safeArrowGo.transform.localScale = new Vector3(scale, scale, scale);
 
@@ -1060,9 +1209,96 @@ namespace Fbt.View
             }
         }
 
+        static void UpdateEventBgm(float dt, bool paused)
+        {
+            if (!Application.isPlaying) return;
+            if (!GameSettings.Current.MusicEnabled)
+            {
+                StopEventBgmImmediate();
+                return;
+            }
+            if (!bgmClipLoaded)
+            {
+                bgmClipLoaded = true;
+                bgmClip = Resources.Load<AudioClip>(MansionBgmPath);
+            }
+            if (bgmSource == null || bgmClip == null) return;
+            if (bgmSource.clip != bgmClip) bgmSource.clip = bgmClip;
+
+            if (paused)
+            {
+                if (bgmSource.isPlaying)
+                {
+                    bgmSource.Pause();
+                    bgmPaused = true;
+                }
+                return;
+            }
+
+            bool previewing = GameAudioManager.Instance != null
+                && (GameAudioManager.Instance.PreviewActive || GameAudioManager.Instance.PreviewLoading);
+            float stepDt = dt > 0f ? dt : Time.unscaledDeltaTime;
+
+            if (previewing)
+            {
+                bgmDucked = true;
+                if (bgmSource.isPlaying)
+                {
+                    bgmFade = Mathf.Max(0f, bgmFade - stepDt / MansionBgmDuckFadeSeconds);
+                    bgmSource.volume = GameSettings.Current.MusicVolume * MansionBgmVolume * ViewClock.EnvironmentMusicScale * bgmFade;
+                    if (bgmFade <= 0.001f)
+                    {
+                        bgmSource.Pause();
+                        bgmPaused = true;
+                    }
+                }
+                return;
+            }
+
+            bool resumingFromDuck = bgmDucked;
+            bgmDucked = false;
+            if (bgmPaused)
+            {
+                bgmPaused = false;
+                bgmSource.UnPause();
+            }
+            else if (!bgmSource.isPlaying)
+            {
+                bgmSource.time = 0f;
+                bgmFade = 0f;
+                bgmSource.Play();
+            }
+
+            float fadeSeconds = resumingFromDuck ? MansionBgmResumeFadeSeconds : MansionBgmFadeInSeconds;
+            bgmFade = Mathf.Min(1f, bgmFade + stepDt / fadeSeconds);
+            bgmSource.volume = GameSettings.Current.MusicVolume * MansionBgmVolume * ViewClock.EnvironmentMusicScale * bgmFade;
+        }
+
+        static void StopEventBgmImmediate()
+        {
+            bgmEventActive = false;
+            bgmFade = 0f;
+            bgmDucked = false;
+            if (bgmSource != null && (bgmSource.isPlaying || bgmPaused))
+                bgmSource.Stop();
+            bgmPaused = false;
+        }
+
+        static void StopAmbientAudioImmediate()
+        {
+            ambientAudioFade = 0f;
+            fireAudioFade = 0f;
+            FadeLoopSource(droneSource, 0f);
+            FadeLoopSource(windSource, 0f);
+            FadeLoopSource(fireSource, 0f);
+            StopEventBgmImmediate();
+        }
+
         static void FadeOutAmbientAudio(float dt, bool paused)
         {
-            if (!Application.isPlaying || paused) return;
+            if (!Application.isPlaying) return;
+            FadeOutEventBgm(dt, paused);
+            if (paused) return;
             if (ambientAudioFade <= 0f && fireAudioFade <= 0f) return;
 
             ambientAudioFade = dt > 0f ? Mathf.MoveTowards(ambientAudioFade, 0f, dt * 3.0f) : 0f;
@@ -1072,6 +1308,43 @@ namespace Fbt.View
             FadeLoopSource(droneSource, sfx * 0.16f * ambientAudioFade);
             FadeLoopSource(windSource, sfx * 0.10f * ambientAudioFade);
             FadeLoopSource(fireSource, sfx * 0.34f * fireAudioFade);
+        }
+
+        static void FadeOutEventBgm(float dt, bool paused)
+        {
+            if (bgmSource == null) return;
+            bgmDucked = false;
+            if (!GameSettings.Current.MusicEnabled)
+            {
+                StopEventBgmImmediate();
+                return;
+            }
+            if (paused)
+            {
+                if (bgmSource.isPlaying)
+                {
+                    bgmSource.Pause();
+                    bgmPaused = true;
+                }
+                return;
+            }
+            if (bgmPaused)
+            {
+                bgmPaused = false;
+                if (bgmFade > 0.001f) bgmSource.UnPause();
+                else bgmSource.Stop();
+            }
+            if (bgmSource.isPlaying && bgmFade > 0f)
+            {
+                float stepDt = dt > 0f ? dt : Time.unscaledDeltaTime;
+                bgmFade = Mathf.Max(0f, bgmFade - stepDt / MansionBgmFadeOutSeconds);
+                bgmSource.volume = GameSettings.Current.MusicVolume * MansionBgmVolume * ViewClock.EnvironmentMusicScale * bgmFade;
+                if (bgmFade <= 0.001f)
+                {
+                    bgmSource.Stop();
+                    bgmFade = 0f;
+                }
+            }
         }
 
         static void FadeLoopSource(AudioSource src, float vol)
@@ -1158,6 +1431,13 @@ namespace Fbt.View
             droneSource = CreateLoopSource(audioHost, TohnoMansionVisualAssets.DroneClip, priority: 90);
             windSource = CreateLoopSource(audioHost, TohnoMansionVisualAssets.WindClip, priority: 92);
             fireSource = CreateLoopSource(audioHost, TohnoMansionVisualAssets.FireRoarClip, priority: 72);
+            if (!bgmClipLoaded)
+            {
+                bgmClipLoaded = true;
+                bgmClip = Resources.Load<AudioClip>(MansionBgmPath);
+            }
+            bgmSource = CreateLoopSource(audioHost, bgmClip, priority: 32);
+            bgmSource.ignoreListenerPause = true;
 
             var cueGo = new GameObject("MansionCue2D") { hideFlags = HideFlags.DontSave };
             cueGo.transform.SetParent(audioHost.transform, false);

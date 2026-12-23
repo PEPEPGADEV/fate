@@ -37,6 +37,7 @@ namespace Fbt.Core
         public const int CueMidVoice = 4;
         public const int CueDiveStart = 5;
         public const int CueImpact = 6;
+        const float MaxCarryTetherDistance = 280f;
 
         public int CombatLevel { get; set; } = 2;
         public float DashDistance { get; private set; } = 720f;
@@ -82,7 +83,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.20f)),
-                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 25.0f)),
+                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 30.0f)),
                 DashDistance = Math.Max(200f, Kv1.Float(v, "dash_distance", 720f)),
                 DashSpeed = Math.Max(600f, Kv1.Float(v, "dash_speed", 2200f)),
                 CatchRadius = Math.Max(60f, Kv1.Float(v, "catch_radius", 130f)),
@@ -268,14 +269,24 @@ namespace Fbt.Core
             }
         }
 
+        bool HasValidCarriedVictim(Simulation sim, Unit caster, out Unit victim)
+        {
+            victim = VictimId >= 0 ? sim.GetUnit(VictimId) : null;
+            if (victim == null || !victim.IsAlive || !CanCarry(victim) || victim.IsHiddenFromMap || victim.IsComboProtected)
+                return false;
+            if (sim.IsAuthority && RicardoGrabHoldModifier.Of(victim, caster) == null)
+                return false;
+            if (Vector2.DistanceSquared(caster.Position, victim.Position) > MaxCarryTetherDistance * MaxCarryTetherDistance)
+                return false;
+            return true;
+        }
+
         void StepSkyCarry(Simulation sim, Unit caster, float dt)
         {
-            var victim = VictimId >= 0 ? sim.GetUnit(VictimId) : null;
-            if (VictimId >= 0 && !CanCarry(victim))
+            if (!HasValidCarriedVictim(sim, caster, out var victim))
             {
-                ReleaseVictim(victim, caster);
-                VictimId = -1;
-                victim = null;
+                End(sim, caster);
+                return;
             }
 
             bool blockedByBuildings = sim.AreDashesBlockedByBuildings(caster) && sim.Nav != null && sim.Nav.IsLoaded;
@@ -334,12 +345,10 @@ namespace Fbt.Core
 
         void StepDive(Simulation sim, Unit caster)
         {
-            var victim = VictimId >= 0 ? sim.GetUnit(VictimId) : null;
-            if (VictimId >= 0 && !CanCarry(victim))
+            if (!HasValidCarriedVictim(sim, caster, out var victim))
             {
-                ReleaseVictim(victim, caster);
-                VictimId = -1;
-                victim = null;
+                End(sim, caster);
+                return;
             }
             float p = Math.Clamp(Elapsed / Math.Max(0.05f, DiveDuration), 0f, 1f);
             caster.Position = Vector2.Lerp(DiveStartPos, LandingPoint, p);
@@ -686,8 +695,7 @@ namespace Fbt.Core
             }
             if (Carrying && displaced != null && displaced.Id == VictimId && source != this)
             {
-                ReleaseVictim(displaced, owner);
-                VictimId = -1;
+                End(sim, owner);
             }
         }
 

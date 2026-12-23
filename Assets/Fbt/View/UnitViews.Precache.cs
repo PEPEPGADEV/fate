@@ -500,6 +500,7 @@ namespace Fbt.View
 
             MeshBisector.PrewarmAssets();
             VfxPlayer.EnqueueMaterialWarmup(GetSelectionRingMaterial());
+            _ = Resources.Load<Shader>("VoidMirrorGlass");
 
             // Preload shared VfxModelTable ("vfx/models") and Squash prefab so first ward/mine/squash spawn never hits disk.
             _ = FindTableModel("models/props_gameplay/default_ward.vmdl");

@@ -314,6 +314,7 @@ namespace Fbt.Core
                         if (privTarget != null && privTarget.IsAlive && !privTarget.IsHiddenFromMap && !privTarget.IsInvisible
                             && !sim.IsBenchedInDuel(privTarget) && !privTarget.IsComboAnchored
                             && (privTarget.Casting == null || !privTarget.Casting.IsComboFor(privTarget))
+                            && IsSamePlayZone(sim, privTarget.Position, squash.Position)
                             && Vector2.DistanceSquared(privTarget.Position, squash.Position) <= detR2
                             && sim.CanHitEnemy(squash, privTarget, isDirect: false))
                         {
@@ -432,10 +433,20 @@ namespace Fbt.Core
             }
         }
 
+        static bool IsSamePlayZone(Simulation sim, Vector2 a, Vector2 b)
+        {
+            if (sim.Nav == null || !sim.Nav.IsLoaded) return true;
+            byte za = sim.Nav.ZoneId(a.X, a.Y);
+            byte zb = sim.Nav.ZoneId(b.X, b.Y);
+            return (za < MapNavGrid.ZoneAotk && zb < MapNavGrid.ZoneAotk) || za == zb;
+        }
+
         Unit FindPrivateBigBobTarget(Simulation sim, Unit squash)
         {
             var priv = sim.GetUnit(PrivateTargetUnitId);
             if (priv == null || !priv.IsAlive || priv.IsHiddenFromMap || sim.IsBenchedInDuel(priv))
+                return null;
+            if (!IsSamePlayZone(sim, priv.Position, squash.Position))
                 return null;
             return priv;
         }

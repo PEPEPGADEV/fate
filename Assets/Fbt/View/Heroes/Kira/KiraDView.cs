@@ -298,12 +298,12 @@ namespace Fbt.View
             bool isWallBlast = cue == KiraCue.WallBlast;
 
             float simRadius = isProp
-                ? (kd != null ? kd.EffectivePropBlastRadius(kira) : 275f)
+                ? (kd != null ? kd.EffectivePropBlastRadius(kira) : 325f)
                 : isAllyBomb
                     ? KiraTalents.AlreadyTouchedAllyBombRadius
                     : isWallBlast
                         ? KiraTalents.DetonatorShowRWallRadius
-                        : (kd != null ? kd.BlastRadius : 235f);
+                        : (kd != null ? kd.BlastRadius : 270f);
             if (isCascade) simRadius *= 0.86f;
 
             float radiusMeters = Mathf.Max(0.85f, simRadius * WorldScale.MetersPerUnit);

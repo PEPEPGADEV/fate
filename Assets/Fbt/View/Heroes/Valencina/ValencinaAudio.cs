@@ -19,7 +19,6 @@ namespace Fbt.View
         const string Ignite = Sfx + "thumbfather_3_1-1", LowSpin = Sfx + "thumbfather_3_1-2", Cut = Sfx + "thumbfather_3_2-2";
         const string HeavyCut = Sfx + "thumbfather_3_2-4", GoldenLayer = Sfx + "thumbfather_3_4-1";
         const string ClashWon = Sfx + "thumbfather_p_3", ClashWonTail = Sfx + "thumbfather_w_1", Leap = Sfx + "human_jump";
-        const string Evade = Sfx + "Evade_Win", Graze = Sfx + "Defense_Evasion";
         const string Plunge = Sfx + "thumbfather_3_3", Finale = Sfx + "thumbfather_3_4-2", FinaleTail = GoldenLayer, FinaleStep = Sfx + "thumbfather_3_4-3";
         const string TremorBurst = "LeiHeng/Sfx/eomcapo_1_1-0", TremorBurstScorch = "LeiHeng/Sfx/eomcapo_3_3-2";
         static readonly string[] Clashes = { Sfx + "thumbfather_p_1", Sfx + "thumbfather_p_2", ClashWon };
@@ -320,12 +319,6 @@ namespace Fbt.View
                     readSlashHeard = true;
                     PlaySound(e, HeavyCut, 0.75f);
                     Say(owner, e, unit, Strike, priority: 1, chance: 0.8f);
-                    break;
-                case ValencinaCue.Evade:
-                    PlaySound(e, Evade);
-                    break;
-                case ValencinaCue.Graze:
-                    PlaySound(e, Graze);
                     break;
                 case ValencinaCue.Read:
                     PlaySound(e, Ignite, 0.9f);

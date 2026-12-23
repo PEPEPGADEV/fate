@@ -44,7 +44,7 @@ namespace Fbt.Core
         public int SlashCount { get; private set; } = 17;
         public float SlashInterval { get; private set; } = 0.02f;
         public float SlashRadius { get; private set; } = 300f;
-        public float DamagePerSlashMult { get; private set; } = 0.26f;
+        public float DamagePerSlashMult { get; private set; } = 0.30f;
         public float InitialStunDuration { get; private set; } = 0f;
         public float SlashStunDuration { get; private set; } = 0f;
         public float MissRecoveryLock { get; private set; } = 0.44f;
@@ -85,7 +85,7 @@ namespace Fbt.Core
                 SlashCount = Math.Clamp((int)MathF.Round(Kv1.Float(values, "slash_count", 17f)), 1, 60),
                 SlashInterval = Math.Max(0.005f, Kv1.Float(values, "slash_interval", 0.02f)),
                 SlashRadius = Math.Max(50f, Kv1.Float(values, "slash_radius", 300f)),
-                DamagePerSlashMult = Math.Max(0f, Kv1.Float(values, "damage_per_slash_mult", 0.26f)),
+                DamagePerSlashMult = Math.Max(0f, Kv1.Float(values, "damage_per_slash_mult", 0.30f)),
                 InitialStunDuration = Math.Max(0f, Kv1.Float(values, "initial_stun_duration", 0f)),
                 SlashStunDuration = Math.Max(0f, Kv1.Float(values, "slash_stun_duration", 0f)),
                 MissRecoveryLock = Math.Max(0f, Kv1.Float(values, "miss_recovery_lock", 0.44f)),
@@ -335,7 +335,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var e = units[i];
-                if (e == caster || e.Team == caster.Team || !e.IsAlive || e.IsProtected || e.IsHiddenFromMap)
+                if (e == caster || !caster.IsSkillOpponent(e) || !e.IsAlive || e.IsProtected || e.IsHiddenFromMap)
                     continue;
                 if (Simulation.IsEffectivelyStunned(e))
                     continue;

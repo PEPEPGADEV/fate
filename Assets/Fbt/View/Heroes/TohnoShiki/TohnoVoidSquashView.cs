@@ -41,9 +41,9 @@ namespace Fbt.View
         static readonly int AlphaId = Shader.PropertyToID("_Alpha");
 
         // Pitch-black looming void mass in glasses (ZERO bright gray X-ray glow!) + gothic weathered Eyes-ON body.
-        static readonly Color OutlineBodyTint = new Color(0.005f, 0.006f, 0.010f, 1f);
-        static readonly Color OutlineRimIdle = new Color(0.09f, 0.11f, 0.14f, 0.72f);
-        static readonly Color OutlineRimStrike = new Color(0.24f, 0.04f, 0.04f, 0.88f);
+        internal static readonly Color OutlineBodyTint = new Color(0.005f, 0.006f, 0.010f, 1f);
+        internal static readonly Color OutlineRimIdle = new Color(0.09f, 0.11f, 0.14f, 0.72f);
+        internal static readonly Color OutlineRimStrike = new Color(0.24f, 0.04f, 0.04f, 0.88f);
         static readonly Color BodyDarkTint = new Color(0.22f, 0.25f, 0.20f, 1f);
         static readonly Color BodyFullTint = new Color(0.74f, 0.78f, 0.66f, 1f);
         static readonly Color BodyIdleEmber = new Color(0.08f, 0.03f, 0.02f, 1f);
@@ -344,30 +344,7 @@ namespace Fbt.View
                 {
                     outlineRoot.transform.localScale = showBody ? Vector3.one * 1.006f : Vector3.one;
                     outlineMpb ??= new MaterialPropertyBlock();
-                    outlineMpb.Clear();
-                    if (sharedOutlineUsesParticleModel)
-                    {
-                        outlineMpb.SetColor(TintId, OutlineBodyTint);
-                        var rimBase = striking ? OutlineRimStrike : OutlineRimIdle;
-                        float rimBoost = 0.88f + 0.12f * Mathf.Sin(pulseClock * 3.0f) + 0.16f * slam01;
-                        outlineMpb.SetColor(GlowColorId, new Color(
-                            rimBase.r * rimBoost,
-                            rimBase.g * rimBoost,
-                            rimBase.b * rimBoost,
-                            Mathf.Clamp01(rimBase.a * rimBoost)));
-                        outlineMpb.SetFloat(AlphaId, outlineAlpha);
-                    }
-                    else
-                    {
-                        var fallbackCol = new Color(0.03f, 0.04f, 0.05f, outlineAlpha);
-                        outlineMpb.SetColor(ColorId, fallbackCol);
-                        outlineMpb.SetColor(BaseColorId, fallbackCol);
-                    }
-                    for (int i = 0; i < outlineRenderers.Length; i++)
-                    {
-                        if (outlineRenderers[i] != null)
-                            outlineRenderers[i].SetPropertyBlock(outlineMpb);
-                    }
+                    ApplyOutlineProperties(outlineMpb, outlineRenderers, striking, outlineAlpha, pulseClock, slam01);
                 }
             }
 
@@ -523,61 +500,14 @@ namespace Fbt.View
             bodyRoot.SetActive(false);
 
             // Glasses-ON pitch-black looming silhouette clone (pure gourd only).
-            if (sharedOutlineMat != null)
-            {
-                outlineRoot = UnityEngine.Object.Instantiate(prefab, visualPivot, false);
-                outlineRoot.name = "SquashOutline";
-                outlineRoot.hideFlags = HideFlags.DontSave;
-                outlineRoot.transform.localPosition = Vector3.zero;
-                outlineRoot.transform.localRotation = Quaternion.identity;
-                outlineRoot.transform.localScale = Vector3.one;
-                StripRuntimeAndFestiveChildren(outlineRoot);
-                outlineRenderers = outlineRoot.GetComponentsInChildren<Renderer>(true);
-                for (int i = 0; i < outlineRenderers.Length; i++)
-                {
-                    var r = outlineRenderers[i];
-                    if (r == null) continue;
-                    int matCount = Mathf.Max(1, r.sharedMaterials != null ? r.sharedMaterials.Length : 1);
-                    if (matCount == 1)
-                    {
-                        r.sharedMaterial = sharedOutlineMat;
-                    }
-                    else
-                    {
-                        var mats = new Material[matCount];
-                        for (int m = 0; m < matCount; m++) mats[m] = sharedOutlineMat;
-                        r.sharedMaterials = mats;
-                    }
-                    r.shadowCastingMode = ShadowCastingMode.Off;
-                    r.receiveShadows = false;
-                }
-                outlineRoot.SetActive(false);
-            }
+            outlineRoot = BuildOutlineClone(prefab, visualPivot, "SquashOutline", out outlineRenderers);
 
             // Angry furrowed brow-eye slits snapping open in the dark during Looking / Slamming!
-            if (sharedEyeQuadMesh != null && sharedBrowEyeMat != null)
-            {
-                eyesPairGo = new GameObject("SquashBrowEyes") { hideFlags = HideFlags.DontSave };
-                eyesPairGo.transform.SetParent(rootGo.transform, false);
-                leftEyeMr = BuildEyeQuad(eyesPairGo.transform, "LeftBrowEye", new Vector3(-0.145f, 0f, 0f), -16f);
-                rightEyeMr = BuildEyeQuad(eyesPairGo.transform, "RightBrowEye", new Vector3(0.145f, 0f, 0f), 16f);
-                eyesPairGo.SetActive(false);
-            }
+            eyesPairGo = BuildBrowEyesRig(rootGo.transform, "SquashBrowEyes", 0.145f, out leftEyeMr, out rightEyeMr);
 
             // Grounded contact shadow oval + floor impact shockwave ring.
             var quadMesh = ViewRuntimeUtils.GetUnitQuadXZ();
-            if (quadMesh != null && sharedShadowMat != null)
-            {
-                var shadowGo = new GameObject("SquashContactShadow") { hideFlags = HideFlags.DontSave };
-                shadowGo.transform.SetParent(rootGo.transform, false);
-                shadowGo.transform.localRotation = Quaternion.identity;
-                shadowGo.AddComponent<MeshFilter>().sharedMesh = quadMesh;
-                shadowMr = shadowGo.AddComponent<MeshRenderer>();
-                shadowMr.sharedMaterial = sharedShadowMat;
-                shadowMr.shadowCastingMode = ShadowCastingMode.Off;
-                shadowMr.receiveShadows = false;
-                shadowGo.SetActive(false);
-            }
+            shadowMr = BuildContactShadowQuad(rootGo.transform, "SquashContactShadow");
             if (quadMesh != null && sharedRingMat != null)
             {
                 var ringGo = new GameObject("SquashImpactRing") { hideFlags = HideFlags.DontSave };
@@ -603,6 +533,111 @@ namespace Fbt.View
             squashLight.enabled = false;
         }
 
+        internal static GameObject BuildOutlineClone(GameObject prefab, Transform parent, string name, out Renderer[] renderers)
+        {
+            renderers = null;
+            EnsureSharedAssets();
+            if (prefab == null || sharedOutlineMat == null) return null;
+            var clone = UnityEngine.Object.Instantiate(prefab, parent, false);
+            clone.name = name;
+            clone.hideFlags = HideFlags.DontSave;
+            clone.transform.localPosition = Vector3.zero;
+            clone.transform.localRotation = Quaternion.identity;
+            clone.transform.localScale = Vector3.one;
+            StripRuntimeAndFestiveChildren(clone);
+            renderers = clone.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null) continue;
+                int matCount = Mathf.Max(1, r.sharedMaterials != null ? r.sharedMaterials.Length : 1);
+                if (matCount == 1)
+                {
+                    r.sharedMaterial = sharedOutlineMat;
+                }
+                else
+                {
+                    var mats = new Material[matCount];
+                    for (int m = 0; m < matCount; m++) mats[m] = sharedOutlineMat;
+                    r.sharedMaterials = mats;
+                }
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+            clone.SetActive(false);
+            return clone;
+        }
+
+        internal static GameObject BuildBrowEyesRig(Transform parent, string name, float halfSpacing, out MeshRenderer leftEye, out MeshRenderer rightEye)
+        {
+            leftEye = null;
+            rightEye = null;
+            EnsureSharedAssets();
+            if (sharedEyeQuadMesh == null || sharedBrowEyeMat == null) return null;
+            var go = new GameObject(name) { hideFlags = HideFlags.DontSave };
+            go.transform.SetParent(parent, false);
+            leftEye = BuildEyeQuad(go.transform, "LeftBrowEye", new Vector3(-halfSpacing, 0f, 0f), -16f);
+            rightEye = BuildEyeQuad(go.transform, "RightBrowEye", new Vector3(halfSpacing, 0f, 0f), 16f);
+            go.SetActive(false);
+            return go;
+        }
+
+        internal static MeshRenderer BuildContactShadowQuad(Transform parent, string name)
+        {
+            EnsureSharedAssets();
+            var quadMesh = ViewRuntimeUtils.GetUnitQuadXZ();
+            if (quadMesh == null || sharedShadowMat == null) return null;
+            var shadowGo = new GameObject(name) { hideFlags = HideFlags.DontSave };
+            shadowGo.transform.SetParent(parent, false);
+            shadowGo.transform.localRotation = Quaternion.identity;
+            shadowGo.AddComponent<MeshFilter>().sharedMesh = quadMesh;
+            var mr = shadowGo.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = sharedShadowMat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            shadowGo.SetActive(false);
+            return mr;
+        }
+
+        internal static void ApplyOutlineProperties(
+            MaterialPropertyBlock mpb,
+            Renderer[] renderers,
+            bool striking,
+            float outlineAlpha,
+            float pulseClock,
+            float slamPulse01,
+            Color? rimIdleOverride = null,
+            Color? rimStrikeOverride = null)
+        {
+            if (mpb == null || renderers == null) return;
+            mpb.Clear();
+            if (sharedOutlineUsesParticleModel)
+            {
+                mpb.SetColor(TintId, OutlineBodyTint);
+                var rimBase = striking
+                    ? (rimStrikeOverride ?? OutlineRimStrike)
+                    : (rimIdleOverride ?? OutlineRimIdle);
+                float rimBoost = 0.88f + 0.12f * Mathf.Sin(pulseClock * 3.0f) + 0.16f * slamPulse01;
+                mpb.SetColor(GlowColorId, new Color(
+                    rimBase.r * rimBoost,
+                    rimBase.g * rimBoost,
+                    rimBase.b * rimBoost,
+                    Mathf.Clamp01(rimBase.a * rimBoost)));
+                mpb.SetFloat(AlphaId, outlineAlpha);
+            }
+            else
+            {
+                var fallbackCol = new Color(0.03f, 0.04f, 0.05f, outlineAlpha);
+                mpb.SetColor(ColorId, fallbackCol);
+                mpb.SetColor(BaseColorId, fallbackCol);
+            }
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                if (renderers[i] != null)
+                    renderers[i].SetPropertyBlock(mpb);
+            }
+        }
+
         static MeshRenderer BuildEyeQuad(Transform parent, string name, Vector3 localPos, float slantDeg)
         {
             var go = new GameObject(name) { hideFlags = HideFlags.DontSave };
@@ -617,7 +652,7 @@ namespace Fbt.View
             return mr;
         }
 
-        static void StripRuntimeAndFestiveChildren(GameObject clone)
+        internal static void StripRuntimeAndFestiveChildren(GameObject clone)
         {
             if (clone == null) return;
             foreach (var c in clone.GetComponentsInChildren<Collider>(true))
@@ -635,12 +670,12 @@ namespace Fbt.View
             }
         }
 
-        static GameObject ResolveSquashPrefab() =>
+        internal static GameObject ResolveSquashPrefab() =>
             cachedSquashPrefab != null
                 ? cachedSquashPrefab
                 : (cachedSquashPrefab = Resources.Load<GameObject>(SquashPrefabResourcePath));
 
-        static void EnsureSharedAssets()
+        internal static void EnsureSharedAssets()
         {
             if (sharedOutlineMat != null && sharedShadowMat != null && sharedShadowTex != null
                 && sharedRingMat != null && sharedBrowEyeMat != null && sharedEyeQuadMesh != null)

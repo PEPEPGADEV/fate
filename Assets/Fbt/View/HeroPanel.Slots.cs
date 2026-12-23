@@ -72,7 +72,8 @@ namespace Fbt.View
             }
             else
             {
-                look = AbilityVisual.ForSlot(world, unit, slot.AbilityIndex, out ability);
+                bool isOwnerViewer = ownHero != null && unit != null && unit.Id == ownHero.Id;
+                look = AbilityVisual.ForSlot(world, unit, slot.AbilityIndex, out ability, isOwnerViewer);
             }
             bool recast = !inspectedSkillsFogged && ability != baseAbility;
             bool passive = ability.IsPassiveFor(inspectedSkillsFogged ? null : unit);
@@ -184,7 +185,7 @@ namespace Fbt.View
             float altRem = alt != null && !hideAbilityCooldowns
                 ? HudPerception.Cooldown(world, ownHero, unit, alt, altTotal)
                 : 0f;
-            bool altReady = alt != null && altRem <= 0f;
+            bool altReady = alt != null && altRem <= 0f && (hideAbilityCooldowns || !alt.IsExhausted(world, unit));
             bool showDualCard = illusionDisguiseIcon == null && !sealedSlot && !inspectedSkillsFogged && !hideEnemyDetails && alt != null
                 && (ability.ShowsDualCooldownSlot(world, unit) || baseAbility.ShowsDualCooldownSlot(world, unit));
             HudChrome.SetDisplay(slot.AltPip, !showDualCard);
@@ -437,7 +438,8 @@ namespace Fbt.View
             }
             else
             {
-                look = AbilityVisual.ForSlot(world, unit, slot.AbilityIndex, out ability);
+                bool isOwnerViewer = ownHero != null && unit != null && unit.Id == ownHero.Id;
+                look = AbilityVisual.ForSlot(world, unit, slot.AbilityIndex, out ability, isOwnerViewer);
             }
             var comboIcon = illusionDisguiseIcon != null ? illusionDisguiseIcon : look?.IconTexture;
             if (comboIcon != null && comboIcon != slot.ShownIcon)
@@ -527,12 +529,13 @@ namespace Fbt.View
             }
         }
 
-        static Texture2D ResolveDisplayedPortrait(string displayLoadout, Unit displayUnit)
+        Texture2D ResolveDisplayedPortrait(string displayLoadout, Unit displayUnit)
         {
             if (displayLoadout == Loadouts.WardObserver) return ItemVisual.IconOf(ItemId.WardObserver);
             if (displayLoadout == Loadouts.WardSentry) return ItemVisual.IconOf(ItemId.WardSentry);
             if (displayLoadout == Loadouts.BigPepsiCanVehicle) return ItemVisual.IconOf(ItemId.BigPepsiCan);
-            var look = displayUnit != null ? HeroVisual.For(displayUnit) : HeroVisual.For(displayLoadout);
+            bool isOwnerViewer = ownHero != null && displayUnit != null && displayUnit.Id == ownHero.Id;
+            var look = displayUnit != null ? HeroVisual.For(displayUnit, isOwnerViewer) : HeroVisual.For(displayLoadout);
             return look.PortraitTexture;
         }
 

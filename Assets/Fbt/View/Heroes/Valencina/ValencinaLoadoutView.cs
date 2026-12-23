@@ -609,8 +609,6 @@ namespace Fbt.View
             }
             CombatCalloutKind? kind = cue switch
             {
-                ValencinaCue.Evade => CombatCalloutKind.Evade,
-                ValencinaCue.Graze => CombatCalloutKind.Graze,
                 ValencinaCue.Read => CombatCalloutKind.Read,
                 ValencinaCue.CounterWon => CombatCalloutKind.CounterHit,
                 ValencinaCue.CounterTied => CombatCalloutKind.Clash,

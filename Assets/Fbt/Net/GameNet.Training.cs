@@ -46,7 +46,6 @@ namespace Fbt.Net
         SkipPepsimanDelay = 32,
         GiveBigPepsiCan = 33,
         ApplyHeroSandboxExtraPreset = 34,
-        TeleportToMansion = 35,
         StartMansionBriefing = 36,
         StartMansionQuick = 37,
         SkipMansionTimer = 38,
@@ -326,14 +325,15 @@ namespace Fbt.Net
                     server.SkipPepsimanStartDelay();
                     return true;
                 case TestActionKind.StartMansionBriefing:
-                    if (!server.Rounds.Enabled) return false;
+                    if (!server.Rounds.Enabled || (soloSandboxSession && !Simulation.AllowSoloSecretShowcase)) return false;
                     server.StartTohnoMansionEventRound(showBriefing: true);
                     return true;
                 case TestActionKind.StartMansionQuick:
-                    if (!server.Rounds.Enabled) return false;
+                    if (!server.Rounds.Enabled || (soloSandboxSession && !Simulation.AllowSoloSecretShowcase)) return false;
                     server.StartTohnoMansionEventRound(showBriefing: false);
                     return true;
                 case TestActionKind.SkipMansionTimer:
+                    if (soloSandboxSession && !Simulation.AllowSoloSecretShowcase) return false;
                     return server.SkipTohnoMansionTimer();
                 case TestActionKind.GiveBigPepsiCan:
                     return target != null && server.GiveBigPepsiCanForTesting(target);
@@ -431,7 +431,7 @@ namespace Fbt.Net
                 }
                 case TestActionKind.ApplyHeroSandboxExtraPreset:
                 {
-                    if (target == null) return false;
+                    if (target == null || (soloSandboxSession && !Simulation.AllowSoloSecretShowcase)) return false;
                     for (int i = 0; i < target.Abilities.Count; i++)
                     {
                         if (target.Abilities[i] is ISandboxPresetAbility presetAb)
@@ -442,8 +442,6 @@ namespace Fbt.Net
                     }
                     return false;
                 }
-                case TestActionKind.TeleportToMansion:
-                    return server.TeleportToMansionSandbox(target, arg0);
                 default:
                     return false;
             }

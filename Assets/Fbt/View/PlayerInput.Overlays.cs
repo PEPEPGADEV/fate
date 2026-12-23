@@ -67,7 +67,8 @@ namespace Fbt.View
                     bool live = i == layout.LiveIndex;
                     bool inWorld = live ? overWorld : !hud.BlocksWorldInput(pos);
                     int id = live ? hoveredId : inWorld ? HoverUnitUnderCursor(world, commandHero, pos) : -1;
-                    bool enemy = id >= 0 && commandHero.IsSkillOpponent(world.GetUnit(id));
+                    bool enemy = id >= 0 && world.GetUnit(id) is Unit cursorUnit
+                        && (commandHero.IsSkillOpponent(cursorUnit) || UnitViews.TryGetLocalHostileDisguise(commandHero, cursorUnit, out _));
                     // Keep the same pointer/reticle hotspot on every copy, even while crossing the HUD.
                     layout.States[i] = GameCursor.ResolveState(true, false, overWorld && IsAttackArmed,
                         overWorld && aimed, !circlesActive && id >= 0, !circlesActive && enemy);
@@ -96,7 +97,7 @@ namespace Fbt.View
             if (hoveredUnit != null)
             {
                 hoveredShown = HudChrome.ResolveDrawnUnit(world, net != null ? net.Client?.RemoteWorld : null, localOwn, hoveredUnit, out _);
-                hoveredEnemy = commandHero.IsSkillOpponent(hoveredUnit);
+                hoveredEnemy = commandHero.IsSkillOpponent(hoveredUnit) || UnitViews.TryGetLocalHostileDisguise(commandHero, hoveredUnit, out _);
             }
 
             Ability optionalTargetAb = null;
@@ -947,7 +948,7 @@ namespace Fbt.View
         {
             if (world == null || own == null) return -1;
             int id = PickUnitByRay(world, own, cursor, excludeUnitId: own.Id, includeTargetable: true, includeEnemyWardsOnly: true, includeAllWards: false);
-            return id >= 0 && world.GetUnit(id) is Unit u && u.Team != own.Team ? id : -1;
+            return id >= 0 && world.GetUnit(id) is Unit u && own.IsSkillOpponent(u) ? id : -1;
         }
 
         int HoverUnitUnderCursor(Simulation world, Unit own, Vector2 cursor) =>
@@ -1089,7 +1090,9 @@ namespace Fbt.View
                     if (hitDist < bestAnyDist) { bestAnyDist = hitDist; bestAny = unit.Id; }
                     continue;
                 }
-                bool enemy = includeEnemyWardsOnly ? (ownTeam >= 0 && unit.Team != ownTeam) : isOpponent;
+                bool enemy = includeEnemyWardsOnly
+                    ? (unit.Kind == UnitKind.Ward ? (ownTeam >= 0 && unit.Team != ownTeam) : isOpponent)
+                    : isOpponent;
                 if (enemy)
                 {
                     if (hitDist < bestEnemyDist) { bestEnemyDist = hitDist; bestEnemy = unit.Id; }
@@ -1482,7 +1485,7 @@ namespace Fbt.View
             {
                 if (world.Rounds.TohnoMansionEvent.Active) { NotifyRejected(slot, "МАСТЕРА ЗАБЛОКИРОВАНЫ"); return false; }
                 if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
-                if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(slot, world.Rounds.Duel.IsVoidEscapeHold ? "ОЖИДАНИЕ ВЫХОДА ИЗ ПУСТОТЫ" : "ФИНАЛ РАУНДА"); return false; }
+                if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(slot, "ФИНАЛ РАУНДА"); return false; }
                 if (world.Rounds.InBuyPhase) { NotifyRejected(slot, "ФАЗА ЗАКУПКИ"); return false; }
                 if (world.IsMasterAbilityLockedInDuel(caster, active))
                 {
@@ -1565,7 +1568,7 @@ namespace Fbt.View
             else
             {
                 if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
-                if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(slot, world.Rounds.Duel.IsVoidEscapeHold ? "ОЖИДАНИЕ ВЫХОДА ИЗ ПУСТОТЫ" : "ФИНАЛ РАУНДА"); return false; }
+                if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(slot, "ФИНАЛ РАУНДА"); return false; }
                 if (world.IsBenchedInDuel(caster)) { NotifyRejected(slot, "ДУЭЛЬ 1×1"); return false; }
                 if (world.Rounds.InBuyPhase && !active.UsableInBuyPhaseFor(caster)) { NotifyRejected(slot, "ФАЗА ЗАКУПКИ"); return false; }
             }

@@ -43,6 +43,8 @@ namespace Fbt.View
                 case KiraContactBombModifier bomb:
                 {
                     int stacks = Mathf.Clamp(bomb.Stacks, 1, KiraContactBombModifier.MaxStacks);
+                    bool pureReady = stacks >= KiraContactBombModifier.MaxStacks
+                        && bomb.Caster != null && bomb.Caster.HasTalent(KiraTalents.AlreadyTouched);
                     var icon = AbilityVisual.KiraQIcon;
                     results.Add(new HudBuffInfo
                     {
@@ -52,10 +54,12 @@ namespace Fbt.View
                         Glyph = icon == null ? "БОМБА" : null,
                         Badge = FormatTimes(stacks),
                         Remaining = bomb.Remaining,
-                        Fraction = Mathf.Clamp01(bomb.Remaining / Mathf.Max(7.0f, bomb.Remaining)),
+                        Fraction = Mathf.Clamp01(bomb.Remaining / Mathf.Max(8.5f, bomb.Remaining)),
                         Title = "Первая бомба: Заряд контакта",
                         Description = includeTooltipText
-                            ? $"Заложено зарядов контакта: {stacks} из {KiraContactBombModifier.MaxStacks}. Детонатор D подорвёт цель серией направленных взрывов. Снимается только сильным развеиванием."
+                            ? (pureReady
+                                ? $"Заложено зарядов контакта: {stacks} из {KiraContactBombModifier.MaxStacks}. Детонатор D нанесёт чистый урон серией направленных взрывов. Снимается только сильным развеиванием."
+                                : $"Заложено зарядов контакта: {stacks} из {KiraContactBombModifier.MaxStacks}. Детонатор D подорвёт цель серией направленных взрывов. Снимается только сильным развеиванием.")
                             : null,
                     });
                     return true;

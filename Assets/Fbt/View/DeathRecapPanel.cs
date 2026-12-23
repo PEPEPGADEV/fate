@@ -244,7 +244,7 @@ namespace Fbt.View
             if (renderedDeathId != recap.DeathId)
             {
                 renderedDeathId = recap.DeathId;
-                RebuildContent(world, recap);
+                RebuildContent(world, recap, own.Id);
             }
 
             bool showPanel = expanded;
@@ -291,7 +291,7 @@ namespace Fbt.View
             }
         }
 
-        void RebuildContent(Simulation world, DeathRecap recap)
+        void RebuildContent(Simulation world, DeathRecap recap, int ownUnitId)
         {
             float total = Mathf.Max(1f, recap.TotalDamage);
             int totalInt = Mathf.RoundToInt(recap.TotalDamage);
@@ -328,7 +328,7 @@ namespace Fbt.View
 
             if (killerUnit != null)
             {
-                var kv = HeroVisual.For(killerUnit);
+                var kv = HeroVisual.For(killerUnit, isOwnerViewer: killerUnit.Id == ownUnitId);
                 killerPortrait.style.backgroundImage = kv.PortraitTexture != null
                     ? new StyleBackground(kv.PortraitTexture)
                     : new StyleBackground(StyleKeyword.None);
@@ -404,7 +404,7 @@ namespace Fbt.View
 
             attackersScroll.Clear();
             for (int g = 0; g < groups.Count; g++)
-                attackersScroll.Add(BuildAttackerCard(world, groups[g], total));
+                attackersScroll.Add(BuildAttackerCard(world, groups[g], total, ownUnitId));
         }
 
         static void SetSegment(VisualElement seg, float pct)
@@ -433,14 +433,14 @@ namespace Fbt.View
             legendRow.Add(chip);
         }
 
-        VisualElement BuildAttackerCard(Simulation world, AttackerGroup grp, float grandTotal)
+        VisualElement BuildAttackerCard(Simulation world, AttackerGroup grp, float grandTotal, int ownUnitId)
         {
             var card = new VisualElement();
             card.AddToClassList("death-recap-attacker");
             if (grp.IsKiller) card.AddToClassList("is-killer");
 
             var attackerUnit = grp.AttackerId >= 0 ? world.GetUnit(grp.AttackerId) : null;
-            var hv = attackerUnit != null ? HeroVisual.For(attackerUnit) : null;
+            var hv = attackerUnit != null ? HeroVisual.For(attackerUnit, isOwnerViewer: attackerUnit.Id == ownUnitId) : null;
 
             var head = new VisualElement();
             head.AddToClassList("death-recap-attacker-head");

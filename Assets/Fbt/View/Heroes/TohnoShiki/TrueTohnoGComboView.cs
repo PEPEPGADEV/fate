@@ -455,7 +455,7 @@ namespace Fbt.View
             {
                 cueCloseupFired = true;
                 if (sceneVisible)
-                    Play2DOrPositional(owner, unit, SfxVoiceThisIs, casterRushed, isParticipant, 1.00f);
+                    Play2DOrPositional(owner, unit, isSaju ? TohnoShikiAudio.SajuTohnoKill1 : SfxVoiceThisIs, casterRushed, isParticipant, 1.00f);
                 if (isParticipant)
                 {
                     ownsScreenFlash = true;
@@ -484,7 +484,7 @@ namespace Fbt.View
             {
                 cueVoiceKillsFired = true;
                 if (sceneVisible)
-                    Play2DOrPositional(owner, unit, SfxVoiceKills, casterRushed, isParticipant, 1.00f);
+                    Play2DOrPositional(owner, unit, isSaju ? TohnoShikiAudio.SajuTohnoKill2 : SfxVoiceKills, casterRushed, isParticipant, 1.00f);
             }
 
             // 3.20 s: Plunge shatter (DeathAnimVE SetUnitScale 2.75 immediate Death + kuriyamaq SetUnitScale 1.75 at caster + 85*left Z=35, life 1.50 s, YY-F3 + YY-F4, L60567-60635).

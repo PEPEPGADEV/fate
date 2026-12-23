@@ -51,6 +51,8 @@ namespace Fbt.Core
         public const float ZoneActivationDelay = 10f;
         public const float ZoneRadius = 1400f;
         public const float SealRadius = 240f;
+        public const float VoidMirrorInteractRadius = 225f;
+        public const float VoidMirrorLeaveRadius = 265f;
         public const float AllyMasterLockoutDuration = 1f;
         public const float ArenaSpawnOffset = 3260f;
         public const float LobbySpawnOffsetX = 320f;
@@ -120,6 +122,10 @@ namespace Fbt.Core
         public bool IsPreFight => Phase == DuelPhase.Selection || Phase == DuelPhase.Intro;
         public bool IsFighting => Phase == DuelPhase.Fighting;
         public bool IsVoidEscapeHold => Phase == DuelPhase.VoidEscapeHold;
+        /// <summary>Temporarily disables the Duel Waiting Room Void Mirror so allies do not see Tohno's secret Void Trial.</summary>
+        public const bool VoidMirrorEnabled = false;
+        /// <summary>True while the Duel Waiting Room Void Mirror is active (Selection through Fighting; vanishes once the duel ends).</summary>
+        public bool IsVoidMirrorActive => VoidMirrorEnabled && (Phase == DuelPhase.Selection || Phase == DuelPhase.Intro || Phase == DuelPhase.Fighting);
 
         /// <summary>Remaining seconds in the 45 s waiting-room champion selection phase.</summary>
         public float SelectionRemaining { get; internal set; }
@@ -290,6 +296,13 @@ namespace Fbt.Core
             if (team != 0 && team != 1) return false;
             var seal = MapNavGrid.DuelLobbySealCenter(team);
             return Vector2.DistanceSquared(pos, seal) <= SealRadius * SealRadius;
+        }
+
+        public static bool IsNearTeamVoidMirror(int team, Vector2 pos, float radius = VoidMirrorInteractRadius)
+        {
+            if (team != 0 && team != 1 || radius <= 0f) return false;
+            var stand = MapNavGrid.DuelLobbyVoidMirrorStandCenter(team);
+            return Vector2.DistanceSquared(pos, stand) <= radius * radius;
         }
 
         internal bool HasSnapshotState =>

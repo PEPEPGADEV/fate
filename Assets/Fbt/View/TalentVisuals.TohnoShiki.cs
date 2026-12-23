@@ -72,7 +72,7 @@ namespace Fbt.View
             float voidSec = MathF.Max(0f, f.BanishDuration);
             return DescriptionBlocks.Create()
                 .AbilityIcon("D", "Hud/tohno_f2", "Сёмчхо · Пхальчжун")
-                .Summary("Открывает «Разлом Смерти» (на D у Истинного Тоно и на F в стойке Тоно у Сацудзинки) — прыжок с оглушением при приземлении, расколом земли, изгнанием врагов и сокрушительным сбросом рядом с Тоно.")
+                .Summary("Открывает на D «Разлом Смерти» — прыжок с оглушением при приземлении, расколом земли, изгнанием врагов и сокрушительным сбросом рядом с Тоно.")
                 .Stat("Урон падения", DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(f.SlamDamageMult, "0.##")} × ЛОВ", isPure: false))
                 .Stat("Дальность и зона", $"прыжок {DescriptionBlocks.Val(DescriptionBlocks.Num(f.MaxRange, "0"))} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(f.FissureRadius, "0"))} {DescriptionBlocks.Muted($"· LVL {f.CombatLevel}")}")
                 .Stat("Контроль", $"оглушение при попадании {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.ImpactStunDuration, "0.##"))} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(voidSec, "0.#"))} пустоты + {DescriptionBlocks.Val(DescriptionBlocks.Sec(f.DropDuration, "0.#"))} падения {DescriptionBlocks.Muted($"(разлом через {DescriptionBlocks.Sec(f.FissureDelay, "0.##")})")}")
@@ -93,10 +93,10 @@ namespace Fbt.View
                 : "";
             return DescriptionBlocks.Create()
                 .AbilityIcon("F", "Hud/tohno_eyes", "Мистические глаза")
-                .Summary("Усиливает Мистические глаза на F: ускоряет героя, снижает износ зрения, открывает обзор сквозь здания и повышает боевой уровень Q (у Сацудзинки переключаются на F в стойке Нанаи).")
+                .Summary("Усиливает Мистические глаза на F: ускоряет героя, снижает износ зрения, открывает обзор сквозь здания и повышает боевой уровень Q.")
                 .Stat("Переключение F", $"надеть через {DescriptionBlocks.Val(DescriptionBlocks.Sec(eyes.RecastCooldown, "0.##"))} · снятие {DescriptionBlocks.Val(DescriptionBlocks.Sec(eyes.TrueTohnoToggleCooldown, "0.##"))}{cdDiff}")
-                .Stat("Усиление глаз", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(eyes.TrueTohnoMoveSpeedPercent, "0")}%")} скорости {DescriptionBlocks.Muted("(без бонуса урона базовых глаз)")} · срез снарядов до {DescriptionBlocks.Guard($"LVL {sliceLvl}")} {DescriptionBlocks.Muted("(у Сацудзинки — любого LVL)")} ({DescriptionBlocks.Num(boostedAngle, "0")}°)")
-                .Stat("Износ обзора", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(eyes.TrueTohnoVisionDecayPerSecond, "0")}/с")} {DescriptionBlocks.Muted($"(у Сацудзинки −{DescriptionBlocks.Num(eyes.SatsujinkiVisionDecayPerSecond, "0")}/с, вместо −{DescriptionBlocks.Num(eyes.VisionDecayPerSecond, "0")}/с)")} · восстановление {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(eyes.TrueTohnoRoundVisionRestore, "0")}")} за раунд {DescriptionBlocks.Muted($"(у Сацудзинки +{DescriptionBlocks.Num(eyes.SatsujinkiRoundVisionRestore, "0")})")}")
+                .Stat("Усиление глаз", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(eyes.TrueTohnoMoveSpeedPercent, "0")}%")} скорости {DescriptionBlocks.Muted("(без бонуса урона базовых глаз)")} · срез снарядов до {DescriptionBlocks.Guard($"LVL {sliceLvl}")} ({DescriptionBlocks.Num(boostedAngle, "0")}°)")
+                .Stat("Износ обзора", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(eyes.TrueTohnoVisionDecayPerSecond, "0")}/с")} {DescriptionBlocks.Muted($"(вместо −{DescriptionBlocks.Num(eyes.VisionDecayPerSecond, "0")}/с)")} · восстановление {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(eyes.TrueTohnoRoundVisionRestore, "0")}")} за раунд")
                 .TalentPoints("yellow", "УСИЛЕНИЯ СПОСОБНОСТЕЙ", "Hud/tohno_eyes",
                     $"Глаза дают {DescriptionBlocks.Guard("истинное зрение сквозь здания")} без экранных помех и поднимают Q до {DescriptionBlocks.Guard($"LVL {q.CombatLevel + 1}")}.")
                 .ToString();
@@ -138,11 +138,11 @@ namespace Fbt.View
             return DescriptionBlocks.Create()
                 .AbilityIcon("E", "Hud/nanaya_e2", "Тройной выпад (E2)")
                 .AbilityIcon("Q", "Hud/nanaya_q2", "Восходящий удар (Q2)")
-                .Summary("Открывает два приёма продолжения в формах «Чистый Наная» и «Сацудзинки» (в стойке Нанаи): после Q доступна E2, а после W — Q2.")
+                .Summary("Открывает два приёма продолжения в форме «Чистый Наная»: после попадания Q доступна E2, а после попадания ножом W — Q2.")
                 .Stat("Окна продолжений", $"Q → E2: {DescriptionBlocks.Val(DescriptionBlocks.Sec(nq.PostQWindowDuration, "0.#"))} · W → Q2: {DescriptionBlocks.Val(DescriptionBlocks.Sec(nw.PostWWindowDuration, "0.#"))}")
                 .TalentPoints("yellow", "ПРИЁМЫ ПРОДОЛЖЕНИЯ", "Hud/nanaya_q2",
-                    $"После {DescriptionBlocks.Val("Q")} — {DescriptionBlocks.Accent("E2 («Тройной выпад»)")}: ближний перехват ({DescriptionBlocks.Val(DescriptionBlocks.Num(e2.CastRange, "0"))}, LVL {e2.CombatLevel}) на 3 удара ({DescriptionBlocks.Num(e2Total, "0.##")} × ЛОВ маг.) с оглушением {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e2.StrikeStunDuration, "0.##"))} / {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e2.Strike3StunDuration, "0.##"))} и отбрасыванием.",
-                    $"После {DescriptionBlocks.Val("W")} — {DescriptionBlocks.Accent("Q2 («Восходящий удар»)")}: рывок ({DescriptionBlocks.Val(DescriptionBlocks.Num(q2.DashDistance, "0"))}, LVL {q2.CombatLevel}) с протаскиванием, подбрасыванием и ударом о землю ({DescriptionBlocks.Num(q2Total, "0.##")} × ЛОВ маг.).")
+                    $"После пробития {DescriptionBlocks.Val("Q")} — {DescriptionBlocks.Accent("E2 («Тройной выпад»)")}: ближний перехват ({DescriptionBlocks.Val(DescriptionBlocks.Num(e2.CastRange, "0"))}, LVL {e2.CombatLevel}) на 3 удара ({DescriptionBlocks.Num(e2Total, "0.##")} × ЛОВ маг.) с оглушением {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e2.StrikeStunDuration, "0.##"))} / {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e2.Strike3StunDuration, "0.##"))} и отбрасыванием.",
+                    $"После попадания ножом {DescriptionBlocks.Val("W")} — {DescriptionBlocks.Accent("Q2 («Восходящий удар»)")}: рывок ({DescriptionBlocks.Val(DescriptionBlocks.Num(q2.DashDistance, "0"))}, LVL {q2.CombatLevel}) с протаскиванием, подбрасыванием и ударом о землю ({DescriptionBlocks.Num(q2Total, "0.##")} × ЛОВ маг.).")
                 .ToString();
         }
 

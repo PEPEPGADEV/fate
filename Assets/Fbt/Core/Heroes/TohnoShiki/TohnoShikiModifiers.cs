@@ -93,8 +93,16 @@ namespace Fbt.Core
                     Remaining = Math.Max(Simulation.TickDt, DropDuration);
                     if (unit != null && unit.IsAlive)
                     {
+                        byte dropZone = MapNavGrid.ZoneArena;
+                        ushort dropComp = 0;
+                        bool hasNav = sim != null && sim.Nav != null && sim.Nav.IsLoaded;
+                        if (hasNav)
+                            sim.Nav.ResolveZoneAndComponent(DropPos, out dropZone, out dropComp);
+
                         Vector2 targetDrop = DropPos;
-                        if (sim != null && Caster != null && Caster.IsAlive && !Caster.IsHiddenFromMap)
+                        if (sim != null && Caster != null && Caster.IsAlive && !Caster.IsHiddenFromMap
+                            && sim.IsBenchedInDuel(Caster) == sim.IsBenchedInDuel(unit)
+                            && (!hasNav || sim.Nav.ZoneId(Caster.Position.X, Caster.Position.Y) == dropZone))
                         {
                             int siblingIdx = 0;
                             var allUnits = sim.Units;
@@ -114,9 +122,9 @@ namespace Fbt.Core
                             targetDrop = sim.ClampBlink(Caster.Position, Caster.Position + dir * 130f);
                         }
                         var landed = sim != null
-                            ? (sim.Nav != null && sim.Nav.IsLoaded && sim.Nav.IsWalkablePoint(targetDrop.X, targetDrop.Y)
+                            ? (hasNav && sim.Nav.IsWalkablePoint(targetDrop.X, targetDrop.Y) && sim.Nav.ZoneId(targetDrop.X, targetDrop.Y) == dropZone
                                 ? targetDrop
-                                : sim.SettleOnNav(targetDrop))
+                                : sim.SettleOnNav(targetDrop, dropZone, dropComp))
                             : targetDrop;
                         DropPos = landed;
                         unit.Position = landed;
@@ -339,83 +347,6 @@ namespace Fbt.Core
             DecayDelay = decayDelay;
             DecayDelayRemaining = decayRem;
             DecayPctPerSec = decayPct;
-        }
-    }
-
-    /// <summary>
-    /// Passive match-persistent indicator modifier for Tohno Shiki's 3rd (Schizophrenic) route:
-    /// unlocked upon reaching &gt;= 50 Tohno and &gt;= 50 Nanaya stacks before Round 6.
-    /// Carries the live Round 10 Tohno Mansion Event proc chance breakdown so the HUD displays it
-    /// cleanly on Tohno's buff bar across rounds and snapshots.
-    /// Must be registered append-only in <see cref="ModifierTypes"/>.
-    /// </summary>
-    public sealed class TohnoSchizoRouteModifier : Modifier
-    {
-        public float RoundDiffPct { get; internal set; }
-        public float SchizoRoundsPct { get; internal set; }
-        public float ShardPct { get; internal set; }
-        public float VoidEscapePct { get; internal set; }
-        public float MadnessPct { get; internal set; }
-        public float LowVisionPct { get; internal set; }
-        public float TotalChancePct { get; internal set; }
-        public byte SchizoRoundsCount { get; internal set; }
-        public byte ShardsCollected { get; internal set; }
-        public bool VoidEscaped { get; internal set; }
-
-        public override bool InfiniteDuration => true;
-        public override bool SurvivesDeath => true;
-        public override bool SurvivesRoundReset => true;
-        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
-        internal override bool RemovedOnCasterLoadoutChange => true;
-
-        public static TohnoSchizoRouteModifier Of(Unit unit) => unit?.FindModifier<TohnoSchizoRouteModifier>();
-
-        internal override void Write(BinaryWriter w)
-        {
-            w.Write(RoundDiffPct);
-            w.Write(SchizoRoundsPct);
-            w.Write(ShardPct);
-            w.Write(VoidEscapePct);
-            w.Write(MadnessPct);
-            w.Write(LowVisionPct);
-            w.Write(TotalChancePct);
-            w.Write(SchizoRoundsCount);
-            w.Write(ShardsCollected);
-            w.Write(VoidEscaped);
-        }
-
-        internal override void Read(BinaryReader r)
-        {
-            float rd = r.ReadSingle();
-            float sr = r.ReadSingle();
-            float sh = r.ReadSingle();
-            float ve = r.ReadSingle();
-            float md = r.ReadSingle();
-            float lv = r.ReadSingle();
-            float tot = r.ReadSingle();
-            byte srCount = r.ReadByte();
-            byte sc = r.ReadByte();
-            bool esc = r.ReadBoolean();
-            if (!float.IsFinite(rd) || rd < 0f || rd > 100f
-                || !float.IsFinite(sr) || sr < 0f || sr > 250f
-                || !float.IsFinite(sh) || sh < 0f || sh > 100f
-                || !float.IsFinite(ve) || ve < 0f || ve > 100f
-                || !float.IsFinite(md) || md < 0f || md > 100f
-                || !float.IsFinite(lv) || lv < 0f || lv > 100f
-                || !float.IsFinite(tot) || tot < 0f || tot > 100f
-                || srCount > 99
-                || sc > TohnoVoidTrial.MaxMemoryShards)
-                throw new InvalidDataException("Bad TohnoSchizoRouteModifier.");
-            RoundDiffPct = rd;
-            SchizoRoundsPct = sr;
-            ShardPct = sh;
-            VoidEscapePct = ve;
-            MadnessPct = md;
-            LowVisionPct = lv;
-            TotalChancePct = tot;
-            SchizoRoundsCount = srCount;
-            ShardsCollected = sc;
-            VoidEscaped = esc;
         }
     }
 }

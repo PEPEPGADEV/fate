@@ -11,7 +11,14 @@ namespace Fbt.Core
         public int Stacks { get; internal set; } = 1;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs && strong;
 
-        public static KiraContactBombModifier Of(Unit unit) => unit?.FindModifier<KiraContactBombModifier>();
+        public static KiraContactBombModifier Of(Unit unit, Unit caster = null)
+        {
+            if (unit == null) return null;
+            for (int i = 0; i < unit.modifiers.Count; i++)
+                if (unit.modifiers[i] is KiraContactBombModifier m && (caster == null || m.Caster == caster))
+                    return m;
+            return null;
+        }
 
         internal override void Write(BinaryWriter w) => w.Write((byte)Math.Clamp(Stacks, 1, MaxStacks));
 

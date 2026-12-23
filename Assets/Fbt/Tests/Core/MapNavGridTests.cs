@@ -677,24 +677,61 @@ namespace Fbt.Core.Tests
                 "Open Main Grand Entrance doorway must preserve line of sight.");
             Assert.IsFalse(grid.HasLineOfSight(c + new System.Numerics.Vector2(4400f, -800f), c + new System.Numerics.Vector2(5300f, -800f)),
                 "Tall Great Library freestanding bookcase stack must block line of sight.");
+        }
 
-            // F10 sandbox teleport between Fuyuki and Tohno Mansion.
-            var sim = new Simulation(isAuthority: true, nav: grid);
-            var h0 = sim.Spawn(0, new System.Numerics.Vector2(-5266f, 594f), 2000f, 380f);
-            var h1 = sim.Spawn(1, new System.Numerics.Vector2(7295f, 4160f), 2000f, 380f);
-            sim.Rounds.Team0Spawn = new System.Numerics.Vector2(-5266f, 594f);
-            sim.Rounds.Team1Spawn = new System.Numerics.Vector2(7295f, 4160f);
+        [Test]
+        public void MansionGuideArrowPath_RoutesThroughDoorsAndStairsFromEveryWingToFoyerSafeZone()
+        {
+            var grid = fuyukiGrid;
+            Assert.IsNotNull(grid.MansionSubGrid);
+            var c = MapNavGrid.MansionCenter;
+            var safeCenter = grid.NearestFree(c + TohnoMansionEventState.SafeZoneLocalPos, MapNavGrid.ZoneMansion);
 
-            Assert.IsTrue(sim.TeleportToMansionSandbox(h0, mode: 0));
-            Assert.AreEqual(MapNavGrid.ZoneMansion, grid.ZoneId(h0.Position.X, h0.Position.Y));
-            Assert.AreEqual(MapNavGrid.ZoneArena, grid.ZoneId(h1.Position.X, h1.Position.Y));
+            var finder = new NavPathfinder();
+            var path = new System.Collections.Generic.List<System.Numerics.Vector2>(24);
 
-            Assert.IsTrue(sim.TeleportToMansionSandbox(h0, mode: 1));
-            Assert.AreEqual(MapNavGrid.ZoneMansion, grid.ZoneId(h1.Position.X, h1.Position.Y));
+            // North Rose Garden sits directly behind the solid North Grand Hall backdrop wall:
+            // crow-flies points straight south (-Y) into a brick wall, while the path guide must route laterally to a garden door!
+            var roseGarden = grid.NearestFree(c + new System.Numerics.Vector2(0f, 2800f), MapNavGrid.ZoneMansion);
+            Assert.IsTrue(finder.TryComputeGuidePath(grid, roseGarden, safeCenter, path));
+            var roseDir = NavPathfinder.SampleGuideDirection(grid, roseGarden, safeCenter, path);
+            Assert.Greater(System.MathF.Abs(roseDir.X), 0.5f,
+                $"Rose Garden guide arrow must route East/West toward a terrace door instead of south into the wall (dir={roseDir}).");
+            Assert.IsTrue(grid.LineFree(roseGarden, roseGarden + roseDir * 220f),
+                "Rose Garden guide arrow must point into unobstructed walkable space.");
 
-            Assert.IsTrue(sim.TeleportToMansionSandbox(h0, mode: 2));
-            Assert.AreEqual(MapNavGrid.ZoneArena, grid.ZoneId(h0.Position.X, h0.Position.Y));
-            Assert.AreEqual(MapNavGrid.ZoneArena, grid.ZoneId(h1.Position.X, h1.Position.Y));
+            // Walking step-by-step following ONLY SampleGuideDirection from deep 2F/1F rooms must reach the Foyer Safe Zone!
+            var deepStarts = new[]
+            {
+                roseGarden,
+                grid.NearestFree(c + new System.Numerics.Vector2(-4800f, 2800f), MapNavGrid.ZoneMansion), // 2F Akiha's Study
+                grid.NearestFree(c + new System.Numerics.Vector2(4800f, 2800f), MapNavGrid.ZoneMansion),  // 2F Shiki's Bedroom
+                grid.NearestFree(c + new System.Numerics.Vector2(-1440f, -500f), MapNavGrid.ZoneMansion), // 2F West Mezzanine Balcony
+                grid.NearestFree(c + new System.Numerics.Vector2(4800f, -2800f), MapNavGrid.ZoneMansion), // 1F Kohaku's Tatami
+                grid.NearestFree(c + new System.Numerics.Vector2(-4600f, -2800f), MapNavGrid.ZoneMansion),// 1F SW Ballroom
+            };
+
+            for (int s = 0; s < deepStarts.Length; s++)
+            {
+                var pos = deepStarts[s];
+                bool reached = false;
+                for (int step = 0; step < 320; step++)
+                {
+                    if (System.Numerics.Vector2.Distance(pos, safeCenter) <= 180f)
+                    {
+                        reached = true;
+                        break;
+                    }
+                    Assert.IsTrue(finder.TryComputeGuidePath(grid, pos, safeCenter, path),
+                        $"Path guide failed at step {step} from start #{s} ({pos}).");
+                    var dir = NavPathfinder.SampleGuideDirection(grid, pos, safeCenter, path);
+                    var next = pos + dir * 48f;
+                    Assert.IsTrue(grid.TraceSegment(pos, next, out var landed) || System.Numerics.Vector2.Distance(pos, landed) > 10f,
+                        $"Guide arrow pushed into a wall at step {step} from start #{s} (pos={pos}, dir={dir}).");
+                    pos = landed;
+                }
+                Assert.IsTrue(reached, $"Following Mansion fire guide arrow from start #{s} ({deepStarts[s]}) must reach SafeZoneCenter (ended at {pos}).");
+            }
         }
     }
 }

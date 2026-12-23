@@ -1395,7 +1395,9 @@ namespace Fbt.View
                     && TryProjectPoint(cam, GroundAt(groundPos + forward * 0.56f + right * 0.22f), out var wingR))
                 {
                     HudChrome.ResolveTeamRelation(unit, own, out bool isAlly, out bool isTeamColorMode);
+                    bool disguisedHostile = !isOwn && own != null && UnitViews.TryGetLocalHostileDisguise(own, unit, out _);
                     Color chevronColor = isOwn ? new Color(0.38f, 0.95f, 0.52f, 0.92f)
+                        : disguisedHostile ? new Color(0.98f, 0.36f, 0.32f, 0.9f)
                         : isTeamColorMode ? (unit.Team == 0 ? new Color(0.42f, 0.78f, 0.98f, 0.9f) : new Color(0.98f, 0.36f, 0.32f, 0.9f))
                         : isAlly ? (own == null ? new Color(0.38f, 0.95f, 0.52f, 0.92f) : new Color(0.42f, 0.78f, 0.98f, 0.9f))
                         : new Color(0.98f, 0.36f, 0.32f, 0.9f);

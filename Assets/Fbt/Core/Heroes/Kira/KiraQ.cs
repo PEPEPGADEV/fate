@@ -16,7 +16,7 @@ namespace Fbt.Core
     public sealed class KiraQ : Ability, IKiraStandDashOwner
     {
         public const string Name = "kira_q";
-        public const int MaxStacksFromQ = 2;
+        public const int MaxStacksFromQ = 3;
         public const float StandSpawnOffset = 65f;
         public const float StandHoldDuration = 0.42f;
         public const float BubbleKickDetectRadius = 110f;
@@ -29,7 +29,7 @@ namespace Fbt.Core
         public float HitRadius { get; set; } = 88f;
         public float PropMineRadius { get; set; } = 175f;
         public float DamageMultiplier { get; set; } = 1.05f;
-        public float ContactDuration { get; set; } = 7.0f;
+        public float ContactDuration { get; set; } = 8.5f;
         public int MaxContactStacks { get; set; } = MaxStacksFromQ;
         public float PropMineDuration { get; set; } = 22.0f;
         public float PropRevealRadius { get; set; } = 250f;
@@ -52,7 +52,7 @@ namespace Fbt.Core
             {
                 CombatLevel = 1,
                 CastTime = 0.14f,
-                Cooldown = 7.5f,
+                Cooldown = 6.0f,
             };
             if (HeroData.HasAbility(Name))
             {
@@ -60,13 +60,13 @@ namespace Fbt.Core
                 var v = Kv1.Block(kv, "AbilityValues");
                 q.CombatLevel = Math.Clamp((int)Kv1.Float(kv, "CombatLevel", 1f), 0, 5);
                 q.CastTime = Math.Max(0f, Kv1.Float(v, "custom_cast_time", 0.14f));
-                q.Cooldown = Math.Max(0.25f, Kv1.Float(v, "custom_cooldown", 7.5f));
+                q.Cooldown = Math.Max(0.25f, Kv1.Float(v, "custom_cooldown", 6.0f));
                 q.DashDistance = Math.Max(60f, Kv1.Float(v, "dash_distance", 380f));
                 q.DashSpeed = Math.Max(2250f, Kv1.Float(v, "dash_speed", 2250f));
                 q.HitRadius = Math.Max(24f, Kv1.Float(v, "hit_radius", 88f));
                 q.PropMineRadius = Math.Max(40f, Kv1.Float(v, "prop_mine_radius", 175f));
                 q.DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.05f);
-                q.ContactDuration = Math.Max(0.5f, Kv1.Float(v, "contact_duration", 7.0f));
+                q.ContactDuration = Math.Max(0.5f, Kv1.Float(v, "contact_duration", 8.5f));
                 q.MaxContactStacks = Math.Clamp((int)Kv1.Float(v, "max_contact_stacks", MaxStacksFromQ), 1, KiraContactBombModifier.MaxStacks);
                 q.PropMineDuration = Math.Max(1f, Kv1.Float(v, "prop_mine_duration", 22.0f));
                 q.PropRevealRadius = Math.Max(50f, Kv1.Float(v, "prop_reveal_radius", 250f));
@@ -376,8 +376,9 @@ namespace Fbt.Core
 
                 if (!touchedEnemy && !kickedBubble && !blockedOrInterrupted)
                 {
-                    bool armed = (targetedPropId >= 0 && TryArmSpecificProp(sim, owner, targetedPropId, endPos))
-                        || TryArmNearestIntactProp(sim, owner, endPos);
+                    var fromPos = dash != null ? dash.From : owner.Position;
+                    bool armed = (targetedPropId >= 0 && TryArmSpecificProp(sim, owner, targetedPropId, fromPos, endPos))
+                        || TryArmNearestIntactProp(sim, owner, fromPos, endPos);
                     if (!armed)
                         EmitCue(sim, owner, KiraCue.TouchWhiff, endPos);
                 }
@@ -418,8 +419,8 @@ namespace Fbt.Core
             {
                 TryKickBubbleAlongSegment(sim, owner, owner.Position, standPos);
                 bool armed = kickedBubble
-                    || (targetedPropId >= 0 && TryArmSpecificProp(sim, owner, targetedPropId, standPos))
-                    || TryArmNearestIntactProp(sim, owner, standPos);
+                    || (targetedPropId >= 0 && TryArmSpecificProp(sim, owner, targetedPropId, owner.Position, standPos))
+                    || TryArmNearestIntactProp(sim, owner, owner.Position, standPos);
                 if (!armed)
                     EmitCue(sim, owner, KiraCue.TouchWhiff, standPos);
             }
@@ -543,7 +544,7 @@ namespace Fbt.Core
                     if (bombVictim.IsAlive && KiraD.Of(owner) is KiraD d)
                     {
                         int stackCap = Math.Clamp(MaxContactStacks, 1, KiraContactBombModifier.MaxStacks);
-                        var existing = KiraContactBombModifier.Of(bombVictim);
+                        var existing = KiraContactBombModifier.Of(bombVictim, owner);
                         int prevStacks = existing != null ? existing.Stacks : 0;
                         int desiredStacks = Math.Max(prevStacks, Math.Min(stackCap, prevStacks + 1));
                         int deltaStacks = desiredStacks - prevStacks;
@@ -551,7 +552,7 @@ namespace Fbt.Core
                         if (deltaStacks > 0 || existing == null)
                         {
                             d.ApplyContactStacks(sim, owner, bombVictim, Math.Max(1, deltaStacks), ContactDuration);
-                            if (KiraContactBombModifier.Of(bombVictim) is KiraContactBombModifier mod && mod.Stacks > desiredStacks)
+                            if (KiraContactBombModifier.Of(bombVictim, owner) is KiraContactBombModifier mod && mod.Stacks > desiredStacks)
                                 mod.Stacks = desiredStacks;
                         }
                         else
@@ -696,6 +697,7 @@ namespace Fbt.Core
             }
 
             float maxReachBase = Math.Min(StandSpawnOffset + maxLungeDist, ctrl.EffectiveLeashRange(owner));
+            float bestEdgeDist = float.PositiveInfinity;
             float bestAimDistSq = float.PositiveInfinity;
             int bestId = -1;
             Vector2 bestPos = default;
@@ -710,16 +712,23 @@ namespace Fbt.Core
                 float ext = ResolvePropExtent(sim, id, pRad);
                 float cursorSnap = ext + PropCursorSnapRadius;
                 float aimDistSq = Vector2.DistanceSquared(aimPoint, pPos);
-                if (aimDistSq > cursorSnap * cursorSnap || aimDistSq >= bestAimDistSq)
+                if (aimDistSq > cursorSnap * cursorSnap)
+                    return;
+
+                float edgeDist = MathF.Max(0f, MathF.Sqrt(aimDistSq) - ext);
+                if (edgeDist > bestEdgeDist + 1e-3f)
+                    return;
+                if (MathF.Abs(edgeDist - bestEdgeDist) <= 1e-3f && aimDistSq >= bestAimDistSq)
                     return;
 
                 float maxOwnerDist = maxReachBase + ext + 45f;
                 if (Vector2.DistanceSquared(owner.Position, pPos) > maxOwnerDist * maxOwnerDist)
                     return;
 
-                if (IsPropAlreadyMined(d, id) || !d.CanPlaceMineAt(owner, pPos))
+                if (IsPropAlreadyMined(d, id))
                     return;
 
+                bestEdgeDist = edgeDist;
                 bestAimDistSq = aimDistSq;
                 bestId = id;
                 bestPos = pPos;
@@ -747,7 +756,7 @@ namespace Fbt.Core
             return true;
         }
 
-        bool TryArmSpecificProp(Simulation sim, Unit owner, int propId, Vector2 standPos)
+        bool TryArmSpecificProp(Simulation sim, Unit owner, int propId, Vector2 fromPos, Vector2 standPos)
         {
             var d = KiraD.Of(owner);
             if (d == null || sim == null || propId < 0 || !sim.IsMapPropAvailable(propId))
@@ -758,11 +767,25 @@ namespace Fbt.Core
             float ext = ResolvePropExtent(sim, propId, propRad);
             float maxReach = PropMineRadius + ext;
             float maxReachSq = maxReach * maxReach;
-            if (Vector2.DistanceSquared(standPos, propPos) > maxReachSq
-                && Vector2.DistanceSquared(owner.Position, propPos) > maxReachSq)
-                return false;
+            bool inTouchRange = Vector2.DistanceSquared(standPos, propPos) <= maxReachSq
+                || Vector2.DistanceSquared(owner.Position, propPos) <= maxReachSq
+                || Simulation.DistanceToSegment(propPos, fromPos, standPos) <= maxReach;
+            if (!inTouchRange)
+            {
+                // Adjacent solid props (e.g. a car or vending machine standing right beside the clicked prop)
+                // can stop Killer Queen's ground dash slightly short. Allow arming the clicked prop if it is
+                // still within Q lunge reach and not behind a sight-blocking building wall.
+                var ctrl = KiraStandController.Of(owner);
+                float maxFromStart = ctrl != null
+                    ? Math.Max(60f, ctrl.EffectiveLeashRange(owner) - StandSpawnOffset - 6f)
+                    : EffectiveDashDistance(owner);
+                float maxLungeReach = StandSpawnOffset + Math.Min(EffectiveDashDistance(owner), maxFromStart) + ext + 45f;
+                bool clearSight = sim.Nav == null || !sim.Nav.IsLoaded || sim.Nav.HasLineOfSight(owner.Position, propPos);
+                if (!clearSight || Vector2.DistanceSquared(owner.Position, propPos) > maxLungeReach * maxLungeReach)
+                    return false;
+            }
 
-            if (IsPropAlreadyMined(d, propId) || !d.CanPlaceMineAt(owner, propPos))
+            if (IsPropAlreadyMined(d, propId))
                 return false;
 
             if (d.TryAddMine(sim, owner, KiraMineKind.Prop, propPos, PropMineDuration, armDelay: 0f, propId: propId) >= 0)
@@ -773,14 +796,14 @@ namespace Fbt.Core
             return false;
         }
 
-        bool TryArmNearestIntactProp(Simulation sim, Unit owner, Vector2 standPos)
+        bool TryArmNearestIntactProp(Simulation sim, Unit owner, Vector2 fromPos, Vector2 standPos)
         {
             var d = KiraD.Of(owner);
             if (d == null || sim == null) return false;
 
             int bestPropId = -1;
             Vector2 bestPropPos = default;
-            float bestScoreSq = float.PositiveInfinity;
+            float bestScore = float.PositiveInfinity;
 
             void ConsiderProp(int propId)
             {
@@ -790,19 +813,24 @@ namespace Fbt.Core
 
                 float ext = ResolvePropExtent(sim, propId, propRad);
                 float maxReach = PropMineRadius + ext;
-                float maxReachSq = maxReach * maxReach;
-                float standDistSq = Vector2.DistanceSquared(standPos, propPos);
-                float ownerDistSq = Vector2.DistanceSquared(owner.Position, propPos);
-                if (standDistSq > maxReachSq && ownerDistSq > maxReachSq)
+                float standDist = Vector2.Distance(standPos, propPos);
+                float segDist = Simulation.DistanceToSegment(propPos, fromPos, standPos);
+                float ownerDist = Vector2.Distance(owner.Position, propPos);
+                if (standDist > maxReach && segDist > maxReach && ownerDist > maxReach)
                     return;
 
-                // Prefer props closest to Killer Queen's touch point, falling back to props right next to Kira.
-                float scoreSq = standDistSq <= maxReachSq ? standDistSq : (maxReachSq + ownerDistSq);
-                if (scoreSq >= bestScoreSq) return;
-                if (!d.CanPlaceMineAt(owner, propPos)) return;
+                // Prefer props closest to Killer Queen's touch point / lunge path (by edge distance), falling back to props right next to Kira.
+                float score;
+                if (standDist <= maxReach)
+                    score = MathF.Max(0f, standDist - ext);
+                else if (segDist <= maxReach)
+                    score = maxReach + MathF.Max(0f, segDist - ext);
+                else
+                    score = maxReach * 2f + MathF.Max(0f, ownerDist - ext);
+                if (score >= bestScore) return;
                 if (IsPropAlreadyMined(d, propId)) return;
 
-                bestScoreSq = scoreSq;
+                bestScore = score;
                 bestPropId = propId;
                 bestPropPos = propPos;
             }
@@ -813,6 +841,12 @@ namespace Fbt.Core
                 float queryRad = PropMineRadius + 64f;
                 foreach (int idx in sim.Nav.QueryPropsInRadius(standPos, queryRad))
                     ConsiderProp(props[idx].Id);
+                if (Vector2.DistanceSquared(fromPos, standPos) > 96f * 96f)
+                {
+                    var midPos = (fromPos + standPos) * 0.5f;
+                    foreach (int idx in sim.Nav.QueryPropsInRadius(midPos, queryRad))
+                        ConsiderProp(props[idx].Id);
+                }
                 if (Vector2.DistanceSquared(standPos, owner.Position) > 32f * 32f)
                 {
                     foreach (int idx in sim.Nav.QueryPropsInRadius(owner.Position, queryRad))

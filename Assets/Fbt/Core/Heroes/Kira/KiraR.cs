@@ -28,7 +28,7 @@ namespace Fbt.Core
         const float StandLaunchOffset = 42f;
         const float StandPinOffset = 88f;
         const float PointBlankReach = 125f;
-        const float FinisherContactDuration = 7.0f;
+        const float FinisherContactDuration = 8.5f;
         const float FinisherLaunchHeight = 105f;
 
         public int CombatLevel { get; set; } = 2;
@@ -41,8 +41,8 @@ namespace Fbt.Core
         public float FinisherWindupDuration { get; set; } = 0.22f;
         public float Reach { get; set; } = 255f;
         public float Width { get; set; } = 150f;
-        public float TickDamageMultiplier { get; set; } = 0.13f;
-        public float FinisherDamageMultiplier { get; set; } = 1.20f;
+        public float TickDamageMultiplier { get; set; } = 0.14f;
+        public float FinisherDamageMultiplier { get; set; } = 1.35f;
         public float FinisherKnockbackDistance { get; set; } = 320f;
         public float FinisherKnockbackDuration { get; set; } = 0.24f;
         public float FinisherStunDuration { get; set; } = 0.42f;
@@ -117,8 +117,8 @@ namespace Fbt.Core
                 FinisherWindupDuration = Math.Clamp(F("finisher_windup_duration", 0.22f), 0.08f, 0.80f),
                 Reach = Math.Clamp(F("reach", 255f), 80f, 800f),
                 Width = Math.Clamp(F("width", 150f), 40f, 500f),
-                TickDamageMultiplier = Math.Max(0f, F("tick_damage_multiplier", 0.13f)),
-                FinisherDamageMultiplier = Math.Max(0f, F("finisher_damage_multiplier", 1.20f)),
+                TickDamageMultiplier = Math.Max(0f, F("tick_damage_multiplier", 0.14f)),
+                FinisherDamageMultiplier = Math.Max(0f, F("finisher_damage_multiplier", 1.35f)),
                 FinisherKnockbackDistance = Math.Clamp(F("finisher_knockback_distance", 320f), 0f, 1500f),
                 FinisherKnockbackDuration = Math.Clamp(F("finisher_knockback_duration", 0.24f), 0.05f, 3.0f),
                 FinisherStunDuration = Math.Clamp(F("finisher_stun_duration", 0.42f), 0f, 4.0f),

@@ -414,7 +414,7 @@
       "source": "tohno_saju.fbx",
       "startFrame": 1390,
       "endFrame": 1420,
-      "looping": false,
+      "looping": true,
       "fadeIn": 0.2,
       "fadeOut": 0.2,
       "bodygroups": [

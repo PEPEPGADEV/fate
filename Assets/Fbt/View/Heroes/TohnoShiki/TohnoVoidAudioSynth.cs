@@ -1398,5 +1398,99 @@ namespace Fbt.View
             }
             return MakeClip("VoidWaterDrip", buf);
         }
+
+        internal static AudioClip BuildSchizoRouteEnterClip()
+        {
+            // Unmistakable 3.20 s Tsukihime psychological-split stinger for entering the 3rd (Schizophrenic) route:
+            // (1) brittle spectacles lens-crack cascade + chest-thump sub-drop at 0.00 s so it cuts through combat SFX,
+            // (2) dark antique bell toll + minor-2nd/tritone bowed-glass dissonance swell ("two minds in one skull"),
+            // (3) twin deep lub-dub heartbeat pulses beneath the chord, and (4) cold whisper breath tail.
+            const float dur = 3.20f;
+            int len = (int)(SampleRate * dur);
+            var buf = new float[len];
+            uint rng = 0x7E4B219Du;
+            float[] crackTimes = { 0.000f, 0.022f, 0.052f, 0.088f, 0.132f, 0.184f };
+            float[] crackFreqs = { 3780f, 5120f, 3140f, 5640f, 4280f, 3520f };
+            float subPhase = 0f;
+            float bp1 = 0f, bp2 = 0f;
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float n = NextNoise(ref rng);
+
+                // 1. Brittle spectacles lens-crack cascade (0.00..0.34 s).
+                float glass = 0f;
+                for (int k = 0; k < crackTimes.Length; k++)
+                {
+                    float ct = t - crackTimes[k];
+                    if (ct < 0f || ct > 0.28f) continue;
+                    float amp = k == 0 ? 1.00f : (0.62f - k * 0.07f);
+                    float env = Mathf.Exp(-ct * (k == 0 ? 44f : 68f));
+                    glass += (Mathf.Sin(2f * Mathf.PI * crackFreqs[k] * ct) * 0.34f
+                            + Mathf.Sin(2f * Mathf.PI * (crackFreqs[k] * 1.414f) * ct) * 0.22f
+                            + n * Mathf.Exp(-ct * 96f) * 0.44f) * env * amp;
+                }
+
+                // 2. Deep chest-thump sub-bass pitch drop (96 Hz -> 34 Hz) anchoring the psychological snap.
+                float subFreq = 34f + 62f * Mathf.Exp(-t * 6.8f);
+                subPhase += 2f * Mathf.PI * subFreq / SampleRate;
+                float subAtk = Mathf.Clamp01(t / 0.012f);
+                float subDrop = Mathf.Sin(subPhase) * Mathf.Exp(-t * 2.15f) * subAtk * 0.56f;
+
+                // 3. Dark Tsukihime antique bell toll (C3 / G3 / Eb4 inharmonic metallic partials) entering at 0.05 s.
+                float bt = t - 0.05f;
+                float bell = 0f;
+                if (bt > 0f)
+                {
+                    float bAtk = Mathf.Clamp01(bt / 0.014f);
+                    bell = (Mathf.Sin(2f * Mathf.PI * 130.81f * bt) * Mathf.Exp(-bt * 0.95f) * 0.34f
+                          + Mathf.Sin(2f * Mathf.PI * 196.00f * bt) * Mathf.Exp(-bt * 1.25f) * 0.20f
+                          + Mathf.Sin(2f * Mathf.PI * 311.13f * bt) * Mathf.Exp(-bt * 1.60f) * 0.16f
+                          + Mathf.Sin(2f * Mathf.PI * 622.25f * bt) * Mathf.Exp(-bt * 2.80f) * 0.08f) * bAtk;
+                }
+
+                // 4. Eerie bowed-glass minor-2nd & tritone shimmer (D5 / Eb5 / Ab5) swelling smoothly behind the snap.
+                float gt = t - 0.14f;
+                float bowed = 0f;
+                if (gt > 0f)
+                {
+                    float gAtk = Mathf.Clamp01(gt / 0.42f);
+                    float gDec = Mathf.Exp(-gt * 0.88f);
+                    float vib = 1f + 0.008f * Mathf.Sin(2f * Mathf.PI * 3.4f * gt);
+                    bowed = (Mathf.Sin(2f * Mathf.PI * 587.33f * vib * gt) * 0.15f
+                           + Mathf.Sin(2f * Mathf.PI * 622.25f * gt + 0.8f) * 0.13f
+                           + Mathf.Sin(2f * Mathf.PI * 830.61f * gt + 1.5f) * 0.085f
+                           + Mathf.Sin(2f * Mathf.PI * 293.66f * gt + 0.3f) * 0.12f) * gAtk * gDec;
+                }
+
+                // 5. Twin heavy lub-dub heartbeat pulses at 0.42/0.60 s and 1.24/1.42 s.
+                float hb = 0f;
+                float[] hbT = { 0.42f, 0.60f, 1.24f, 1.42f };
+                float[] hbF = { 56f, 44f, 54f, 42f };
+                float[] hbG = { 0.40f, 0.28f, 0.34f, 0.22f };
+                for (int h = 0; h < hbT.Length; h++)
+                {
+                    float ht = t - hbT[h];
+                    if (ht < 0f || ht > 0.24f) continue;
+                    float hAtk = Mathf.Clamp01(ht / 0.010f);
+                    hb += Mathf.Sin(2f * Mathf.PI * hbF[h] * ht) * Mathf.Exp(-ht * 19f) * hAtk * hbG[h];
+                }
+
+                // 6. Cold ghostly breath whisper sweep (0.30..2.45 s).
+                bp1 += (n - bp1) * 0.24f;
+                bp2 += (bp1 - bp2) * 0.10f;
+                float breath = bp1 - bp2;
+                float wt = Mathf.Clamp01((t - 0.30f) / 2.15f);
+                float breathEnv = (t > 0.30f && t < 2.45f)
+                    ? Mathf.Sin(wt * Mathf.PI) * (0.55f + 0.45f * Mathf.Sin(t * 6.2f)) * 0.30f
+                    : 0f;
+
+                float envOut = Mathf.Clamp01((dur - t) / 0.22f);
+                float mix = (glass * 0.62f + subDrop + bell * 0.85f + bowed * 0.92f + hb + breath * breathEnv) * envOut;
+                buf[i] = Mathf.Clamp(System.MathF.Tanh(mix * 1.12f) * 0.92f, -0.94f, 0.94f);
+            }
+            return MakeClip("SchizoRouteEnterStinger", buf);
+        }
     }
 }

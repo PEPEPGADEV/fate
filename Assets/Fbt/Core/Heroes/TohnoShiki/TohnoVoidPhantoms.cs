@@ -434,10 +434,15 @@ namespace Fbt.Core
 
         public void Read(BinaryReader r)
         {
-            HitCount = r.ReadInt32();
-            spawnCooldown = r.ReadSingle();
-            spawnSeq = r.ReadUInt16();
-            int phCount = Math.Clamp((int)r.ReadByte(), 0, MaxPhantoms);
+            int hitCount = r.ReadInt32();
+            float cd = r.ReadSingle();
+            ushort seq = r.ReadUInt16();
+            int phCount = r.ReadByte();
+            if (hitCount < 0 || !float.IsFinite(cd) || cd < 0f || cd > 600f || phCount > MaxPhantoms)
+                throw new InvalidDataException("Bad TohnoVoidPhantoms header.");
+            HitCount = hitCount;
+            spawnCooldown = cd;
+            spawnSeq = seq;
             Count = phCount;
             Array.Clear(slots, 0, slots.Length);
             for (int i = 0; i < phCount; i++)
@@ -452,6 +457,15 @@ namespace Fbt.Core
                 float flY = r.ReadSingle();
                 float age = r.ReadSingle();
                 float dur = r.ReadSingle();
+                if (!float.IsFinite(px) || !float.IsFinite(py)
+                    || !float.IsFinite(fx) || !float.IsFinite(fy)
+                    || !float.IsFinite(ax) || !float.IsFinite(ay)
+                    || !float.IsFinite(bx) || !float.IsFinite(by)
+                    || !float.IsFinite(spd) || spd < 0f || spd > 3000f
+                    || !float.IsFinite(ph) || !float.IsFinite(flY)
+                    || !float.IsFinite(age) || age < 0f || age > 600f
+                    || !float.IsFinite(dur) || dur < 0f || dur > 600f)
+                    throw new InvalidDataException("Bad TohnoVoidPhantoms slot.");
                 slots[i] = new PhantomSlot
                 {
                     Active = (flags & 1) != 0,

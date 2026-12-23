@@ -52,6 +52,10 @@ namespace Fbt.View
         static readonly Color EnemySealAccent = new Color(0.98f, 0.62f, 0.26f, 0.78f);
         static readonly Color MerchantPrimary = new Color(1.00f, 0.78f, 0.22f, 0.92f);
         static readonly Color MerchantAccent = new Color(0.98f, 0.36f, 0.20f, 0.84f);
+        static readonly Color MirrorIdlePrimary = new Color(0.92f, 0.24f, 0.44f, 0.92f);
+        static readonly Color MirrorIdleAccent = new Color(0.42f, 0.86f, 1.00f, 0.86f);
+        static readonly Color MirrorActivePrimary = new Color(0.34f, 0.96f, 1.00f, 1.00f);
+        static readonly Color MirrorActiveAccent = new Color(1.00f, 0.84f, 0.36f, 0.98f);
         static readonly Color ArenaFallbackPrimary = new Color(0.86f, 0.70f, 0.34f, 0.76f);
         static readonly Color ArenaFallbackAccent = new Color(0.32f, 0.64f, 0.92f, 0.65f);
 
@@ -90,8 +94,9 @@ namespace Fbt.View
         }
 
         // 0 = Team 0 Entry Seal, 1 = Team 1 Entry Seal, 2 = SampleScene fallback arena boundary,
-        // 3 = Team 0 Pig Merchant counter glow, 4 = Team 1 Pig Merchant counter glow.
-        static readonly RingSlot[] rings = new RingSlot[5];
+        // 3 = Team 0 Pig Merchant counter glow, 4 = Team 1 Pig Merchant counter glow,
+        // 5 = Team 0 Void Mirror viewing ring, 6 = Team 1 Void Mirror viewing ring.
+        static readonly RingSlot[] rings = new RingSlot[7];
         static readonly BarrierSlot[] introBarriers = new BarrierSlot[2];
         static readonly Transform[] cachedPigs = new Transform[2];
         static readonly Vector3[] pigBasePos = new Vector3[2];
@@ -144,7 +149,31 @@ namespace Fbt.View
 
             for (int team = 0; team < 2; team++)
             {
-                bool showSeal = duel.IsSelection && (isSpectator || team == ownTeam);
+                bool showTeamLobby = isSpectator || team == ownTeam;
+                var voidAlly = showTeamLobby && duel.IsVoidMirrorActive ? world.FindTeamVoidMansionHero(team) : null;
+                bool viewerNearMirror = voidAlly != null && ownUnit != null && ownUnit.Team == team
+                    && ownUnit.Id != voidAlly.Id && ownUnit.IsAlive && !world.IsInVoidTrial(ownUnit)
+                    && DuelState.IsNearTeamVoidMirror(team, ownUnit.Position);
+                DuelVoidMirrorView.UpdateTeamMirror(world, team, voidAlly, visible: voidAlly != null, viewerNearMirror: viewerNearMirror, dt: dt);
+                if (voidAlly != null)
+                {
+                    var mirrorStand = MapNavGrid.DuelLobbyVoidMirrorStandCenter(team);
+                    float mPulse = viewerNearMirror
+                        ? 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.6f)
+                        : 0.25f + 0.25f * Mathf.Sin(Time.unscaledTime * 2.8f);
+                    DrawRing(5 + team, world.Nav, mirrorStand, DuelState.VoidMirrorInteractRadius, DuelState.VoidMirrorInteractRadius, 0.55f, 0.14f,
+                        viewerNearMirror ? MirrorActivePrimary : MirrorIdlePrimary,
+                        viewerNearMirror ? MirrorActiveAccent : MirrorIdleAccent,
+                        viewerNearMirror ? 1.0f : 0.72f,
+                        viewerNearMirror ? 0.35f : 0.15f,
+                        mPulse, heroPosWs);
+                }
+                else
+                {
+                    HideSlot(5 + team);
+                }
+
+                bool showSeal = duel.IsSelection && showTeamLobby;
                 if (!showSeal)
                 {
                     HideSlot(team);
@@ -534,6 +563,7 @@ namespace Fbt.View
         {
             for (int i = 0; i < rings.Length; i++) HideSlot(i);
             HideIntroBarriers();
+            DuelVoidMirrorView.HideAll();
         }
 
         static void HookReload()
@@ -571,6 +601,7 @@ namespace Fbt.View
             ownsGroundMat = false;
             cachedLights.Clear();
             cachedPigWorld = null;
+            DuelVoidMirrorView.Dispose();
         }
     }
 }

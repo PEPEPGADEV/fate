@@ -1001,7 +1001,7 @@ namespace Fbt.View
         void ClearBilly3pSlashFx()
         {
             billy3pSlashes.Clear();
-            billy3pSlashMesh?.Clear(false);
+            if (billy3pSlashMesh != null) billy3pSlashMesh.Clear(false);
             if (billy3pSlashRoot != null && billy3pSlashRoot.activeSelf) billy3pSlashRoot.SetActive(false);
             if (isActiveAndEnabled) return;
             ViewRuntimeUtils.DestroySafe(ref billy3pSlashMesh);

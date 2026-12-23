@@ -15,7 +15,7 @@ namespace Fbt.Core
         public const float ObserverWardVisionRange = 1600f;
 
 
-        float SharedCooldownRemaining(Unit hero, ItemId id)
+        internal float SharedCooldownRemaining(Unit hero, ItemId id)
         {
             string group = ItemCatalog.SharedCooldownGroup(id);
             float max = (uint)id < (uint)hero.itemCooldowns.Length ? hero.itemCooldowns[(int)id] : 0f;
@@ -512,7 +512,7 @@ namespace Fbt.Core
         {
             var origin = originOverride ?? hero.Position;
             var target = GetUnit(targetUnitId);
-            if (target?.Team == hero.Team || !CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
+            if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
                 return false;
             float range = ItemCatalog.CastRange(ItemId.PigBrick);
             if (Vector2.DistanceSquared(origin, SeenPosition(hero, target)) > range * range)
@@ -886,7 +886,12 @@ namespace Fbt.Core
                     for (int i = 0; i < units.Count; i++)
                     {
                         var enemy = units[i];
-                        if (enemy.Team == parent.Team || !CanHitEnemy(parent, enemy, isDirect: false)) continue;
+                        bool canHit = enemy.Team != parent.Team
+                            ? CanHitEnemy(parent, enemy, isDirect: false)
+                            : (enemy.Id == charm.AttackerId && SkillOpponent(enemy, parent)
+                                && !enemy.IsProtected && !enemy.IsComboProtected && !IsHarmPrevented(parent, enemy)
+                                && CanAffect(parent, enemy, isDirect: false));
+                        if (!canHit) continue;
                         if (Vector2.DistanceSquared(SeenPosition(parent, enemy), parent.Position) <= r2)
                             ApplyModifier<StunModifier>(enemy, parent, stun);
                     }
@@ -907,14 +912,17 @@ namespace Fbt.Core
                 case ItemId.Bat:
                 {
                     var attacker = charm.AttackerId >= 0 ? GetUnit(charm.AttackerId) : null;
-                    if (attacker == null || !attacker.IsAlive || attacker.Team == parent.Team || attacker.IsComboProtected || !IsVisibleTo(attacker, parent)) return;
+                    if (attacker == null || !attacker.IsAlive
+                        || (attacker.Team == parent.Team && !SkillOpponent(attacker, parent))
+                        || attacker.IsComboProtected || !IsVisibleTo(attacker, parent)) return;
                     var behind = attacker.Position - MasterCore.SafeForward(attacker) * ItemCatalog.BatBehindDistance;
                     if (!MasterCore.TryTeleportHero(this, parent, behind)) return;
                     Face(parent, attacker.Position - parent.Position, instant: true);
                     EmitEvent(parent.Id, SimEventKind.ItemEffect, (int)ItemId.Bat, position: parent.Position);
                     if (parent.HasBlackMarketGuard)
                     {
-                        ApplyModifier<StunModifier>(attacker, parent, ItemCatalog.BatGuardMicroStunDuration);
+                        if (attacker.Team != parent.Team || !attacker.IsProtected)
+                            ApplyModifier<StunModifier>(attacker, parent, ItemCatalog.BatGuardMicroStunDuration);
                         attacker.modifiers.RemoveAll(m => m is BatMarkModifier bm && bm.ViewerTeam == parent.Team);
                         attacker.modifiers.Add(new BatMarkModifier
                         {

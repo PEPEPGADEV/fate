@@ -202,7 +202,7 @@ namespace Fbt.Core
                 return;
             }
 
-            if (!source.IsAlive || target == source || target.Team == source.Team)
+            if (!source.IsAlive || !source.IsSkillOpponent(target))
             {
                 if (trackedKnife) ClearActiveState();
                 return;

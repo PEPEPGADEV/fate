@@ -2179,7 +2179,8 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - Reaching `>= 50` Tohno and `>= 50` Nanaya stacks before Round 6 (`TohnoShikiD.AutoEvolutionRound`) locks Tohno onto
     `TohnoShikiD.SchizoRouteActive`, enabling `TohnoSchizophreniaState.AutoTriggersEnabled`, suppressing Round 6 &
     `±30` diff auto-evolution so Nanaya stacks can climb to `80+`/`90+`, automatically entering Round 8 Void Trial, and
-    attaching `TohnoSchizoRouteModifier` to show the live Round 10 chance breakdown (missing `50/50` by Round 6 breaks
+    computing the live Round 10 chance breakdown directly via `TohnoShikiD.ComputeTohnoMansionEventChanceBreakdown` inside
+    the route-adaptive D tooltip (`AbilityVisual.DescribeWithWorld`) without a duplicate HUD buff modifier (missing `50/50` by Round 6 breaks
     ties to `TohnoEvolution.PureNanaya`).
   - Route Round 10 Mansion Event eligibility strictly through `IVoidTrialAbility.TryGetRound10MansionEventChance`
     (`0%` base unless `TohnoShikiD.SchizoRouteActive`; `+2.5%` per round deficit up to `6`, `+2.5%` per Void Memory
@@ -2240,9 +2241,9 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     swapping and `TrueTohnoT` on T in both stances, slot F switches by stance (`SatsujinkiF` Death Fissure in
     Tohno stance ↔ upgraded `TohnoShikiCombo` Mystic Eyes in Nanaya stance, staying active across stance swaps
     with True Tohno's `5 s` CD, `+25%` MS, `-6/s` decay, unobstructed vision, and glare-free overlay, omitting
-    `NanayaF`), while slot G switches between `TrueTohnoCombo` and `PureNanayaCombo`. Both G combos synchronize
-    `Ability.CooldownRemaining` via `Ability.ApplyCompleteCooldown` and `TrueTohnoCombo.UsedThisRound` / `PureNanayaCombo.UsedThisRound` on combo trigger so Satsujinki
-    keeps one shared G charge per round (zero new snapshot fields needed).
+    `NanayaF`), while slot G switches between `TrueTohnoCombo` and `PureNanayaCombo` with independent
+    `Ability.CooldownRemaining` and per-round `TrueTohnoCombo.UsedThisRound` / `PureNanayaCombo.UsedThisRound` limits
+    so Satsujinki can cast both G combos in the same round.
   - **All-stance Death-Line deferred damage & 5/6 `TohnoShikiTalents.TreeVariantSatsujinki` emblem**: all damaging Nanaya skills
     (`NanayaQ`, `NanayaW`, `NanayaE`, `NanayaR`, `NanayaQ2`, `NanayaE2`) now route through `TohnoShikiD.OnTrueTohnoSkillDamage` (no-op outside
     `TohnoShikiD.HasTrueTohnoPowers`), so Satsujinki stacks and detonates deferred damage in both stances. Talent sync grants
@@ -2286,7 +2287,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   `SimulationMatch.TohnoMansion.cs`, `TohnoMansionHeartbeatView.cs`, `MansionHeartbeatEcho.shader`,
   `HoverOutlineRenderFeature.cs`, `HoverOutlineRenderFeature.MysticEyes.cs`, `TohnoMansionEventView.cs`):
   - **Frozen snapshot echo without revealing live units**: rather than exposing `Simulation.IsVisibleTo` or `FogOfWarView`
-    sight masks, `TohnoMansionEventState.HeartbeatPingSlots` periodically snapshots each non-Tohno alive ally's
+    sight masks, `TohnoMansionEventState.HeartbeatPingSlots` periodically snapshots each alive hero on Tohno's team (Tohno himself and his allies) with
     `MansionHeartbeatPingSlot.Position`, `MansionHeartbeatPingSlot.Facing`, and `MansionHeartbeatPingSlot.PoseHint`
     (`2.60 s` echo, emitting `SimEventKind.MansionCue` with `TohnoMansionEventState.CueAllyHeartbeatPing`)
     so opponents only learn where the ally *was* while the real hero stays untargetable and hidden in Fog of War.

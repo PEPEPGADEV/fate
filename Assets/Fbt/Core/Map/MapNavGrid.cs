@@ -99,6 +99,9 @@ namespace Fbt.Core
         public static readonly Vector2 DuelLobby1SealCenter = new Vector2(6784f, 10880f);
         public static readonly Vector2 DuelLobby0MerchantCenter = new Vector2(-7296f, 11520f);
         public static readonly Vector2 DuelLobby1MerchantCenter = new Vector2(7296f, 11520f);
+        public static readonly Vector2 DuelLobby0VoidMirrorCenter = new Vector2(-7880f, 11470f);
+        public static readonly Vector2 DuelLobby1VoidMirrorCenter = new Vector2(7880f, 11470f);
+        public const float DuelVoidMirrorStandOffset = 175f;
         public const float DuelMerchantStallHalfWidth = 256f;
         public const float DuelMerchantStallFrontOffset = 96f;
         public const float DuelZoneGroundHeight = 256f;
@@ -106,6 +109,12 @@ namespace Fbt.Core
         public static Vector2 DuelLobbyCenter(int team) => team == 1 ? DuelLobby1Center : DuelLobby0Center;
         public static Vector2 DuelLobbySealCenter(int team) => team == 1 ? DuelLobby1SealCenter : DuelLobby0SealCenter;
         public static Vector2 DuelLobbyMerchantCenter(int team) => team == 1 ? DuelLobby1MerchantCenter : DuelLobby0MerchantCenter;
+        public static Vector2 DuelLobbyVoidMirrorCenter(int team) => team == 1 ? DuelLobby1VoidMirrorCenter : DuelLobby0VoidMirrorCenter;
+        public static Vector2 DuelLobbyVoidMirrorForward(int team) => team == 1
+            ? new Vector2(-0.406737f, -0.913545f)
+            : new Vector2(0.406737f, -0.913545f);
+        public static Vector2 DuelLobbyVoidMirrorStandCenter(int team) =>
+            DuelLobbyVoidMirrorCenter(team) + DuelLobbyVoidMirrorForward(team) * DuelVoidMirrorStandOffset;
         public static byte DuelLobbyZone(int team) => team == 1 ? ZoneDuelLobby1 : ZoneDuelLobby0;
         public static bool IsDuelZone(byte zoneId) =>
             zoneId == ZoneDuel || zoneId == ZoneDuelLobby0 || zoneId == ZoneDuelLobby1;

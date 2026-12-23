@@ -1233,8 +1233,9 @@ namespace Fbt.Core
             Register<KiraSeveredHandStealthModifier>();
             Register<KiraAirShieldModifier>();
             Register<KiraAllyBombModifier>();
-            Register<TohnoSchizoRouteModifier>();
+            RegisterRetired("TohnoSchizoRouteModifier");
             Register<MansionBeaconVisionModifier>();
+            Register<MansionEventHeroModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

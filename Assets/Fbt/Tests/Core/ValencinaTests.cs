@@ -106,50 +106,68 @@ namespace Fbt.Core.Tests
 
         Unit SpawnOther(Vector2 at) => sim.Spawn(1, at, 5000f, 300f);
 
-        // ---- Evasion ----
+        // ---- Incoming hits & E read ----
 
-        [TestCase(30, 0, 29, 0f)]
-        [TestCase(30, 1, 28, 50f)]
-        [TestCase(30, 2, 29, 100f)]
-        [TestCase(19, 0, 18, 0f)]
-        [TestCase(19, 1, 18, 100f)]
-        [TestCase(9, 0, 8, 100f)]
-        public void Precognition_ReadsByEyeTier_AndOneCastCostsOnce(int eye, int level, int expectedEye, float expectedDamage)
+        [TestCase(30, 0)]
+        [TestCase(30, 1)]
+        [TestCase(30, 2)]
+        [TestCase(19, 0)]
+        [TestCase(19, 1)]
+        [TestCase(9, 0)]
+        public void WithoutActiveE_NoPassiveAutoDodge_AndOneCastCostsOneEye(int eye, int level)
         {
             LoseEyeTo(eye);
+            poke.Stun = 1f;
+            poke.Push = 300f;
             PokeNow(level);
-            Assert.AreEqual(expectedEye, d.Eye);
-            Assert.AreEqual(expectedDamage, 2000f - v.Health, 0.01f);
+            Assert.AreEqual(eye - 1, d.Eye, "Damage and control of one cast share one verdict.");
+            Assert.AreEqual(100f, 2000f - v.Health, 0.01f, "Full damage lands without active E.");
+            Assert.IsTrue(v.IsStunned, "Control lands without active E.");
+            Run(0.3);
+            Assert.Greater(v.Position.Length(), 10f, "Push lands without active E.");
         }
 
-        [TestCase(0, false)]
-        [TestCase(1, false)]
-        [TestCase(0, true)]
-        [TestCase(1, true)]
-        public void EvadeAndGraze_AlsoDropStunAndPush(int level, bool pushFirst)
+        [TestCase(30, 2, true, false)]
+        [TestCase(19, 1, true, true)]
+        [TestCase(19, 2, false, false)]
+        [TestCase(9, 0, true, true)]
+        [TestCase(9, 1, false, false)]
+        public void ActiveE_ReadsByEyeTier_AndDropsDamageStunAndPush(int eye, int level, bool expectedRead, bool pushFirst)
         {
+            LoseEyeTo(eye);
             poke.Stun = 1f;
             poke.Push = 300f;
             poke.PushFirst = pushFirst;
+            Press(E);
+            sim.Step();
             PokeNow(level);
-            Assert.IsFalse(v.IsStunned);
-            Run(0.3);
-            Assert.AreEqual(0f, v.Position.Length(), 0.01f, "No push either.");
-            Assert.AreEqual(level == 0 ? 29 : 28, d.Eye, "Damage and control of one cast share one verdict.");
+            Assert.AreEqual(!expectedRead, v.IsStunned);
+            Assert.AreEqual(expectedRead ? 0f : 100f, 2000f - v.Health, 0.01f);
+            if (expectedRead)
+            {
+                Assert.AreEqual(eye, d.Eye, "A read costs no eye.");
+                Assert.IsNull(v.Knockback, "Read drops push too.");
+            }
+            else
+            {
+                Assert.AreEqual(eye - d.HitTakenEye - v.FindAbility<ValencinaE>().MissEye, d.Eye, "Taken hit plus stun-cancelled E window.");
+            }
         }
 
         [Test]
-        public void ControlWithoutDamage_IsEvadedToo_AndUnreadLevelStillLands()
+        public void ActiveE_ReadsControlWithoutDamage_AndWithoutE_ControlLands()
         {
             poke.Damage = 0f;
             poke.Stun = 0.5f;
+            Press(E);
+            sim.Step();
             PokeNow(0);
             Assert.IsFalse(v.IsStunned);
-            Assert.AreEqual(29, d.Eye);
-            Run(0.1);
-            PokeNow(2);
+            Assert.AreEqual(30, d.Eye);
+            Run(0.7);
+            PokeNow(0);
             Assert.IsTrue(v.IsStunned);
-            Assert.AreEqual(28, d.Eye, "A taken control costs the eye like a taken hit.");
+            Assert.AreEqual(29, d.Eye, "A taken control costs the eye like a taken hit.");
         }
 
         [Test]

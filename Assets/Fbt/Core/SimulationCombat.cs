@@ -1738,7 +1738,7 @@ namespace Fbt.Core
                 target.Health = Math.Max(1f, target.Health - amount);
                 float masterDealt = Math.Min(amount, before);
                 if (target.Health < before) target.LastDamagedTick = Tick;
-                if (masterDealt > 0f && source != null && source != target && source.Team != target.Team)
+                if (masterDealt > 0f && source != null && source != target && SkillOpponent(source, target))
                 {
                     for (int i = source.modifiers.Count - 1; i >= 0; i--)
                         if (source.modifiers[i].RemovedOnDealDamage)
@@ -1966,7 +1966,7 @@ namespace Fbt.Core
                     }
                     RecordHeroIncomingDamage(hpUnit, source, attackerHero, dealt, barrierDealt, preResistanceAmount);
                 }
-                if (source != null && source != target && source.Team != target.Team)
+                if (source != null && source != target && SkillOpponent(source, target))
                 {
                     for (int i = source.modifiers.Count - 1; i >= 0; i--)
                         if (source.modifiers[i].RemovedOnDealDamage)
@@ -2032,7 +2032,7 @@ namespace Fbt.Core
                 else if (lethalHit) KillWithCredit(hpUnit, attackerHero);
             }
             else if (triggerReactions && !inContractMirrorDamage && dealt > 0f && activeDamageSource != DamageSourceKind.DamageOverTime
-                && (source == null || source.Team != hpUnit.Team)) OnReactionCharmDamage(source, hpUnit, charmAmount);
+                && (source == null || SkillOpponent(source, hpUnit))) OnReactionCharmDamage(source, hpUnit, charmAmount);
             if (!inContractMirrorDamage && dealt > 0f && hpUnit.Kind == UnitKind.Hero && sourceHeroForMult != null
                 && sourceHeroForMult != hpUnit && sourceHeroForMult.IsAlive
                 && ContractModifier.FindPartnerLink(hpUnit, sourceHeroForMult.Id) != null)

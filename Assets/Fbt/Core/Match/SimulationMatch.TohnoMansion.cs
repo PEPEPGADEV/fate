@@ -18,7 +18,7 @@ namespace Fbt.Core
         /// <summary>
         /// Unified hero-agnostic local hallucination lookup: checks the unit's own
         /// <see cref="ILocalIllusionAbility"/> first, then falls back to Round 10 Mansion Event
-        /// contagious hallucinations (FakeGank / PhantomNanaya QTE on allies or 1v1 enemy).
+        /// contagious hallucinations (PhantomNanaya QTE / FakeGank strictly on Tohno's allies).
         /// </summary>
         public bool TryGetLocalIllusionState(Unit unit, out LocalIllusionState state)
         {
@@ -47,6 +47,22 @@ namespace Fbt.Core
                 trigId = FindFallbackMansionTriggerUnitId();
             BeginTohnoMansionEvent(trigId, chancePct, rollPct);
             return true;
+        }
+
+        internal void NotifyRound10MansionEventMissed()
+        {
+            if (!IsAuthority || Rounds.RoundNumber != TohnoMansionEventState.EventRound || Rounds.TohnoMansionEvent.Active)
+                return;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u)) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    if (u.abilities[a] is IVoidTrialAbility vt)
+                        vt.OnRound10MansionEventMissed(this, u);
+                }
+            }
         }
 
         int FindFallbackMansionTriggerUnitId()
@@ -116,6 +132,7 @@ namespace Fbt.Core
         public void StartTohnoMansionEventRound(bool showBriefing = true)
         {
             if (!IsAuthority) return;
+            carryingVoidTrialAcrossRound = false;
             if (!Rounds.Enabled)
             {
                 PlaceHeroesInTohnoMansionEvent(FindFallbackMansionTriggerUnitId(), 0x51A7F319u);
@@ -246,6 +263,7 @@ namespace Fbt.Core
             Rounds.ZoneColumn = -1;
             Rounds.ZoneRow = -1;
             Rounds.Remaining = TohnoMansionEventState.Phase1Duration;
+            Rounds.BuyTimeRemaining = MathF.Max(Rounds.BuyTimeRemaining, TohnoMansionEventState.MansionBuyTimeDuration);
 
             // Safe circle always converges on the Grand Entrance Foyer (Room 0, central carpet medallion).
             Vector2 safeWorld = MapNavGrid.MansionCenter + TohnoMansionEventState.SafeZoneLocalPos;
@@ -275,11 +293,15 @@ namespace Fbt.Core
             InitMansionIllusionSlots(ev);
             InitMansionHeartbeatPingSlots(ev);
 
-            // Notify heroes (e.g. Tohno permanently locks Mystic Eyes ON with -6 u/s decay).
+            // Notify heroes (e.g. Tohno permanently locks Mystic Eyes ON with -6 u/s decay), strip round-start haste,
+            // and grant the permanent +100 MS event aura for the whole Tohno Mansion round.
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || u.Kind != UnitKind.Hero || !u.IsAlive) continue;
+                if (u == null || u.Kind != UnitKind.Hero) continue;
+                u.modifiers.RemoveAll(m => m is RoundStartHasteModifier);
+                EnsureMansionEventHeroModifier(u);
+                if (!u.IsAlive) continue;
                 bool isTrig = u.Id == triggerUnitId;
                 for (int a = 0; a < u.abilities.Count; a++)
                     if (u.abilities[a] is IVoidTrialAbility vt)
@@ -499,8 +521,7 @@ namespace Fbt.Core
             ev.IllusionSlots.Clear();
             if (ev.TriggerTeam < 0) return;
 
-            // Collect alive teammates of trigger Tohno.
-            int allyCount = 0;
+            // Only alive teammates of trigger Tohno receive Mansion Event illusions — never enemies.
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -510,28 +531,8 @@ namespace Fbt.Core
                 ev.IllusionSlots.Add(new MansionIllusionSlot
                 {
                     VictimUnitId = u.Id,
-                    FakeGankOnly = false,
                     Cooldown = ev.NextRange(10f, 16f),
                 });
-                allyCount++;
-            }
-
-            // In 1v1 (no alive allies on Tohno's team), occasionally send a rare FakeGank onto an enemy instead.
-            if (allyCount == 0)
-            {
-                for (int i = 0; i < units.Count; i++)
-                {
-                    var u = units[i];
-                    if (u == null || u.Kind != UnitKind.Hero || !u.IsAlive) continue;
-                    if (u.Team == ev.TriggerTeam) continue;
-                    ev.IllusionSlots.Add(new MansionIllusionSlot
-                    {
-                        VictimUnitId = u.Id,
-                        FakeGankOnly = true,
-                        Cooldown = ev.NextRange(18f, 25f),
-                    });
-                    break;
-                }
             }
         }
 
@@ -545,7 +546,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (u == null || u.Kind != UnitKind.Hero || !u.IsAlive) continue;
-                if (u.Team != ev.TriggerTeam || u.Id == ev.TriggerUnitId || HasMansionFullVision(u)) continue;
+                if (u.Team != ev.TriggerTeam) continue;
                 if (ev.HeartbeatPingSlots.Count >= TohnoMansionEventState.MaxHeartbeatPingSlots) break;
                 ev.HeartbeatPingSlots.Add(new MansionHeartbeatPingSlot
                 {
@@ -559,7 +560,7 @@ namespace Fbt.Core
             }
         }
 
-        internal void NotifyMansionEventEnded(int winner)
+        internal void NotifyMansionEventEnded(int winner, bool restarted = false)
         {
             var ev = Rounds.TohnoMansionEvent;
             if (!ev.Active) return;
@@ -567,10 +568,28 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (u == null || u.Kind != UnitKind.Hero) continue;
+                u.modifiers.RemoveAll(m => m is MansionEventHeroModifier);
                 bool isTrig = u.Id == ev.TriggerUnitId;
                 for (int a = 0; a < u.abilities.Count; a++)
                     if (u.abilities[a] is IVoidTrialAbility vt)
-                        vt.OnMansionEventEnded(this, u, winner, isTrig);
+                        vt.OnMansionEventEnded(this, u, winner, isTrig, restarted);
+            }
+        }
+
+        void EnsureMansionEventHeroModifier(Unit hero)
+        {
+            if (hero == null || hero.Kind != UnitKind.Hero) return;
+            if (MansionEventHeroModifier.Of(hero) == null)
+                hero.modifiers.Add(new MansionEventHeroModifier { Parent = hero, Caster = hero });
+        }
+
+        void EnsureMansionEventHeroModifiers()
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u != null && u.Kind == UnitKind.Hero)
+                    EnsureMansionEventHeroModifier(u);
             }
         }
 
@@ -672,6 +691,9 @@ namespace Fbt.Core
         {
             var ev = Rounds.TohnoMansionEvent;
             if (!ev.Active || ev.FinaleActive) return;
+
+            if (IsAuthority)
+                EnsureMansionEventHeroModifiers();
 
             StepMansionDoors(ev, dt, emitCues: !inBuyPhase);
             if (inBuyPhase) return;
@@ -914,8 +936,40 @@ namespace Fbt.Core
             }
         }
 
+        void SyncMansionIllusionSlots(TohnoMansionEventState ev)
+        {
+            if (ev.TriggerTeam < 0) return;
+
+            for (int i = ev.IllusionSlots.Count - 1; i >= 0; i--)
+            {
+                var slot = ev.IllusionSlots[i];
+                var u = GetUnit(slot.VictimUnitId);
+                if (u == null || u.Kind != UnitKind.Hero || u.Team != ev.TriggerTeam
+                    || u.Id == ev.TriggerUnitId || HasMansionFullVision(u))
+                {
+                    ev.IllusionSlots.RemoveAt(i);
+                }
+            }
+
+            for (int i = 0; i < units.Count; i++)
+            {
+                if (ev.IllusionSlots.Count >= TohnoMansionEventState.MaxIllusionSlots) break;
+                var u = units[i];
+                if (u == null || u.Kind != UnitKind.Hero || !u.IsAlive) continue;
+                if (u.Team != ev.TriggerTeam || u.Id == ev.TriggerUnitId || HasMansionFullVision(u)) continue;
+                if (ev.FindIllusionSlot(u.Id) != null) continue;
+                ev.IllusionSlots.Add(new MansionIllusionSlot
+                {
+                    VictimUnitId = u.Id,
+                    Cooldown = ev.NextRange(8f, 14f),
+                });
+            }
+        }
+
         void StepMansionIllusions(TohnoMansionEventState ev, float dt)
         {
+            SyncMansionIllusionSlots(ev);
+
             for (int i = 0; i < ev.IllusionSlots.Count; i++)
             {
                 var slot = ev.IllusionSlots[i];
@@ -937,8 +991,10 @@ namespace Fbt.Core
                 if (slot.Phase == MansionIllusionPhase.Aftermath)
                 {
                     slot.Elapsed += dt;
+                    if (slot.QteKey1Done) slot.QteParry1Age += dt;
+                    if (slot.QteKey2Done) slot.QteParry2Age += dt;
                     if (slot.Elapsed >= slot.Duration)
-                        slot.ClearActive(slot.FakeGankOnly ? ev.NextRange(20f, 28f) : ev.NextRange(15f, 22f));
+                        slot.ClearActive(ev.NextRange(15f, 22f));
                     continue;
                 }
 
@@ -951,19 +1007,24 @@ namespace Fbt.Core
 
         void TryStartMansionIllusion(TohnoMansionEventState ev, Unit victim, MansionIllusionSlot slot)
         {
-            // Never ambush someone mid-combo or stunned.
+            // Never ambush someone mid-combo or stunned, and never target enemy heroes.
+            if (victim.Team != ev.TriggerTeam || victim.Id == ev.TriggerUnitId || HasMansionFullVision(victim))
+            {
+                slot.ClearActive(999f);
+                return;
+            }
             if (victim.IsComboProtected || victim.IsComboAnchored || victim.IsStunned)
             {
                 slot.Cooldown = 2.0f;
                 return;
             }
 
-            bool pickNanaya = !slot.FakeGankOnly && ev.NextRand() < 0.48f;
+            bool pickNanaya = ev.NextRand() < TohnoMansionEventState.IllusionPhantomChance;
             if (!pickNanaya)
             {
                 if (TryStartMansionFakeGank(ev, victim, slot))
                     return;
-                if (!slot.FakeGankOnly && TryStartMansionPhantomNanaya(ev, victim, slot))
+                if (TryStartMansionPhantomNanaya(ev, victim, slot))
                     return;
             }
             else
@@ -1042,7 +1103,7 @@ namespace Fbt.Core
             return true;
         }
 
-        bool TryStartMansionPhantomNanaya(TohnoMansionEventState ev, Unit victim, MansionIllusionSlot slot)
+        internal bool TryStartMansionPhantomNanaya(TohnoMansionEventState ev, Unit victim, MansionIllusionSlot slot)
         {
             float ang = ev.NextRand() * MathF.PI * 2f;
             float dist = 780f + ev.NextRand() * 200f;
@@ -1064,7 +1125,23 @@ namespace Fbt.Core
             slot.AnchorPos = start;
             var toV = victim.Position - start;
             slot.Facing = toV.LengthSquared() > 1e-4f ? Vector2.Normalize(toV) : Vector2.UnitX;
-            slot.QteExpectedKey = MansionQteKeys[Math.Clamp((int)(ev.NextRand() * MansionQteKeys.Length), 0, MansionQteKeys.Length - 1)];
+            bool isDouble = ev.FireActive;
+            slot.QteIsDouble = isDouble;
+            slot.QteKey1Done = false;
+            slot.QteKey2Done = false;
+            slot.QteParry1Age = 0f;
+            slot.QteParry2Age = 0f;
+            int idx1 = Math.Clamp((int)(ev.NextRand() * MansionQteKeys.Length), 0, MansionQteKeys.Length - 1);
+            slot.QteExpectedKey = MansionQteKeys[idx1];
+            if (isDouble)
+            {
+                int offset = 1 + Math.Clamp((int)(ev.NextRand() * (MansionQteKeys.Length - 1)), 0, MansionQteKeys.Length - 2);
+                slot.QteExpectedKey2 = MansionQteKeys[(idx1 + offset) % MansionQteKeys.Length];
+            }
+            else
+            {
+                slot.QteExpectedKey2 = QteKey.None;
+            }
             return true;
         }
 
@@ -1249,6 +1326,8 @@ namespace Fbt.Core
             }
 
             slot.Elapsed += dt;
+            if (slot.QteKey1Done) slot.QteParry1Age += dt;
+            if (slot.QteKey2Done) slot.QteParry2Age += dt;
             var toHero = victim.Position - slot.AnchorStartPos;
             var dir = toHero.LengthSquared() > 1e-4f ? Vector2.Normalize(toHero) : SafeForward(victim);
             var strikeStop = victim.Position - dir * 185f;
@@ -1263,7 +1342,9 @@ namespace Fbt.Core
                 {
                     slot.Phase = MansionIllusionPhase.FieldQte;
                     slot.Elapsed = 0f;
-                    slot.Duration = TohnoMansionEventState.IllusionPhantomQteWindow;
+                    slot.Duration = slot.QteIsDouble
+                        ? TohnoMansionEventState.IllusionPhantomDoubleQteWindow
+                        : TohnoMansionEventState.IllusionPhantomQteWindow;
                 }
                 return;
             }
@@ -1278,8 +1359,39 @@ namespace Fbt.Core
             }
         }
 
+        void SyncMansionHeartbeatPingSlots(TohnoMansionEventState ev)
+        {
+            if (ev.TriggerTeam < 0) return;
+
+            for (int i = ev.HeartbeatPingSlots.Count - 1; i >= 0; i--)
+            {
+                var slot = ev.HeartbeatPingSlots[i];
+                var u = GetUnit(slot.UnitId);
+                if (u == null || u.Kind != UnitKind.Hero || u.Team != ev.TriggerTeam)
+                {
+                    ev.HeartbeatPingSlots.RemoveAt(i);
+                }
+            }
+
+            for (int i = 0; i < units.Count; i++)
+            {
+                if (ev.HeartbeatPingSlots.Count >= TohnoMansionEventState.MaxHeartbeatPingSlots) break;
+                var u = units[i];
+                if (u == null || u.Kind != UnitKind.Hero || !u.IsAlive) continue;
+                if (u.Team != ev.TriggerTeam) continue;
+                if (ev.FindHeartbeatPingSlot(u.Id) != null) continue;
+                ev.HeartbeatPingSlots.Add(new MansionHeartbeatPingSlot
+                {
+                    UnitId = u.Id,
+                    Cooldown = ev.NextRange(2.5f, 4.5f),
+                });
+            }
+        }
+
         void StepMansionHeartbeatPings(TohnoMansionEventState ev, float dt)
         {
+            SyncMansionHeartbeatPingSlots(ev);
+
             for (int i = 0; i < ev.HeartbeatPingSlots.Count; i++)
             {
                 var slot = ev.HeartbeatPingSlots[i];

@@ -48,7 +48,7 @@ namespace Fbt.View
                     Fraction = Mathf.Clamp01(d.ExitProgress / d.OverheatExit),
                     Title = "Перегрев",
                     Description = !includeTooltipText ? null
-                        : $"Глаз погас: нет уклонений, ритма, Горения, E и G, урон −{d.OverheatDamageReductionPct:0}%. Зато её удары несбиваемы. " +
+                        : $"Глаз погас: нет ритма, Горения, E и G, урон −{d.OverheatDamageReductionPct:0}%. Зато её удары несбиваемы. " +
                           $"Выход при {d.OverheatExit:0}: +{d.OverheatGainPerSecond:0.#} в секунду, +{d.OverheatClashGain:0} за столкновение. По выходе глаз полный, Разгон с нуля, G открыт.",
                 });
             }

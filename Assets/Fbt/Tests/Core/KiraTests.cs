@@ -462,11 +462,32 @@ namespace Fbt.Core.Tests
                 Assert.Less(kiraT.Blast2StunDuration, kiraT.MinBlastInterval + kiraT.ThumbClickWindup,
                     "Blast 2 stun must leave a reaction window before Blast 3");
 
-                // Basic dispel does NOT remove KiraT charges, while Strong dispel (BKB/Cleansing) clears them cleanly!
+                // Basic debuff dispel (e.g. W/E Master seals) clears KiraT First Bomb charges immediately!
                 sim.Dispel(victim, strong: false, buffs: false, debuffs: true);
-                Assert.IsTrue(kiraT.IsExecutionActive, "Basic dispel must NOT strip KiraT First Bomb charges");
-                sim.Dispel(victim, strong: true, buffs: false, debuffs: true);
-                Assert.IsFalse(kiraT.IsExecutionActive, "Strong dispel must clear remaining KiraT First Bomb charges");
+                Assert.IsFalse(kiraT.IsExecutionActive, "Basic dispel (W/E seals) must clear remaining KiraT First Bomb charges");
+            }
+
+            // Master W Seal (SealShortTeleport) and E Seal (SealRecoveryBurst) both dispel KiraT execution charges.
+            {
+                var simSeal = new Simulation();
+                var kiraSeal = SpawnKira(simSeal, 0, Vector2.Zero);
+                var victimSeal = SpawnEnemy(simSeal, 1, new Vector2(220f, 0f));
+                var masterSeal = simSeal.SpawnMaster(victimSeal, Loadouts.Rin);
+
+                int tSealIdx = SimTest.AbilityIndex<KiraT>(kiraSeal);
+                int wSealIdx = SimTest.AbilityIndex<SealShortTeleport>(masterSeal);
+                var kiraTSeal = KiraT.Of(kiraSeal);
+
+                Assert.IsTrue(simSeal.Apply(kiraSeal, Order.Cast(tSealIdx, victimSeal.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.65f); i++)
+                {
+                    simSeal.Step();
+                    if (kiraTSeal.IsExecutionActive) break;
+                }
+                Assert.IsTrue(kiraTSeal.IsExecutionActive);
+                Assert.IsTrue(simSeal.Apply(masterSeal, Order.Cast(wSealIdx, victimSeal.Position + new Vector2(220f, 0f))));
+                simSeal.Step();
+                Assert.IsFalse(kiraTSeal.IsExecutionActive, "Master W Seal (basic debuff dispel) must clear KiraT execution charges");
             }
         }
 
@@ -1123,6 +1144,25 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < kiraD.Mines.Count; i++)
                 if (kiraD.Mines[i].Kind == KiraMineKind.Prop && kiraD.Mines[i].PropId == car2.Id) armedCar2 = true;
             Assert.IsFalse(armedCar2, "Hitting the enemy must not also arm the adjacent prop");
+
+            // Adjacent props within MinMineSpacing (<225 u): arming one prop must NOT block Q from arming the neighbor!
+            var propA = sim.SpawnRestingProp(MapPropKind.VendingMachine, new Vector2(-180f, 0f), 0f);
+            var propB = sim.SpawnRestingProp(MapPropKind.VendingMachine, new Vector2(-180f, 100f), 0f);
+            SimTest.StepSeconds(sim, KiraQ.Of(kira).Cooldown + 0.5f);
+            Assert.IsTrue(sim.Apply(kira, Order.Cast(qIdx, propA.Position)));
+            SimTest.StepSeconds(sim, 0.35f);
+            bool armedA = false;
+            for (int i = 0; i < kiraD.Mines.Count; i++)
+                if (kiraD.Mines[i].Kind == KiraMineKind.Prop && kiraD.Mines[i].PropId == propA.Id) armedA = true;
+            Assert.IsTrue(armedA, "Q must arm the first adjacent prop");
+
+            SimTest.StepSeconds(sim, KiraQ.Of(kira).Cooldown + 0.5f);
+            Assert.IsTrue(sim.Apply(kira, Order.Cast(qIdx, propB.Position)));
+            SimTest.StepSeconds(sim, 0.35f);
+            bool armedB = false;
+            for (int i = 0; i < kiraD.Mines.Count; i++)
+                if (kiraD.Mines[i].Kind == KiraMineKind.Prop && kiraD.Mines[i].PropId == propB.Id) armedB = true;
+            Assert.IsTrue(armedB, "Q must arm a neighboring prop standing within MinMineSpacing of an already-mined prop");
         }
 
         [Test]
@@ -1784,17 +1824,45 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, kiraD.Mines.Count, "PendingMineChain must detonate adjacent mine");
             Assert.AreEqual(0, KiraD.Of(mirror.GetUnit(kira.Id)).Mines.Count, "Snapshot round-trip must preserve PendingMineChain");
 
-            // 3. 3-stack Contact Bomb deals Pure damage (bypasses 60% MagicResistance)!
+            // 3. Any 3 touches (e.g. R -> Q -> Q) reach 3 contact stacks; clicking D on a 3-stack enemy standing next to a coin
+            //    detonates the Contact Bombs (not the coin), deals Pure damage across all 3 cascade blasts (bypassing 60% MR),
+            //    and records them as Pure (not Magical) in DeathRecap under KiraD!
+            enemy.Health = 2000f;
+            enemy.Knockback = null;
+            enemy.SnapPosition(new Vector2(220f, 0f), sim.Tick);
+            kiraD.CooldownRemaining = 0f;
+            kiraD.ApplyContactStacks(sim, kira, enemy, 1, 8.5f); // e.g. from R
+            for (int hit = 0; hit < 2; hit++)
+            {
+                KiraQ.Of(kira).CooldownRemaining = 0f;
+                Assert.IsTrue(sim.Apply(kira, Order.Cast(qIdx, enemy.Position)));
+                SimTest.StepSeconds(sim, 0.35f);
+            }
+            Assert.AreEqual(3, KiraContactBombModifier.Of(enemy, kira)?.Stacks,
+                "Q must be able to stack Contact Bomb up to 3 after R (R -> Q -> Q)");
+
             enemy.Health = 2000f;
             enemy.Position = new Vector2(220f, 0f);
-            kiraD.CooldownRemaining = 0f;
-            kiraD.ApplyContactStacks(sim, kira, enemy, 3, 7f);
-            Assert.IsTrue(sim.Apply(kira, Order.CastVector(dIdx, enemy.Position, 0f)));
-            sim.Step();
-            float expectedSinglePure = kiraD.ContactDamageMultiplier * kira.Intelligence;
-            Assert.AreEqual(2000f - expectedSinglePure, enemy.Health, 1.5f, "AlreadyTouched 3-stack contact detonation must deal Pure damage");
+            enemy.ClearDeathRecap();
+            // Place a coin right beside the 3-stack enemy; clicking near enemy still prioritizes their 3-stack Contact Bomb!
+            Assert.GreaterOrEqual(kiraD.TryAddMine(sim, kira, KiraMineKind.Coin, enemy.Position + new Vector2(22f, 0f), 16f, armDelay: 0f), 0);
+            Assert.IsTrue(sim.Apply(kira, Order.CastVector(dIdx, enemy.Position + new Vector2(18f, 0f), 0f)));
+            SimTest.StepSeconds(sim, kiraD.ContactCascadeInterval * 2f + 0.10f);
+            float expectedTotalPure = 3f * kiraD.ContactDamageMultiplier * kira.Intelligence;
+            Assert.AreEqual(2000f - expectedTotalPure, enemy.Health, 2.0f,
+                "AlreadyTouched 3-stack contact detonation must deal full Pure damage across all 3 cascade blasts");
+            enemy.FreezeDeathRecap(kira.Id, sim.Tick);
+            Assert.AreEqual(expectedTotalPure, enemy.DeathRecap.TotalPureDamage, 2.0f,
+                "All 3 cascade blasts must be recorded as Pure damage");
+            Assert.AreEqual(0f, enemy.DeathRecap.TotalMagicalDamage, 1e-2f,
+                "3-stack pure detonation must not record Magical damage");
+            Assert.AreEqual(1, enemy.DeathRecap.Entries.Count,
+                "All 3 cascade blasts must share the same KiraD Pure entry (not Unknown)");
+            Assert.AreEqual(3, enemy.DeathRecap.Entries[0].Hits);
+            Assert.AreEqual(DeathRecapSourceKind.HeroAbility, enemy.DeathRecap.Entries[0].SourceKind);
+            Assert.AreEqual(dIdx, enemy.DeathRecap.Entries[0].SourceIndex);
 
-            // 4. <15% max HP enemy hero is vaporized through Barrier!
+            // 4. <15% max HP enemy hero is vaporized through Barrier AND IncomingDamageReduction!
             enemy.Position = new Vector2(240f, 0f);
             enemy.Health = enemy.MaxHealth * 0.10f;
             var bar = sim.ApplyModifier<MetalBatBarrierModifier>(enemy, enemy, 5f);

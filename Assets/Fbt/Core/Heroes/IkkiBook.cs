@@ -62,6 +62,7 @@ namespace Fbt.Core
         internal override void OnRoundReset(Simulation sim, Unit caster) { Open = false; QueuedToggles = 0; }
 
         public override bool IsToggleOn(Unit caster) => Open;
+        public override bool ShowsToggleBuffInHud => true;
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             caster.IsAlive && !caster.HasModifierActionBlocker && (Open || caster.IsStunned || Simulation.CanAct(caster) || IkkiBookDash.IsBackward(caster) || QueuedToggles < 2);
         public override int QueuedOrderCount(Unit caster, int abilityIndex) =>

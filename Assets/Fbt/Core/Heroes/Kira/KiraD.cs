@@ -60,15 +60,16 @@ namespace Fbt.Core
         public int CombatLevel { get; set; } = 1;
         public int MaxMines { get; set; } = 5;
         public float MinMineSpacing { get; set; } = 225f;
-        public float VectorPreviewLength { get; set; } = 380f;
+        public float VectorPreviewLength { get; set; } = 330f;
         public float AnchorSnapRadius { get; set; } = 280f;
-        public float BlastRadius { get; set; } = 220f;
-        public float PropBlastRadius { get; set; } = 275f;
-        public float ContactDamageMultiplier { get; set; } = 1.15f;
-        public float MineDamageMultiplier { get; set; } = 1.25f;
-        public float PropDamageMultiplier { get; set; } = 1.65f;
+        public float BlastRadius { get; set; } = 270f;
+        public float PropBlastRadius { get; set; } = 325f;
+        public float ContactDamageMultiplier { get; set; } = 1.50f;
+        public float MineDamageMultiplier { get; set; } = 1.65f;
+        public float BubbleDamageMultiplier { get; set; } = 1.50f;
+        public float PropDamageMultiplier { get; set; } = 2.15f;
         public float ChainBonusPercent { get; set; } = 15f;
-        public float KnockbackDistance { get; set; } = 380f;
+        public float KnockbackDistance { get; set; } = 330f;
         public float KnockbackDuration { get; set; } = 0.42f;
         public float KnockbackHeight { get; set; } = 135f;
         public float BlastJumpDistance { get; set; } = 350f;
@@ -155,15 +156,16 @@ namespace Fbt.Core
                 d.Cooldown = Kv1.Float(v, "custom_cooldown", 0.18f);
                 d.MaxMines = Math.Clamp((int)Kv1.Float(v, "max_mines", 5f), 1, 16);
                 d.MinMineSpacing = Math.Max(40f, Kv1.Float(v, "min_mine_spacing", 225f));
-                d.VectorPreviewLength = Math.Max(80f, Kv1.Float(v, "vector_preview_length", 380f));
+                d.VectorPreviewLength = Math.Max(80f, Kv1.Float(v, "vector_preview_length", 330f));
                 d.AnchorSnapRadius = Math.Max(40f, Kv1.Float(v, "anchor_snap_radius", 280f));
-                d.BlastRadius = Math.Max(50f, Kv1.Float(v, "blast_radius", 220f));
-                d.PropBlastRadius = Math.Max(50f, Kv1.Float(v, "prop_blast_radius", 275f));
-                d.ContactDamageMultiplier = Kv1.Float(v, "contact_damage_multiplier", 1.15f);
-                d.MineDamageMultiplier = Kv1.Float(v, "mine_damage_multiplier", 1.25f);
-                d.PropDamageMultiplier = Kv1.Float(v, "prop_damage_multiplier", 1.65f);
+                d.BlastRadius = Math.Max(50f, Kv1.Float(v, "blast_radius", 270f));
+                d.PropBlastRadius = Math.Max(50f, Kv1.Float(v, "prop_blast_radius", 325f));
+                d.ContactDamageMultiplier = Kv1.Float(v, "contact_damage_multiplier", 1.50f);
+                d.MineDamageMultiplier = Kv1.Float(v, "mine_damage_multiplier", 1.65f);
+                d.BubbleDamageMultiplier = Kv1.Float(v, "bubble_damage_multiplier", 1.50f);
+                d.PropDamageMultiplier = Kv1.Float(v, "prop_damage_multiplier", 2.15f);
                 d.ChainBonusPercent = Kv1.Float(v, "chain_bonus_percent", 15f);
-                d.KnockbackDistance = Kv1.Float(v, "knockback_distance", 380f);
+                d.KnockbackDistance = Kv1.Float(v, "knockback_distance", 330f);
                 d.KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.42f));
                 d.KnockbackHeight = Kv1.Float(v, "knockback_height", 135f);
                 d.BlastJumpDistance = Kv1.Float(v, "blast_jump_distance", 350f);
@@ -206,7 +208,7 @@ namespace Fbt.Core
         {
             KiraMineKind.Prop => EffectivePropDamageMultiplier(caster),
             KiraMineKind.SeveredHand => KiraTalents.SeveredHandMineDamageMultiplier,
-            KiraMineKind.AirBubble => MineDamageMultiplier + (caster != null && caster.HasTalent(KiraTalents.CompressedAir) ? KiraTalents.CompressedAirBonusIntScale : 0f),
+            KiraMineKind.AirBubble => BubbleDamageMultiplier + (caster != null && caster.HasTalent(KiraTalents.CompressedAir) ? KiraTalents.CompressedAirBonusIntScale : 0f),
             _ => MineDamageMultiplier,
         };
 
@@ -343,7 +345,7 @@ namespace Fbt.Core
             if (sim == null || !sim.IsAuthority || caster == null || target == null || !target.IsAlive) return;
             if (stacksToAdd <= 0 || !(duration > 0f)) return;
 
-            var existing = KiraContactBombModifier.Of(target);
+            var existing = KiraContactBombModifier.Of(target, caster);
             int prevStacks = existing != null ? existing.Stacks : 0;
             int nextStacks = Math.Clamp(prevStacks + stacksToAdd, 1, KiraContactBombModifier.MaxStacks);
             float nextDur = existing != null ? Math.Max(existing.Remaining, duration) : duration;
@@ -432,8 +434,6 @@ namespace Fbt.Core
                     if (mines[i].Kind == KiraMineKind.Prop && mines[i].PropId == propId)
                         return -1;
                 }
-                if (!CanPlaceMineAt(caster, pos))
-                    return -1;
             }
             else if (kind != KiraMineKind.SeveredHand && !isMoving && !CanPlaceMineAt(caster, pos))
             {
@@ -563,7 +563,7 @@ namespace Fbt.Core
 
         // ── Anchor Search & Detonation Execution ────────────────────────────
 
-        static Vector2 ResolveMinePosition(Simulation sim, in KiraMine mine)
+        internal static Vector2 ResolveMinePosition(Simulation sim, in KiraMine mine)
         {
             if (mine.Kind == KiraMineKind.Prop && sim != null
                 && sim.TryGetLiveMapPropPosition(mine.PropId, out var livePos, out _))
@@ -637,7 +637,7 @@ namespace Fbt.Core
                     if (u.Team == caster.Team && u.IsAlive && KiraAllyBombModifier.Of(u, caster) != null)
                         return true;
                     if (!sim.CanHitEnemy(caster, u) || !sim.IsVisibleTo(u, caster)) continue;
-                    if (KiraContactBombModifier.Of(u) != null)
+                    if (KiraContactBombModifier.Of(u, caster) != null)
                         return true;
                 }
             }
@@ -675,6 +675,10 @@ namespace Fbt.Core
             int fallbackMineIdx = -1;
             Vector2 fallbackPos = default;
 
+            bool notSelfCast = Vector2.DistanceSquared(evalAim, caster.Position) > 1f;
+            float bestDirectContactDistSq = float.PositiveInfinity;
+            Unit directContactEnemy = null;
+
             if (sim != null)
             {
                 for (int i = 0; i < sim.Units.Count; i++)
@@ -683,10 +687,19 @@ namespace Fbt.Core
                     if (Vector2.DistanceSquared(caster.Position, u.Position) > maxRangeSq) continue;
 
                     bool isAllyBomb = u.Team == caster.Team && u.IsAlive && KiraAllyBombModifier.Of(u, caster) != null;
-                    bool isContactEnemy = !isAllyBomb && sim.CanHitEnemy(caster, u) && sim.IsVisibleTo(u, caster) && KiraContactBombModifier.Of(u) != null;
+                    bool isContactEnemy = !isAllyBomb && sim.CanHitEnemy(caster, u) && sim.IsVisibleTo(u, caster) && KiraContactBombModifier.Of(u, caster) != null;
                     if (!isAllyBomb && !isContactEnemy) continue;
 
                     float aimDistSq = Vector2.DistanceSquared(u.Position, evalAim);
+                    if (isContactEnemy && notSelfCast)
+                    {
+                        float directSnap = u.HullRadius + 48f;
+                        if (aimDistSq <= directSnap * directSnap && aimDistSq < bestDirectContactDistSq)
+                        {
+                            bestDirectContactDistSq = aimDistSq;
+                            directContactEnemy = u;
+                        }
+                    }
                     if (aimDistSq <= snapSq && aimDistSq < bestSnapDistSq)
                     {
                         bestSnapDistSq = aimDistSq;
@@ -704,6 +717,15 @@ namespace Fbt.Core
                         fallbackPos = u.Position;
                     }
                 }
+            }
+
+            if (directContactEnemy != null)
+            {
+                anchorPos = directContactEnemy.Position;
+                contactEnemy = directContactEnemy;
+                allyBombUnit = null;
+                mineIndex = -1;
+                return true;
             }
 
             for (int i = 0; i < mines.Count; i++)
@@ -795,46 +817,8 @@ namespace Fbt.Core
             return primary;
         }
 
-        static bool TryGetShaAssistTarget(
-            Simulation sim,
-            Unit caster,
-            out Vector2 targetPos,
-            out bool isAttacking,
-            out bool isRecoilHop,
-            out float blastRadius)
-        {
-            targetPos = default;
-            isAttacking = false;
-            isRecoilHop = false;
-            blastRadius = 0f;
-            if (sim == null || caster == null) return false;
-            var kiraF = KiraF.Of(caster);
-            var sha = kiraF?.GetActiveSha(sim);
-            var shaAb = SheerHeartAttackAbility.Of(sha);
-            if (sha == null || !sha.IsAlive || shaAb == null
-                || shaAb.Stage == ShaStage.Idle || shaAb.Stage == ShaStage.Flipped)
-                return false;
-
-            isAttacking = shaAb.IsAttackingStage;
-            isRecoilHop = shaAb.Stage == ShaStage.RecoilHop;
-            blastRadius = kiraF.BlastRadius;
-            targetPos = (isAttacking || shaAb.Stage == ShaStage.DeployHop) ? shaAb.LandPosition : sha.Position;
-            return true;
-        }
-
-        Vector2 ApplyShaVectorMagnet(Simulation sim, Unit caster, Vector2 victimPos, Vector2 rawDir)
-        {
-            const float ShaMagnetMinDot = 0.94f; // ~20 deg half-angle magnetic lock onto SHA / locked blast zone
-            if (!TryGetShaAssistTarget(sim, caster, out var shaPos, out bool isAttacking, out _, out float shaBlastRad))
-                return rawDir;
-            var toSha = shaPos - victimPos;
-            float dSq = toSha.LengthSquared();
-            float maxDist = EffectiveKnockbackDist(caster) + (isAttacking ? shaBlastRad * 0.85f : 240f);
-            if (dSq < 35f * 35f || dSq > maxDist * maxDist)
-                return rawDir;
-            var dirToSha = toSha / MathF.Sqrt(dSq);
-            return Vector2.Dot(rawDir, dirToSha) >= ShaMagnetMinDot ? dirToSha : rawDir;
-        }
+        Vector2 ApplyShaVectorMagnet(Simulation sim, Unit caster, Vector2 victimPos, Vector2 rawDir) =>
+            KiraDetonatorAim.ApplyShaVectorMagnet(sim, caster, EffectiveKnockbackDist(caster), victimPos, rawDir);
 
         Vector2 ResolveSmartDefaultDirection(
             Simulation sim,
@@ -843,121 +827,17 @@ namespace Fbt.Core
             Unit contactEnemy,
             Unit allyBombUnit,
             int mineIdx,
-            bool isSelfCast = false)
-        {
-            var awayFromKira = caster != null
-                ? Simulation.SafeDirection(caster.Position, anchorPos, Simulation.SafeForward(caster), out _)
-                : Vector2.UnitX;
-            if (sim == null || caster == null)
-                return awayFromKira;
-
-            bool isPropMine = mineIdx >= 0 && mineIdx < mines.Count && mines[mineIdx].Kind == KiraMineKind.Prop;
-
-            // Alt+D (Self-Cast) on Kira's own nearby Coin/AirBubble always blast-jumps forward along Kira's facing/movement
-            // direction instead of flipping backward toward a coin behind him.
-            if (isSelfCast && mineIdx >= 0 && mineIdx < mines.Count && !isPropMine
-                && Vector2.Distance(caster.Position, anchorPos) <= BlastRadius + caster.HullRadius)
-            {
-                return Simulation.SafeForward(caster);
-            }
-
-            Unit primaryVictim = FindPrimaryVictimInBlast(sim, caster, anchorPos, contactEnemy, allyBombUnit, mineIdx);
-
-            if (primaryVictim != null)
-            {
-                // 1. Highest priority quick-tap: toss enemy directly into an actively attacking SHA's locked blast zone (360 deg).
-                bool hasSha = TryGetShaAssistTarget(sim, caster, out var shaTargetPos, out bool shaAttacking, out bool shaRecoil, out float shaBlastRad);
-                if (hasSha && shaAttacking)
-                {
-                    var toSha = shaTargetPos - primaryVictim.Position;
-                    float dSq = toSha.LengthSquared();
-                    float maxShaDist = EffectiveKnockbackDist(caster) + shaBlastRad * 0.80f;
-                    if (dSq >= 45f * 45f && dSq <= maxShaDist * maxShaDist)
-                        return toSha / MathF.Sqrt(dSq);
-                }
-
-                // 2. Quick-tap assists forward-cone armed pinball mines (never flips unexpectedly backward).
-                float maxPinballDist = EffectiveKnockbackDist(caster) + PinballCollisionRadius + 75f;
-                float maxPinballSq = maxPinballDist * maxPinballDist;
-                int bestPinIdx = -1;
-                float bestPinScore = float.PositiveInfinity;
-                for (int i = 0; i < mines.Count; i++)
-                {
-                    if (i == mineIdx) continue;
-                    var m = mines[i];
-                    if (m.IsLaunchedProjectile || m.ArmRemaining > 0f || m.Kind == KiraMineKind.None) continue;
-                    var toMine = ResolveMinePosition(sim, m) - primaryVictim.Position;
-                    float dSq = toMine.LengthSquared();
-                    if (dSq < 20f * 20f || dSq > maxPinballSq) continue;
-                    var dir = toMine / MathF.Sqrt(dSq);
-                    if (Vector2.Dot(dir, awayFromKira) < 0.35f) continue;
-                    if (dSq < bestPinScore)
-                    {
-                        bestPinScore = dSq;
-                        bestPinIdx = i;
-                    }
-                }
-                if (bestPinIdx >= 0)
-                    return Simulation.SafeDirection(primaryVictim.Position, ResolveMinePosition(sim, mines[bestPinIdx]), awayFromKira, out _);
-
-                // 3. Active chasing/deploying SHA within reach (360 deg — SHA deploys from Kira's hand so it is often between Kira and the enemy).
-                if (hasSha && !shaAttacking && !shaRecoil)
-                {
-                    var toSha = shaTargetPos - primaryVictim.Position;
-                    float dSq = toSha.LengthSquared();
-                    float maxShaDist = EffectiveKnockbackDist(caster) + 220f;
-                    if (dSq >= 45f * 45f && dSq <= maxShaDist * maxShaDist)
-                        return toSha / MathF.Sqrt(dSq);
-                }
-
-                if (contactEnemy == null)
-                {
-                    var throughEnemy = Simulation.SafeDirection(anchorPos, primaryVictim.Position, awayFromKira, out double enemyDist);
-                    if (enemyDist > 16.0)
-                        return throughEnemy;
-                }
-                return awayFromKira;
-            }
-
-            // Self Blast Jump: if Kira is inside his own Coin/AirBubble blast radius with no enemy inside, launch away/forward.
-            if (!isPropMine && Vector2.Distance(caster.Position, anchorPos) <= BlastRadius + caster.HullRadius)
-                return awayFromKira;
-
-            // Only seek distant visible enemies when a hovering AirBubble is actually within Bubble Billiards reach.
-            bool hasBubbleForBilliards = false;
-            float billiardsReachSq = (BlastRadius + 60f) * (BlastRadius + 60f);
-            for (int i = 0; i < mines.Count; i++)
-            {
-                var m = mines[i];
-                if (m.Kind == KiraMineKind.AirBubble && !m.IsLaunchedProjectile
-                    && (i == mineIdx || Vector2.DistanceSquared(anchorPos, m.Position) <= billiardsReachSq))
-                {
-                    hasBubbleForBilliards = true;
-                    break;
-                }
-            }
-            if (hasBubbleForBilliards)
-            {
-                float nearestEnemySq = float.PositiveInfinity;
-                Vector2 nearestEnemyPos = default;
-                float seekSq = (MaxDetonateRange * 0.65f) * (MaxDetonateRange * 0.65f);
-                for (int i = 0; i < sim.Units.Count; i++)
-                {
-                    var u = sim.Units[i];
-                    if (!sim.CanHitEnemy(caster, u) || !sim.IsVisibleTo(u, caster)) continue;
-                    float dSq = Vector2.DistanceSquared(anchorPos, u.Position);
-                    if (dSq > 16f * 16f && dSq <= seekSq && dSq < nearestEnemySq)
-                    {
-                        nearestEnemySq = dSq;
-                        nearestEnemyPos = u.Position;
-                    }
-                }
-                if (nearestEnemySq < float.PositiveInfinity)
-                    return Simulation.SafeDirection(anchorPos, nearestEnemyPos, awayFromKira, out _);
-            }
-
-            return awayFromKira;
-        }
+            bool isSelfCast = false) =>
+            KiraDetonatorAim.ResolveSmartDefaultDirection(
+                this,
+                mines,
+                sim,
+                caster,
+                anchorPos,
+                contactEnemy,
+                FindPrimaryVictimInBlast(sim, caster, anchorPos, contactEnemy, allyBombUnit, mineIdx),
+                mineIdx,
+                isSelfCast);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -1021,11 +901,11 @@ namespace Fbt.Core
             // Case A: Enemy with KiraContactBombModifier
             if (contactEnemy != null)
             {
-                var mod = KiraContactBombModifier.Of(contactEnemy);
+                var mod = KiraContactBombModifier.Of(contactEnemy, caster);
                 int stacks = Math.Clamp(mod?.Stacks ?? 1, 1, KiraContactBombModifier.MaxStacks);
                 bool pureThreeStack = stacks >= KiraContactBombModifier.MaxStacks && caster.HasTalent(KiraTalents.AlreadyTouched);
                 if (sim.IsAuthority)
-                    RemoveContactBombModifiers(contactEnemy);
+                    RemoveContactBombModifiers(contactEnemy, caster);
 
                 ExecuteContactBlast(sim, caster, contactEnemy, blastDir, isFinalStack: stacks <= 1, isCascadeFollowUp: false, isPureDamage: pureThreeStack);
                 if (stacks > 1)
@@ -1296,12 +1176,12 @@ namespace Fbt.Core
             DetonatePropMine(sim, owner, mine, blastPos, blastDir, allowManualChain: true);
         }
 
-        static void RemoveContactBombModifiers(Unit target)
+        static void RemoveContactBombModifiers(Unit target, Unit caster = null)
         {
             if (target == null) return;
             for (int i = target.modifiers.Count - 1; i >= 0; i--)
             {
-                if (target.modifiers[i] is KiraContactBombModifier)
+                if (target.modifiers[i] is KiraContactBombModifier m && (caster == null || m.Caster == caster))
                     target.modifiers.RemoveAt(i);
             }
         }
@@ -1346,9 +1226,12 @@ namespace Fbt.Core
             if (!(enemy.MaxHealth > 0f)) return;
             if (enemy.Health > enemy.MaxHealth * KiraTalents.AlreadyTouchedExecuteThresholdFraction) return;
 
-            float execDmg = enemy.Health + enemy.Barrier + 1f;
-            sim.ApplyDamage(caster, enemy, execDmg, preResistanceAmount: execDmg, isDirect: false);
-            EmitCue(sim, caster, KiraCue.VaporizeExecute, enemy.Position);
+            float outMult = Math.Max(0.1f, caster.OutgoingDamageMultiplierFor(enemy, false, false));
+            float drFactor = Math.Max(0.05f, 1f - enemy.IncomingDamageReduction);
+            float execDmg = (enemy.Health + enemy.Barrier) / (outMult * drFactor) + 10f;
+            sim.ApplyDamage(caster, enemy, execDmg, preResistanceAmount: -1f, isDirect: false);
+            if (!enemy.IsAlive)
+                EmitCue(sim, caster, KiraCue.VaporizeExecute, enemy.Position);
         }
 
         void ExecuteContactBlast(
@@ -1385,7 +1268,7 @@ namespace Fbt.Core
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = isPureDamage
-                ? sim.ApplyDamage(caster, victim, raw, preResistanceAmount: raw, isDirect: true)
+                ? sim.ApplyDamage(caster, victim, raw, preResistanceAmount: -1f, isDirect: true)
                 : sim.ApplyMagicalDamage(caster, victim, raw, isDirect: true);
             if (sim.WasHitCountered(caster, victim, dealt) || sim.WasHitIntercepted(caster, victim)) return;
 
@@ -1723,24 +1606,28 @@ namespace Fbt.Core
                 if (c.IsVacuumSecondBlast)
                 {
                     pendingCascades.RemoveAt(i);
-                    EmitDirectionalCue(sim, caster, KiraCue.VectorExplosion, victim.Position, c.BlastDir);
-                    DetonateExplosionArea(
-                        sim,
-                        caster,
-                        victim.Position,
-                        BlastRadius,
-                        EffectiveMineDamageMultiplier(caster, KiraMineKind.AirBubble) * caster.Intelligence,
-                        c.BlastDir,
-                        isChainLink: true,
-                        chainMultiplier: 1f,
-                        applyKnockback: true);
-                    KiraF.Of(caster)?.NotifyKiraExplosionNearSha(sim, caster, victim.Position);
+                    using (sim.Acting(caster, this))
+                    {
+                        EmitDirectionalCue(sim, caster, KiraCue.VectorExplosion, victim.Position, c.BlastDir);
+                        DetonateExplosionArea(
+                            sim,
+                            caster,
+                            victim.Position,
+                            BlastRadius,
+                            EffectiveMineDamageMultiplier(caster, KiraMineKind.AirBubble) * caster.Intelligence,
+                            c.BlastDir,
+                            isChainLink: true,
+                            chainMultiplier: 1f,
+                            applyKnockback: true);
+                        KiraF.Of(caster)?.NotifyKiraExplosionNearSha(sim, caster, victim.Position);
+                    }
                     continue;
                 }
 
                 c.RemainingBlasts--;
                 bool final = c.RemainingBlasts == 0;
-                ExecuteContactBlast(sim, caster, victim, c.BlastDir, isFinalStack: final, isCascadeFollowUp: true, isPureDamage: c.IsPureDamage);
+                using (sim.Acting(caster, this))
+                    ExecuteContactBlast(sim, caster, victim, c.BlastDir, isFinalStack: final, isCascadeFollowUp: true, isPureDamage: c.IsPureDamage);
                 if (final)
                 {
                     pendingCascades.RemoveAt(i);

@@ -149,11 +149,22 @@ namespace Fbt.Core
             var dir = dist > 1e-4f ? rawDelta / dist : Simulation.SafeForward(caster);
             float clampedDist = Math.Min(dist, MaxRange);
             var desiredTarget = caster.Position + dir * clampedDist;
-            var safeTarget = sim.AreDashesBlockedByBuildings(caster) && sim.Nav != null && sim.Nav.IsLoaded
-                ? (sim.Nav.TraceDashSegment(caster.Position, desiredTarget, out var wallStop)
+            Vector2 safeTarget;
+            if (sim.AreDashesBlockedByBuildings(caster) && sim.Nav != null && sim.Nav.IsLoaded)
+            {
+                safeTarget = sim.Nav.TraceDashSegment(caster.Position, desiredTarget, out var wallStop)
                     ? desiredTarget
-                    : sim.Nav.SettleDashPosition(wallStop, caster.Position))
-                : sim.ClampBlink(caster.Position, desiredTarget);
+                    : sim.Nav.SettleDashPosition(wallStop, caster.Position);
+            }
+            else
+            {
+                safeTarget = sim.ClampBlink(caster.Position, desiredTarget);
+                if (sim.Nav != null && sim.Nav.IsLoaded)
+                {
+                    sim.Nav.ResolveZoneAndComponent(caster.Position, out byte startZone, out ushort startComp);
+                    safeTarget = sim.SettleOnNav(safeTarget, startZone, startComp);
+                }
+            }
 
             Simulation.Face(caster, dir, instant: true);
             caster.MoveTarget = null;
@@ -241,7 +252,7 @@ namespace Fbt.Core
             float dur = Math.Max(Simulation.TickDt, AscentDuration);
             float u = Math.Clamp(Timer / dur, 0f, 1f);
             var desired = Vector2.Lerp(StartPos, ApexPos, u);
-            caster.Position = TohnoShikiD.StepHorizontallySafe(sim, caster.Position, desired);
+            caster.Position = StepFlightHorizontally(sim, caster, desired);
             // Smooth sine climb: brisk takeoff, zero vertical slope at apex (matches Dive start smoothly).
             CasterHeight = PeakHeight * MathF.Sin(u * (MathF.PI * 0.5f));
 
@@ -264,12 +275,12 @@ namespace Fbt.Core
             float horizEase = 0.84f * u + 0.16f * u * u;
             float vertEase = MathF.Pow(u, 1.55f);
             var desired = Vector2.Lerp(ApexPos, TargetPos, horizEase);
-            caster.Position = TohnoShikiD.StepHorizontallySafe(sim, caster.Position, desired);
+            caster.Position = StepFlightHorizontally(sim, caster, desired);
             CasterHeight = Math.Max(0f, PeakHeight * (1f - vertEase));
 
             if (Timer >= dur - 1e-5f)
             {
-                caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, StartPos);
+                caster.Position = SettleFlightPosition(sim, caster, caster.Position);
                 CasterHeight = 0f;
                 ResolveGroundImpact(sim, caster);
 
@@ -343,7 +354,7 @@ namespace Fbt.Core
                 var u = units[i];
                 if (u.Kind == UnitKind.Ward) continue;
                 if (!sim.CanHitEnemy(caster, u, isDirect: false)) continue;
-                if (!Simulation.CanGrabEnemy(sim, caster, u, attackLvl, clampDelta, maintainingLeash: true)) continue;
+                if (!Simulation.CanGrabEnemy(sim, caster, u, attackLvl, clampDelta, maintainingLeash: false)) continue;
 
                 var seen = sim.SeenPosition(caster, u);
                 if (Vector2.Distance(center, seen) > FissureRadius + u.ExtraHullRadius) continue;
@@ -369,14 +380,14 @@ namespace Fbt.Core
                         banish.DropPos = dropPos;
                         u.MoveTarget = null;
                         u.Knockback = null;
-                        if (u.Casting != null && !u.Casting.IsCombo && !u.Casting.IgnoresStunDuringCast(u))
+                        if (u.Casting != null && !u.Casting.IsComboFor(u) && !u.Casting.IgnoresStunDuringCast(u))
                             sim.CancelCast(u, startCooldown: true);
                         if (u.Dash != null)
                         {
                             var dashAb = u.Dash.AbilityIndex >= 0 && u.Dash.AbilityIndex < u.abilities.Count
                                 ? u.abilities[u.Dash.AbilityIndex]
                                 : null;
-                            if (dashAb == null || (!dashAb.IsCombo && !dashAb.IgnoresStunDuringDash(u, u.Dash)))
+                            if (dashAb == null || (!dashAb.IsComboFor(u) && !dashAb.IgnoresStunDuringDash(u, u.Dash)))
                                 sim.EndDash(u, DashEnd.Interrupted);
                         }
                     }
@@ -399,10 +410,31 @@ namespace Fbt.Core
             return sim.ClampBlink(center, desired);
         }
 
+        static Vector2 StepFlightHorizontally(Simulation sim, Unit caster, Vector2 desired)
+        {
+            if (sim.AreDashesBlockedByBuildings(caster))
+                return TohnoShikiD.StepHorizontallySafe(sim, caster.Position, desired);
+            if (sim.Nav != null && sim.Nav.IsLoaded)
+                return desired;
+            return sim.ClampBlink(caster.Position, desired);
+        }
+
+        Vector2 SettleFlightPosition(Simulation sim, Unit caster, Vector2 pos)
+        {
+            if (sim.AreDashesBlockedByBuildings(caster))
+                return TohnoShikiD.SettleLanding(sim, pos, StartPos);
+            if (sim.Nav != null && sim.Nav.IsLoaded)
+            {
+                sim.Nav.ResolveZoneAndComponent(StartPos, out byte startZone, out ushort startComp);
+                return sim.SettleOnNav(pos, startZone, startComp);
+            }
+            return sim.ClampBlink(StartPos, pos);
+        }
+
         void AbortLeapAndReset(Simulation sim, Unit caster)
         {
             if (caster != null && sim != null && (Phase == SatsujinkiFPhase.Ascent || Phase == SatsujinkiFPhase.Dive))
-                caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, StartPos);
+                caster.Position = SettleFlightPosition(sim, caster, caster.Position);
             ResetLeapState();
         }
 
@@ -428,7 +460,7 @@ namespace Fbt.Core
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => AbortLeapAndReset(sim, caster);
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ResetLeapState();
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => AbortLeapAndReset(sim, caster);
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
         {
             if (Phase != SatsujinkiFPhase.None && displaced == owner && source != this)

@@ -31,21 +31,27 @@ namespace Fbt.View
 
         void UpdateResourceBar(Simulation world, Unit unit)
         {
+            bool isOwnerViewer = ownHero != null && unit != null && unit.Id == ownHero.Id;
             bool hideEnemySeals = isInspecting && ownHero != null && unit != null && unit.Team != ownHero.Team
                 && !(net != null && net.CanPreview);
 
             ResourceBarState res = default, secRes = default;
-            bool hasPrimary = world != null && unit != null && world.TryGetResourceBar(unit, out res) && res.Max > 0f
+            bool hasPrimary = world != null && unit != null && world.TryGetResourceBar(unit, out res, isOwnerViewer) && res.Max > 0f
                 && !(hideEnemySeals && res.Style == ResourceBarStyle.Seals);
-            bool hasSecondary = hasPrimary && world.TryGetSecondaryResourceBar(unit, out secRes) && secRes.Max > 0f
+            bool hasSecondary = hasPrimary && world.TryGetSecondaryResourceBar(unit, out secRes, isOwnerViewer) && secRes.Max > 0f
                 && !(hideEnemySeals && secRes.Style == ResourceBarStyle.Seals);
 
             bool eye = hasPrimary && res.Style == ResourceBarStyle.Eye;
+            bool madnessTick = hasPrimary && res.Style == ResourceBarStyle.Nanaya && res.Threshold2 > 0f && isOwnerViewer;
+            bool customPrimary = eye || madnessTick;
             SetDisplay(eyeBar, eye ? DisplayStyle.Flex : DisplayStyle.None);
-            if (resourceBar != null) SetDisplay(resourceBar, eye ? DisplayStyle.None : DisplayStyle.Flex);
-            if (resourceLabel != null) SetDisplay(resourceLabel, eye ? DisplayStyle.None : DisplayStyle.Flex);
+            SetDisplay(madnessBar, madnessTick ? DisplayStyle.Flex : DisplayStyle.None);
+            if (resourceBar != null) SetDisplay(resourceBar, customPrimary ? DisplayStyle.None : DisplayStyle.Flex);
+            if (resourceLabel != null) SetDisplay(resourceLabel, customPrimary ? DisplayStyle.None : DisplayStyle.Flex);
             if (eye)
             {
+                if (hoveredMadnessBar) HideTooltip();
+                madnessBar.ResetVisualState();
                 if (resourceTrack != null)
                 {
                     SetDisplay(resourceTrack, DisplayStyle.Flex);
@@ -61,13 +67,64 @@ namespace Fbt.View
                 shownResAuxTenths = -1;
                 eyeBar.Show(res, onlyEye: hideEnemySeals, paused: world != null && world.IsSimulationPaused);
             }
+            else if (madnessTick)
+            {
+                if (resourceTrack != null)
+                {
+                    SetDisplay(resourceTrack, DisplayStyle.Flex);
+                    bool fpMode = hudRoot != null && hudRoot.ClassListContains("fp-mode-hud");
+                    int compactKey = fpMode ? 5 : 4;
+                    if (compactKey != shownResCompact)
+                    {
+                        shownResCompact = compactKey;
+                        resourceTrack.style.height = fpMode ? 18f : 22f;
+                    }
+                }
+                shownResStyle = ResourceBarStyle.Nanaya;
+                shownResTenths = -1;
+                shownResAuxTenths = -1;
+                bool tickRunning = world != null && unit != null && unit.IsAlive
+                    && (!world.Rounds.Enabled || (world.Rounds.Active && !world.Rounds.InBuyPhase))
+                    && !world.Rounds.Duel.IsActive;
+                madnessBar.Show(res, unit.Id, isTickRunning: tickRunning, simPaused: world != null && world.IsSimulationPaused);
+            }
             else
             {
+                if (hoveredMadnessBar) HideTooltip();
+                madnessBar.ResetVisualState();
                 ApplyResourceTrack(resourceTrack, resourceBar, resourceLabel, hasPrimary, res,
                     ref shownResStyle, ref shownResTenths, ref shownResMaxTenths, ref shownResAuxTenths, ref shownResCompact, compact: hasSecondary);
             }
-            ApplyResourceTrack(secondaryResourceTrack, secondaryResourceBar, secondaryResourceLabel, hasSecondary, secRes,
-                ref shownSecResStyle, ref shownSecResTenths, ref shownSecResMaxTenths, ref shownSecResAuxTenths, ref shownSecResCompact, compact: hasSecondary);
+
+            bool bloodlust = hasSecondary && secRes.Style == ResourceBarStyle.Bloodlust;
+            SetDisplay(bloodlustBar, bloodlust ? DisplayStyle.Flex : DisplayStyle.None);
+            if (secondaryResourceBar != null) SetDisplay(secondaryResourceBar, bloodlust ? DisplayStyle.None : DisplayStyle.Flex);
+            if (secondaryResourceLabel != null) SetDisplay(secondaryResourceLabel, bloodlust ? DisplayStyle.None : DisplayStyle.Flex);
+            if (bloodlust)
+            {
+                if (secondaryResourceTrack != null)
+                {
+                    SetDisplay(secondaryResourceTrack, DisplayStyle.Flex);
+                    bool fpMode = hudRoot != null && hudRoot.ClassListContains("fp-mode-hud");
+                    int compactKey = fpMode ? 3 : 2;
+                    if (compactKey != shownSecResCompact)
+                    {
+                        shownSecResCompact = compactKey;
+                        secondaryResourceTrack.style.height = fpMode ? 20f : 24f;
+                    }
+                }
+                shownSecResStyle = ResourceBarStyle.Bloodlust;
+                shownSecResTenths = -1;
+                shownSecResAuxTenths = -1;
+                bloodlustBar.Show(secRes, unit.Id, paused: world != null && world.IsSimulationPaused);
+            }
+            else
+            {
+                if (hoveredBloodlustBar) HideTooltip();
+                bloodlustBar.ResetVisualState();
+                ApplyResourceTrack(secondaryResourceTrack, secondaryResourceBar, secondaryResourceLabel, hasSecondary, secRes,
+                    ref shownSecResStyle, ref shownSecResTenths, ref shownSecResMaxTenths, ref shownSecResAuxTenths, ref shownSecResCompact, compact: hasSecondary);
+            }
         }
 
         static void ApplyResourceTrack(VisualElement track, GradientBar bar, Label label, bool visible, in ResourceBarState res,

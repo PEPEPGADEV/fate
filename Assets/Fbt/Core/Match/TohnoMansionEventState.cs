@@ -50,13 +50,12 @@ namespace Fbt.Core
 
     /// <summary>
     /// Per-victim local hallucination slot driven by the Round 10 Tohno Mansion Event:
-    /// delivers private FakeGank / PhantomNanaya Field QTE disruptions to Tohno's allies
-    /// (and rare FakeGank ambushes to the enemy in 1v1 matches when Tohno has no alive allies).
+    /// delivers private PhantomNanaya Field QTE and FakeGank disruptions strictly to Tohno's allies
+    /// (never to Tohno himself and never to enemy heroes).
     /// </summary>
     public sealed class MansionIllusionSlot
     {
         public int VictimUnitId = -1;
-        public bool FakeGankOnly;
         public float Cooldown;
         public MansionIllusionKind Kind;
         public MansionIllusionPhase Phase;
@@ -69,6 +68,12 @@ namespace Fbt.Core
         public bool FakeGankInSight;
         public bool FakeGankBaited;
         public QteKey QteExpectedKey;
+        public QteKey QteExpectedKey2;
+        public bool QteIsDouble;
+        public bool QteKey1Done;
+        public bool QteKey2Done;
+        public float QteParry1Age;
+        public float QteParry2Age;
         public QteJudge QteLastJudge;
         public int QteJudgeSeq;
 
@@ -76,6 +81,10 @@ namespace Fbt.Core
         internal float RepathTimer;
 
         public bool IsActive => Kind != MansionIllusionKind.None;
+
+        /// <summary>Exact opposite-side world position of the second Phantom Nanaya during a Double QTE.</summary>
+        public Vector2 GetPhantomSecondaryPos(Unit victim) =>
+            victim != null ? victim.Position * 2f - AnchorPos : AnchorPos;
 
         internal void ClearActive(float nextCooldown)
         {
@@ -90,6 +99,12 @@ namespace Fbt.Core
             FakeGankInSight = false;
             FakeGankBaited = false;
             QteExpectedKey = QteKey.None;
+            QteExpectedKey2 = QteKey.None;
+            QteIsDouble = false;
+            QteKey1Done = false;
+            QteKey2Done = false;
+            QteParry1Age = 0f;
+            QteParry2Age = 0f;
             Cooldown = nextCooldown;
             Waypoints.Clear();
             RepathTimer = 0f;
@@ -98,7 +113,6 @@ namespace Fbt.Core
         internal void Reset()
         {
             VictimUnitId = -1;
-            FakeGankOnly = false;
             QteLastJudge = QteJudge.None;
             QteJudgeSeq = 0;
             ClearActive(0f);
@@ -106,8 +120,8 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Frozen heartbeat echo slot for one of Tohno's allies during the Round 10 Tohno Mansion Event:
-    /// periodically snapshots the ally's position, facing, and pose hint so enemies see a crimson
+    /// Frozen heartbeat echo slot for a hero on Tohno's team (Tohno himself and his allies) during the Round 10 Tohno Mansion Event:
+    /// periodically snapshots the hero's position, facing, and pose hint so enemies see a crimson
     /// silhouette with a Mystic Eyes activation shockwave through Fog of War without revealing the live hero.
     /// </summary>
     public sealed class MansionHeartbeatPingSlot
@@ -205,6 +219,25 @@ namespace Fbt.Core
     }
 
     /// <summary>
+    /// Applied to every round hero for the entire duration of the Round 10 Tohno Mansion Event:
+    /// grants +100 move speed (raising the cap to 1000). Undispellable; cleared when the event ends.
+    /// Must be registered append-only in <see cref="ModifierTypes"/>.
+    /// </summary>
+    public sealed class MansionEventHeroModifier : Modifier
+    {
+        public override bool InfiniteDuration => true;
+        public override bool SurvivesDeath => true;
+        public override bool SurvivesRoundReset => false;
+        public override float MoveSpeedBonus => TohnoMansionEventState.HeroMoveSpeedBonus;
+        public override float MoveSpeedCap => TohnoMansionEventState.HeroMoveSpeedCap;
+
+        public static MansionEventHeroModifier Of(Unit unit) => unit?.FindModifier<MansionEventHeroModifier>();
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime) =>
+            !sim.Rounds.TohnoMansionEvent.Active;
+    }
+
+    /// <summary>
     /// Authoritative snapshot-serialized state for the Round 10 Tohno Mansion Event
     /// (<see cref="RoundEventId.Round10TohnoMansion"/>): nocturnal mist, personal-only 600 u vision
     /// with out-of-sight allies hidden, closed doors blocking line of sight, 3 light/mirror beacons,
@@ -214,7 +247,10 @@ namespace Fbt.Core
     public sealed class TohnoMansionEventState
     {
         public const int EventRound = 10;
+        public const float MansionBuyTimeDuration = 5f;
         public const float Phase1Duration = 60f;
+        public const float HeroMoveSpeedBonus = 100f;
+        public const float HeroMoveSpeedCap = 1000f;
         public const float DefaultVisionCap = 600f;
         public const float BeaconVisionCap = 1100f;
         public const float BeaconVisionBonus = 500f;
@@ -246,10 +282,13 @@ namespace Fbt.Core
         public const float DoorFloorTolerance = 175f;
 
         public const int MaxIllusionSlots = 6;
+        public const float IllusionPhantomChance = 0.72f;
         public const float IllusionPhantomFailDamage = 120f;
         public const float IllusionPhantomFailStun = 0.55f;
         public const float IllusionPhantomTelegraph = 0.48f;
         public const float IllusionPhantomQteWindow = 1.25f;
+        public const float IllusionPhantomDoubleQteWindow = 1.60f;
+        public const float IllusionPhantomWrongKeyGrace = 0.50f;
         public const float IllusionPhantomAftermath = 0.72f;
         public const float IllusionFakeGankSpeed = 420f;
         public const float IllusionFakeGankMaxApproach = 6.5f;
@@ -276,6 +315,7 @@ namespace Fbt.Core
         public const int CueIllusionFakeGankSawThrough = 8;
         public const int CueAllyDistantDeath = 9;
         public const int CueAllyHeartbeatPing = 10;
+        public const int CueIllusionQtePartialWin = 11;
 
         // Entrance spot right in front of the Grand Mahogany Double Doors (#0 at local (0, -2144)), facing north into the foyer.
         public static readonly Vector2 EntranceSpawnLocal = new Vector2(0f, -2440f);
@@ -554,10 +594,20 @@ namespace Fbt.Core
             if (slot.Kind == MansionIllusionKind.PhantomNanaya)
             {
                 bool inQte = slot.Phase == MansionIllusionPhase.FieldQte;
-                float qteProg = inQte && slot.Duration > 1e-4f ? Math.Clamp(slot.Elapsed / slot.Duration, 0f, 1f) : 0f;
+                bool inQteGrace = slot.Phase == MansionIllusionPhase.Telegraph && (slot.Duration - slot.Elapsed) <= 0.12f;
+                bool fieldQte = inQte || inQteGrace || slot.Phase == MansionIllusionPhase.Aftermath;
+                float qteProg = inQte && slot.Duration > 1e-4f
+                    ? Math.Clamp(slot.Elapsed / slot.Duration, 0f, 1f)
+                    : (inQteGrace ? 0f : 1f);
                 float alpha = slot.Phase == MansionIllusionPhase.Aftermath
                     ? Math.Clamp(1f - slot.Elapsed / MathF.Max(0.1f, slot.Duration), 0f, 1f)
                     : 1f;
+                Vector2 anchor1 = slot.QteIsDouble
+                    ? Vector2.Lerp(unit.Position, slot.AnchorPos, 0.68f)
+                    : slot.AnchorPos;
+                Vector2 anchor2 = slot.QteIsDouble
+                    ? Vector2.Lerp(unit.Position, slot.GetPhantomSecondaryPos(unit), 0.68f)
+                    : default;
                 state = new LocalIllusionState(
                     active: true,
                     replacePropsWithChairs: false,
@@ -585,19 +635,24 @@ namespace Fbt.Core
                     deathLinesIntensity01: inQte ? 0.35f : 0f,
                     hasDeathLinesTarget: false,
                     deathLinesTargetPos: default,
-                    fieldQteActive: inQte,
+                    fieldQteActive: fieldQte,
                     fieldQteBlocksSkillKeys: inQte,
-                    fieldQteExpectedKey: slot.QteExpectedKey,
+                    fieldQteExpectedKey: fieldQte ? slot.QteExpectedKey : QteKey.None,
                     fieldQteProgress: qteProg,
                     fieldQteSweetSpot: 0.65f,
                     fieldQteLastJudge: slot.QteLastJudge,
                     fieldQteJudgeSeq: slot.QteJudgeSeq,
-                    fieldQteWorldAnchor: slot.AnchorPos,
+                    fieldQteWorldAnchor: anchor1,
                     fieldQteHasWorldAnchor: true,
                     hint: LocalIllusionHint.PhantomNanaya,
-                    hintProgress01: qteProg,
+                    hintProgress01: inQte ? qteProg : 0f,
                     chromaticShift01: inQte ? 0.32f : 0.14f,
-                    hideMinimap: true);
+                    hideMinimap: true,
+                    fieldQteExpectedKey2: fieldQte && slot.QteIsDouble ? slot.QteExpectedKey2 : QteKey.None,
+                    fieldQteKey1Done: slot.QteKey1Done,
+                    fieldQteKey2Done: slot.QteKey2Done,
+                    fieldQteWorldAnchor2: anchor2,
+                    fieldQteHasWorldAnchor2: slot.QteIsDouble);
                 return true;
             }
 
@@ -620,8 +675,57 @@ namespace Fbt.Core
             if (slot.Phase != MansionIllusionPhase.FieldQte && !inGrace)
                 return false;
 
+            if (slot.QteIsDouble)
+            {
+                bool hit1 = !slot.QteKey1Done && key == slot.QteExpectedKey;
+                bool hit2 = !slot.QteKey2Done && key == slot.QteExpectedKey2;
+                if (hit1 || hit2)
+                {
+                    if (hit1) slot.QteKey1Done = true;
+                    else slot.QteKey2Done = true;
+                    var parryPos = hit1 ? slot.AnchorPos : slot.GetPhantomSecondaryPos(unit);
+                    if (slot.QteKey1Done && slot.QteKey2Done)
+                    {
+                        float prog = slot.Phase == MansionIllusionPhase.FieldQte && slot.Duration > 1e-4f
+                            ? Math.Clamp(slot.Elapsed / slot.Duration, 0f, 1f)
+                            : 0.25f;
+                        slot.QteLastJudge = prog >= 0.25f && prog <= 0.90f ? QteJudge.Perfect : QteJudge.Good;
+                        slot.QteJudgeSeq++;
+                        slot.Phase = MansionIllusionPhase.Aftermath;
+                        slot.Elapsed = 0f;
+                        slot.Duration = IllusionPhantomAftermath;
+                        if (sim.IsAuthority)
+                            sim.EmitEvent(unit.Id, SimEventKind.MansionCue, position: parryPos, secondaryId: CueIllusionQteWin);
+                    }
+                    else
+                    {
+                        if (slot.Phase == MansionIllusionPhase.Telegraph)
+                        {
+                            slot.Phase = MansionIllusionPhase.FieldQte;
+                            slot.Elapsed = 0f;
+                            slot.Duration = IllusionPhantomDoubleQteWindow;
+                        }
+                        if (sim.IsAuthority)
+                            sim.EmitEvent(unit.Id, SimEventKind.MansionCue, position: parryPos, secondaryId: CueIllusionQtePartialWin);
+                    }
+                    return true;
+                }
+
+                // Consume accidental double-tap on an already-parried key cleanly without failing.
+                if ((slot.QteKey1Done && key == slot.QteExpectedKey) || (slot.QteKey2Done && key == slot.QteExpectedKey2))
+                    return true;
+
+                if (slot.Phase == MansionIllusionPhase.Telegraph
+                    || (slot.Phase == MansionIllusionPhase.FieldQte && slot.Elapsed + 1e-4f < IllusionPhantomWrongKeyGrace))
+                    return true;
+
+                ResolvePhantomFail(sim, unit, slot, QteJudge.WrongKey);
+                return true;
+            }
+
             if (key == slot.QteExpectedKey)
             {
+                slot.QteKey1Done = true;
                 float prog = slot.Phase == MansionIllusionPhase.FieldQte && slot.Duration > 1e-4f
                     ? Math.Clamp(slot.Elapsed / slot.Duration, 0f, 1f)
                     : 0.25f;
@@ -634,6 +738,10 @@ namespace Fbt.Core
                     sim.EmitEvent(unit.Id, SimEventKind.MansionCue, position: slot.AnchorPos, secondaryId: CueIllusionQteWin);
                 return true;
             }
+
+            if (slot.Phase == MansionIllusionPhase.Telegraph
+                || (slot.Phase == MansionIllusionPhase.FieldQte && slot.Elapsed + 1e-4f < IllusionPhantomWrongKeyGrace))
+                return true;
 
             ResolvePhantomFail(sim, unit, slot, QteJudge.WrongKey);
             return true;
@@ -648,20 +756,22 @@ namespace Fbt.Core
             slot.Duration = IllusionPhantomAftermath;
             if (!sim.IsAuthority || victim == null || !victim.IsAlive) return;
 
+            float failMult = slot.QteIsDouble ? 2f : 1f;
             // Pure disruption on Tohno's allies: never grants Nanaya stacks to Tohno; respects every interrupt-safety guard.
             if (!victim.IsComboProtected && !victim.IsComboAnchored && !victim.IsAnchored
                 && !victim.IsProtected && !victim.IsHiddenFromMap
                 && (victim.Casting == null || !victim.Casting.IsComboFor(victim)))
             {
-                float dmg = MathF.Min(IllusionPhantomFailDamage, MathF.Max(0f, victim.Health - 1f));
+                float dmg = MathF.Min(IllusionPhantomFailDamage * failMult, MathF.Max(0f, victim.Health - 1f));
                 if (dmg > 0.5f)
                     sim.ApplyDamage(victim, victim, dmg, bypassInvulnerability: false, isDirect: false, breaksInvisibility: false, triggerReactions: false);
 
-                if (IllusionPhantomFailStun > 0f
+                float stunDur = IllusionPhantomFailStun * failMult;
+                if (stunDur > 0f
                     && !Simulation.IgnoresActiveStun(victim)
                     && !ReactionCharmModifier.IsStunGuarded(victim))
                 {
-                    sim.ApplyModifier<StunModifier>(victim, victim, IllusionPhantomFailStun, isDirect: false);
+                    sim.ApplyModifier<StunModifier>(victim, victim, stunDur, isDirect: false);
                 }
             }
 
@@ -716,7 +826,6 @@ namespace Fbt.Core
             {
                 var s = IllusionSlots[i];
                 w.Write(s.VictimUnitId);
-                w.Write(s.FakeGankOnly);
                 w.Write((byte)s.Kind);
                 w.Write((byte)s.Phase);
                 w.Write(s.QteJudgeSeq);
@@ -734,6 +843,14 @@ namespace Fbt.Core
                 w.Write(s.FakeGankInSight);
                 w.Write(s.FakeGankBaited);
                 w.Write((byte)s.QteExpectedKey);
+                w.Write((byte)s.QteExpectedKey2);
+                byte qteFlags = (byte)((s.QteIsDouble ? 1 : 0) | (s.QteKey1Done ? 2 : 0) | (s.QteKey2Done ? 4 : 0));
+                w.Write(qteFlags);
+                if (s.QteIsDouble)
+                {
+                    w.Write(s.QteParry1Age);
+                    w.Write(s.QteParry2Age);
+                }
             }
 
             int hbCount = Math.Min(HeartbeatPingSlots.Count, MaxHeartbeatPingSlots);
@@ -875,7 +992,6 @@ namespace Fbt.Core
             for (int i = 0; i < slotCount; i++)
             {
                 int victimId = r.ReadInt32();
-                bool fakeOnly = r.ReadBoolean();
                 var kind = (MansionIllusionKind)r.ReadByte();
                 var phase = (MansionIllusionPhase)r.ReadByte();
                 int qteSeq = r.ReadInt32();
@@ -885,7 +1001,6 @@ namespace Fbt.Core
 
                 var s = IllusionSlots[i];
                 s.VictimUnitId = victimId;
-                s.FakeGankOnly = fakeOnly;
                 s.Kind = kind;
                 s.Phase = phase;
                 s.QteJudgeSeq = qteSeq;
@@ -899,6 +1014,12 @@ namespace Fbt.Core
                     s.FakeGankInSight = false;
                     s.FakeGankBaited = false;
                     s.QteExpectedKey = QteKey.None;
+                    s.QteExpectedKey2 = QteKey.None;
+                    s.QteIsDouble = false;
+                    s.QteKey1Done = false;
+                    s.QteKey2Done = false;
+                    s.QteParry1Age = 0f;
+                    s.QteParry2Age = 0f;
                     continue;
                 }
 
@@ -914,12 +1035,26 @@ namespace Fbt.Core
                 bool inSight = r.ReadBoolean();
                 bool baited = r.ReadBoolean();
                 var expKey = (QteKey)r.ReadByte();
+                var expKey2 = (QteKey)r.ReadByte();
+                byte qteFlags = r.ReadByte();
+                if (qteFlags > 7)
+                    throw new InvalidDataException("Bad MansionIllusionSlot QTE flags.");
+                bool isDouble = (qteFlags & 1) != 0;
+                float parry1Age = 0f;
+                float parry2Age = 0f;
+                if (isDouble)
+                {
+                    parry1Age = r.ReadSingle();
+                    parry2Age = r.ReadSingle();
+                }
                 if (!float.IsFinite(sEl) || sEl < 0f || sEl > 120f
                     || !float.IsFinite(sDur) || sDur < 0f || sDur > 120f
                     || mimicId < -1 || mimicId > 10000
                     || !float.IsFinite(sx) || !float.IsFinite(sy)
                     || !float.IsFinite(ax) || !float.IsFinite(ay)
-                    || !float.IsFinite(fx) || !float.IsFinite(fy))
+                    || !float.IsFinite(fx) || !float.IsFinite(fy)
+                    || !float.IsFinite(parry1Age) || parry1Age < 0f || parry1Age > 120f
+                    || !float.IsFinite(parry2Age) || parry2Age < 0f || parry2Age > 120f)
                     throw new InvalidDataException("Bad MansionIllusionSlot body.");
 
                 s.Elapsed = sEl;
@@ -931,6 +1066,12 @@ namespace Fbt.Core
                 s.FakeGankInSight = inSight;
                 s.FakeGankBaited = baited;
                 s.QteExpectedKey = expKey;
+                s.QteExpectedKey2 = expKey2;
+                s.QteIsDouble = isDouble;
+                s.QteKey1Done = (qteFlags & 2) != 0;
+                s.QteKey2Done = (qteFlags & 4) != 0;
+                s.QteParry1Age = parry1Age;
+                s.QteParry2Age = parry2Age;
             }
 
             byte hbCount = r.ReadByte();

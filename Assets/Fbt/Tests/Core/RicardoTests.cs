@@ -779,19 +779,19 @@ namespace Fbt.Core.Tests
         [Test]
         public void R_SkyCarryDiveAndMissRefund_AndT_StandaloneShieldedSlamEmpoweredVsMarked()
         {
-            // 1. R: 25 s full CD even on miss (no miss refund); grab elevates into SkyCarry, dives, and splashes.
+            // 1. R: 30 s full CD even on miss (no miss refund); grab elevates into SkyCarry, dives, and splashes.
             {
                 var sim = new Simulation();
                 var ric = SpawnRic(sim, Vector2.Zero);
                 var target = SpawnIkki(sim, new Vector2(240f, 0f));
                 var bystander = SpawnIkki(sim, new Vector2(380f, 120f), hp: 4000f);
                 var r = RicardoR.Of(ric);
-                Assert.AreEqual(25f, r.Cooldown, 0.01f);
+                Assert.AreEqual(30f, r.Cooldown, 0.01f);
 
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(5, new Vector2(-800f, 0f))));
                 Run(sim, 0.65);
                 Assert.AreEqual(RicardoRStage.None, r.Stage);
-                Assert.Greater(r.CooldownRemaining, 23f, "Missing R must keep its full 25 s cooldown with no miss refund.");
+                Assert.Greater(r.CooldownRemaining, 28f, "Missing R must keep its full 30 s cooldown with no miss refund.");
 
                 r.CooldownRemaining = 0f;
                 ric.Position = Vector2.Zero;
@@ -813,7 +813,51 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(5000f - 72f * r.PrimaryDamageMultiplier * (1f - target.MagicResistance), target.Health, 1.5f);
                 Assert.AreEqual(4000f - 72f * r.SplashDamageMultiplier * (1f - bystander.MagicResistance), bystander.Health, 1.5f);
                 Assert.IsNotNull(VespaBleedModifier.Of(target));
-                Assert.Greater(r.CooldownRemaining, 20f);
+                Assert.Greater(r.CooldownRemaining, 25f);
+            }
+
+            // 1b. R immediately aborts (drops carry/shield, zero slam) if grabbed victim escapes via W seal or disappears/moves far away.
+            {
+                var sim = new Simulation();
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var target = SpawnIkki(sim, new Vector2(240f, 0f));
+                var master = sim.SpawnMaster(target, Loadouts.Rin);
+                var bystander = SpawnIkki(sim, new Vector2(300f, 40f), hp: 4000f);
+                var r = RicardoR.Of(ric);
+                int wSealIdx = SimTest.AbilityIndex<SealShortTeleport>(master);
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(5, target.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.60); i++)
+                {
+                    sim.Step();
+                    if (r.Stage == RicardoRStage.SkyCarry) break;
+                }
+                Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
+
+                // Victim escapes with Master W Seal -> Ricardo R immediately cancels with no dive or AoE splash.
+                Assert.IsTrue(sim.Apply(master, Order.Cast(wSealIdx, target.Position + new Vector2(350f, 0f))));
+                sim.Step();
+                Assert.AreEqual(RicardoRStage.None, r.Stage, "Ricardo R must immediately stop when grabbed victim escapes via W seal.");
+                Assert.IsNull(ric.FindModifier<DefenseModifier>(), "Cancelled Ricardo R must remove its flight shield.");
+                Assert.IsNull(RicardoGrabHoldModifier.Of(target, ric));
+                Run(sim, 1.20);
+                Assert.AreEqual(4000f, bystander.Health, 1e-2f, "Cancelled Ricardo R must not dive-slam bystanders.");
+
+                // Victim teleporting/moving far away during SkyCarry without OnUnitDisplaced also cancels R.
+                r.CooldownRemaining = 0f;
+                ric.SnapPosition(Vector2.Zero, sim.Tick);
+                target.SnapPosition(new Vector2(240f, 0f), sim.Tick);
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(5, target.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.60); i++)
+                {
+                    sim.Step();
+                    if (r.Stage == RicardoRStage.SkyCarry) break;
+                }
+                Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
+                target.SnapPosition(new Vector2(1200f, 0f), sim.Tick);
+                sim.Step();
+                Assert.AreEqual(RicardoRStage.None, r.Stage, "Ricardo R must stop if carried victim moves far away.");
+                Assert.IsNull(ric.FindModifier<DefenseModifier>());
             }
 
             // 2. T: standalone LVL 3 slam (-20% dmg) with LVL 1 shield (LVL 2 at 10 stacks); piercing shield allows stun interrupt.

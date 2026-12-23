@@ -33,9 +33,9 @@ namespace Fbt.Core
         public float MaxFollowLeash { get; private set; } = 560f;
 
         public float InitialStunDuration { get; private set; } = 0.30f;
-        public float Strike1DamageMult { get; private set; } = 1.15f;
-        public float Strike2DamageMult { get; private set; } = 1.15f;
-        public float Strike3DamageMult { get; private set; } = 1.35f;
+        public float Strike1DamageMult { get; private set; } = 0.80f;
+        public float Strike2DamageMult { get; private set; } = 0.80f;
+        public float Strike3DamageMult { get; private set; } = 0.90f;
         public float StrikeStunDuration { get; private set; } = 0.48f;
         public float Strike3StunDuration { get; private set; } = 0.35f;
         public float Knockback1Distance { get; private set; } = 180f;
@@ -75,9 +75,9 @@ namespace Fbt.Core
                 CasterOffset = Math.Max(40f, Kv1.Float(values, "caster_offset", 130f)),
                 Step3LungeDistance = Math.Max(20f, Kv1.Float(values, "step3_lunge_distance", 125f)),
                 InitialStunDuration = Math.Max(0f, Kv1.Float(values, "initial_stun_duration", 0.30f)),
-                Strike1DamageMult = Math.Max(0f, Kv1.Float(values, "strike1_damage_mult", 1.15f)),
-                Strike2DamageMult = Math.Max(0f, Kv1.Float(values, "strike2_damage_mult", 1.15f)),
-                Strike3DamageMult = Math.Max(0f, Kv1.Float(values, "strike3_damage_mult", 1.35f)),
+                Strike1DamageMult = Math.Max(0f, Kv1.Float(values, "strike1_damage_mult", 0.80f)),
+                Strike2DamageMult = Math.Max(0f, Kv1.Float(values, "strike2_damage_mult", 0.80f)),
+                Strike3DamageMult = Math.Max(0f, Kv1.Float(values, "strike3_damage_mult", 0.90f)),
                 StrikeStunDuration = Math.Max(0f, Kv1.Float(values, "strike_stun_duration", 0.48f)),
                 Strike3StunDuration = Math.Max(0f, Kv1.Float(values, "strike3_stun_duration", 0.35f)),
                 Knockback1Distance = Math.Max(0f, Kv1.Float(values, "knockback1_distance", 180f)),

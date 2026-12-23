@@ -522,7 +522,11 @@ namespace Fbt.Core
                     {
                         float finDmg = caster.Agility * FinalAgiMult;
                         if (finDmg > 0f)
-                            sim.ApplyMagicalDamage(caster, victim, finDmg, isDirect: true);
+                        {
+                            float dealt = sim.ApplyMagicalDamage(caster, victim, finDmg, isDirect: true);
+                            if (dealt > 0f)
+                                TohnoShikiD.NotifySkillHit(sim, caster, victim, this);
+                        }
                         float remainHold = Math.Max(0f, Act2ExecutionDuration - GroundImpactTime) + PostStunDuration;
                         if (victim.IsAlive && remainHold > 0f)
                             sim.ApplyModifier<StunModifier>(victim, caster, remainHold, isDirect: true);
@@ -544,7 +548,11 @@ namespace Fbt.Core
                 if (est > maxSafe && est > 1e-4f)
                     rawDmg *= (maxSafe / est) * 0.95f;
                 if (rawDmg > 1e-3f)
-                    sim.ApplyMagicalDamage(caster, victim, rawDmg, isDirect: true);
+                {
+                    float dealt = sim.ApplyMagicalDamage(caster, victim, rawDmg, isDirect: true);
+                    if (dealt > 0f)
+                        TohnoShikiD.NotifySkillHit(sim, caster, victim, this);
+                }
             }
         }
 
@@ -598,7 +606,7 @@ namespace Fbt.Core
         }
 
         static bool IsValidVictim(Unit caster, Unit u) =>
-            caster != null && u != null && u.IsAlive && u.Id != caster.Id && u.Team != caster.Team
+            caster != null && u != null && u.IsAlive && caster.IsSkillOpponent(u)
             && (u.Kind == UnitKind.Hero || (u.Kind == UnitKind.Master && u.MasterState == MasterState.Active))
             && !u.IsProtected && !u.IsHiddenFromMap && !u.IsComboProtected;
 
