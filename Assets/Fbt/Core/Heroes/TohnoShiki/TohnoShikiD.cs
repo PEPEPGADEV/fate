@@ -80,7 +80,7 @@ namespace Fbt.Core
         public const float DefaultSchizoPassiveDamageBase = 1100f;
         public const float DefaultSchizoPassiveDamagePerRound = 100f;
         public const float DefaultSchizoPassiveDamageBonusCd = 5f;
-        public const float BaseMansionChancePercent = 10.0f;
+        public const float BaseMansionChancePercent = 25.0f;
         public const int MaxRoundDiffBonusRounds = 6;
         public const float ChancePerRoundDiffPercent = 2.5f;
         public const float ChancePerSchizoRoundPercent = 2.5f;
