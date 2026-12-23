@@ -205,6 +205,7 @@ namespace Fbt.View
         internal static void PrewarmAssets()
         {
             VfxPlayer.EnqueueMaterialWarmup(EnsureCutMaterial());
+            MapBuildingRiftView.PrewarmAssets();
         }
 
         static Material EnsureCutMaterial()

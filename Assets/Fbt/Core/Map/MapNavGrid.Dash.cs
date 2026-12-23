@@ -281,7 +281,7 @@ namespace Fbt.Core
                 int span = Math.Max(maxC - minC + 1, maxR - minR + 1);
                 bool allTree = treeCells == n;
                 bool isSmall = (allTree && n <= 9 && span <= SmallObstacleMaxSpan)
-                    || (n <= SmallObstacleMaxCells && span <= SmallObstacleMaxSpan && (sightCells == 0 || n <= 4));
+                    || (n <= SmallObstacleMaxCells && span <= SmallObstacleMaxSpan && (sightCells == 0 || (singleZone != ZoneMansion && n <= 4)));
                 if (!isSmall)
                     continue;
 

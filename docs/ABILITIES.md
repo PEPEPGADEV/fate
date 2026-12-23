@@ -1051,7 +1051,7 @@ and `+1` Seal. Empowered Seals (`Unit.MasterEmpowered`) reduce Q/W/E/D Seal cost
   upgraded) with True Sight across its `Simulation.MasterVisionRange` (`1200` u, via
   `Ability.GrantsTrueSightInVision`, exposing invisibility, wards, and camouflage within
   line of sight). Issuing `OrderKind.AttackMove` on the cat triggers `LenCatDash`: LVL 1 `500`
-  pounce at `1995` speed stopping on first hit (`3 × AGI` magical + `1.0` s stun) → `0.5` s
+  pounce at `1995` speed stopping on first hit (`1 × AGI` magical + `1.0` s stun) → `0.5` s
   human `spell1` pause → when upgraded and pounce hit, chains LVL 2 `650` carry dash at
   `640` speed leaving up to `3` stationary `1.5` s `len_clone` traps (`r = 128`,
   `1.5 × AGI` magical + `1.5` s stun) that launch and re-lift victims along `LenJuggleModifier`

@@ -64,6 +64,15 @@ Shader "Fbt/Map/FuyukiSea"
                 float3 nWS = normalize(float3(nTS.x * 0.7, 1.0, -nTS.y * 0.7));
                 float depthT = clamp((_ShoreZ - p.y) / max(_DeepAfter, 0.001), 0.0, 1.0);
                 half3 albedo = lerp(_Shallow.rgb, _Deep.rgb, (half)depthT);
+                float mad = _FbtMadnessParams.x;
+                float eclipse = _FbtMadnessParams.z;
+                if (mad > 0.01 || eclipse > 0.01)
+                {
+                    float darkSea = saturate(smoothstep(0.12, 0.82, mad) * 0.88 + eclipse * 0.55);
+                    half3 coldSea = lerp(half3(0.055h, 0.065h, 0.088h), half3(0.018h, 0.022h, 0.034h), (half)depthT);
+                    half3 bloodSea = lerp(half3(0.11h, 0.018h, 0.030h), half3(0.032h, 0.006h, 0.012h), (half)depthT);
+                    albedo = lerp(albedo, lerp(coldSea, bloodSea, (half)saturate(eclipse * 0.90 + smoothstep(0.55, 0.95, mad) * 0.35)), (half)darkSea);
+                }
                 return FbtLitPBR(i.positionCS, i.positionWS, nWS, albedo, 0.0h, 0.9h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
             }
             ENDHLSL

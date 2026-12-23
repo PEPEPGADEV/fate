@@ -248,7 +248,7 @@ namespace Fbt.Core
                 Stage = RicardoRStage.SkyCarry;
                 Elapsed = 0f;
                 CarryMask = 0;
-                LandingPoint = ResolveLandingPoint(sim, caster.Position, AimPoint);
+                LandingPoint = ResolveLandingPoint(sim, caster, caster.Position, AimPoint);
                 caught.MoveTarget = null;
                 caught.Knockback = null;
                 if (sim.IsAuthority)
@@ -278,10 +278,13 @@ namespace Fbt.Core
                 victim = null;
             }
 
+            bool blockedByBuildings = sim.AreDashesBlockedByBuildings(caster) && sim.Nav != null && sim.Nav.IsLoaded;
             if (Simulation.TryDirection(caster.Position, AimPoint, out var toAim, out double dist) && dist > 16.0)
             {
                 float move = (float)Math.Min(CarrySpeed * dt, dist);
-                caster.Position = ClampToArena(sim, caster.Position, caster.Position + toAim * move);
+                caster.Position = blockedByBuildings
+                    ? sim.SlideStep(caster, caster.Position, toAim, move)
+                    : ClampToArena(sim, caster.Position, caster.Position + toAim * move);
                 MoveDir = toAim;
             }
 
@@ -296,8 +299,13 @@ namespace Fbt.Core
             }
 
             if (victim != null)
-                victim.Position = caster.Position + caster.Facing * 35f;
-            LandingPoint = ResolveLandingPoint(sim, caster.Position, AimPoint);
+            {
+                var desiredVictim = caster.Position + caster.Facing * 35f;
+                victim.Position = blockedByBuildings && !sim.Nav.TraceDashSegment(caster.Position, desiredVictim, out var vSafe)
+                    ? vSafe
+                    : desiredVictim;
+            }
+            LandingPoint = ResolveLandingPoint(sim, caster, caster.Position, AimPoint);
 
             int boltIdx = (int)(Elapsed / 0.22f);
             if (boltIdx >= 1 && boltIdx <= 4)
@@ -409,11 +417,16 @@ namespace Fbt.Core
             }
         }
 
-        Vector2 ResolveLandingPoint(Simulation sim, Vector2 origin, Vector2 desired)
+        Vector2 ResolveLandingPoint(Simulation sim, Unit caster, Vector2 origin, Vector2 desired)
         {
             var delta = desired - origin;
             float dist = delta.Length();
             var clamped = dist > ThrowRange && dist > 1e-3f ? origin + delta * (ThrowRange / dist) : desired;
+            if (sim.AreDashesBlockedByBuildings(caster) && sim.Nav != null && sim.Nav.IsLoaded)
+            {
+                var safe = sim.Nav.TraceDashSegment(origin, clamped, out var wallSafe) ? clamped : wallSafe;
+                return sim.Nav.SettleDashPosition(safe, origin);
+            }
             return ResolveWalkable(sim, clamped);
         }
 

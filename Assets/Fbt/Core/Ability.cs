@@ -222,6 +222,9 @@ namespace Fbt.Core
         /// <summary>When true, a knockup (Height &gt; 0) hitting a wall clamps horizontal travel at the wall while finishing its vertical arc instead of aborting early.</summary>
         internal virtual bool PreservesAirArcOnWallHit => false;
 
+        /// <summary>Maps linear knockback progress [0..1] to horizontal travel progress [0..1] (linear by default).</summary>
+        internal virtual float EvaluateKnockbackHorizontalProgress(float linearProgress) => linearProgress;
+
         /// <summary>When true, knockbacks started by this ability collide mid-flight with other enemy units and intact map props.</summary>
         internal virtual bool CollidesKnockbackWithUnits => false;
 
@@ -392,12 +395,22 @@ namespace Fbt.Core
         internal virtual void OnOwnerStunnedBy(Simulation sim, Unit owner, Unit attacker, Modifier stun) { }
         internal virtual void OnOwnerCastInterruptedBy(Simulation sim, Unit owner, Unit attacker) { }
         internal virtual void CancelActive(Simulation sim, Unit caster) { }
+        /// <summary>Called when a round ends and units are returning to spawn/lobby: ends active effects without teleporting heroes back to mid-map origins or granting new-round refills.</summary>
+        internal virtual void OnRoundReturn(Simulation sim, Unit caster) => CancelActive(sim, caster);
         internal virtual void ClearInSnowSlot(Simulation sim, Unit caster, int slot) { }
         internal virtual void OnRoundReset(Simulation sim, Unit caster) => CancelActive(sim, caster);
         internal virtual void OnRoundStarted(Simulation sim, Unit caster) { }
         internal virtual void OnRoundEnded(Simulation sim, Unit caster, int winnerTeam) { }
         internal virtual void ResetRoundUsage() { }
         internal virtual float ResetRoundUsageCooldown() { ResetRoundUsage(); return 0f; }
+        /// <summary>Clears this ability's cooldown (and any synced partner cooldown) on an item/skill refresh, returning refunded seconds once.</summary>
+        internal virtual float RefreshAbilityCooldown(Unit caster)
+        {
+            if (CooldownRemaining <= 0f) return 0f;
+            float refunded = CooldownRemaining;
+            CooldownRemaining = 0f;
+            return refunded;
+        }
         internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
         internal virtual void OnPreventRevive(Simulation sim, Unit caster) { }
         internal virtual void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage) { }

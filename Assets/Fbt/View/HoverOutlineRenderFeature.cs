@@ -106,6 +106,7 @@ namespace Fbt.View
         Material noirAimMaterial;
         Material mangaDrawMaterial;
         Material mysticEyesMaterial;
+        Material mansionEchoWaveMaterial;
         Pass pass;
         TranslucentHeroPass translucentHeroPass;
         RendSpacePass rendSpacePass;
@@ -113,6 +114,8 @@ namespace Fbt.View
         NoirAimPass noirAimPass;
         MangaDrawPass mangaDrawPass;
         MysticEyesPass mysticEyesPass;
+        VoidMansionVeilPass voidMansionVeilPass;
+        MansionHeartbeatEchoPass mansionHeartbeatEchoPass;
 
         internal static void SetTarget(Renderer[] renderers, Renderer skip, Color color)
         {
@@ -297,8 +300,10 @@ namespace Fbt.View
                 var resources = frameData.Get<UniversalResourceData>();
                 if (!resources.activeColorTexture.IsValid()) return;
 
-                if (!SuppressesWorldOverlays && HasGroundDecals && resources.cameraDepthTexture.IsValid() && resources.activeDepthTexture.IsValid())
-                    RecordGroundDecalsPass(renderGraph, resources);
+                bool voidStencilOnly = SuppressesWorldOverlays && HasVoidMansionVeil;
+                if ((!SuppressesWorldOverlays || voidStencilOnly) && HasGroundDecals
+                    && resources.cameraDepthTexture.IsValid() && resources.activeDepthTexture.IsValid())
+                    RecordGroundDecalsPass(renderGraph, resources, stencilOnly: voidStencilOnly);
 
                 if (!SuppressesWorldOverlays && HasFogOfWar && !SuppressesFogOfWar && resources.cameraDepthTexture.IsValid())
                     RecordFogPass(renderGraph, resources);
@@ -310,7 +315,7 @@ namespace Fbt.View
                     RecordHoverPasses(renderGraph, frameData.Get<UniversalCameraData>(), resources);
             }
 
-            void RecordGroundDecalsPass(RenderGraph renderGraph, UniversalResourceData resources)
+            void RecordGroundDecalsPass(RenderGraph renderGraph, UniversalResourceData resources, bool stencilOnly = false)
             {
                 const float OccluderProjectionPadXZ = 1.5f;
                 const float OccluderProjectionPadY = 2.5f;
@@ -318,6 +323,7 @@ namespace Fbt.View
                 int decalCount = 0;
                 float minX = float.PositiveInfinity, minY = float.PositiveInfinity, minZ = float.PositiveInfinity;
                 float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity, maxZ = float.NegativeInfinity;
+                if (!stencilOnly)
                 for (int i = 0; i < groundDecals.Count; i++)
                 {
                     var e = groundDecals[i];
@@ -840,11 +846,26 @@ namespace Fbt.View
                 requiresIntermediateTexture = true,
                 Material = mysticEyesMaterial,
             };
+            voidMansionVeilPass = new VoidMansionVeilPass
+            {
+                renderPassEvent = RenderPassEvent.AfterRenderingOpaques + 1,
+                Material = mysticEyesMaterial,
+            };
+            var echoShader = Resources.Load<Shader>("MansionHeartbeatEcho") ?? Shader.Find("Fbt/MansionHeartbeatEcho");
+            if (echoShader != null && mansionEchoWaveMaterial == null)
+                mansionEchoWaveMaterial = CoreUtils.CreateEngineMaterial(echoShader);
+            mansionHeartbeatEchoPass = new MansionHeartbeatEchoPass
+            {
+                renderPassEvent = RenderPassEvent.AfterRenderingTransparents + 3,
+                WaveMaterial = mansionEchoWaveMaterial,
+            };
         }
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
+            bool runVoidMansionVeil = HasVoidMansionVeil || HasMansionEventAtmosphere;
             bool runOpaquePass = (!SuppressesWorldOverlays && ((HasFogOfWar && !SuppressesFogOfWar) || HasActiveTarget || HasGroundDecals))
+                || (runVoidMansionVeil && HasGroundDecals)
                 || HasStatusEntries;
             bool runTranslucentHeroes = HasTranslucentEntries;
             bool runRendSpace = HasRendSpace;
@@ -852,7 +873,8 @@ namespace Fbt.View
             bool runNoirAim = HasAnyNoirPass;
             bool runMangaDraw = HasMangaDraw;
             bool runMysticEyes = HasMysticEyes;
-            if (!runOpaquePass && !runTranslucentHeroes && !runRendSpace && !runSumiE && !runNoirAim && !runMangaDraw && !runMysticEyes) return;
+            bool runMansionEchoes = !SuppressesWorldOverlays && HasMansionHeartbeatEchoes;
+            if (!runOpaquePass && !runVoidMansionVeil && !runTranslucentHeroes && !runRendSpace && !runSumiE && !runNoirAim && !runMangaDraw && !runMysticEyes && !runMansionEchoes) return;
             if (renderingData.cameraData.cameraType != CameraType.Game) return;
             if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
             if (runOpaquePass || runRendSpace || runSumiE)
@@ -873,10 +895,15 @@ namespace Fbt.View
                 var mangaShader = Resources.Load<Shader>("MangaDraw") ?? Shader.Find("Fbt/MangaDraw");
                 if (mangaShader != null) mangaDrawMaterial = CoreUtils.CreateEngineMaterial(mangaShader);
             }
-            if (runMysticEyes && mysticEyesMaterial == null)
+            if ((runMysticEyes || runVoidMansionVeil) && mysticEyesMaterial == null)
             {
                 var mysticShader = Resources.Load<Shader>("MysticEyes") ?? Shader.Find("Fbt/MysticEyes");
                 if (mysticShader != null) mysticEyesMaterial = CoreUtils.CreateEngineMaterial(mysticShader);
+            }
+            if (runMansionEchoes && mansionEchoWaveMaterial == null)
+            {
+                var echoShader = Resources.Load<Shader>("MansionHeartbeatEcho") ?? Shader.Find("Fbt/MansionHeartbeatEcho");
+                if (echoShader != null) mansionEchoWaveMaterial = CoreUtils.CreateEngineMaterial(echoShader);
             }
             if (runOpaquePass && material != null)
             {
@@ -884,6 +911,12 @@ namespace Fbt.View
                 pass.OutlineWidth = outlineWidth;
                 pass.ConfigureInput(ScriptableRenderPassInput.Depth);
                 renderer.EnqueuePass(pass);
+            }
+            if (runVoidMansionVeil && mysticEyesMaterial != null)
+            {
+                voidMansionVeilPass.Material = mysticEyesMaterial;
+                voidMansionVeilPass.ConfigureInput(ScriptableRenderPassInput.Depth);
+                renderer.EnqueuePass(voidMansionVeilPass);
             }
             if (runTranslucentHeroes)
                 renderer.EnqueuePass(translucentHeroPass);
@@ -915,6 +948,11 @@ namespace Fbt.View
                 mysticEyesPass.ConfigureInput(ScriptableRenderPassInput.Depth);
                 renderer.EnqueuePass(mysticEyesPass);
             }
+            if (runMansionEchoes && mansionEchoWaveMaterial != null)
+            {
+                mansionHeartbeatEchoPass.WaveMaterial = mansionEchoWaveMaterial;
+                renderer.EnqueuePass(mansionHeartbeatEchoPass);
+            }
         }
 
         protected override void Dispose(bool disposing)
@@ -927,6 +965,8 @@ namespace Fbt.View
             mangaDrawMaterial = null;
             CoreUtils.Destroy(mysticEyesMaterial);
             mysticEyesMaterial = null;
+            CoreUtils.Destroy(mansionEchoWaveMaterial);
+            mansionEchoWaveMaterial = null;
             DisposeMysticEyesResources();
         }
     }

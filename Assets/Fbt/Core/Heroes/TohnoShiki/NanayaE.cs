@@ -40,7 +40,7 @@ namespace Fbt.Core
         public int Wave1Level { get; private set; } = 1;
         public float Wave1ForwardOffset { get; private set; } = 95f;
         public float Wave1Radius { get; private set; } = 165f;
-        public float Wave1DamageMult { get; private set; } = 1.10f;
+        public float Wave1DamageMult { get; private set; } = 1.35f;
         public float Wave1StunDuration { get; private set; } = 0f;
         public float Wave1PushDistance { get; private set; } = 150f;
         public float Wave1PushDuration { get; private set; } = 0.18f;
@@ -52,7 +52,7 @@ namespace Fbt.Core
         public float Wave2HitInterval { get; private set; } = 0.07f;
         public float Wave2ForwardOffset { get; private set; } = 120f;
         public float Wave2Radius { get; private set; } = 165f;
-        public float Wave2DamagePerHitMult { get; private set; } = 0.28f;
+        public float Wave2DamagePerHitMult { get; private set; } = 0.34f;
         public float Wave2HitStunDuration { get; private set; } = 0f;
         public float Wave2FinalStunDuration { get; private set; } = 0f;
         public float Wave2PushDistance { get; private set; } = 42f;
@@ -89,7 +89,7 @@ namespace Fbt.Core
                 Wave1Level = Math.Max(1, (int)Kv1.Float(values, "wave1_level", 1f)),
                 Wave1ForwardOffset = Math.Max(0f, Kv1.Float(values, "wave1_forward_offset", 95f)),
                 Wave1Radius = Math.Max(30f, Kv1.Float(values, "wave1_radius", 165f)),
-                Wave1DamageMult = Math.Max(0f, Kv1.Float(values, "wave1_damage_mult", 1.10f)),
+                Wave1DamageMult = Math.Max(0f, Kv1.Float(values, "wave1_damage_mult", 1.35f)),
                 Wave1StunDuration = Math.Max(0f, Kv1.Float(values, "wave1_stun_duration", 0f)),
                 Wave1PushDistance = Math.Max(0f, Kv1.Float(values, "wave1_push_distance", 180f)),
                 Wave1PushDuration = Math.Max(0f, Kv1.Float(values, "wave1_push_duration", 0.20f)),
@@ -101,7 +101,7 @@ namespace Fbt.Core
                 Wave2HitInterval = Math.Max(0.01f, Kv1.Float(values, "wave2_hit_interval", 0.075f)),
                 Wave2ForwardOffset = Math.Max(0f, Kv1.Float(values, "wave2_forward_offset", 120f)),
                 Wave2Radius = Math.Max(30f, Kv1.Float(values, "wave2_radius", 165f)),
-                Wave2DamagePerHitMult = Math.Max(0f, Kv1.Float(values, "wave2_damage_per_hit_mult", 0.28f)),
+                Wave2DamagePerHitMult = Math.Max(0f, Kv1.Float(values, "wave2_damage_per_hit_mult", 0.34f)),
                 Wave2HitStunDuration = Math.Max(0f, Kv1.Float(values, "wave2_hit_stun_duration", 0f)),
                 Wave2FinalStunDuration = Math.Max(0f, Kv1.Float(values, "wave2_final_stun_duration", 0f)),
                 Wave2PushDistance = Math.Max(0f, Kv1.Float(values, "wave2_push_distance", 48f)),
@@ -172,6 +172,11 @@ namespace Fbt.Core
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
             sim.EstimateHitDamage(caster, target, RawWave1Damage(caster), magical: true);
 
+        protected internal override void OnDashStep(Simulation sim, Unit caster, DashState dash, Vector2 fromPos, Vector2 toPos)
+        {
+            TohnoShikiD.NotifyFakeGankDashStep(sim, caster, dash, fromPos, toPos);
+        }
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             // Dash contact ends the approach (StopOnHit) and transitions directly into Wave 1 + Wave 2.
@@ -181,6 +186,9 @@ namespace Fbt.Core
         {
             if (Phase != NanayaEPhase.Dash)
                 return;
+
+            if (reason == DashEnd.Hit && dash != null && caster.IsAlive && !caster.IsStunned)
+                TohnoShikiD.NotifyFakeGankDashStep(sim, caster, dash, dash.From, caster.Position);
 
             bool startsWave = (reason == DashEnd.Hit || reason == DashEnd.Completed || reason == DashEnd.Duration)
                 && caster.IsAlive && !caster.IsStunned;
@@ -253,10 +261,13 @@ namespace Fbt.Core
                 float stepDist = (Wave2SlideDistance / Math.Max(0.05f, Wave2Duration)) * dt;
                 if (stepDist > 1e-4f && !caster.IsRooted && caster.Knockback == null)
                 {
+                    var desired = caster.Position + Direction * stepDist;
                     if (sim.Nav != null && sim.Nav.IsLoaded)
-                        caster.Position = Simulation.SlideStep(sim.Nav, caster.Position, Direction, stepDist);
+                        caster.Position = sim.IsPointInTerrainBypass(caster, desired)
+                            ? desired
+                            : Simulation.SlideStep(sim.Nav, caster.Position, Direction, stepDist);
                     else
-                        caster.Position += Direction * stepDist;
+                        caster.Position = desired;
                 }
 
                 while (Wave2HitsDone < Wave2HitCount && Timer + 1e-5f >= NextWave2HitAt)
@@ -318,6 +329,8 @@ namespace Fbt.Core
                     if (selfIdx >= 0)
                         sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: u.Position, secondaryId: CueHit);
                     bool countered = rawDamage > 0f && sim.WasHitCountered(caster, u, dealt);
+                    if (!countered && dealt > 0f)
+                        TohnoShikiD.OnTrueTohnoSkillDamage(sim, caster, u, this, dealt);
                     if (u.IsAlive && !countered)
                     {
                         if (stunDuration > 0f)
@@ -331,6 +344,7 @@ namespace Fbt.Core
                         return;
                     }
                 }
+                TohnoShikiD.NotifyFakeGankCircleHit(sim, caster, center, radius);
             }
             finally { waveLevel = prevWaveLevel; }
         }

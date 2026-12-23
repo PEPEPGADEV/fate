@@ -1254,6 +1254,11 @@ namespace Fbt.View
         bool TryOpenProjectionPicker(Unit hero, Unit caster, int abilityIndex, Ability active)
         {
             if (!(active is IItemProjectionAbility)) return false;
+            if (net?.Client?.World is Simulation w && w.IsMasterAbilityLockedInDuel(caster, active))
+            {
+                NotifyRejected(-1, w.Rounds.TohnoMansionEvent.Active ? "МАСТЕРА ЗАБЛОКИРОВАНЫ" : "ДО НАЧАЛА ДУЭЛИ");
+                return true;
+            }
             ClearReadOnlyInspect();
             OpenProjectionPicker(hero, caster, abilityIndex);
             return true;
@@ -1467,13 +1472,17 @@ namespace Fbt.View
             {
                 if (world.IsAbilityBlockedInDuel(caster, active))
                 {
-                    NotifyRejected(slot, world.Rounds.PepsimanRace.IsActive ? "КОМБО ЗАБЛОКИРОВАНО В ЗАБЕГЕ" : "КОМБО ЗАБЛОКИРОВАНО В ДУЭЛИ");
+                    NotifyRejected(slot, world.Rounds.PepsimanRace.IsActive ? "КОМБО ЗАБЛОКИРОВАНО В ЗАБЕГЕ"
+                        : world.Rounds.TohnoMansionEvent.Active ? "КОМБО ЗАБЛОКИРОВАНО В ПОМЕСТЬЕ"
+                        : "КОМБО ЗАБЛОКИРОВАНО В ДУЭЛИ");
                     return false;
                 }
             }
             if (caster.Kind == UnitKind.Master)
             {
+                if (world.Rounds.TohnoMansionEvent.Active) { NotifyRejected(slot, "МАСТЕРА ЗАБЛОКИРОВАНЫ"); return false; }
                 if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
+                if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(slot, world.Rounds.Duel.IsVoidEscapeHold ? "ОЖИДАНИЕ ВЫХОДА ИЗ ПУСТОТЫ" : "ФИНАЛ РАУНДА"); return false; }
                 if (world.Rounds.InBuyPhase) { NotifyRejected(slot, "ФАЗА ЗАКУПКИ"); return false; }
                 if (world.IsMasterAbilityLockedInDuel(caster, active))
                 {
@@ -1556,6 +1565,7 @@ namespace Fbt.View
             else
             {
                 if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
+                if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(slot, world.Rounds.Duel.IsVoidEscapeHold ? "ОЖИДАНИЕ ВЫХОДА ИЗ ПУСТОТЫ" : "ФИНАЛ РАУНДА"); return false; }
                 if (world.IsBenchedInDuel(caster)) { NotifyRejected(slot, "ДУЭЛЬ 1×1"); return false; }
                 if (world.Rounds.InBuyPhase && !active.UsableInBuyPhaseFor(caster)) { NotifyRejected(slot, "ФАЗА ЗАКУПКИ"); return false; }
             }
@@ -1697,6 +1707,16 @@ namespace Fbt.View
         {
             if (cam == null) { point = default; return false; }
             var ray = cam.ScreenPointToRay(position);
+            if (views != null && views.IllusionCameraFocus.MansionFlashbackActive && views.ActiveOwnUnit != null)
+            {
+                var mPlane = new Plane(Vector3.up, new Vector3(0f, views.IllusionCameraFocus.MansionGroundY, 0f));
+                if (mPlane.Raycast(ray, out float mDist))
+                {
+                    var mansionSim = WorldScale.ToSim(ray.GetPoint(mDist));
+                    point = views.ActiveOwnUnit.Position + (mansionSim - views.IllusionCameraFocus.MansionSimPos);
+                    return true;
+                }
+            }
             if (MapWorld.Current != null && MapWorld.Current.RayGround(ray, out point))
                 return true;
             if (Ground.Raycast(ray, out float distance))

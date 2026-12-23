@@ -61,11 +61,18 @@ namespace Fbt.Core
             return false;
         }
 
+        /// <summary>True when dashes cannot pass through buildings/walls (Round 10 Tohno Mansion event or Mansion interior zone).</summary>
+        public bool AreDashesBlockedByBuildings(Unit unit = null) =>
+            Rounds.TohnoMansionEvent.Active
+            || (unit != null && Nav != null && Nav.IsLoaded && Nav.ZoneId(unit.Position.X, unit.Position.Y) == MapNavGrid.ZoneMansion);
+
         void StartDash(Unit unit, Ability source, Vector2 destination, float speed, DashParams p, bool slowImmune, Vector2[] waypoints)
         {
             if (!unit.IsAlive || !(speed > 0f) || float.IsInfinity(speed) || !IsFinite(destination)
                 || !float.IsFinite(p.Duration) || (waypoints == null && Vector2.Distance(unit.Position, destination) <= Epsilon)) return;
             if (unit.IsComboAnchored && (source == null || !source.AllowsDashWhileComboAnchored)) return;
+            if (AreDashesBlockedByBuildings(unit) && (p.TerrainMode == DashTerrainMode.PassThrough || p.TerrainMode == DashTerrainMode.PassThroughAndSettle))
+                p.TerrainMode = DashTerrainMode.Stop;
             bool rootedCandidate = unit.IsRooted && !unit.IsComboAnchored && !unit.IsComboProtected
                 && (source == null || !source.IsCombo);
             if (!rootedCandidate) DisplaceUnit(unit, source);
@@ -137,7 +144,7 @@ namespace Fbt.Core
             if (sim != null && attackLevel > 0)
                 sim.TryBreachDynamicObstacles(unit, pos, desired, obsRadius, attackLevel, attackLevelClampDelta);
 
-            bool hasNav = nav != null && nav.IsLoaded && (unit == null || !unit.HasFreePathing);
+            bool hasNav = nav != null && nav.IsLoaded && (unit == null || !unit.HasFreePathing || (sim != null && sim.AreDashesBlockedByBuildings(unit)));
             Vector2 navSafe = desired;
             bool navBlocked = hasNav && !nav.TraceDashSegment(pos, desired, out navSafe);
             var navEnd = navBlocked ? navSafe : desired;
@@ -352,22 +359,38 @@ namespace Fbt.Core
                 dash.HitTerrain = true;
                 return;
             }
-            if (Nav != null && Nav.IsLoaded && !IgnoresTerrainDuringDash(dash)
-                && !Nav.TraceDashSegment(unit.Position, desired, out var safe))
+            if (Nav != null && Nav.IsLoaded && !IgnoresTerrainDuringDash(dash))
             {
-                if (SlidesAlongTerrainDuringDash(dash))
+                bool mansionBlocked = AreDashesBlockedByBuildings(unit);
+                bool navClear = mansionBlocked
+                    ? Nav.TraceDashSegment(unit.Position, desired, out var safe)
+                    : TraceDashSegmentWithTerrainBypass(unit, unit.Position, desired, out safe);
+                if (!navClear)
                 {
-                    var slid = SlideStep(unit, unit.Position, dir, arrived ? distance : step);
-                    // Keep the remaining heading constant while counting down the dash distance along walls.
-                    dash.Destination += slid - desired;
-                    unit.Position = slid;
-                    if (arrived) dash.Arrived = true;
+                    if (!mansionBlocked && !SlidesAlongTerrainDuringDash(dash)
+                        && TryCarveTerrainBypassOnDash(unit, dash, unit.Position, safe, dir))
+                    {
+                        if (TraceDashSegmentWithTerrainBypass(unit, unit.Position, desired, out safe))
+                        {
+                            unit.Position = desired;
+                            if (arrived) dash.Arrived = true;
+                            return;
+                        }
+                    }
+                    if (SlidesAlongTerrainDuringDash(dash))
+                    {
+                        var slid = SlideStep(unit, unit.Position, dir, arrived ? distance : step);
+                        // Keep the remaining heading constant while counting down the dash distance along walls.
+                        dash.Destination += slid - desired;
+                        unit.Position = slid;
+                        if (arrived) dash.Arrived = true;
+                        return;
+                    }
+                    unit.Position = safe;
+                    dash.Arrived = true;
+                    dash.HitTerrain = true;
                     return;
                 }
-                unit.Position = safe;
-                dash.Arrived = true;
-                dash.HitTerrain = true;
-                return;
             }
             unit.Position = desired;
             if (arrived) dash.Arrived = true;
@@ -508,7 +531,7 @@ namespace Fbt.Core
             // Lua FindUnitsInLine; its width is taken to reach the target's hull, as Dota's line search does.
             float baseWidth = Math.Max(p.HitRadius, p.ForwardRadius);
             hitCandidates.Clear();
-            if (Rounds.Duel.IsPreFight) return false;
+            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent) return false;
             for (int i = 0; i < units.Count; i++)
             {
                 var other = units[i];
@@ -745,7 +768,7 @@ namespace Fbt.Core
             var dash = unit.Dash;
             if (dash == null) return;
             unit.Dash = null;
-            if (Nav != null && Nav.IsLoaded)
+            if (Nav != null && Nav.IsLoaded && (AreDashesBlockedByBuildings(unit) || !IsPointInTerrainBypass(unit, unit.Position)))
             {
                 if (dash.Params.TerrainMode == DashTerrainMode.PassThroughAndSettle)
                     unit.Position = SettleOnNav(unit.Position, dash.StartZone, dash.StartComponent);
@@ -773,7 +796,7 @@ namespace Fbt.Core
         /// <summary>Lua DashManager:SettleUnit / FindClearSpaceForUnit: keeps free spots untouched, else settles to the nearest clear traversable spot.</summary>
         public Vector2 FindClearSpace(Unit unit, Vector2 desired)
         {
-            var pos = SettleOnNav(desired);
+            var pos = IsPointInTerrainBypass(unit, desired) ? desired : SettleOnNav(desired);
             bool hullOverlap = HasUnitCollision(unit) && HasHullOverlap(unit, pos);
             // Use a tighter core radius so units resting flush against an ink wall after a dash (0.65*HullRadius)
             // are never treated as embedded inside it; only units spawned squarely on top of a wall are nudged out.

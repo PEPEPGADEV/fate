@@ -22,13 +22,16 @@ namespace Fbt.View
     {
         // UnitViews.LoadClip automatically prepends "Audio/" — never double-prefix!
         const string SfxHeartbeat = "TohnoShiki/QY-T2";
-        const string SfxLaugh = "TohnoShiki/ksksks_shiki";
+        const string SfxIllusionShatter = "TohnoShiki/YY-F4";
+        const string SfxNanayaTaunt = "TohnoShiki/QY_YX_W2";
+        const string SfxNanayaTease = "TohnoShiki/QY_YX_GW";
+        const string SfxDashFallback = "TohnoShiki/LTL-SC";
         const string SfxFinalSlice = "TohnoShiki/QY-FKJ";
         const string SfxHeavySlam = "TohnoShiki/Hit-D2";
         const string SfxParryClash = "TohnoShiki/QY-ClaHit";
         const string SfxParrySlice = "TohnoShiki/214-KJ";
         const string SfxTohnoParryVoice = "TohnoShiki/YY-Q";
-        const string SfxCalm = "TohnoShiki/Nanaya_Guse";
+        const string SfxCalm = "TohnoShiki/YY-F2";
         const string SfxNanayaVoice = "TohnoShiki/QY_YX_W";
 
         // Exact 1-to-1 Nanaya F-W (NanayaFView.CueFinalStrike) + QTE clash VFX palette.
@@ -57,6 +60,7 @@ namespace Fbt.View
 
         static Mesh sharedRingMesh;
         static Material sharedRingMat;
+        static AudioClip sharedWoodCreakClip;
 #if UNITY_EDITOR
         static bool ringReloadHooked;
 #endif
@@ -76,8 +80,6 @@ namespace Fbt.View
 
         GameObject audioHost;
         AudioSource heartbeatSource;
-        AudioSource laughSource;
-        float laughFadeRemaining;
         float heartbeatTimer;
 
         TohnoComboCloneRig phantomRig;
@@ -117,14 +119,39 @@ namespace Fbt.View
         MeshRenderer fakeRingRenderer;
         MaterialPropertyBlock ringPropBlock;
 
+        GameObject mansionLightGo;
+        Light mansionLight;
+        CharacterDouble mansionEchoDouble;
+        Transform mansionEchoSource;
+        bool mansionEchoActive;
+        readonly TohnoSchizoFuyukiAmbienceView fuyukiAmbience = new TohnoSchizoFuyukiAmbienceView();
+        readonly TohnoSchizoFuyukiDistricts fuyukiDistricts = new TohnoSchizoFuyukiDistricts();
+        readonly TohnoSchizoEventFxView eventFx = new TohnoSchizoEventFxView();
+        float ambientLinesLeakRemaining;
+
         bool ownsMentalMuffle;
         bool paused;
         float schizoPulseClock;
         float pendingVisionShockPulse;
+        float ambientChromaSpike;
+        int lastMadnessTier = -1;
 
         public float SchizoVisionBlend { get; private set; }
         public float SchizoVisionStrain { get; private set; }
+        public float SchizoChromaticShift { get; private set; }
+        public float SchizoDerealization { get; private set; }
+        public float SchizoLensCrack { get; private set; }
+        public float SchizoAnemia { get; private set; }
+        public float SchizoBloodEclipse { get; private set; }
         public bool OwnsHeroAnimation { get; private set; }
+
+        public void OnSchizoRouteEnter(bool own)
+        {
+            if (!own) return;
+            TriggerVisionShock(1.00f);
+            ambientChromaSpike = 0.90f;
+            PlayLocal2D(SfxIllusionShatter, 0.72f, pitch: 0.86f);
+        }
 
         public bool ConsumeVisionShock(out float pulse)
         {
@@ -142,16 +169,19 @@ namespace Fbt.View
         public void OnPauseChanged(bool isPaused)
         {
             paused = isPaused;
+            fuyukiAmbience.OnPauseChanged(isPaused);
+            fuyukiDistricts.OnPauseChanged(isPaused);
+            eventFx.OnPauseChanged(isPaused);
             if (heartbeatSource != null)
             {
                 if (isPaused && heartbeatSource.isPlaying) heartbeatSource.Pause();
                 else if (!isPaused) heartbeatSource.UnPause();
             }
-            if (laughSource != null)
-            {
-                if (isPaused && laughSource.isPlaying) laughSource.Pause();
-                else if (!isPaused) laughSource.UnPause();
-            }
+        }
+
+        public void OnModelSwapped()
+        {
+            ReleaseMansionEcho();
         }
 
         public void OnLateUpdate(UnitViews.Entry e)
@@ -171,31 +201,51 @@ namespace Fbt.View
         {
             SchizoVisionBlend = 0f;
             SchizoVisionStrain = 0f;
+            SchizoChromaticShift = 0f;
+            SchizoDerealization = 0f;
+            SchizoLensCrack = 0f;
+            SchizoAnemia = 0f;
+            SchizoBloodEclipse = 0f;
             OwnsHeroAnimation = false;
             hasHeroPose = false;
             heroPoseOffset = Vector3.zero;
             float udt = paused ? 0f : Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             schizoPulseClock += udt;
-            StepLaughFade(udt);
             StepAfterimages(udt);
             if (phantomHitStopRemaining > 0f && udt > 0f)
                 phantomHitStopRemaining = Mathf.Max(0f, phantomHitStopRemaining - udt);
+            if (ambientChromaSpike > 0f && udt > 0f)
+                ambientChromaSpike = Mathf.Max(0f, ambientChromaSpike - udt * 1.35f);
+            if (ambientLinesLeakRemaining > 0f && udt > 0f)
+                ambientLinesLeakRemaining = Mathf.Max(0f, ambientLinesLeakRemaining - udt);
 
             if (!ownHeroUnit || unit == null || !unit.IsAlive)
             {
                 ReleaseMuffleIfOwned(udt, immediate: !ownHeroUnit);
                 DestroyPhantomRig();
                 HideFakeRing();
+                ReleaseMansionEcho();
+                fuyukiAmbience.Reset(destroyImmediate: false, owner);
+                fuyukiDistricts.Reset(destroyImmediate: false);
+                eventFx.Reset(destroyImmediate: false);
+                owner?.SetAmbientWorldLinesPulse(0f);
                 RestoreHeroPoseIfApplied(e, unit);
+                lastMadnessTier = -1;
                 return;
             }
 
             var d = TohnoShikiD.Of(unit);
-            if (d == null || d.Evolution != TohnoEvolution.None || d.QteTrial.Active || d.VoidTrial.IsActive || !d.Schizophrenia.IsActive)
+            if (d == null || d.Evolution != TohnoEvolution.None || d.QteTrial.Active || d.VoidTrial.IsActive
+                || d.IsSchizophreniaSuppressed(drawnWorld))
             {
                 ReleaseMuffleIfOwned(udt, immediate: false);
                 DestroyPhantomRig();
                 HideFakeRing();
+                ReleaseMansionEcho();
+                fuyukiAmbience.Reset(destroyImmediate: false, owner);
+                fuyukiDistricts.Reset(destroyImmediate: false);
+                eventFx.Reset(destroyImmediate: false);
+                owner?.SetAmbientWorldLinesPulse(0f);
                 RestoreHeroPoseIfApplied(e, unit);
                 heartbeatTimer = 0f;
                 lastPhantomSubPhase = TohnoSchizoSubPhase.None;
@@ -205,6 +255,61 @@ namespace Fbt.View
                 phantomHitStopRemaining = 0f;
                 ResetFakeGankVisualState();
                 hasLastPhantomGhostPos = false;
+                lastMadnessTier = -1;
+                return;
+            }
+
+            if (d.SchizoRouteActive)
+                UpdateAmbientMadnessTier(d, unit);
+            else
+                lastMadnessTier = -1;
+
+            bool busy = IsHeroBusyWithCombatSkill(unit);
+            bool activeVision = d.Schizophrenia.IsActive;
+            if (d.SchizoRouteActive)
+            {
+                fuyukiAmbience.Step(
+                    owner, e, drawnWorld, unit, d, busy, activeVision, d.Schizophrenia.ActiveKind, udt,
+                    EnsureWoodCreakClip,
+                    SpawnAfterimage,
+                    out float ambChroma,
+                    out float ambLeak);
+                if (ambChroma > ambientChromaSpike) ambientChromaSpike = ambChroma;
+                if (ambLeak > 0.01f) ambientLinesLeakRemaining = Mathf.Max(ambientLinesLeakRemaining, 0.24f);
+                ((ILocalIllusionAbility)d).TryGetLocalIllusionState(unit, out var illSt);
+                fuyukiDistricts.Step(
+                    drawnWorld, unit, d, e.Transform.position, e.Transform.rotation,
+                    busy, activeVision, d.Schizophrenia.ActiveKind, illSt, udt, EnsureWoodCreakClip);
+                bool inArena = MapWorld.Current != null
+                    && string.Equals(MapWorld.Current.ShownZone, MapWorld.ArenaZone, StringComparison.Ordinal);
+                eventFx.Step(drawnWorld, unit, d.Schizophrenia, e.Transform.position, udt, illSt.MadnessLevel01, inArena);
+                owner.SetAmbientWorldLinesPulse(ambientLinesLeakRemaining > 0f ? Mathf.Clamp01(ambientLinesLeakRemaining / 0.24f) : 0f);
+            }
+            else
+            {
+                fuyukiAmbience.Reset(destroyImmediate: false, owner);
+                fuyukiDistricts.Reset(destroyImmediate: false);
+                eventFx.Reset(destroyImmediate: false);
+                owner.SetAmbientWorldLinesPulse(0f);
+            }
+
+            if (!activeVision)
+            {
+                ReleaseMuffleIfOwned(udt, immediate: false);
+                DestroyPhantomRig();
+                HideFakeRing();
+                ReleaseMansionEcho();
+                RestoreHeroPoseIfApplied(e, unit);
+                heartbeatTimer = 0f;
+                lastPhantomSubPhase = TohnoSchizoSubPhase.None;
+                phantomLaunchVfxDone = false;
+                phantomFailExitCloneDone = false;
+                phantomWinRecoilGhosts = 0;
+                phantomHitStopRemaining = 0f;
+                ResetFakeGankVisualState();
+                hasLastPhantomGhostPos = false;
+                if (d.SchizoRouteActive)
+                    StepAmbientSchizoMadness(owner, e, unit, d, udt);
                 return;
             }
 
@@ -233,20 +338,29 @@ namespace Fbt.View
                 heartbeatTimer = 0f;
             }
 
-            // 2. 3D Phantom Staging (Aerial Nanaya ambush or genuine-looking Fake Gank).
+            // 2. 3D Phantom Staging (Aerial Nanaya ambush, genuine-looking Fake Gank, or Dark Mansion Flashback echo).
             if (s.ActiveKind == TohnoSchizoKind.PhantomNanaya)
             {
                 HideFakeRing();
+                ReleaseMansionEcho();
                 StepPhantomNanayaVisual(owner, e, entryIndex, unit, s, dt);
             }
             else if (s.ActiveKind == TohnoSchizoKind.FakeGank)
             {
+                ReleaseMansionEcho();
                 StepFakeGankVisual(owner, drawnWorld, unit, s, dt);
+            }
+            else if (s.ActiveKind == TohnoSchizoKind.MansionFlashback && s.SubPhase == TohnoSchizoSubPhase.Active)
+            {
+                DestroyPhantomRig();
+                HideFakeRing();
+                StepMansionFlashbackVisual(e, unit, d);
             }
             else
             {
                 DestroyPhantomRig();
                 HideFakeRing();
+                ReleaseMansionEcho();
                 lastPhantomSubPhase = TohnoSchizoSubPhase.None;
                 phantomLaunchVfxDone = false;
                 phantomFailExitCloneDone = false;
@@ -257,7 +371,80 @@ namespace Fbt.View
             }
 
             // 3. Fullscreen pulsating crimson Death-Lines & madness atmosphere (MysticEyes.shader) across all Schizophrenia visions!
+            if (d.SchizoRouteActive)
+                ApplyBaseRouteAtmosphere(unit, d, busy);
             UpdateSchizoVisionEffect(drawnWorld, s);
+            if (ambientChromaSpike > SchizoChromaticShift)
+                SchizoChromaticShift = Mathf.Clamp01(ambientChromaSpike);
+        }
+
+        void ApplyBaseRouteAtmosphere(Unit unit, TohnoShikiD d, bool busy)
+        {
+            int stacks = d.NanayaStacks(unit);
+            float madness01 = Mathf.Clamp01((stacks - d.Schizophrenia.MinNanayaStacks)
+                / Math.Max(1f, (float)(d.MaxStacks - d.Schizophrenia.MinNanayaStacks)));
+            bool glassesOff = TohnoShikiCombo.IsActive(unit);
+            // Keep Fuyuki derealized even while fighting (slightly cleaner in combat so enemy VFX pop cleanly).
+            SchizoDerealization = Mathf.Clamp01(0.32f + 0.68f * madness01) * (busy ? 0.85f : 1f);
+            if (!glassesOff && stacks >= 64)
+                SchizoLensCrack = Mathf.Clamp01((stacks - 62f) / 34f) * (busy ? 0.65f : 1f);
+        }
+
+        void UpdateAmbientMadnessTier(TohnoShikiD d, Unit unit)
+        {
+            int stacks = d.NanayaStacks(unit);
+            int tier = stacks >= 90 ? 3 : (stacks >= 80 ? 2 : (stacks >= 75 ? 1 : 0));
+            if (lastMadnessTier >= 0 && tier > lastMadnessTier && tier >= 2)
+            {
+                TriggerVisionShock(tier >= 3 ? 0.96f : 0.84f);
+                ambientChromaSpike = Mathf.Max(ambientChromaSpike, tier >= 3 ? 0.72f : 0.56f);
+                PlayLocal2D(SfxHeartbeat, tier >= 3 ? 0.78f : 0.64f, pitch: tier >= 3 ? 0.84f : 0.92f);
+                PlayLocal2D(SfxCalm, 0.52f, pitch: tier >= 3 ? 0.76f : 0.84f);
+            }
+            lastMadnessTier = tier;
+        }
+
+        void StepAmbientSchizoMadness(UnitViews owner, UnitViews.Entry e, Unit unit, TohnoShikiD d, float udt)
+        {
+            int stacks = d.NanayaStacks(unit);
+            float madness01 = Mathf.Clamp01((stacks - d.Schizophrenia.MinNanayaStacks)
+                / Mathf.Max(1f, (float)(d.MaxStacks - d.Schizophrenia.MinNanayaStacks)));
+            bool busy = IsHeroBusyWithCombatSkill(unit);
+            bool glassesOff = TohnoShikiCombo.IsActive(unit);
+
+            // Distinct Glasses-ON vs Glasses-OFF Fuyuki perception:
+            // - With glasses ON, Aoko's lenses suppress the world-space red Lines of Death, leaving Fuyuki in cold,
+            //   alienating derealization (50->99) + peripheral spectacle stress fractures (80+) + rare involuntary leaks (85+).
+            // - With glasses OFF, derealization amplifies Mystic Eyes into predatory noir + phantom death-point clusters.
+            ApplyBaseRouteAtmosphere(unit, d, busy);
+
+            if (!busy)
+            {
+                float microWave = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(schizoPulseClock * 6.7f) * Mathf.Sin(schizoPulseClock * 1.9f)), 4f);
+                if (!glassesOff)
+                {
+                    if (ambientLinesLeakRemaining > 0f && stacks >= 85)
+                    {
+                        float leakFade = Mathf.Clamp01(ambientLinesLeakRemaining / 0.24f);
+                        SchizoVisionBlend = 0.28f * leakFade;
+                        SchizoVisionStrain = 0.34f * leakFade;
+                    }
+                    if (stacks >= 85)
+                        SchizoChromaticShift = 0.14f + 0.22f * microWave;
+                    else if (stacks >= 72)
+                        SchizoChromaticShift = 0.08f + 0.14f * microWave;
+                    else if (stacks >= 62)
+                        SchizoChromaticShift = 0.04f + 0.06f * microWave;
+                }
+                else if (stacks >= 80)
+                {
+                    SchizoVisionStrain = Mathf.Max(SchizoVisionStrain, 0.24f + 0.22f * madness01);
+                    SchizoChromaticShift = 0.04f + 0.08f * microWave;
+                }
+            }
+
+            if (ambientChromaSpike > SchizoChromaticShift)
+                SchizoChromaticShift = Mathf.Clamp01(busy ? ambientChromaSpike * 0.45f : ambientChromaSpike);
         }
 
         void UpdateSchizoVisionEffect(Simulation drawnWorld, TohnoSchizophreniaState s)
@@ -306,11 +493,24 @@ namespace Fbt.View
 
                 case TohnoSchizoKind.Chairs:
                 {
-                    if (!s.CombatPaused)
+                    if (s.SubPhase == TohnoSchizoSubPhase.Aftermath)
+                    {
+                        float u = s.Duration > 1e-4f ? Mathf.Clamp01(s.Elapsed / s.Duration) : 1f;
+                        float fade = 1f - Mathf.SmoothStep(0f, 1f, u);
+                        SchizoVisionBlend = 0.94f * fade * throb;
+                        SchizoVisionStrain = 0.92f * fade;
+                        SchizoChromaticShift = 0.72f * fade;
+                    }
+                    else if (!s.CombatPaused)
                     {
                         float cs = Mathf.Clamp01(s.SecondaryAccum);
-                        SchizoVisionBlend = (0.46f + 0.48f * cs) * throb;
-                        SchizoVisionStrain = 0.55f + 0.42f * cs;
+                        float stackRatio = s.ChairMaxStacks > 0
+                            ? Mathf.Clamp01(s.StacksDeltaCount / (float)s.ChairMaxStacks)
+                            : 0f;
+                        SchizoVisionBlend = (0.34f + 0.22f * stackRatio + 0.40f * cs) * throb;
+                        SchizoVisionStrain = Mathf.Clamp01(0.42f + 0.22f * stackRatio + 0.36f * cs);
+                        if (cs > 0.25f)
+                            SchizoChromaticShift = (cs - 0.25f) * (0.14f + 0.22f * stackRatio);
                     }
                     break;
                 }
@@ -340,6 +540,116 @@ namespace Fbt.View
                     }
                     break;
                 }
+
+                case TohnoSchizoKind.SkillObsession:
+                {
+                    float u = s.Duration > 1e-4f ? Mathf.Clamp01(s.Elapsed / s.Duration) : 1f;
+                    if (s.SubPhase == TohnoSchizoSubPhase.Telegraph)
+                    {
+                        SchizoVisionBlend = Mathf.Lerp(0.28f, 0.56f, u) * throb;
+                        SchizoVisionStrain = Mathf.Lerp(0.30f, 0.55f, u);
+                    }
+                    else if (s.SubPhase == TohnoSchizoSubPhase.Active)
+                    {
+                        SchizoVisionBlend = 0.80f * throb;
+                        SchizoVisionStrain = 0.78f;
+                    }
+                    else if (s.SubPhase == TohnoSchizoSubPhase.Aftermath)
+                    {
+                        bool failed = s.StacksDeltaCount > 0;
+                        float fade = 1f - Mathf.SmoothStep(0f, 1f, u);
+                        SchizoVisionBlend = (failed ? 0.92f : 0.34f) * fade * throb;
+                        SchizoVisionStrain = (failed ? 0.90f : 0.25f) * fade;
+                    }
+                    break;
+                }
+
+                case TohnoSchizoKind.MirrorControls:
+                {
+                    float u = s.Duration > 1e-4f ? Mathf.Clamp01(s.Elapsed / s.Duration) : 1f;
+                    if (s.SubPhase == TohnoSchizoSubPhase.Telegraph)
+                    {
+                        SchizoChromaticShift = Mathf.Lerp(0.24f, 0.56f, u) * throb;
+                        SchizoVisionBlend = Mathf.Lerp(0.18f, 0.34f, u) * throb;
+                        SchizoVisionStrain = Mathf.Lerp(0.22f, 0.44f, u);
+                    }
+                    else if (s.SubPhase == TohnoSchizoSubPhase.Active)
+                    {
+                        SchizoChromaticShift = 0.88f + 0.12f * p1;
+                        SchizoVisionBlend = 0.44f * throb;
+                        SchizoVisionStrain = 0.68f;
+                    }
+                    else if (s.SubPhase == TohnoSchizoSubPhase.Aftermath)
+                    {
+                        float fade = 1f - Mathf.SmoothStep(0f, 1f, u);
+                        SchizoChromaticShift = fade;
+                        SchizoVisionBlend = 0.34f * fade;
+                        SchizoVisionStrain = 0.42f * fade;
+                    }
+                    break;
+                }
+
+                case TohnoSchizoKind.SilhouetteGaze:
+                {
+                    float ramp = s.SilhouetteGazeRampDuration > 1e-4f ? Mathf.Clamp01(s.Elapsed / s.SilhouetteGazeRampDuration) : 1f;
+                    if (s.SubPhase == TohnoSchizoSubPhase.Aftermath)
+                    {
+                        float u = s.Duration > 1e-4f ? Mathf.Clamp01(s.Elapsed / s.Duration) : 1f;
+                        float fade = 1f - Mathf.SmoothStep(0f, 1f, u);
+                        SchizoVisionBlend = 0.48f * fade;
+                        SchizoVisionStrain = 0.56f * fade;
+                        SchizoChromaticShift = 0.22f * fade;
+                    }
+                    else
+                    {
+                        float awayDuck = s.SilhouetteCamAway ? 0.55f : 1f;
+                        SchizoVisionBlend = (0.28f + 0.36f * ramp) * throb * awayDuck;
+                        SchizoVisionStrain = (0.44f + 0.40f * ramp) * awayDuck;
+                        SchizoChromaticShift = 0.16f * ramp * awayDuck;
+                    }
+                    break;
+                }
+
+                case TohnoSchizoKind.MansionFlashback:
+                {
+                    float entryChroma = s.Elapsed < 0.45f ? 0.78f * (1f - s.Elapsed / 0.45f) : 0.14f;
+                    SchizoVisionBlend = 0.24f * throb;
+                    SchizoVisionStrain = 0.46f;
+                    SchizoChromaticShift = entryChroma;
+                    break;
+                }
+
+                case TohnoSchizoKind.BloodEclipse:
+                {
+                    float u = s.Duration > 1e-4f ? Mathf.Clamp01(s.Elapsed / s.Duration) : 1f;
+                    float e01 = s.SubPhase == TohnoSchizoSubPhase.Telegraph ? u
+                        : (s.SubPhase == TohnoSchizoSubPhase.Active ? 1f : (1f - u));
+                    SchizoBloodEclipse = e01;
+                    SchizoVisionStrain = 0.46f * e01 * throb;
+                    SchizoChromaticShift = 0.14f * e01;
+                    break;
+                }
+
+                case TohnoSchizoKind.AnemiaAttack:
+                {
+                    float a01 = s.SubPhase == TohnoSchizoSubPhase.Active
+                        ? Mathf.Clamp01(0.28f + 0.72f * Mathf.Clamp01(s.Elapsed / 0.85f))
+                        : (s.Duration > 1e-4f ? Mathf.Clamp01(1f - s.Elapsed / s.Duration) * 0.6f : 0f);
+                    SchizoAnemia = a01;
+                    SchizoVisionStrain = 0.50f * a01 * throb;
+                    SchizoChromaticShift = 0.16f * a01;
+                    break;
+                }
+
+                case TohnoSchizoKind.StreetBlackout:
+                {
+                    float u = s.Duration > 1e-4f ? Mathf.Clamp01(s.Elapsed / s.Duration) : 1f;
+                    float bo = s.SubPhase == TohnoSchizoSubPhase.Telegraph ? u
+                        : (s.SubPhase == TohnoSchizoSubPhase.Active ? 1f : (1f - u));
+                    SchizoVisionStrain = 0.42f * bo * throb;
+                    SchizoChromaticShift = s.SubPhase == TohnoSchizoSubPhase.Telegraph ? (0.34f * (1f - u)) : (0.10f * bo);
+                    break;
+                }
             }
         }
 
@@ -351,6 +661,8 @@ namespace Fbt.View
                 return true; // Strictly private to local Tohno!
 
             var d = TohnoShikiD.Of(unit);
+            if (d != null && d.MansionEventReached)
+                return true;
             var activeKind = d != null ? d.Schizophrenia.ActiveKind : TohnoSchizoKind.None;
             var cueWorld = ev.Position != default ? WorldScale.ToWorld(ev.Position) : WorldScale.ToWorld(unit.Position);
             var heroWorld = WorldScale.ToWorld(unit.Position);
@@ -359,6 +671,9 @@ namespace Fbt.View
             switch (ev.SecondaryId)
             {
                 case TohnoShikiD.CueSchizoStart:
+                    // FakeGank must NEVER leak a shockwave, heartbeat, or flash on spawn — it enters from FoW like a real hero!
+                    if (activeKind == TohnoSchizoKind.FakeGank)
+                        break;
                     // Unleash an expanding crimson Death-Lines shockwave on every Schizophrenia proc!
                     TriggerVisionShock(0.95f);
                     if (activeKind == TohnoSchizoKind.PhantomNanaya)
@@ -367,6 +682,63 @@ namespace Fbt.View
                         PlayLocal2D(SfxHeartbeat, 0.85f, pitch: 0.92f);
                         PlayLocal2D(SfxNanayaVoice, 0.80f, pitch: 1.00f);
                         FollowCamera.Shake(0.45f, 0.06f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.SkillObsession)
+                    {
+                        PlayLocal2D(SfxHeartbeat, 0.78f, pitch: 0.90f);
+                        PlayLocal2D(SfxCalm, 0.64f, pitch: 0.86f);
+                        FollowCamera.Shake(0.42f, 0.06f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.MirrorControls)
+                    {
+                        PlayLocal2D(SfxHeartbeat, 0.76f, pitch: 0.86f);
+                        PlayLocal2D(SfxCalm, 0.64f, pitch: 0.80f);
+                        FollowCamera.Shake(0.38f, 0.06f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.SilhouetteGaze)
+                    {
+                        PlayLocal2D(SfxHeartbeat, 0.78f, pitch: 0.82f);
+                        PlayLocal2D(SfxCalm, 0.58f, pitch: 0.70f);
+                        FollowCamera.Shake(0.36f, 0.06f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.MansionFlashback)
+                    {
+                        ambientChromaSpike = Mathf.Max(ambientChromaSpike, 0.82f);
+                        GameHud.TriggerScreenFlash(new Color(0.02f, 0.01f, 0.05f, 0.76f), new Color(0.14f, 0.02f, 0.06f, 0f), 0.28f);
+                        PlayLocal2D(SfxIllusionShatter, 0.72f, pitch: 0.84f);
+                        PlayLocal2D(SfxHeartbeat, 0.76f, pitch: 0.80f);
+                        FollowCamera.Shake(0.65f, 0.10f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.BloodEclipse)
+                    {
+                        ambientChromaSpike = Mathf.Max(ambientChromaSpike, 0.74f);
+                        GameHud.TriggerScreenFlash(new Color(0.28f, 0.01f, 0.04f, 0.56f), new Color(0.04f, 0.004f, 0.012f, 0f), 0.34f);
+                        PlayLocal2D(SfxIllusionShatter, 0.66f, pitch: 0.74f);
+                        PlayLocal2D(SfxHeartbeat, 0.80f, pitch: 0.78f);
+                        FollowCamera.Shake(0.55f, 0.09f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.AnemiaAttack)
+                    {
+                        ambientChromaSpike = Mathf.Max(ambientChromaSpike, 0.52f);
+                        GameHud.TriggerScreenFlash(new Color(0.82f, 0.86f, 0.94f, 0.36f), new Color(0.02f, 0.02f, 0.05f, 0f), 0.28f);
+                        PlayLocal2D(SfxHeartbeat, 0.82f, pitch: 0.82f);
+                        PlayLocal2D(SfxCalm, 0.56f, pitch: 0.70f);
+                        FollowCamera.Shake(0.40f, 0.08f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.StreetBlackout)
+                    {
+                        ambientChromaSpike = Mathf.Max(ambientChromaSpike, 0.62f);
+                        GameHud.TriggerScreenFlash(new Color(0.015f, 0.020f, 0.045f, 0.68f), new Color(0.96f, 0.76f, 0.32f, 0f), 0.32f);
+                        PlayLocal2D(SfxHeavySlam, 0.56f, pitch: 0.62f);
+                        PlayLocal2D(SfxHeartbeat, 0.72f, pitch: 0.78f);
+                        FollowCamera.Shake(0.60f, 0.09f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.Chairs)
+                    {
+                        PlayLocal2DClip(EnsureWoodCreakClip(), 0.62f, pitch: 0.86f);
+                        PlayLocal2D(SfxHeartbeat, 0.72f, pitch: 0.86f);
+                        PlayLocal2D(SfxCalm, 0.48f, pitch: 0.78f);
+                        FollowCamera.Shake(0.45f, 0.08f);
                     }
                     else
                     {
@@ -377,12 +749,50 @@ namespace Fbt.View
 
                 case TohnoShikiD.CueSchizoPulse:
                     TriggerVisionShock(0.82f);
-                    if (activeKind == TohnoSchizoKind.AllyParanoia)
+                    if (activeKind == TohnoSchizoKind.Chairs)
+                    {
+                        float stackRatio = d != null && d.Schizophrenia.ChairMaxStacks > 0
+                            ? Mathf.Clamp01(d.Schizophrenia.StacksDeltaCount / (float)d.Schizophrenia.ChairMaxStacks)
+                            : 0f;
+                        PlayLocal2DClip(EnsureWoodCreakClip(), 0.68f, pitch: 0.94f + stackRatio * 0.24f);
+                        PlayLocal2D(SfxHeartbeat, 0.76f, pitch: 1.00f + stackRatio * 0.16f);
+                        SpawnLocalMdx(owner, unit, MdxDeathLineRed, cueWorld + Vector3.up * 0.90f, fwdRot * Quaternion.Euler(0f, 0f, -18f), 0.92f + 0.22f * stackRatio, 0.30f, destroyImmediate: true);
+                        FollowCamera.Shake(0.45f + 0.35f * stackRatio, 0.06f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.AllyParanoia)
                     {
                         // Crimson Death-Line fracture burst right on the disguised ally!
                         PlayLocal2D(SfxHeartbeat, 0.78f, pitch: 1.06f);
                         SpawnLocalMdx(owner, unit, MdxDeathLineRed, cueWorld + Vector3.up * 1.05f, fwdRot * Quaternion.Euler(0f, 0f, -22f), 1.05f, 0.30f, destroyImmediate: true);
                         FollowCamera.Shake(0.45f, 0.06f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.MirrorControls)
+                    {
+                        // Crisp violet-crimson snap as the 1 s warning finishes and movement inversion engages.
+                        GameHud.TriggerScreenFlash(new Color(0.68f, 0.10f, 0.88f, 0.24f), new Color(0.22f, 0.02f, 0.18f, 0f), 0.16f);
+                        PlayLocal2D(SfxIllusionShatter, 0.56f, pitch: 1.14f);
+                        FollowCamera.Shake(0.65f, 0.08f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.SkillObsession)
+                    {
+                        // Sharp lock-in snap as the 1.0 s grace period ends and pressing any skill becomes fatal!
+                        ambientChromaSpike = Mathf.Max(ambientChromaSpike, 0.58f);
+                        GameHud.TriggerScreenFlash(new Color(0.92f, 0.08f, 0.18f, 0.24f), new Color(0.16f, 0.01f, 0.04f, 0f), 0.14f);
+                        PlayLocal2D(SfxParrySlice, 0.52f, pitch: 1.24f);
+                        PlayLocal2D(SfxHeartbeat, 0.80f, pitch: 1.08f);
+                        FollowCamera.Shake(0.55f, 0.07f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.StreetBlackout)
+                    {
+                        // Final blackout lock-in pulse as all surrounding streetlights extinguish.
+                        GameHud.TriggerScreenFlash(new Color(0.01f, 0.012f, 0.028f, 0.45f), new Color(0f, 0f, 0f, 0f), 0.18f);
+                        PlayLocal2D(SfxHeavySlam, 0.40f, pitch: 0.58f);
+                        FollowCamera.Shake(0.38f, 0.07f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.SilhouetteGaze)
+                    {
+                        PlayLocal2D(SfxHeartbeat, 0.82f, pitch: 1.08f);
+                        FollowCamera.Shake(0.50f, 0.07f);
                     }
                     else
                     {
@@ -395,9 +805,53 @@ namespace Fbt.View
                 {
                     if (activeKind == TohnoSchizoKind.FakeGank)
                     {
-                        // Tohno saw through the fake ambush calmly: crisp mental dispel (no fake sword clash on Tohno!).
-                        PlayLocal2D(SfxCalm, 0.70f, pitch: 1.04f);
+                        // Tohno saw through the fake ambush calmly: crisp illusion shatter + mental dispel chime.
+                        PlayLocal2D(SfxIllusionShatter, 0.44f, pitch: 1.18f);
+                        PlayLocal2D(SfxCalm, 0.62f, pitch: 1.06f);
                         FollowCamera.Shake(0.35f, 0.06f);
+                        break;
+                    }
+                    if (activeKind == TohnoSchizoKind.SkillObsession
+                        || activeKind == TohnoSchizoKind.MirrorControls
+                        || activeKind == TohnoSchizoKind.SilhouetteGaze
+                        || activeKind == TohnoSchizoKind.BloodEclipse)
+                    {
+                        PlayLocal2D(SfxCalm, 0.66f, pitch: 1.09f);
+                        FollowCamera.Shake(0.25f, 0.05f);
+                        break;
+                    }
+                    if (activeKind == TohnoSchizoKind.AnemiaAttack)
+                    {
+                        // Removing Aoko's glasses cleanly slices through the anemia haze.
+                        GameHud.TriggerScreenFlash(new Color(0.84f, 0.12f, 0.20f, 0.34f), new Color(0.35f, 0.85f, 1.00f, 0f), 0.22f);
+                        PlayLocal2D(SfxParrySlice, 0.58f, pitch: 1.12f);
+                        PlayLocal2D(SfxCalm, 0.60f, pitch: 1.10f);
+                        FollowCamera.Shake(0.32f, 0.06f);
+                        break;
+                    }
+                    if (activeKind == TohnoSchizoKind.StreetBlackout)
+                    {
+                        bool slicedWithEyes = TohnoShikiCombo.IsActive(unit);
+                        if (slicedWithEyes)
+                        {
+                            GameHud.TriggerScreenFlash(new Color(0.88f, 0.10f, 0.18f, 0.34f), new Color(0.40f, 0.88f, 1.00f, 0f), 0.22f);
+                            PlayLocal2D(SfxParrySlice, 0.62f, pitch: 1.12f);
+                        }
+                        else
+                        {
+                            GameHud.TriggerScreenFlash(new Color(1.00f, 0.88f, 0.54f, 0.28f), new Color(0.80f, 0.94f, 1.00f, 0f), 0.20f);
+                            PlayLocal2D(SfxCalm, 0.68f, pitch: 1.12f);
+                        }
+                        FollowCamera.Shake(0.30f, 0.05f);
+                        break;
+                    }
+                    if (activeKind == TohnoSchizoKind.MansionFlashback)
+                    {
+                        ambientChromaSpike = Mathf.Max(ambientChromaSpike, 0.68f);
+                        GameHud.TriggerScreenFlash(new Color(0.06f, 0.02f, 0.08f, 0.52f), new Color(0.90f, 0.14f, 0.22f, 0f), 0.20f);
+                        PlayLocal2D(SfxIllusionShatter, 0.68f, pitch: 1.14f);
+                        PlayLocal2D(SfxCalm, 0.56f, pitch: 1.04f);
+                        FollowCamera.Shake(0.45f, 0.07f);
                         break;
                     }
                     var clashPos = heroWorld;
@@ -524,18 +978,38 @@ namespace Fbt.View
                     }
                     else if (activeKind == TohnoSchizoKind.FakeGank)
                     {
-                        // Tohno panicked & wasted a skill on a hallucination: mocking Nanaya laugh + crisp madness snap
-                        // (the visual fracture VFX plays directly on the fake enemy rig in StepFakeGankVisual!).
+                        // Tohno panicked & struck a hallucination: crisp illusion glass shatter + mocking Nanaya taunt.
                         phantomHitStopRemaining = 0.045f;
                         GameHud.TriggerScreenFlash(new Color(0.92f, 0.08f, 0.18f, 0.24f), new Color(0.14f, 0f, 0.04f, 0f), 0.15f);
-                        PlayLocal2D(SfxParrySlice, 0.58f, pitch: 0.92f);
-                        PlayShortLaugh(0.64f, 1.75f);
+                        PlayLocal2D(SfxIllusionShatter, 0.86f, pitch: 1.00f);
+                        PlayLocal2D(SfxNanayaTaunt, 0.74f, pitch: 0.96f);
+                        FollowCamera.Shake(0.95f, 0.10f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.Chairs)
+                    {
+                        // 10-stack Chairs obsession climax: triple crimson Death-Line burst + wood crack + mocking Nanaya whisper!
+                        ambientChromaSpike = Mathf.Max(ambientChromaSpike, 0.82f);
+                        GameHud.TriggerScreenFlash(new Color(0.92f, 0.06f, 0.14f, 0.36f), new Color(0.14f, 0f, 0.04f, 0f), 0.24f);
+                        PlayLocal2D(SfxIllusionShatter, 0.86f, pitch: 0.92f);
+                        PlayLocal2D(SfxNanayaTease, 0.76f, pitch: 0.94f);
+                        PlayLocal2DClip(EnsureWoodCreakClip(), 0.72f, pitch: 1.24f);
+                        SpawnLocalMdx(owner, unit, MdxDeathLineRed, cueWorld + Vector3.up * 0.95f, fwdRot * Quaternion.Euler(0f, 0f, -26f), 1.42f, 0.44f, destroyImmediate: true);
+                        SpawnLocalMdx(owner, unit, MdxDeathLineRed, cueWorld + Vector3.up * 0.95f, fwdRot * Quaternion.Euler(0f, 90f, 24f), 1.32f, 0.44f, destroyImmediate: true);
+                        SpawnLocalMdx(owner, unit, MdxDeathLineRed, cueWorld + Vector3.up * 1.15f, fwdRot * Quaternion.Euler(0f, 45f, -40f), 1.26f, 0.42f, destroyImmediate: true);
+                        SpawnLocalMdx(owner, unit, MdxBurst, cueWorld + Vector3.up * 0.25f, Quaternion.identity, 0.88f, 0.34f, destroyImmediate: true);
+                        FollowCamera.Shake(1.25f, 0.13f);
+                    }
+                    else if (activeKind == TohnoSchizoKind.SkillObsession)
+                    {
+                        GameHud.TriggerScreenFlash(new Color(0.92f, 0.08f, 0.18f, 0.28f), new Color(0.14f, 0f, 0.04f, 0f), 0.18f);
+                        PlayLocal2D(SfxIllusionShatter, 0.84f, pitch: 0.96f);
+                        PlayLocal2D(SfxNanayaTease, 0.78f, pitch: 0.96f);
                         FollowCamera.Shake(0.95f, 0.10f);
                     }
                     else
                     {
-                        PlayLocal2D(SfxFinalSlice, 0.78f, pitch: 0.96f);
-                        PlayShortLaugh(0.64f, 1.85f);
+                        PlayLocal2D(SfxIllusionShatter, 0.76f, pitch: 0.94f);
+                        PlayLocal2D(SfxNanayaTaunt, 0.70f, pitch: 0.96f);
                         FollowCamera.Shake(1.05f, 0.11f);
                     }
                     break;
@@ -578,34 +1052,55 @@ namespace Fbt.View
             heartbeatSource.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
         }
 
-        void PlayShortLaugh(float volumeScale, float duration)
+        void PlayLocal2DClip(AudioClip clip, float volumeScale, float pitch = 1f)
         {
+            if (clip == null) return;
             EnsureAudioSources();
-            var clip = UnitViews.LoadClip(SfxLaugh);
-            if (clip == null || laughSource == null) return;
-            laughSource.Stop();
-            laughSource.clip = clip;
-            laughSource.time = 0f;
-            laughSource.pitch = 1.0f;
-            laughSource.volume = GameSettings.Current.SfxVolume * volumeScale;
-            laughSource.Play();
-            laughFadeRemaining = duration;
+            if (heartbeatSource == null) return;
+            heartbeatSource.pitch = pitch;
+            heartbeatSource.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
         }
 
-        void StepLaughFade(float udt)
+        static AudioClip EnsureWoodCreakClip()
         {
-            if (laughFadeRemaining <= 0f || laughSource == null) return;
-            laughFadeRemaining -= udt;
-            if (laughFadeRemaining <= 0f)
+            if (sharedWoodCreakClip != null) return sharedWoodCreakClip;
+#if UNITY_EDITOR
+            if (!ringReloadHooked)
             {
-                laughSource.Stop();
-                laughFadeRemaining = 0f;
+                ringReloadHooked = true;
+                UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
             }
-            else if (laughFadeRemaining < 0.45f)
+#endif
+            const int sr = 22050;
+            const float dur = 0.42f;
+            int n = Mathf.RoundToInt(sr * dur);
+            var data = new float[n];
+            uint rng = 0x51A7C3D1u;
+            float phase1 = 0f;
+            float phase2 = 0f;
+            for (int i = 0; i < n; i++)
             {
-                float t = laughFadeRemaining / 0.45f;
-                laughSource.volume = GameSettings.Current.SfxVolume * 0.68f * t;
+                float t = i / (float)sr;
+                float u = t / dur;
+                float env = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.08f)) * Mathf.Pow(1f - u, 1.45f);
+                // Dry wooden chair stick-slip groan: decelerating creak pulses + hollow wood resonance.
+                float slipRate = Mathf.Lerp(46f, 18f, u);
+                float slip = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(t * slipRate * Mathf.PI * 2f)), 3f);
+                float f1 = Mathf.Lerp(175f, 92f, u);
+                float f2 = Mathf.Lerp(590f, 320f, u);
+                phase1 += f1 / sr;
+                phase2 += f2 / sr;
+                rng = rng * 1664525u + 1013904223u;
+                float noise = ((rng >> 16) / 32767.5f) - 1f;
+                float crack = u < 0.09f ? noise * (1f - u / 0.09f) * 0.42f : 0f;
+                float tone = (Mathf.Sin(phase1 * Mathf.PI * 2f) * 0.65f + Mathf.Sin(phase2 * Mathf.PI * 2f) * 0.35f) * (0.28f + 0.72f * slip);
+                data[i] = Mathf.Clamp((tone * 0.85f + crack + noise * 0.06f * slip) * env, -0.95f, 0.95f);
             }
+            var clip = AudioClip.Create("TohnoChairCreak", n, 1, sr, stream: false);
+            clip.hideFlags = HideFlags.HideAndDontSave;
+            clip.SetData(data, 0);
+            sharedWoodCreakClip = clip;
+            return clip;
         }
 
         void EnsureAudioSources()
@@ -617,12 +1112,6 @@ namespace Fbt.View
             heartbeatSource.spatialBlend = 0f;
             heartbeatSource.bypassListenerEffects = true;
             heartbeatSource.priority = 24;
-
-            laughSource = audioHost.AddComponent<AudioSource>();
-            laughSource.playOnAwake = false;
-            laughSource.spatialBlend = 0f;
-            laughSource.bypassListenerEffects = true;
-            laughSource.priority = 28;
         }
 
         void StepPhantomNanayaVisual(UnitViews owner, UnitViews.Entry e, int entryIndex, Unit unit, TohnoSchizophreniaState s, float dt)
@@ -775,7 +1264,7 @@ namespace Fbt.View
                 float u = s.Duration > 1e-4f ? Mathf.Clamp01(s.Elapsed / s.Duration) : 1f;
                 bool won = s.QteLastJudge == QteJudge.Perfect || s.QteLastJudge == QteJudge.Good;
                 bool inHitStop = phantomHitStopRemaining > 0f;
-                alpha = Mathf.Lerp(0.96f, 0f, Mathf.SmoothStep(0.18f, 1f, u));
+                alpha = Mathf.Lerp(0.96f, 0f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((u - 0.18f) / 0.82f)));
                 hasLastPhantomGhostPos = false;
 
                 if (won)
@@ -1019,6 +1508,20 @@ namespace Fbt.View
             }
         }
 
+        static string ResolveFakeGankFallbackDashSound(string loadout) => loadout switch
+        {
+            Loadouts.TohnoShiki => SfxDashFallback,
+            Loadouts.Hei => "Vespa/vespa_slash_1",
+            Loadouts.LeiHeng => "LeiHeng/Sfx/eomcapo_1_1-0",
+            Loadouts.Valencina => "Valencina/Sfx/thumbfather_2_2-1",
+            Loadouts.MetalBat => "MetalBat/Sfx/mb_sfx_dash_wind",
+            Loadouts.Billy => "Billy/billy_jump",
+            Loadouts.Ricardo => "Ricardo/Sfx/ricardo_1_1",
+            Loadouts.Bruno => "Bruno/Sfx/S_5bct_zipper1",
+            Loadouts.Kira => "Kira/Sfx/S_flash1",
+            _ => SfxDashFallback,
+        };
+
         void StepFakeGankVisual(UnitViews owner, Simulation drawnWorld, Unit unit, TohnoSchizophreniaState s, float dt)
         {
             var mimicked = s.TargetUnitId >= 0 ? drawnWorld?.GetUnit(s.TargetUnitId) : null;
@@ -1082,7 +1585,7 @@ namespace Fbt.View
                 var st = !string.IsNullOrEmpty(clip) ? phantomRig.Anim[clip] : null;
                 float len = st != null && st.length > 0.05f ? st.length : 0.75f;
                 float runSpeed = mimicked != null && mimicked.CurrentMoveSpeed > 120f
-                    ? Mathf.Clamp(mimicked.CurrentMoveSpeed * 1.15f, 420f, 540f)
+                    ? Mathf.Clamp(mimicked.CurrentMoveSpeed, 320f, 520f)
                     : s.FakeGankSpeed;
                 float walkRate = Mathf.Clamp((runSpeed / 320f) * fakeGankWalkSpeedMult, 0.85f, 1.85f);
                 float clipTime = (phantomAnimClock * walkRate) % len;
@@ -1131,7 +1634,9 @@ namespace Fbt.View
                         hasLastPhantomGhostPos = false;
                         string dashSfx = !string.IsNullOrEmpty(fakeGankEngageVisual?.DashSound)
                             ? fakeGankEngageVisual.DashSound
-                            : (!string.IsNullOrEmpty(fakeGankEngageVisual?.ExecuteSound) ? fakeGankEngageVisual.ExecuteSound : SfxParrySlice);
+                            : (!string.IsNullOrEmpty(fakeGankEngageVisual?.ExecuteSound)
+                                ? fakeGankEngageVisual.ExecuteSound
+                                : ResolveFakeGankFallbackDashSound(desiredLoadout));
                         if (!string.IsNullOrEmpty(dashSfx))
                             owner?.PlayPositionalSound(dashSfx, worldPos, unit.TimeScale, unit.Id, volumeScale: 0.95f, minDist: 18f, maxDist: 100f);
 
@@ -1140,6 +1645,8 @@ namespace Fbt.View
                             var fxPos = worldPos + desiredFwd * (fakeGankEngageVisual.EffectAhead * WorldScale.MetersPerUnit);
                             owner?.SpawnTimed(fakeGankEngageVisual.Effect, unit, -1, null, 0.65f, fxPos, rot, destroyImmediate: false);
                         }
+                        // Deliberately NO synthetic Tohno MDX glint/ring or generic afterimages here:
+                        // any foreign VFX on another hero immediately exposes FakeGank as a hallucination!
                     }
 
                     clip = fakeGankDashClip;
@@ -1160,13 +1667,6 @@ namespace Fbt.View
                     clipTime = Mathf.Clamp(startOffset + dashElapsed * dashRate, 0f, maxT);
                     if (fakeGankEngageVisual != null && fakeGankEngageVisual.DashFreezeAt >= 0f)
                         clipTime = Mathf.Min(clipTime, fakeGankEngageVisual.DashFreezeAt);
-
-                    if (phantomRigPrefab != null && TryStepGhostDistance(worldPos, spacingMeters: 0.92f))
-                    {
-                        SpawnAfterimage(phantomRigPrefab, worldPos, rot, clip, clipTime,
-                            new Color(0.82f, 0.82f, 0.88f, 1f), new Color(0.14f, 0.14f, 0.20f, 1f),
-                            lifetime: 0.24f, startAlpha: 0.36f);
-                    }
                 }
 
                 fakeGankLastClip = clip;
@@ -1193,25 +1693,32 @@ namespace Fbt.View
             {
                 fakeGankShatterSpawned = true;
                 bool baited = s.FakeGankBaited;
-                Color splitTint = baited ? new Color(1.00f, 0.30f, 0.36f, 1f) : new Color(0.74f, 0.68f, 0.72f, 1f);
-                Color splitGlow = baited ? new Color(0.95f, 0.08f, 0.18f, 1f) : new Color(0.42f, 0.12f, 0.18f, 1f);
-                float splitLife = baited ? 0.50f : 0.38f;
-                float splitAlpha = baited ? 0.68f : 0.52f;
+                ambientChromaSpike = Mathf.Max(ambientChromaSpike, baited ? 0.86f : 0.46f);
+                // 3-way RGB chromatic schizophrenia tear: cyan left, crimson right, dark-crimson core recoil!
+                float splitLife = baited ? 0.52f : 0.40f;
+                float splitAlpha = baited ? 0.74f : 0.56f;
                 if (phantomRigPrefab != null)
                 {
-                    SpawnAfterimage(phantomRigPrefab, worldPos + right * 0.22f, rot, shatterClip, shatterTime,
-                        splitTint, splitGlow, splitLife, splitAlpha, velocity: right * 1.45f - fwd * 0.65f);
-                    SpawnAfterimage(phantomRigPrefab, worldPos - right * 0.22f, rot, shatterClip, shatterTime,
-                        splitTint, splitGlow, splitLife, splitAlpha, velocity: -right * 1.45f - fwd * 0.65f);
+                    SpawnAfterimage(phantomRigPrefab, worldPos + right * 0.26f, rot, shatterClip, shatterTime,
+                        new Color(1.00f, 0.22f, 0.32f, 1f), new Color(0.98f, 0.06f, 0.16f, 1f), splitLife, splitAlpha, velocity: right * 2.05f - fwd * 0.75f);
+                    SpawnAfterimage(phantomRigPrefab, worldPos - right * 0.26f, rot, shatterClip, shatterTime,
+                        baited ? new Color(0.55f, 0.86f, 1.00f, 1f) : new Color(0.68f, 0.72f, 0.86f, 1f),
+                        baited ? new Color(0.28f, 0.64f, 0.96f, 1f) : new Color(0.36f, 0.18f, 0.28f, 1f), splitLife * 0.92f, splitAlpha * 0.92f, velocity: -right * 2.05f - fwd * 0.75f);
+                    SpawnAfterimage(phantomRigPrefab, worldPos - fwd * 0.22f, rot, shatterClip, shatterTime,
+                        new Color(0.18f, 0.04f, 0.08f, 1f), new Color(0.88f, 0.04f, 0.12f, 1f), splitLife * 1.05f, splitAlpha * 0.84f, velocity: -fwd * 1.85f);
                 }
                 if (baited)
                 {
-                    SpawnLocalMdx(owner, unit, MdxDeathLineRed, worldPos + Vector3.up * 1.10f, rot * Quaternion.Euler(0f, 0f, -24f), 1.38f, 0.40f, destroyImmediate: true);
-                    SpawnLocalMdx(owner, unit, MdxDeathLineRed, worldPos + Vector3.up * 0.96f, rot * Quaternion.Euler(0f, 22f, 20f), 1.18f, 0.36f, destroyImmediate: true);
+                    SpawnLocalMdx(owner, unit, MdxDeathLineRed, worldPos + Vector3.up * 1.12f, rot * Quaternion.Euler(0f, 0f, -26f), 1.48f, 0.44f, destroyImmediate: true);
+                    SpawnLocalMdx(owner, unit, MdxDeathLineRed, worldPos + Vector3.up * 0.96f, rot * Quaternion.Euler(0f, 24f, 22f), 1.28f, 0.40f, destroyImmediate: true);
+                    SpawnLocalMdx(owner, unit, MdxDeathLineRed, worldPos + Vector3.up * 1.24f, rot * Quaternion.Euler(0f, -34f, 52f), 1.18f, 0.38f, destroyImmediate: true);
+                    var burst = SpawnLocalMdx(owner, unit, MdxBurst, worldPos + Vector3.up * 0.92f, rot * Quaternion.Euler(-90f, 0f, 0f), 0.92f, 0.32f, destroyImmediate: true);
+                    burst?.SetTint(DangerGlintTint);
                 }
                 else
                 {
-                    SpawnLocalMdx(owner, unit, MdxDeathLineRed, worldPos + Vector3.up * 1.00f, rot * Quaternion.Euler(0f, 0f, 14f), 0.90f, 0.30f, destroyImmediate: true);
+                    SpawnLocalMdx(owner, unit, MdxDeathLineRed, worldPos + Vector3.up * 1.04f, rot * Quaternion.Euler(0f, 0f, 16f), 1.08f, 0.34f, destroyImmediate: true);
+                    SpawnLocalMdx(owner, unit, MdxDeathLineRed, worldPos + Vector3.up * 0.94f, rot * Quaternion.Euler(0f, 40f, -22f), 0.96f, 0.32f, destroyImmediate: true);
                 }
             }
 
@@ -1222,7 +1729,7 @@ namespace Fbt.View
             var shatterPos = worldPos + right * (jitterSign * jitterMag) - fwd * (afterU * 0.42f);
             float flicker = afterU < 0.28f
                 ? ((Mathf.FloorToInt(s.Elapsed * 36f) & 1) == 0 ? 0.88f : 0.28f)
-                : Mathf.Lerp(0.76f, 0f, Mathf.SmoothStep(0.28f, 1f, afterU));
+                : Mathf.Lerp(0.76f, 0f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((afterU - 0.28f) / 0.72f)));
             Color shatterTint = s.FakeGankBaited
                 ? Color.Lerp(Color.white, new Color(0.95f, 0.20f, 0.28f, 1f), Mathf.Clamp01(afterU * 1.6f))
                 : Color.Lerp(new Color(0.86f, 0.82f, 0.86f, 1f), new Color(0.32f, 0.24f, 0.28f, 1f), afterU);
@@ -1331,6 +1838,85 @@ namespace Fbt.View
             fakeRingRenderer.SetPropertyBlock(ringPropBlock);
         }
 
+        void HideMansionLight()
+        {
+            if (mansionLightGo != null && mansionLightGo.activeSelf)
+                mansionLightGo.SetActive(false);
+        }
+
+        void ReleaseMansionEcho()
+        {
+            mansionEchoActive = false;
+            CharacterDouble.Release(ref mansionEchoDouble);
+            mansionEchoSource = null;
+            HideMansionLight();
+        }
+
+        void StepMansionFlashbackVisual(UnitViews.Entry e, Unit unit, TohnoShikiD d)
+        {
+            if (d == null || !((ILocalIllusionAbility)d).TryGetLocalIllusionState(unit, out var ill) || !ill.MansionFlashbackActive)
+            {
+                ReleaseMansionEcho();
+                return;
+            }
+            mansionEchoActive = true;
+            if (e != null && e.Transform != null && (mansionEchoDouble == null || mansionEchoSource != e.Transform))
+            {
+                CharacterDouble.Release(ref mansionEchoDouble);
+                mansionEchoDouble = new CharacterDouble(e);
+                mansionEchoSource = e.Transform;
+            }
+        }
+
+        /// <summary>
+        /// Mirrors the live Tohno rig's exact post-animation skeleton, crossfades, skill/attack clips, smooth turn,
+        /// and geosets (glasses/blindfold) into the dark mansion during <see cref="TohnoSchizoKind.MansionFlashback"/>.
+        /// Must run in <c>LateUpdate</c> after <see cref="TohnoShikiLoadoutView"/> applies geoset overrides.
+        /// </summary>
+        public void SyncMansionEchoLateUpdate(UnitViews owner, UnitViews.Entry e)
+        {
+            if (!mansionEchoActive || owner == null || !owner.IllusionCameraFocus.MansionFlashbackActive || e == null || e.Transform == null)
+            {
+                mansionEchoDouble?.Hide();
+                HideMansionLight();
+                return;
+            }
+            if (mansionEchoDouble == null || mansionEchoSource != e.Transform)
+            {
+                CharacterDouble.Release(ref mansionEchoDouble);
+                mansionEchoDouble = new CharacterDouble(e);
+                mansionEchoSource = e.Transform;
+            }
+
+            var icf = owner.IllusionCameraFocus;
+            var worldPos = icf.MansionWorldPos;
+            mansionEchoDouble.CopyPoseAt(e, worldPos, showRing: true, ringGroundY: icf.MansionGroundY);
+
+            if (mansionLightGo == null)
+            {
+                mansionLightGo = new GameObject("TohnoSchizoMansionLight") { hideFlags = HideFlags.DontSave };
+                mansionLight = mansionLightGo.AddComponent<Light>();
+                mansionLight.type = LightType.Point;
+                mansionLight.range = 8.4f;
+                mansionLight.intensity = 1.65f;
+                mansionLight.color = new Color(0.68f, 0.76f, 0.96f, 1f);
+                mansionLight.shadows = LightShadows.None;
+            }
+            if (!mansionLightGo.activeSelf)
+                mansionLightGo.SetActive(true);
+            mansionLightGo.transform.position = worldPos + Vector3.up * 2.15f;
+            // Unstable cold hallway bulb flicker (brief momentary brownout dips that mask the Watcher stepping closer!).
+            float flickWave = Mathf.Sin(schizoPulseClock * 11.4f) * Mathf.Sin(schizoPulseClock * 4.7f);
+            bool deepDip = fuyukiAmbience.MansionWatcherStepBlink;
+            mansionLight.intensity = deepDip ? 0.18f : (flickWave > 0.72f ? 0.58f : (1.52f + 0.18f * flickWave));
+            mansionLight.color = deepDip
+                ? new Color(0.88f, 0.22f, 0.30f, 1f)
+                : new Color(0.66f, 0.76f, 0.96f, 1f);
+
+            float udt = paused ? 0f : Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            fuyukiAmbience.SyncMansionWatcherLateUpdate(owner, worldPos, e.Transform.rotation, udt);
+        }
+
         void HideFakeRing()
         {
             if (fakeRingGo != null && fakeRingGo.activeSelf)
@@ -1436,14 +2022,25 @@ namespace Fbt.View
             DestroyPhantomRig();
             DestroyAfterimages();
             HideFakeRing();
+            ReleaseMansionEcho();
+            fuyukiAmbience.Reset(destroyImmediate);
+            fuyukiDistricts.Reset(destroyImmediate);
+            eventFx.Reset(destroyImmediate);
             hasHeroPose = false;
             OwnsHeroAnimation = false;
             RestoreHeroPoseIfApplied(e, e?.CurrentUnit);
             heartbeatTimer = 0f;
-            laughFadeRemaining = 0f;
             SchizoVisionBlend = 0f;
             SchizoVisionStrain = 0f;
+            SchizoChromaticShift = 0f;
+            SchizoDerealization = 0f;
+            SchizoLensCrack = 0f;
+            SchizoAnemia = 0f;
+            SchizoBloodEclipse = 0f;
+            ambientLinesLeakRemaining = 0f;
             pendingVisionShockPulse = 0f;
+            ambientChromaSpike = 0f;
+            lastMadnessTier = -1;
             lastPhantomSubPhase = TohnoSchizoSubPhase.None;
             phantomLaunchVfxDone = false;
             phantomFailExitCloneDone = false;
@@ -1451,14 +2048,14 @@ namespace Fbt.View
             phantomHitStopRemaining = 0f;
             ResetFakeGankVisualState();
             hasLastPhantomGhostPos = false;
-            if (laughSource != null) laughSource.Stop();
             if (destroyImmediate)
             {
                 ViewRuntimeUtils.DestroySafe(ref fakeRingGo);
                 fakeRingRenderer = null;
+                ViewRuntimeUtils.DestroySafe(ref mansionLightGo);
+                mansionLight = null;
                 ViewRuntimeUtils.DestroySafe(ref audioHost);
                 heartbeatSource = null;
-                laughSource = null;
             }
         }
 
@@ -1466,6 +2063,7 @@ namespace Fbt.View
         {
             ViewRuntimeUtils.DestroySafe(ref sharedRingMesh);
             ViewRuntimeUtils.DestroySafe(ref sharedRingMat);
+            ViewRuntimeUtils.DestroySafe(ref sharedWoodCreakClip);
         }
     }
 }

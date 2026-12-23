@@ -382,6 +382,11 @@ namespace Fbt.View
                     CloseItemContextMenu();
                     if (economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty && !IsItemConcealed(economyHero, slotIndex))
                     {
+                        if (!isStash && economyHero == ownHero && ownHeroIllusionSkillForbid && playerInput != null)
+                        {
+                            playerInput.ClickItemSlot(slotIndex);
+                            return;
+                        }
                         ClearItemDragVisuals();
                         dragItemSlot = slotIndex;
                         dropTargetSlot = -1;
@@ -440,7 +445,11 @@ namespace Fbt.View
                     HideTooltip();
                     if (itemDragGhost != null && economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
                     {
-                        var tex = IsItemConcealed(economyHero, slotIndex) ? null : ItemVisual.IconOf(economyHero.Inventory[slotIndex].Id);
+                        var tex = IsItemConcealed(economyHero, slotIndex)
+                            ? null
+                            : (economyHero == ownHero && ownHeroIllusionDisguiseIcon != null
+                                ? ownHeroIllusionDisguiseIcon
+                                : ItemVisual.IconOf(economyHero.Inventory[slotIndex].Id));
                         itemDragGhost.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
                         HudChrome.SetDisplay(itemDragGhost, DisplayStyle.Flex);
                     }
@@ -723,6 +732,12 @@ namespace Fbt.View
             if (economyCard == null) return;
             if (world == null || hero == null)
             {
+                if (itemShakeActiveMask != 0u)
+                {
+                    for (int s = 0; s < itemSlotViews.Length; s++)
+                        if (itemSlotViews[s] != null) itemSlotViews[s].Root.style.translate = StyleKeyword.Null;
+                    itemShakeActiveMask = 0u;
+                }
                 HudChrome.SetDisplay(economyCard, DisplayStyle.None);
                 HudChrome.SetDisplay(stashDock, DisplayStyle.None);
                 HudChrome.SetDisplay(stashPanel, DisplayStyle.None);
@@ -815,6 +830,7 @@ namespace Fbt.View
             bool hidden = inventoryEffect != null;
             if (hidden && hoveredItemSlot >= 0 && hoveredItemSlot < ItemCatalog.MainSlotCount) HideTooltip();
             int slotLimit = readOnly ? ItemCatalog.MainSlotCount : ItemCatalog.TotalSlotCount;
+            float itemNow = Time.unscaledTime;
             for (int i = 0; i < slotLimit; i++)
             {
                 var view = itemSlotViews[i];
@@ -824,12 +840,14 @@ namespace Fbt.View
 
                 bool concealedSlot = hidden && i < ItemCatalog.MainSlotCount;
                 var shownId = concealedSlot ? ItemId.None : item.Id;
-                if (shownId != view.ShownId)
+                bool disguiseItemSlot = !readOnly && hero == ownHero && !concealedSlot && !item.IsEmpty && ownHeroIllusionDisguiseIcon != null;
+                var desiredTex = disguiseItemSlot ? ownHeroIllusionDisguiseIcon : ItemVisual.IconOf(shownId);
+                if (shownId != view.ShownId || desiredTex != view.ShownIcon)
                 {
                     view.ShownId = shownId;
-                    var tex = ItemVisual.IconOf(shownId);
-                    view.Root.style.backgroundImage = tex != null
-                        ? new StyleBackground(tex)
+                    view.ShownIcon = desiredTex;
+                    view.Root.style.backgroundImage = desiredTex != null
+                        ? new StyleBackground(desiredTex)
                         : new StyleBackground(StyleKeyword.None);
                     if (draggingItem && dragItemSlot == i && itemDragGhost != null)
                         itemDragGhost.style.backgroundImage = view.Root.style.backgroundImage;
@@ -882,6 +900,23 @@ namespace Fbt.View
                 HudChrome.SetClass(view.Root, "armed", !readOnly && i < ItemCatalog.MainSlotCount
                     && ((playerInput != null && playerInput.ArmedItemSlot == i) || batRecastReady));
                 HudChrome.SetClass(view.Root, "menu-open", !readOnly && contextMenuSlot == i);
+                bool itemGrace = disguiseItemSlot && i < ItemCatalog.MainSlotCount && ownHeroIllusionSkillGrace;
+                bool itemForbid = disguiseItemSlot && i < ItemCatalog.MainSlotCount && ownHeroIllusionSkillForbid;
+                HudChrome.SetClass(view.Root, "illusion-skill-grace", itemGrace);
+                HudChrome.SetClass(view.Root, "illusion-skill-forbid", itemForbid);
+                uint itemBit = (uint)i < 32u ? (1u << i) : 0u;
+                if (itemForbid)
+                {
+                    float jx = Mathf.Sin(itemNow * 46f + (i + 7) * 2.1f) * 1.45f;
+                    float jy = Mathf.Cos(itemNow * 39f + (i + 7) * 1.7f) * 1.05f;
+                    view.Root.style.translate = new Translate(jx, jy);
+                    itemShakeActiveMask |= itemBit;
+                }
+                else if (itemBit != 0u && (itemShakeActiveMask & itemBit) != 0u)
+                {
+                    itemShakeActiveMask &= ~itemBit;
+                    view.Root.style.translate = StyleKeyword.Null;
+                }
             }
 
             UpdateItemContextMenu(world, hero, readOnly);

@@ -116,12 +116,20 @@ namespace Fbt.View
             float combinedAlpha = vanishAlpha * Mathf.Clamp01(dissolveAlpha);
             bool camouflaged = !hidden && unit.IsAlive && unit.IsCamouflaged;
             bool stealth = !hidden && unit.IsAlive && (unit.IsInvisible || (camouflaged && !camoHidden));
+            float silhouetteBlend = !hidden && unit.IsAlive && unit != ActiveOwnUnit && unit.Kind == UnitKind.Hero
+                ? IllusionCameraFocus.SilhouetteBlend01
+                : 0f;
+            if (silhouetteBlend > 0.25f && e.Ring != null && e.Ring.enabled)
+                e.Ring.enabled = false;
             if (unit.Kind != UnitKind.Ward)
             {
+                Color baseTint = hasDissolve ? dissolveTint : (stealth ? StealthTint : Color.white);
+                if (silhouetteBlend > 0.01f)
+                    baseTint = Color.Lerp(baseTint, new Color(0.012f, 0.008f, 0.018f, 1f), silhouetteBlend);
                 if (camouflaged && camoHidden)
-                    ApplyUnitAlpha(e, combinedAlpha * StealthAlpha, hasDissolve ? dissolveTint : Color.white, stealth: friendly, chameleon: true);
+                    ApplyUnitAlpha(e, combinedAlpha * StealthAlpha, silhouetteBlend > 0.01f ? baseTint : (hasDissolve ? dissolveTint : Color.white), stealth: friendly, chameleon: true);
                 else
-                    ApplyUnitAlpha(e, combinedAlpha * (stealth ? StealthAlpha : 1f), hasDissolve ? dissolveTint : (stealth ? StealthTint : Color.white), stealth: stealth, chameleon: false);
+                    ApplyUnitAlpha(e, combinedAlpha * (stealth ? StealthAlpha : 1f), baseTint, stealth: stealth, chameleon: false);
             }
 
             if (unit.Kind == UnitKind.Ward && unit.IsAlive && e.Renderers != null)
@@ -309,6 +317,8 @@ namespace Fbt.View
 
         void StepSquashKatakana(float dt) => squashKatakanaVfx?.Step(dt, HudChrome.MainCamera);
 
+        void HideAllSquashKatakana() => squashKatakanaVfx?.HideAll();
+
         void ClearSquashKatakana() => squashKatakanaVfx?.Clear();
 
         void DisposeSquashKatakana()
@@ -324,6 +334,7 @@ namespace Fbt.View
             {
                 e.Transform.localScale = Vector3.one;
                 e.SquashMenacingTimer = 0f;
+                squashKatakanaVfx?.HideOwner(unit.Id);
                 return;
             }
 
@@ -508,7 +519,7 @@ namespace Fbt.View
             }
             e.Transform.localScale = scale * sizeMult;
 
-            if (!hidden)
+            if (!hidden && !squash.IsPrivateHallucination)
             {
                 e.SquashMenacingTimer -= wasWorldPaused ? 0f : frameDt * unit.TimeScale;
                 if (e.SquashMenacingTimer <= 0f)
@@ -519,16 +530,15 @@ namespace Fbt.View
                     {
                         bool airborne = squash.Stage == SquashStage.Rising || squash.Stage == SquashStage.Falling;
                         e.SquashMenacingTimer = airborne ? 0.30f : 0.44f;
-                        int kataCount = squash.IsInvisibleStalker ? (airborne ? 2 : 3) : (airborne ? 1 : 3);
-                        kata.SpawnMenacingAura(auraCenter, radius: 1.45f, count: kataCount, scale: 1.32f,
-                            paletteOverride: BrunoKatakanaVfx.Palette.MenacingPurple);
+                        kata.SpawnMenacingAura(auraCenter, radius: 1.45f, count: airborne ? 1 : 3, scale: 1.32f,
+                            paletteOverride: BrunoKatakanaVfx.Palette.MenacingPurple, ownerUnitId: unit.Id);
                     }
                     else if (squash.FallingFromSky)
                     {
                         e.SquashMenacingTimer = 0.45f;
                         if (kata.ActiveCount < 44)
                             kata.SpawnMenacingAura(auraCenter, radius: 0.72f, count: 1, scale: 0.76f,
-                                paletteOverride: BrunoKatakanaVfx.Palette.MenacingPurple);
+                                paletteOverride: BrunoKatakanaVfx.Palette.MenacingPurple, ownerUnitId: unit.Id);
                     }
                     else
                     {
@@ -536,9 +546,14 @@ namespace Fbt.View
                         e.SquashMenacingTimer = tense ? 0.38f : 0.65f;
                         if (kata.ActiveCount < 56)
                             kata.SpawnMenacingAura(auraCenter, radius: 0.85f, count: tense ? 2 : 1, scale: tense ? 0.92f : 0.76f,
-                                paletteOverride: BrunoKatakanaVfx.Palette.MenacingPurple);
+                                paletteOverride: BrunoKatakanaVfx.Palette.MenacingPurple, ownerUnitId: unit.Id);
                     }
                 }
+            }
+            else
+            {
+                e.SquashMenacingTimer = 0f;
+                squashKatakanaVfx?.HideOwner(unit.Id);
             }
         }
 

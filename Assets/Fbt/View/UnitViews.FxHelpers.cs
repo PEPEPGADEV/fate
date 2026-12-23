@@ -115,6 +115,7 @@ namespace Fbt.View
                 // Sample after all cross-unit pose adjustments, including holds and cinematic moves.
                 foreach (var e in entries)
                     e.Double?.CopyPose(e);
+                TohnoMansionEventView.ApplyAtmosphereIfActive();
             }
             finally
             {
@@ -502,8 +503,20 @@ namespace Fbt.View
             lightningBypassMuffle[idx] = bypassEnvironmentMuffle;
             ConfigureAudioSource(source, spatial, minDist, maxDist);
             source.transform.position = position;
-            source.volume = bypassEnvironmentMuffle ? baseVol : baseVol * ViewClock.EnvironmentSfxScale;
-            ViewClock.ApplyBulletTimeAudio(null, null, lightningLowPassPool[idx], unitTimeScale, allowEnvironmentMuffle: !bypassEnvironmentMuffle);
+            float mansionSfx = 1f, mansionCutoff = 22000f;
+            bool mansionMuffled = !bypassEnvironmentMuffle
+                && ViewClock.EvaluateMansionSourceMuffle(position, out mansionSfx, out mansionCutoff);
+            source.volume = bypassEnvironmentMuffle
+                ? baseVol
+                : baseVol * ViewClock.EnvironmentSfxScale * (mansionMuffled ? mansionSfx : 1f);
+            var lp = lightningLowPassPool[idx];
+            ViewClock.ApplyBulletTimeAudio(null, null, lp, unitTimeScale, allowEnvironmentMuffle: !bypassEnvironmentMuffle);
+            if (mansionMuffled && lp != null)
+            {
+                float effCutoff = lp.enabled ? Mathf.Min(lp.cutoffFrequency, mansionCutoff) : mansionCutoff;
+                if (!lp.enabled) lp.enabled = true;
+                if (Mathf.Abs(lp.cutoffFrequency - effCutoff) > 1e-3f) lp.cutoffFrequency = effCutoff;
+            }
             source.pitch = ViewClock.EffectiveAudioPitch(unitTimeScale) * pitchScale;
             source.clip = clip;
             source.Play();
@@ -513,16 +526,18 @@ namespace Fbt.View
         void ApplyEnvironmentAudioMuffle()
         {
             float muffle = ViewClock.EnvironmentMuffle;
-            if (muffle <= 0.0005f)
+            bool globalMuffle = muffle > 0.0005f;
+            bool mansionAcoustic = ViewClock.MansionFoWAcousticActive;
+            if (!globalMuffle && !mansionAcoustic)
             {
                 if (muffledAudioSources.Count > 0 || envRootLowPasses.Count > 0)
                     RestoreEnvironmentAudioMuffle();
                 return;
             }
 
-            float sfxScale = ViewClock.EnvironmentSfxScale;
-            float musicScale = ViewClock.EnvironmentMusicScale;
-            float envCutoff = ViewClock.EffectiveEnvironmentLowPassCutoff();
+            float globalSfxScale = globalMuffle ? ViewClock.EnvironmentSfxScale : 1f;
+            float globalMusicScale = globalMuffle ? ViewClock.EnvironmentMusicScale : 1f;
+            float globalCutoff = globalMuffle ? ViewClock.EffectiveEnvironmentLowPassCutoff() : 22000f;
 
             // Mark all tracked sources unseen for this frame so destroyed/inactive ones are pruned cleanly.
             muffleAudioStale.Clear();
@@ -542,9 +557,27 @@ namespace Fbt.View
                 var e = entries[i];
                 if (e == null || e.Transform == null) continue;
                 float unitScale = e.CurrentUnit != null ? e.CurrentUnit.TimeScale : 1f;
-                ViewClock.ApplyBulletTimeAudio(e.Audio, e.StrashilkaWaitAudio, e.AudioLowPass, unitScale);
+                bool foggedInMansion = mansionAcoustic && e.HiddenByFog;
+                bool needUnitMuffle = globalMuffle || foggedInMansion;
+                ViewClock.ApplyBulletTimeAudio(e.Audio, e.StrashilkaWaitAudio ?? e.VoiceAudio, e.AudioLowPass, unitScale);
+                if (foggedInMansion && e.AudioLowPass != null)
+                {
+                    float lpCutoff = e.AudioLowPass.enabled
+                        ? Mathf.Min(e.AudioLowPass.cutoffFrequency, ViewClock.MansionFoggedLowPassCutoff)
+                        : ViewClock.MansionFoggedLowPassCutoff;
+                    if (!e.AudioLowPass.enabled) e.AudioLowPass.enabled = true;
+                    if (Mathf.Abs(e.AudioLowPass.cutoffFrequency - lpCutoff) > 1e-3f)
+                        e.AudioLowPass.cutoffFrequency = lpCutoff;
+                }
 
                 var tr = e.Transform;
+                if (!needUnitMuffle)
+                {
+                    if (muffleEntryCache.TryGetValue(tr, out var visCached) && visCached.RootLowPass != null && visCached.RootLowPass.enabled)
+                        visCached.RootLowPass.enabled = false;
+                    continue;
+                }
+
                 bool firstSeen = !muffleEntryCache.TryGetValue(tr, out var cached);
                 if (firstSeen)
                 {
@@ -587,12 +620,18 @@ namespace Fbt.View
                     cached.LastComboMusic = e.ComboMusic;
                 }
 
+                float unitSfxScale = globalSfxScale * (foggedInMansion ? ViewClock.MansionFoggedSfxScale : 1f);
+                float unitMusicScale = foggedInMansion ? 0f : globalMusicScale;
+                float unitCutoff = foggedInMansion
+                    ? Mathf.Min(globalCutoff, ViewClock.MansionFoggedLowPassCutoff)
+                    : globalCutoff;
+
                 var sources = cached.Sources;
                 for (int s = 0; s < sources.Count; s++)
                 {
                     var src = sources[s];
                     if (src == null) continue;
-                    float factor = src == e.ComboMusic ? musicScale : sfxScale;
+                    float factor = src == e.ComboMusic ? unitMusicScale : unitSfxScale;
                     ApplyMuffleToSource(src, factor);
                 }
 
@@ -611,7 +650,7 @@ namespace Fbt.View
                     }
                     if (!envRootLowPasses.Contains(rootLp)) envRootLowPasses.Add(rootLp);
                     if (!rootLp.enabled) rootLp.enabled = true;
-                    rootLp.cutoffFrequency = envCutoff;
+                    rootLp.cutoffFrequency = unitCutoff;
                 }
             }
 
@@ -623,10 +662,21 @@ namespace Fbt.View
                 var src = lightningPool[i];
                 if (src == null || !src.isPlaying) continue;
                 bool bypass = i < lightningBypassMuffle.Count && lightningBypassMuffle[i];
-                src.volume = bypass ? lightningBaseVolumes[i] : lightningBaseVolumes[i] * sfxScale;
+                float mSfx = 1f, mCutoff = 22000f;
+                bool mansionSrcMuffled = !bypass && mansionAcoustic
+                    && ViewClock.EvaluateMansionSourceMuffle(src.transform.position, out mSfx, out mCutoff);
+                float effSfx = bypass ? 1f : globalSfxScale * (mansionSrcMuffled ? mSfx : 1f);
+                src.volume = lightningBaseVolumes[i] * effSfx;
                 float ts = lightningOwners[i] >= 0 ? ResolveUnitClock(lightningOwners[i]) : lightningTimeScales[i];
                 float pitchScale = i < lightningPitchScales.Count ? lightningPitchScales[i] : 1f;
-                ViewClock.ApplyBulletTimeAudio(null, null, lightningLowPassPool[i], ts, allowEnvironmentMuffle: !bypass);
+                var lp = lightningLowPassPool[i];
+                ViewClock.ApplyBulletTimeAudio(null, null, lp, ts, allowEnvironmentMuffle: !bypass);
+                if (mansionSrcMuffled && lp != null)
+                {
+                    float effCutoff = lp.enabled ? Mathf.Min(lp.cutoffFrequency, mCutoff) : mCutoff;
+                    if (!lp.enabled) lp.enabled = true;
+                    if (Mathf.Abs(lp.cutoffFrequency - effCutoff) > 1e-3f) lp.cutoffFrequency = effCutoff;
+                }
                 float targetPitch = ViewClock.EffectiveAudioPitch(ts) * pitchScale;
                 if (Mathf.Abs(src.pitch - targetPitch) > 1e-3f) src.pitch = targetPitch;
             }

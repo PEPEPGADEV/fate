@@ -45,7 +45,7 @@ namespace Fbt.View
             if (fpWasMoving)
             {
                 fpWasMoving = false;
-                if (canStop && (combatActive || hud != null) && Simulation.HasFirstPersonMode(commandHero))
+                if (canStop && (combatActive || hud != null) && (Simulation.HasFirstPersonMode(commandHero) || world.IsInVoidTrial(commandHero)))
                 {
                     var heroFwd = MasterCore.SafeForward(commandHero);
                     QueueCommandOrder(Order.StandFacing(Mathf.Atan2(heroFwd.Y, heroFwd.X)).WithNoCancel());
@@ -71,6 +71,134 @@ namespace Fbt.View
             fpLockedTargetInItemRange = targetId >= 0 && inItemRange;
             fpLockedTargetMaxRange = maxRange;
             fpLockUpdateFrame = Time.frameCount;
+        }
+
+        bool TryFindVoidTrial(Unit unit, out VoidTrialViewState state)
+        {
+            state = default;
+            if (unit == null) return false;
+            for (int i = 0; i < unit.Abilities.Count; i++)
+            {
+                if (unit.Abilities[i] is IVoidTrialAbility vt && vt.TryGetVoidTrialState(unit, out state) && state.Active)
+                    return true;
+            }
+            return false;
+        }
+
+        void HandleVoidFirstPersonInput(
+            Simulation world, Unit commandHero, IReadOnlyList<int> slots,
+            GameSettings settings, Keyboard keyboard, Mouse mouse,
+            in VoidTrialViewState voidState)
+        {
+            ClearAimAndHoverState();
+            ClearHoldChargeState();
+            ClearFirstPersonLockedTarget();
+            StopFirstPersonMasterMoveIfNeeded(world, commandHero);
+
+            if (!commandHero.IsAlive)
+            {
+                fpWasMoving = false;
+                return;
+            }
+
+            ResolveFirstPersonCameraBasis(commandHero, out _, out _, out var dir2, out var right2, out float lookYaw);
+            var fpLookFarPoint = commandHero.Position + dir2 * 2500f;
+
+            bool freeCursor = hud != null && hud.FreeCursorActive;
+            if (freeCursor || !Application.isFocused)
+            {
+                if (fpWasMoving)
+                {
+                    fpWasMoving = false;
+                    QueueCommandOrder(Order.StandFacing(lookYaw).WithNoCancel());
+                }
+                return;
+            }
+
+            // Camera-relative WASD + Arrow keys movement inside the Void Mansion.
+            var moveFwdBind = settings.GetFirstPersonBind(FirstPersonBinding.MoveForward);
+            var moveBackBind = settings.GetFirstPersonBind(FirstPersonBinding.MoveBack);
+            var moveLeftBind = settings.GetFirstPersonBind(FirstPersonBinding.MoveLeft);
+            var moveRightBind = settings.GetFirstPersonBind(FirstPersonBinding.MoveRight);
+
+            bool holdFwd = moveFwdBind.IsHeldRaw(keyboard, mouse) || (keyboard != null && keyboard.upArrowKey.isPressed);
+            bool holdBack = moveBackBind.IsHeldRaw(keyboard, mouse) || (keyboard != null && keyboard.downArrowKey.isPressed);
+            bool holdLeft = moveLeftBind.IsHeldRaw(keyboard, mouse) || (keyboard != null && keyboard.leftArrowKey.isPressed);
+            bool holdRight = moveRightBind.IsHeldRaw(keyboard, mouse) || (keyboard != null && keyboard.rightArrowKey.isPressed);
+
+            float fwdAxis = (holdFwd ? 1f : 0f) - (holdBack ? 1f : 0f);
+            float rightAxis = (holdRight ? 1f : 0f) - (holdLeft ? 1f : 0f);
+            bool wantMove = Mathf.Abs(fwdAxis) > 0.01f || Mathf.Abs(rightAxis) > 0.01f;
+            var moveDir = wantMove ? System.Numerics.Vector2.Normalize(dir2 * fwdAxis + right2 * rightAxis) : dir2;
+
+            // Toggle the Void's sight-reveal ability (Mystic Eyes) via LMB, RMB, F, or the ability's own non-WASD slot bind.
+            bool togglePressed = false;
+            if (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame))
+                togglePressed = true;
+            if (!togglePressed && keyboard != null && keyboard.fKey.wasPressedThisFrame
+                && !IsFirstPersonMoveBind(settings, InputBind.FromKey(Key.F)))
+                togglePressed = true;
+            if (!togglePressed && voidState.ToggleSlotIndex >= 0 && voidState.ToggleSlotIndex < GameSettings.SlotCount)
+            {
+                var slotBind = settings.GetSlotBind(voidState.ToggleSlotIndex);
+                if (!IsFirstPersonMoveBind(settings, slotBind) && slotBind.WasPressedThisFrame(keyboard, mouse))
+                {
+                    if (slotBind.UsesWheel) ConsumedWheelThisFrame = true;
+                    togglePressed = true;
+                }
+            }
+            if (togglePressed)
+            {
+                int toggleAbilityIdx = -1;
+                if (slots != null && voidState.ToggleSlotIndex >= 0 && voidState.ToggleSlotIndex < slots.Count && slots[voidState.ToggleSlotIndex] >= 0)
+                {
+                    int cand = slots[voidState.ToggleSlotIndex];
+                    if (cand < commandHero.Abilities.Count && world.AllowsAbilityInVoidTrial(commandHero, commandHero.Abilities[cand]))
+                        toggleAbilityIdx = cand;
+                }
+                if (toggleAbilityIdx < 0)
+                {
+                    for (int i = 0; i < commandHero.Abilities.Count; i++)
+                    {
+                        if (world.AllowsAbilityInVoidTrial(commandHero, commandHero.Abilities[i]))
+                        {
+                            toggleAbilityIdx = i;
+                            break;
+                        }
+                    }
+                }
+                if (toggleAbilityIdx >= 0)
+                {
+                    if (!voidState.RevealTrail && voidState.EyesCooldownRemaining > 0.05f)
+                    {
+                        LocalIllusionOverlay.NotifyVoidEyesCooldownRejected();
+                    }
+                    else
+                    {
+                        QueueCommandOrder(Order.Cast(toggleAbilityIdx, fpLookFarPoint));
+                        return;
+                    }
+                }
+            }
+
+            bool holdCrouch = keyboard != null && (keyboard.leftCtrlKey.isPressed || keyboard.cKey.isPressed);
+            bool holdSprint = !holdCrouch && keyboard != null && keyboard.leftShiftKey.isPressed;
+
+            if (wantMove)
+            {
+                var moveGoal = commandHero.Position + moveDir * 180f;
+                QueueCommandOrder(Order.MoveFacing(moveGoal, lookYaw, crouch: holdCrouch, sprint: holdSprint).WithNoCancel(), continuous: true);
+                fpWasMoving = true;
+            }
+            else if (fpWasMoving)
+            {
+                fpWasMoving = false;
+                QueueCommandOrder(Order.StandFacing(lookYaw, crouch: holdCrouch).WithNoCancel());
+            }
+            else if (commandHero.Casting == null)
+            {
+                QueueCommandOrder(Order.StandFacing(lookYaw, crouch: holdCrouch).WithNoCancel(), continuous: true);
+            }
         }
 
         bool TryFindFirstPersonMode(Unit unit, out IFirstPersonModeAbility fpMode)

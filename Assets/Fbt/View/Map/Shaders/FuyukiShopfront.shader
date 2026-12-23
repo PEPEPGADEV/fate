@@ -62,8 +62,10 @@ Shader "Fbt/Map/FuyukiShopfront"
             Varyings Vert(Attributes v)
             {
                 Varyings o;
-                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
-                o.positionCS = TransformWorldToHClip(o.positionWS);
+                float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
+                FbtApplyBuildingMadnessWarp(posWS);
+                o.positionWS = posWS;
+                o.positionCS = TransformWorldToHClip(posWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.tangentWS = TransformObjectToWorldDir(v.tangentOS.xyz);
                 o.uv = v.uv;
@@ -247,13 +249,72 @@ Shader "Fbt/Map/FuyukiShopfront"
                     col *= lerp(1.0, 0.72, clamp(hitZ / BACK_Z, 0.0, 1.0));
                     col *= float3(0.84, 0.92, 0.92);
 
+                    float mad = _FbtMadnessParams.x;
+                    float eclipse = _FbtMadnessParams.z;
+                    float blackout = _FbtMadnessHeroPos.w;
+                    float shopGlowScale = 1.0;
+                    if (mad > 0.01 || eclipse > 0.01 || blackout > 0.01)
+                    {
+                        float tShop = FbtMapTime();
+                        // Desaturate cheerful shelves into cold, clinical fluorescent pallor + erratic dying-tube flicker.
+                        float lum = dot(col, float3(0.299, 0.587, 0.114));
+                        col = lerp(col, lum * float3(0.70, 0.80, 0.78), saturate(mad * 0.78 + eclipse * 0.4));
+                        if (mad > 0.18)
+                        {
+                            float flickStep = floor(tShop * (7.0 + frac(_Seed * 0.37) * 5.0));
+                            float flickHash = H1(flickStep + 313.0);
+                            float flickAmt = smoothstep(0.18, 0.72, mad);
+                            float tubeDim = flickHash < (0.14 + 0.16 * flickAmt) ? 0.18 : (flickHash < 0.32 ? 0.62 : 1.0);
+                            shopGlowScale *= lerp(1.0, tubeDim, flickAmt);
+                        }
+
+                        // At 65+ stacks, ONE solitary dark humanoid silhouette with glowing red pinprick eyes stands behind a shop bay,
+                        // vanishing smoothly if Tohno approaches within 6.2-9.2 m to inspect the glass.
+                        float watcherStr = smoothstep(0.30, 0.62, mad);
+                        if (watcherStr > 0.01 && !door)
+                        {
+                            float heroDist = length(i.positionWS.xz - _FbtMadnessHeroPos.xz);
+                            float farFade = smoothstep(6.2, 9.2, heroDist) * (1.0 - smoothstep(18.0, 26.0, heroDist));
+                            float bayId = floor(gx * 0.5);
+                            // Pick strictly one non-door bay (0, 2, or 3) per storefront so it is a lone stalker, never a row of clones.
+                            float chosenBay = H1(77.0) < 0.34 ? 0.0 : (H1(77.0) < 0.67 ? 2.0 : 3.0);
+                            float bayPick = 1.0 - step(0.5, abs(bayId - chosenBay));
+                            if (farFade * bayPick > 0.01)
+                            {
+                                float wt = 1.48 / dz;
+                                float wx = frac((gx + dx * wt) * 0.5) - 0.5;
+                                float wy = gy + dy * wt;
+                                // Organic humanoid silhouette: oval head + neck + sloped shoulders tapering into coat.
+                                float head = 1.0 - smoothstep(0.072, 0.092, length(float2(wx * 1.40, (wy - 1.56) * 0.88)));
+                                float neck = (1.0 - smoothstep(0.032, 0.048, abs(wx))) * step(1.38, wy) * (1.0 - step(1.49, wy));
+                                float shoulderY = saturate((wy - 1.15) / 0.28);
+                                float halfW = lerp(0.155, 0.215, 1.0 - shoulderY * shoulderY * 0.65);
+                                float body = (1.0 - smoothstep(halfW - 0.02, halfW + 0.02, abs(wx))) * step(0.18, wy) * (1.0 - smoothstep(1.36, 1.44, wy));
+                                float sil = saturate(max(max(head, neck), body)) * watcherStr * farFade * bayPick;
+                                col = lerp(col, float3(0.008, 0.006, 0.014), sil * 0.96);
+                                float eyeL = 1.0 - smoothstep(0.011, 0.022, length(float2((wx + 0.022) * 1.45, wy - 1.58)));
+                                float eyeR = 1.0 - smoothstep(0.011, 0.022, length(float2((wx - 0.022) * 1.45, wy - 1.58)));
+                                float eyes = saturate(eyeL + eyeR) * sil;
+                                col += float3(2.40, 0.06, 0.12) * eyes;
+                            }
+                        }
+
+                        if (eclipse > 0.01)
+                        {
+                            col = lerp(col, float3(lum * 0.42, lum * 0.05, lum * 0.07), eclipse * 0.82);
+                            shopGlowScale *= lerp(1.0, 0.46, eclipse);
+                        }
+                        if (blackout > 0.01)
+                            shopGlowScale *= lerp(1.0, 0.14, blackout);
+                    }
+
                     float fres = 0.22 + 0.5 * pow(1.0 - dz, 4.0);
                     float s = frac((gx * 0.55 + gy) / 4.5);
                     float streak = smoothstep(0.0, 0.01, s - 0.52) * smoothstep(0.0, 0.01, 0.6 - s)
                         + 0.6 * smoothstep(0.0, 0.006, s - 0.64) * smoothstep(0.0, 0.006, 0.665 - s);
                     float refl = clamp(fres + 0.3 * streak, 0.0, 0.9);
                     half3 albedo = _ReflectTint.rgb * (half)refl;
-                    half3 emission = (half3)(col * (1.0 - refl) * _Glow);
+                    half3 emission = (half3)(col * (1.0 - refl) * _Glow * shopGlowScale);
                     return FbtLitPBR(i.positionCS, i.positionWS, n, albedo, 0.0h, 0.7h, emission, 1.0h, i.fogFactor);
                 }
             }

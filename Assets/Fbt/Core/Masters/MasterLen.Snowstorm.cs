@@ -639,6 +639,39 @@ namespace Fbt.Core
         public static bool AreInSameArena(Simulation sim, Unit a, Unit b) =>
             a != null && b != null && SnowstormSlotOfUnit(sim, a.Id) == SnowstormSlotOfUnit(sim, b.Id);
 
+        /// <summary>
+        /// True while an active Master Len Snowstorm isolates an opposing team's last remaining live hero(es),
+        /// leaving zero live opposing round heroes outside Snowstorm arenas so Len's teammates cannot capture the zone uncontested.
+        /// </summary>
+        public static bool IsCaptureZoneSuspended(Simulation sim)
+        {
+            if (sim == null) return false;
+            var units = sim.Units;
+            int capturedEnemyTeamMask = 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Master) continue;
+                var storm = Of(u);
+                if (storm == null || !storm.StormActive) continue;
+                var enemy = sim.GetUnit(storm.EnemyId);
+                if (enemy != null && Simulation.IsRoundHero(enemy) && (enemy.IsAlive || enemy.RoundRevivePending))
+                    capturedEnemyTeamMask |= 1 << enemy.Team;
+            }
+            if (capturedEnemyTeamMask == 0) return false;
+
+            int outsideAliveMask = 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!Simulation.IsRoundHero(u) || !u.IsAlive) continue;
+                if ((capturedEnemyTeamMask & (1 << u.Team)) == 0) continue;
+                if (IsUnitInAnySnowstorm(sim, u.Id)) continue;
+                outsideAliveMask |= 1 << u.Team;
+            }
+            return (capturedEnemyTeamMask & ~outsideAliveMask) != 0;
+        }
+
         public static int FindFreeArenaSlot(Simulation sim)
         {
             if (sim == null) return 0;
@@ -710,9 +743,13 @@ namespace Fbt.Core
             return Math.Clamp(maxRem / MathF.Max(0.01f, maxTotal), 0f, 1f);
         }
 
+        static bool IsSpecialEventBlockingSnowstorm(Simulation sim) =>
+            sim != null && (sim.Rounds.Duel.IsActive || sim.Rounds.TohnoMansionEvent.Active || sim.Rounds.PepsimanRace.IsActive);
+
         protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
             caster.MasterUpgraded
-            && (sim == null || !sim.Rounds.Duel.IsActive)
+            && !IsSpecialEventBlockingSnowstorm(sim)
+            && (sim == null || !sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.PendingNextRound))
             && CooldownRemaining <= Simulation.Epsilon
             && !StormActive
             && hero != null && hero.IsAlive
@@ -721,11 +758,11 @@ namespace Fbt.Core
             && HasMarkedEnemy(sim, caster);
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
-            (sim == null || !sim.Rounds.Duel.IsActive) && IsValidMarkedTarget(sim, caster, target.Unit);
+            !IsSpecialEventBlockingSnowstorm(sim) && IsValidMarkedTarget(sim, caster, target.Unit);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            if (sim == null || sim.Rounds.Duel.IsActive) return;
+            if (sim == null || IsSpecialEventBlockingSnowstorm(sim)) return;
             var hero = sim.GetMasterTargetHero(caster);
             var enemy = target.Unit;
             if (hero == null || !hero.IsAlive || !IsValidMarkedTarget(sim, caster, enemy)) return;
@@ -883,6 +920,9 @@ namespace Fbt.Core
             KeepInSnowArena(sim, sim.GetUnit(EnemyId), slot);
         }
 
+        internal override void OnRoundReturn(Simulation sim, Unit owner) =>
+            EndStorm(sim, owner, teleportBack: false);
+
         internal override void OnRoundReset(Simulation sim, Unit owner) =>
             EndStorm(sim, owner, teleportBack: false);
 
@@ -911,6 +951,8 @@ namespace Fbt.Core
             StormTotalDuration = 0f;
             HeroId = -1;
             EnemyId = -1;
+            HeroReturnPos = default;
+            EnemyReturnPos = default;
 
             ClearIntroModifiers(sim, owner);
             if (sim != null && owner != null)
@@ -935,16 +977,14 @@ namespace Fbt.Core
             if (prevStage != LenSnowstormStage.Active || sim == null) return;
 
             sim.RemoveTemporaryPropsInSnowSlot(prevSlot);
-
-            if (!teleportBack) return;
-
             ReturnActiveMasterFromSnow(sim, hero, prevSlot);
             ReturnActiveMasterFromSnow(sim, enemy, prevSlot);
 
-            if (hero != null && hero.IsAlive)
-                TransferDuelist(sim, hero, FindReturnSpace(sim, hero, heroRet), MasterCore.SafeForward(hero));
-            if (enemy != null && enemy.IsAlive)
-                TransferDuelist(sim, enemy, FindReturnSpace(sim, enemy, enemyRet), MasterCore.SafeForward(enemy));
+            if (!teleportBack || (sim.Rounds.Enabled && (!sim.Rounds.Active || sim.Rounds.PendingNextRound)))
+                return;
+
+            ReturnDuelistFromSnow(sim, hero, heroRet);
+            ReturnDuelistFromSnow(sim, enemy, enemyRet);
 
             if (owner != null)
             {
@@ -954,6 +994,15 @@ namespace Fbt.Core
                 if (enemy != null && enemy.IsAlive)
                     sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, orbIdx, position: enemy.Position, secondaryId: LenSleepOrb.CueStormExit);
             }
+        }
+
+        static void ReturnDuelistFromSnow(Simulation sim, Unit unit, Vector2 returnPos)
+        {
+            if (unit == null) return;
+            if (unit.IsAlive)
+                TransferDuelist(sim, unit, FindReturnSpace(sim, unit, returnPos), MasterCore.SafeForward(unit));
+            else if (unit.RoundRevivePending)
+                MasterCore.SnapUnit(sim, unit, FindReturnSpace(sim, unit, returnPos));
         }
 
         static void ClearIntroModifiers(Simulation sim, Unit owner)

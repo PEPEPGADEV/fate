@@ -35,6 +35,10 @@ namespace Fbt.View
         const string SfxQ2Voice = "TohnoShiki/QY_YX_Q5";
         const string SfxQ2SlamVoice = "TohnoShiki/QY_YX_E12";
         const string SfxE2Voice = "TohnoShiki/QY_YX_F22";
+        // Lossless 48 kHz Remake TohnoEX voice lines for Satsujinki Nanaya stance.
+        const string SfxSajuQ2Voice = "TohnoShiki/TohnoEX4-3-1";
+        const string SfxSajuQ2SlamVoice = "TohnoShiki/TohnoEX3-1";
+        const string SfxSajuE2Voice = "TohnoShiki/TohnoEX2-2";
         const string SfxDash = "TohnoShiki/LTL-SC";
         const string SfxKickHit = "TohnoShiki/YY-D1";
         const string SfxHeavySlam = "TohnoShiki/Hit-D2";
@@ -52,6 +56,19 @@ namespace Fbt.View
             0.20f, 0.64f, 1.12f, 2.13f, 2.29f, 2.35f, 2.30f, 2.24f,
             2.76f, 3.53f, 3.43f, 3.28f, 3.09f, 2.90f, 2.65f, 2.07f,
         };
+
+        // Measured tohno_saju.fbx spell_channel_one baked mesh foot height (BakeMesh minY in meters) at 16 evenly spaced times [0.45..1.85s].
+        // 100% upright launch -> aerial apex slam (1.30s on Hit3, 2.59m) -> grounded crouch landing (1.78s on LandPose, -0.06m) -> stand_ready.
+        const float SajuQ2AirStart = 0.45f;
+        const float SajuQ2AirRate = 1.70f;
+        const float SajuQ2AirMaxT = 1.85f;
+        static readonly float[] SajuSpellChannelOneMinY =
+        {
+            0.00f, -0.03f, 1.11f, 1.26f, 1.23f, 1.20f, 1.42f, 2.37f,
+            2.56f, 2.59f, 2.57f, 2.50f, 1.87f, 0.07f, -0.06f, -0.03f,
+        };
+
+        static bool IsSajuModel(Animation anim) => anim != null && anim["spell_zhaiyanzhao"] != null;
 
         VfxPlayer.Effect q2DashSlashFx;
         bool q2DashSlashSpawned;
@@ -101,8 +118,8 @@ namespace Fbt.View
                 return;
             }
             offsetRootBone = bone;
-            offsetBasePos = bone.position;
-            bone.position = offsetBasePos + Vector3.up * visualOffsetY;
+            offsetBasePos = bone.localPosition;
+            bone.position = bone.position + Vector3.up * visualOffsetY;
             appliedVisualOffset = true;
         }
 
@@ -111,13 +128,19 @@ namespace Fbt.View
             if (!appliedVisualOffset) return;
             appliedVisualOffset = false;
             if (offsetRootBone != null)
-                offsetRootBone.position = offsetBasePos;
+                offsetRootBone.localPosition = offsetBasePos;
         }
 
         Transform ResolveSkeletonRootBone(UnitViews.Entry e)
         {
             if (offsetRootBone != null && offsetRootBone.IsChildOf(e.Transform))
                 return offsetRootBone;
+            return FindSkeletonRootBone(e);
+        }
+
+        internal static Transform FindSkeletonRootBone(UnitViews.Entry e)
+        {
+            if (e == null || e.Transform == null) return null;
             var ringTr = e.Ring != null ? e.Ring.transform : null;
             for (int i = 0; i < e.Transform.childCount; i++)
             {
@@ -137,8 +160,18 @@ namespace Fbt.View
             return Mathf.Lerp(SpellThrowThreeMinY[i0], SpellThrowThreeMinY[i1], idxF - i0);
         }
 
+        static float SampleSajuSpellChannelOneMinY(float clipTime)
+        {
+            float span = SajuQ2AirMaxT - SajuQ2AirStart;
+            float idxF = Mathf.Clamp((clipTime - SajuQ2AirStart) / span, 0f, 1f) * (SajuSpellChannelOneMinY.Length - 1);
+            int i0 = Mathf.FloorToInt(idxF);
+            int i1 = Mathf.Min(i0 + 1, SajuSpellChannelOneMinY.Length - 1);
+            return Mathf.Lerp(SajuSpellChannelOneMinY[i0], SajuSpellChannelOneMinY[i1], idxF - i0);
+        }
+
         public bool Step(UnitViews owner, UnitViews.Entry e, Simulation drawnWorld, Unit unit, bool hidden, float dt)
         {
+            RestoreVisualOffsetIfApplied(e);
             if (unit == null || !unit.IsAlive)
             {
                 Reset(destroyImmediate: false, e);
@@ -184,18 +217,25 @@ namespace Fbt.View
                 q2DashSlashSpawned = false;
             }
 
+            bool saju = IsSajuModel(e.Animation);
             if (q2 != null && q2.IsActive)
             {
                 acting = true;
                 if (q2.Phase == NanayaQ2Phase.Dash)
                 {
                     hasQ2SlamStartFootY = false;
-                    EnsureClipRunning(e, unit, "spell_channel_one", 1.50f, fallbackClip: "spell_four");
+                    if (saju)
+                        EnsureClipRunning(e, unit, "spell_zhanji", 0.75f, fallbackClip: "spell_four", startTime: 0.30f);
+                    else
+                        EnsureClipRunning(e, unit, "spell_channel_one", 1.50f, fallbackClip: "spell_four");
                 }
                 else if (q2.Phase == NanayaQ2Phase.Hit1Slide)
                 {
                     hasQ2SlamStartFootY = false;
-                    EnsureClipRunning(e, unit, "spell_channel_one", 1.00f, fallbackClip: "spell_four");
+                    if (saju)
+                        EnsureClipRunning(e, unit, "spell_zhanji", 0.65f, fallbackClip: "spell_four", startTime: 0.45f);
+                    else
+                        EnsureClipRunning(e, unit, "spell_channel_one", 1.00f, fallbackClip: "spell_four");
                     if (!hidden && slideDustCount < 8 && drawnWorld != null)
                     {
                         slideDustAccum += dt;
@@ -222,20 +262,25 @@ namespace Fbt.View
                     slideDustAccum = 0f;
                     slideDustCount = 0;
                     hasQ2SlamStartFootY = false;
-                    float expectedClipT = Mathf.Clamp(q2.Timer - q2.Hit2Time, 0f, 0.98f);
-                    EnsureClipAtTime(e, unit, "spell_throw_three", expectedClipT, 1.00f, fallbackClip: "spell_five");
+                    string airClip = saju ? "spell_channel_one" : "spell_throw_three";
+                    float airStart = saju ? SajuQ2AirStart : 0f;
+                    float airRate = saju ? SajuQ2AirRate : 1.00f;
+                    float airMaxT = saju ? SajuQ2AirMaxT : 0.98f;
+                    float expectedClipT = Mathf.Clamp(airStart + (q2.Timer - q2.Hit2Time) * airRate, airStart, airMaxT);
+                    EnsureClipAtTime(e, unit, airClip, expectedClipT, airRate, fallbackClip: "spell_five");
 
-                    if (e.Clip == "spell_throw_three")
+                    if (e.Clip == airClip)
                     {
-                        float clipT = e.Animation != null && e.Animation["spell_throw_three"] is AnimationState st
+                        float clipT = e.Animation != null && e.Animation[airClip] is AnimationState st
                             ? st.time : expectedClipT;
                         var victim = drawnWorld?.GetUnit(q2.TargetId);
                         float victimFootY = victim != null ? drawnWorld.UnitHeight(victim) * WorldScale.MetersPerUnit : 0f;
-                        // WC3 QY_Q2_Duang L126680: Nanaya tracks right beside/slightly below victim while ascending so
-                        // his overhead knife at t=0.50s meets the victim's chest cleanly without floating +1 m above them.
+                        // WC3 QY_Q2_Duang L126680: track right beside/slightly below victim while ascending so
+                        // the overhead knife at Hit3 meets the victim's chest cleanly without floating +1 m above them.
                         float desiredFootY = Mathf.Max(0.05f, victimFootY - 0.35f);
                         q2SlamStartFootY = desiredFootY;
-                        visualOffsetY = desiredFootY - SampleSpellThrowThreeMinY(clipT);
+                        float bakedY = saju ? SampleSajuSpellChannelOneMinY(clipT) : SampleSpellThrowThreeMinY(clipT);
+                        visualOffsetY = desiredFootY - bakedY;
                         hasVisualOffsetY = true;
                     }
                 }
@@ -245,11 +290,15 @@ namespace Fbt.View
                     slideDustCount = 0;
                     if (!q2.LandPoseEmitted)
                     {
-                        float expectedClipT = Mathf.Clamp(q2.Timer - q2.Hit2Time, 0f, 0.98f);
-                        EnsureClipAtTime(e, unit, "spell_throw_three", expectedClipT, 1.00f, fallbackClip: "spell_five");
-                        if (e.Clip == "spell_throw_three")
+                        string airClip = saju ? "spell_channel_one" : "spell_throw_three";
+                        float airStart = saju ? SajuQ2AirStart : 0f;
+                        float airRate = saju ? SajuQ2AirRate : 1.00f;
+                        float airMaxT = saju ? SajuQ2AirMaxT : 0.98f;
+                        float expectedClipT = Mathf.Clamp(airStart + (q2.Timer - q2.Hit2Time) * airRate, airStart, airMaxT);
+                        EnsureClipAtTime(e, unit, airClip, expectedClipT, airRate, fallbackClip: "spell_five");
+                        if (e.Clip == airClip)
                         {
-                            float clipT = e.Animation != null && e.Animation["spell_throw_three"] is AnimationState st
+                            float clipT = e.Animation != null && e.Animation[airClip] is AnimationState st
                                 ? st.time : expectedClipT;
                             if (!hasQ2SlamStartFootY)
                             {
@@ -257,12 +306,13 @@ namespace Fbt.View
                                 if (q2SlamStartFootY < 0.5f)
                                     q2SlamStartFootY = Mathf.Max(0.5f, q2.VictimSlamStartHeight * WorldScale.MetersPerUnit - 0.35f);
                             }
-                            float descentDur = Mathf.Max(0.06f, q2.LandPoseTime - q2.Hit3Time);
-                            float clipHit3 = Mathf.Max(0f, q2.Hit3Time - q2.Hit2Time);
+                            float descentDur = Mathf.Max(0.06f, q2.LandPoseTime - q2.Hit3Time) * airRate;
+                            float clipHit3 = airStart + Mathf.Max(0f, q2.Hit3Time - q2.Hit2Time) * airRate;
                             float u = Mathf.Clamp01((clipT - clipHit3) / descentDur);
                             // Smooth gravity descent driven by continuous clipT (zero 60Hz/180Hz beat) down to 0.00m at LandPose.
                             float desiredFootY = q2SlamStartFootY * (1f - u * u);
-                            visualOffsetY = desiredFootY - SampleSpellThrowThreeMinY(clipT);
+                            float bakedY = saju ? SampleSajuSpellChannelOneMinY(clipT) : SampleSpellThrowThreeMinY(clipT);
+                            visualOffsetY = desiredFootY - bakedY;
                             hasVisualOffsetY = true;
                         }
                     }
@@ -271,9 +321,16 @@ namespace Fbt.View
                         hasQ2SlamStartFootY = false;
                         hasVisualOffsetY = false;
                         visualOffsetY = 0f;
-                        if (e.Clip != "spell_throw_two")
+                        if (saju)
+                        {
+                            if (e.Clip != "spell_channel_one" || (e.Animation != null && !e.Animation.IsPlaying("spell_channel_one")))
+                                PlayClipAt(e, unit, "spell_channel_one", 1.78f + Mathf.Max(0f, q2.Timer - q2.LandPoseTime) * 1.45f, 1.45f, 0.14f, 1.45f, 0f);
+                        }
+                        else if (e.Clip != "spell_throw_two")
+                        {
                             // Zero-fade snap avoids CrossFade blending bone04_2 (+4.1m in spell_throw_three) without offset!
                             PlayClipAt(e, unit, "spell_throw_two", Mathf.Max(0f, q2.Timer - q2.LandPoseTime), 1.00f, 0.16f, 1.00f, 0f, fallbackClip: "spell_throw_six");
+                        }
                     }
                 }
             }
@@ -284,7 +341,7 @@ namespace Fbt.View
                 hasQ2SlamStartFootY = false;
                 RestoreVisualOffsetIfApplied(e);
                 if (float.IsPositiveInfinity(e.ActionRemaining)
-                    && (e.Clip == "spell_channel_one" || e.Clip == "spell_throw_three"))
+                    && (e.Clip == "spell_channel_one" || e.Clip == "spell_throw_three" || e.Clip == "spell_zhanji"))
                 {
                     e.ActionRemaining = 0.04f;
                     e.PlayOutRate = -1f;
@@ -294,16 +351,31 @@ namespace Fbt.View
             if (e2 != null && e2.IsActive)
             {
                 acting = true;
-                if (e2.Stage < 3)
-                    EnsureClipAtTime(e, unit, "spell_slam_three", Mathf.Clamp(e2.Timer * 2.00f, 0f, 0.99f), 2.00f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
-                else if (e2.Stage < 6)
-                    EnsureClipAtTime(e, unit, "spell_slam_four", Mathf.Clamp((e2.Timer - e2.Step2Time) * 2.00f, 0f, 0.49f), 2.00f, fallbackClip: "attack_2", wrap: WrapMode.ClampForever);
+                if (saju)
+                {
+                    if (e2.Stage < 3)
+                        EnsureClipAtTime(e, unit, "spell_slam_one", Mathf.Clamp(e2.Timer * 1.11f, 0f, 0.66f), 1.11f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
+                    else if (e2.Stage < 6)
+                        EnsureClipAtTime(e, unit, "spell_slam_three", Mathf.Clamp((e2.Timer - e2.Step2Time) * 1.65f, 0f, 0.99f), 1.65f, fallbackClip: "attack_2", wrap: WrapMode.ClampForever);
+                    else
+                        EnsureClipAtTime(e, unit, "spell_slam_two", Mathf.Clamp(0.22f + (e2.Timer - e2.Step3Time) * 1.85f, 0.22f, 0.99f), 1.85f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
+                }
                 else
-                    EnsureClipAtTime(e, unit, "spell_slam_five", Mathf.Clamp((e2.Timer - e2.Step3Time) * 2.00f, 0f, 0.69f), 2.00f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
+                {
+                    if (e2.Stage < 3)
+                        EnsureClipAtTime(e, unit, "spell_slam_three", Mathf.Clamp(e2.Timer * 2.00f, 0f, 0.99f), 2.00f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
+                    else if (e2.Stage < 6)
+                        EnsureClipAtTime(e, unit, "spell_slam_four", Mathf.Clamp((e2.Timer - e2.Step2Time) * 2.00f, 0f, 0.49f), 2.00f, fallbackClip: "attack_2", wrap: WrapMode.ClampForever);
+                    else
+                        EnsureClipAtTime(e, unit, "spell_slam_five", Mathf.Clamp((e2.Timer - e2.Step3Time) * 2.00f, 0f, 0.69f), 2.00f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
+                }
             }
             else if (float.IsPositiveInfinity(e.ActionRemaining)
-                && (e.Clip == "spell_slam_three" || e.Clip == "spell_slam_four" || e.Clip == "spell_slam_five"))
+                && (e.Clip == "spell_slam_three" || e.Clip == "spell_slam_four" || e.Clip == "spell_slam_five"
+                    || e.Clip == "spell_slam_one" || e.Clip == "spell_slam_two"))
             {
+                if (e.Animation != null && e.Animation[e.Clip] is AnimationState finSt)
+                    finSt.wrapMode = WrapMode.Once;
                 e.ActionRemaining = 0.08f;
                 e.PlayOutRate = 1.40f;
             }
@@ -353,13 +425,18 @@ namespace Fbt.View
             var cueGround = ev.Position != default ? WorldScale.ToWorld(ev.Position) : casterWorld;
             bool victimIsLocal = hasOwnUnit && System.Numerics.Vector2.Distance(lastOwnUnitPos, ev.Position) <= 180f;
 
+            bool saju = IsSajuModel(e.Animation);
+            bool isSajuUnit = TohnoShikiD.IsSatsujinki(unit);
             switch (ev.SecondaryId)
             {
                 case NanayaQ2.CueCastWindup:
                 {
-                    PlayClipAt(e, unit, "spell_six", 0f, 1.50f, 0.24f, -1f, 0.04f, fallbackClip: "spell_four");
+                    if (saju)
+                        PlayClipAt(e, unit, "spell_throw_three", 0.72f, 1.25f, 0.24f, -1f, 0.04f, fallbackClip: "spell_four");
+                    else
+                        PlayClipAt(e, unit, "spell_six", 0f, 1.50f, 0.24f, -1f, 0.04f, fallbackClip: "spell_four");
                     if (!hidden)
-                        UnitViews.PlaySound(e, SfxQ2Voice, 0.86f);
+                        UnitViews.PlaySound(e, isSajuUnit ? SfxSajuQ2Voice : SfxQ2Voice, 0.86f);
                     break;
                 }
 
@@ -369,7 +446,10 @@ namespace Fbt.View
                     q2DashSlashSpawned = false;
                     slideDustAccum = 0f;
                     slideDustCount = 0;
-                    PlayClipAt(e, unit, "spell_channel_one", 0f, 1.50f, float.PositiveInfinity, -1f, 0.03f, fallbackClip: "spell_four");
+                    if (saju)
+                        PlayClipAt(e, unit, "spell_zhanji", 0.30f, 0.75f, float.PositiveInfinity, -1f, 0.03f, fallbackClip: "spell_four");
+                    else
+                        PlayClipAt(e, unit, "spell_channel_one", 0f, 1.50f, float.PositiveInfinity, -1f, 0.03f, fallbackClip: "spell_four");
                     if (!hidden)
                     {
                         UnitViews.PlaySound(e, SfxDash, 0.72f);
@@ -393,7 +473,10 @@ namespace Fbt.View
                     q2DashSlashSpawned = false;
                     slideDustAccum = 0f;
                     slideDustCount = 0;
-                    PlayClipAt(e, unit, "spell_channel_one", 0f, 1.00f, 0.24f, -1f, 0.02f, fallbackClip: "spell_four");
+                    if (saju)
+                        EnsureClipRunning(e, unit, "spell_zhanji", 0.65f, fallbackClip: "spell_four", startTime: 0.45f);
+                    else
+                        PlayClipAt(e, unit, "spell_channel_one", 0f, 1.00f, 0.24f, -1f, 0.02f, fallbackClip: "spell_four");
                     if (!hidden)
                     {
                         var hitCenter = cueGround + Vector3.up * 0.95f;
@@ -409,9 +492,14 @@ namespace Fbt.View
                 {
                     slideDustAccum = 0f;
                     slideDustCount = 0;
-                    // [19] spell_throw_three (1.00s): plays seamlessly across Hit 2 upward kick (0.00s),
-                    // aerial rise to +4.40m, and Hit 3 overhead downward slash (0.50s) through LandPose (0.78s).
-                    PlayClipAt(e, unit, "spell_throw_three", 0f, 1.00f, 0.82f, -1f, 0.03f, fallbackClip: "spell_five");
+                    if (saju)
+                        // tohno_saju spell_channel_one (2.333s @ 1.70x from 0.45s): 100% upright upward launch,
+                        // hits overhead slam apex at 1.30s (Hit3), and lands grounded in crouch at 1.78s (LandPose).
+                        PlayClipAt(e, unit, "spell_channel_one", SajuQ2AirStart, SajuQ2AirRate, 0.82f, -1f, 0.03f, fallbackClip: "spell_five");
+                    else
+                        // qiye1 [19] spell_throw_three (1.00s): plays seamlessly across Hit 2 upward kick (0.00s),
+                        // aerial rise to +4.40m, and Hit 3 overhead downward slash (0.50s) through LandPose (0.78s).
+                        PlayClipAt(e, unit, "spell_throw_three", 0f, 1.00f, 0.82f, -1f, 0.03f, fallbackClip: "spell_five");
                     if (!hidden)
                     {
                         var hitCenter = cueGround + Vector3.up * 0.95f;
@@ -425,7 +513,7 @@ namespace Fbt.View
 
                 case NanayaQ2.CueHit3:
                 {
-                    // Keep [19] spell_throw_three flowing uninterrupted through its 0.50s downward blade strike.
+                    // Keep spell_throw_one / spell_throw_three flowing uninterrupted through its downward blade strike.
                     if (!hidden)
                     {
                         float airMeters = Mathf.Max(0f, q2.VictimSlamStartHeight * WorldScale.MetersPerUnit);
@@ -433,7 +521,7 @@ namespace Fbt.View
                         var airChest = airBase + Vector3.up * 0.85f;
 
                         owner.PlayPositionalSound(SfxHeavySlam, airChest, unit.TimeScale, unit.Id, 0.90f);
-                        UnitViews.PlaySound(e, SfxQ2SlamVoice, 0.86f);
+                        UnitViews.PlaySound(e, isSajuUnit ? SfxSajuQ2SlamVoice : SfxQ2SlamVoice, 0.86f);
 
                         var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.48f, airChest, fwd, destroyImmediate: false);
                         if (spark != null) spark.Scale = 1.00f;
@@ -472,12 +560,30 @@ namespace Fbt.View
 
                 case NanayaQ2.CueLandPose:
                 {
-                    // Clear aerial bone compensation immediately and snap (0 fade) into grounded spell_throw_two
-                    // so CrossFade never blends the uncompensated +4.1m spell_throw_three root bone upward!
+                    // Clear aerial bone compensation immediately and transition cleanly into grounded landing crouch.
                     hasQ2SlamStartFootY = false;
                     hasVisualOffsetY = false;
                     visualOffsetY = 0f;
-                    PlayClipAt(e, unit, "spell_throw_two", 0f, 1.00f, 0.16f, 1.00f, 0f, fallbackClip: "spell_throw_six");
+                    if (saju)
+                    {
+                        if (e.Clip == "spell_channel_one" && e.Animation != null && e.Animation["spell_channel_one"] is AnimationState landSt)
+                        {
+                            if (landSt.time < 1.75f) landSt.time = 1.78f;
+                            landSt.wrapMode = WrapMode.Once;
+                            landSt.speed = 1.45f * unit.TimeScale;
+                            e.ActionBaseRate = 1.45f;
+                            e.ActionRemaining = 0.14f;
+                            e.PlayOutRate = 1.45f;
+                        }
+                        else
+                        {
+                            PlayClipAt(e, unit, "spell_channel_one", 1.78f, 1.45f, 0.14f, 1.45f, 0f);
+                        }
+                    }
+                    else
+                    {
+                        PlayClipAt(e, unit, "spell_throw_two", 0f, 1.00f, 0.16f, 1.00f, 0f, fallbackClip: "spell_throw_six");
+                    }
                     if (!hidden)
                     {
                         // Exact WC3 QY_Q2_Duang L126542-126569: white-qiquan (+5u=+0.0325m, scale 0.89),
@@ -515,13 +621,18 @@ namespace Fbt.View
             var cueGround = ev.Position != default ? WorldScale.ToWorld(ev.Position) : casterWorld;
             bool victimIsLocal = hasOwnUnit && System.Numerics.Vector2.Distance(lastOwnUnitPos, ev.Position) <= 180f;
 
+            bool saju = IsSajuModel(e.Animation);
+            bool isSajuUnit = TohnoShikiD.IsSatsujinki(unit);
             switch (ev.SecondaryId)
             {
                 case NanayaE2.CueStart:
                 {
-                    PlayClipAt(e, unit, "spell_slam_three", 0f, 2.00f, float.PositiveInfinity, -1f, 0.04f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
+                    if (saju)
+                        PlayClipAt(e, unit, "spell_slam_one", 0f, 1.11f, float.PositiveInfinity, -1f, 0.04f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
+                    else
+                        PlayClipAt(e, unit, "spell_slam_three", 0f, 2.00f, float.PositiveInfinity, -1f, 0.04f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
                     if (!hidden)
-                        UnitViews.PlaySound(e, SfxE2Voice, 0.88f);
+                        UnitViews.PlaySound(e, isSajuUnit ? SfxSajuE2Voice : SfxE2Voice, 0.88f);
                     break;
                 }
 
@@ -536,13 +647,21 @@ namespace Fbt.View
                 case NanayaE2.CueAfterimage1:
                 {
                     if (!hidden)
-                        SpawnFrozenAfterimage(owner, e, entryIndex, unit, cueGround, fwd, "spell_slam_three", 0.32f, fallbackClip: "attack_1");
+                    {
+                        if (saju)
+                            SpawnFrozenAfterimage(owner, e, entryIndex, unit, cueGround, fwd, "spell_slam_one", 0.58f, fallbackClip: "attack_1");
+                        else
+                            SpawnFrozenAfterimage(owner, e, entryIndex, unit, cueGround, fwd, "spell_slam_three", 0.32f, fallbackClip: "attack_1");
+                    }
                     break;
                 }
 
                 case NanayaE2.CueStep2:
                 {
-                    PlayClipAt(e, unit, "spell_slam_four", 0f, 2.00f, float.PositiveInfinity, -1f, 0.03f, fallbackClip: "attack_2", wrap: WrapMode.ClampForever);
+                    if (saju)
+                        PlayClipAt(e, unit, "spell_slam_three", 0f, 1.65f, float.PositiveInfinity, -1f, 0.03f, fallbackClip: "attack_2", wrap: WrapMode.ClampForever);
+                    else
+                        PlayClipAt(e, unit, "spell_slam_four", 0f, 2.00f, float.PositiveInfinity, -1f, 0.03f, fallbackClip: "attack_2", wrap: WrapMode.ClampForever);
                     break;
                 }
 
@@ -557,13 +676,21 @@ namespace Fbt.View
                 case NanayaE2.CueAfterimage2:
                 {
                     if (!hidden)
-                        SpawnFrozenAfterimage(owner, e, entryIndex, unit, cueGround, fwd, "spell_slam_four", 0.32f, fallbackClip: "attack_2");
+                    {
+                        if (saju)
+                            SpawnFrozenAfterimage(owner, e, entryIndex, unit, cueGround, fwd, "spell_slam_three", 0.42f, fallbackClip: "attack_2");
+                        else
+                            SpawnFrozenAfterimage(owner, e, entryIndex, unit, cueGround, fwd, "spell_slam_four", 0.32f, fallbackClip: "attack_2");
+                    }
                     break;
                 }
 
                 case NanayaE2.CueStep3:
                 {
-                    PlayClipAt(e, unit, "spell_slam_five", 0f, 2.00f, float.PositiveInfinity, -1f, 0.03f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
+                    if (saju)
+                        PlayClipAt(e, unit, "spell_slam_two", 0.22f, 1.85f, float.PositiveInfinity, -1f, 0.03f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
+                    else
+                        PlayClipAt(e, unit, "spell_slam_five", 0f, 2.00f, float.PositiveInfinity, -1f, 0.03f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
                     if (!hidden)
                     {
                         var conePos = cueGround - fwdDir * 0.85f + Vector3.up * 0.72f;
@@ -691,7 +818,14 @@ namespace Fbt.View
             PlayClipAt(e, unit, clip, expectedTime, rate, float.PositiveInfinity, -1f, 0.03f, wrap: wrap);
         }
 
-        static void EnsureClipRunning(UnitViews.Entry e, Unit unit, string preferredClip, float rate, string fallbackClip)
+        static void EnsureClipRunning(
+            UnitViews.Entry e,
+            Unit unit,
+            string preferredClip,
+            float rate,
+            string fallbackClip,
+            float startTime = 0f,
+            WrapMode wrap = WrapMode.Default)
         {
             if (e.Animation == null) return;
             string clip = e.Animation[preferredClip] != null
@@ -701,13 +835,20 @@ namespace Fbt.View
 
             if (e.Clip == clip && e.Animation.IsPlaying(clip) && e.Animation[clip] is AnimationState st)
             {
+                if (wrap != WrapMode.Default)
+                    st.wrapMode = wrap;
+                if (startTime > 0f && st.time < startTime - 0.05f && st.length > startTime)
+                {
+                    st.time = startTime;
+                    e.Bodygroups?.ApplyAt(st.clip, st.time);
+                }
                 st.speed = rate * unit.TimeScale;
                 e.ActionBaseRate = rate;
                 e.ActionRemaining = float.PositiveInfinity;
                 e.PlayOutRate = -1f;
                 return;
             }
-            TohnoShikiLoadoutView.PlayClipAt(e, unit, clip, 0f, rate, float.PositiveInfinity, -1f, 0.04f);
+            TohnoShikiLoadoutView.PlayClipAt(e, unit, clip, startTime, rate, float.PositiveInfinity, -1f, 0.04f, wrap: wrap);
         }
 
         static void PlayClipAt(

@@ -1139,6 +1139,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     `starcyclenoneshockwave.mdx`, `27208` B `deathanimve.mdx` + `pieces.png`, `kuriyamaq.mdx`), `TrueTohnoCombo.RushDistWc3 = 198f`,
     and WC3 4:3 Hor+ vertical FoV frames all 5 cuts cleanly on 16:9 screens. (Only camera shortcut: Cut 3's singular
     `0° → 90°` WC3 hFoV starts at `44° → 72°`.)
+  - **True Tohno T (`TrueTohnoT`, `TrueTohnoTView`, `TrueTohnoTVfx.shader`)**: appended at ability index `19` (`Loadouts.TohnoShikiSlots[6] = 19`, hidden outside `TohnoEvolution.TrueTohno` via `Ability.IsHiddenSlot`) so no existing Tohno/Nanaya ability indices shift. Entry uses native LVL 3 `Simulation.StartDash` (preserving built-in dash clashes, deflection, and wall clamping) and transitions on grabbable hit into 6 dispellable-stun crossing zig-zag passes (`Simulation.CanGrabEnemy` + per-strike `Simulation.ResolveDefense`, never setting `Ability.IsComboAnchoredActive` and aborting cleanly on caster stun/root or target dispel/escape/displacement). Hit #7 detonates `65%` (not `100%`) of accumulated `TohnoDeferredDamageModifier` so T pays off Death-Line stacking mid-fight while keeping `TrueTohnoCombo`'s `100%` burst and `< 30%` instant execute distinct. World-space `TrueTohnoTVfx.shader` uses camera-aligned axial beam billboarding (`TrueTohnoTView.ComputeAxialBeamRotation`) so the final cyan-white lunge streak never goes edge-on in N/S casts, plus needle-tapered `boxMask` clipping on giant X-slashes to prevent quad-corner artifacts. (Rejected: fixed Euler-pitched beam quad — vanished edge-on when cast North/South; camera-hijacking 5 s cutscene — conflicted with fast real-time 4v4 T-slot combat.)
 - 2026-12-21 — Pure Nanaya counter G combo (`PureNanayaCombo`, `PureNanayaGComboView`, `PureNanayaGComboCam`, `TohnoComboCloneRig`):
   - **Live `MdxInstance` mesh for `e01N` opener without mutating `qiye1.fbx`**: WC3 QY_G2 spawns `e01N` (`nanaya shiki.mdx`,
     SEQ 0 spanning `15333..17000` ms) for the `0.00..0.52` s backstep-spin-overhead-knife opener, whereas `qiye1.fbx`'s
@@ -2149,3 +2150,149 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - Split `ViewClock.EnvironmentMuffle` into independent snowstorm (`ViewClock.StepEnvironmentMuffle`) and mental
     (`ViewClock.SetMentalMuffle`) channels combined by `Mathf.Max`, preventing `LenSnowArenaView` from clobbering
     sensory muffle; keep combat-capable `TohnoSchizoKind.PhantomNanaya` QTE bound cleanly without hijacking combat movement.
+- 2026-12-22 — Tohno Void Trial routed inside live abandoned `MapNavGrid.ZoneMansion` with stencil-excluded `HoverOutlineRenderFeature.SetVoidMansionVeil` & running Nanaya phantoms
+  (`TohnoVoidTrial.cs`, `TohnoVoidEventView.cs`, `TohnoVoidAbandonedAtmosphere.cs`, `TohnoVoidPhantomView.cs`,
+  `MysticEyes.shader`, `HoverOutlineRenderFeature.MysticEyes.cs`, `HoverOutlineRenderFeature.cs`, `MapWorld.cs`,
+  `MapSky.cs`, `TohnoMansionDoorController.cs`):
+  - Reuse the live 2-story `ZonesExtra/mansion` geometry, 37 cutaway occluders, 24 swinging doors (half-ajar draft
+    creak + owner/phantom-only swinging in Void), and `MapNavGrid.MansionSubGrid` A* routing (`6` curated room-to-room
+    routes) instead of authoring a duplicate derelict mansion mesh; fall back to `MapNavGrid.ZoneVoid` only on minimal
+    test grids lacking `MapNavGrid.MansionSubGrid`.
+  - Composite the Void darkness & abandoned-mansion weathering (quenched dead lamp bulbs/hearth embers, damp wall
+    drips, dark structural cracks, dusty faded hues, seamless world-space mist ribbons, foreground-only Laplacian
+    contours + Bayer dither-dot suppression) in `MysticEyes.shader` Pass 1 (`AfterRenderingOpaques + 1`, skipping Hero
+    stencil bit `0x40` before transparent cobwebs/dust/footprints/phantoms and Pass 0 Death Lines), avoiding blotchy
+    ground-quad fog discs and keeping Tohno crisply lit in pitch-black Void.
+  - Simulate up to `8` solitary running Nanaya phantoms (`TohnoVoidTrial.MaxPhantoms`, room-scoped patrol lanes with
+    strict `>= 1150` u same-floor segment separation so clones never run together) authoritatively with snapshot
+    serialization (`+3` Nanaya stacks each on same-floor collision), rendered via shared `TohnoComboCloneRig`
+    (`qiye1.fbx` `walk`) plus trailing spectral ghosts.
+  - Keep tight `500` u (`5.0 m`) dim glasses-ON visibility in Void (`TohnoShikiD.TryModifyVision` + `MysticEyes.shader`
+    Pass 1 `_VoidVeilTexel.w`), mounting `5–7` opaque flush-wall Fake Doors (`TohnoVoidPropsView`) that inherit
+    `HoverOutlineRenderFeature.SetVoidMansionVeil` shading identically to real doors in the dark and betray themselves
+    with crimson Death-Line X-fractures strictly under Mystic Eyes, plus `10` random-room Memory Shards (`+2.5%` each)
+    and a Mansion Key required to unlock the Exit.
+- 2026-12-22 — Tohno 3rd (Schizophrenic) route & Round 10 `TohnoMansionEventState` stub
+  (`TohnoShikiD.cs`, `TohnoShikiModifiers.cs`, `TohnoMansionEventState.cs`, `SimulationMatch.TohnoMansion.cs`,
+  `RoundState.cs`, `RoundEvent.cs`, `EventEncyclopediaCatalog.cs`):
+  - Reaching `>= 50` Tohno and `>= 50` Nanaya stacks before Round 6 (`TohnoShikiD.AutoEvolutionRound`) locks Tohno onto
+    `TohnoShikiD.SchizoRouteActive`, enabling `TohnoSchizophreniaState.AutoTriggersEnabled`, suppressing Round 6 &
+    `±30` diff auto-evolution so Nanaya stacks can climb to `80+`/`90+`, automatically entering Round 8 Void Trial, and
+    attaching `TohnoSchizoRouteModifier` to show the live Round 10 chance breakdown (missing `50/50` by Round 6 breaks
+    ties to `TohnoEvolution.PureNanaya`).
+  - Route Round 10 Mansion Event eligibility strictly through `IVoidTrialAbility.TryGetRound10MansionEventChance`
+    (`0%` base unless `TohnoShikiD.SchizoRouteActive`; `+2.5%` per round deficit up to `6`, `+2.5%` per Void Memory
+    Shard up to `10`, `+5%` at `80+` / `+10%` at `90+` Nanaya), keeping `SimulationMatch.TohnoMansion.cs` hero-agnostic.
+- 2026-12-22 — Void Mansion unified directed door-sequence graph, prerequisite locks & F10 tactical map
+  (`TohnoVoidMansionData.cs`, `TohnoVoidTrial.cs`, `AbilityRoles.cs`, `MapNavGrid.Mansion.cs`,
+  `TohnoMansionDoorController.cs`, `TohnoVoidDressingsView.cs`, `VoidMansionMapPanel.cs`, `MatchMenu.Drawer.cs`):
+  - Replaced isolated random warped-door pairs and standalone permanent barricades with a single
+    authoritative generated transition sequence covering almost all mansion doors (`~20` of `24`, leaving `4`
+    normal bypass doors) linked as a deterministic cycle `1 -> 2 -> ... -> N -> 1` with fixed
+    `VoidSequenceDoorViewState.DestExitSign` / `VoidSequenceDoorViewState.DestRoomId` and `5–6` acyclic
+    prerequisite-barricaded doors (incl. multi-step chains) physically boarded up with wooden planks/chairs until
+    their trigger door is traversed.
+  - Verified every generated layout and candidate lock via stack-only directed BFS (`TohnoVoidMansionData.VerifySequenceGraph`)
+    proving Key/Exit remain reachable even with all locked doors sealed (non-mandatory labyrinth layer), zero dead-end room
+    traps at any unlock stage, and full topological unlockability of every locked door; replaced long global warp cooldown
+    with per-exit-door immunity (`TohnoVoidTrial.WarpedDoorExitImmunity` / `TohnoVoidTrial.WarpedDoorExitClearRadius`) +
+    `TohnoVoidTrial.WarpedDoorGlobalCooldown` debounce so sprinting across rooms never skips the next sequence door.
+  - Built `VoidMansionMapPanel` strictly against hero-agnostic `IVoidTrialAbility` (`VoidSequenceDoorViewState`) and
+    `MapNavGrid` static mansion geometry, docked beside the F10 drawer while open in Void Mansion with floor/arrow filters,
+    live player chevron, hover/pin door highlights, and an interactive ordered step list.
+- 2026-12-22 — Round 10 Tohno Mansion Event architecture (`TohnoMansionEventState.cs`, `SimulationMatch.TohnoMansion.cs`,
+  `MapNavGrid.Mansion.cs`, `MapNavGrid.Sight.cs`, `SimulationItems.Deployables.cs`, `SimulationState.cs`, `TohnoShikiCombo.cs`,
+  `TohnoMansionEventView.cs`, `TohnoMansionIllusionView.cs`, `ViewClock.cs`, `FogOfWarView.cs`, `DuelTopBar.cs`):
+  - **Immutable-base `uint blockedDoorMask` for closed-door LoS**: precompute `mansionDoorCells` once in
+    `MapNavGrid.BuildMansionSubGrid` and resolve closed-door `MapNavGrid.NavSightBlocked` flags into a `22 KB` per-subgrid
+    scratch copy via `MapNavGrid.ResolveSightFlags` (updating only changed door bits in `O(changed)`),
+    threaded through `MapNavGrid.HasLineOfSight` and `MapNavGrid.StampSightMaskLocal` (`FogOfWarView` mixes `blockedDoorMask` into
+    `dynamicSightStamp`). Avoids mutating shared `mansionSubGrid.flags` between host/client/tests and guarantees
+    `0` overhead outside Round 10 (`blockedDoorMask == 0`).
+  - **Hero-agnostic ally hiding & contagious hallucinations**: added `Simulation.HidesOutOfSightAllies` (gating
+    `Simulation.IsVisibleTo` for teammates, `DuelTopBar` `?` shroud, and `GameHud` inspection), `Simulation.TryGetLocalIllusionState`
+    (merging `ILocalIllusionAbility` with `TohnoMansionEventState.IllusionSlots` so `LocalIllusionOverlay`, `PlayerInput`,
+    `UnitBars`, and `UnitViews` handle non-Tohno victims with zero hero checks), and `IVoidTrialAbility.OnMansionEventStarted`
+    / `IVoidTrialAbility.OnMansionEventEnded` (locking `TohnoMysticEyesModifier.LockedOn` at `-6 u/s` from full Eyes vision while other heroes keep the `600 u` mist cap, and triggering
+    `TohnoEvolution.Satsujinki` on Round 10 win).
+  - **Per-source FoW audio muffling (`ViewClock.EvaluateMansionSourceMuffle`) & `SimEventKind.MansionCue`**: rather than
+    reusing `LenSnowArenaView`'s global `ViewClock.EnvironmentMuffle`, Round 10 samples `FogOfWarView.TrySampleSimPointVisible`
+    per `AudioSource` (`UnitViews.Entry`, `lightningPool`, `VfxSoundPlayer`, and `TohnoMansionEventView` 3D door/beacon voices)
+    so seen sources stay crisp (`100%`) while unseen room sounds muffle (`28%`, `480 Hz` low-pass); `SimEventKind.MansionCue`
+    uses `0xFFFF` unit-id sentinel in `SimulationState.cs` for world cues (doors, phantom slams, fire start) so remote snapshots
+    round-trip cleanly.
+  - **Abandoned atmosphere & unified fluid burning-mansion rendering without asset duplication** (`MysticEyes.shader`,
+    `MansionCinemaFire.shader`, `MansionCinemaFireBatch.cs`, `HoverOutlineRenderFeature.MysticEyes.cs`, `TohnoVoidAbandonedAtmosphere.cs`, `TohnoVoidDressingsView.cs`,
+    `TohnoMansionVisualAssets.cs`, `TohnoMansionFireView.cs`, `TohnoMansionMovieFireRig.cs`, `GameHud.cs`): rather than duplicating cobwebs, moonbeams, dust-sheeted furniture, or
+    creating a second URP render feature, Round 10 routes `MapSky` into `"abandoned_mansion"` (preserving `"void_mansion"` for Round 8 FP Void Trial), uses opaque true Fog of War (`alpha = 1.00` in `FogOfWarView.cs`) with twin elevated `LenBlizzardVeil.shader` mist layers floating above all `9.18 m` walls (driven by a linear mist noise texture so clouds never sRGB-crush to zero, while 1F/2F floor mist sets zero shroud opacity so walls never outline behind FoW and evaporates smoothly once the inferno ignites), reuses `TohnoVoidAbandonedAtmosphere.StepMansionEvent`
+    (hiding FP ceilings, FoW-gating cobwebs/shafts/dust via `FogOfWarView.SampleSmoothVisibility`, and shifting window shafts from moonlight to flickering fire glow) and `TohnoVoidDressingsView.StepMansionEvent` (clutter + cracked antique
+    mirrors without Void barricades/jumpscares), clips `MysticEyes.shader` Pass 0 Death Lines strictly to `FogOfWarView` visibility without double-crushing nocturnal floors (keeping trigger Tohno on full eroding Mystic Eyes vision while other heroes have the `600 u` mist cap), adds Pass 2 ("MansionEventAtmosphere") to `MysticEyes.shader`
+    (`AfterRenderingOpaques + 1`, skipping Hero stencil `0x40`) for world-space aged marble patina, baseboard cavity AO, damp/dust weathering, and FoW-gated gradual pre-fire (`0:40..1:00`) and Phase 2 soot scorching,
+    localized floor ember pockets, and perimeter firelight bounce across both 1F and 2F without desaturating firelit rooms. Both Movie 1/2 (`TohnoMansionMovieFireRig`) and the Round 10 Event (`TohnoMansionFireView`) share `MansionCinemaFireBatch` + `MansionCinemaFire.shader` (Valve FumeFX/Maya fluid sprite sheets `fire_particle_2`, `fire_burning_character`, `smoke_loop`, `particle_glow_04`, `fleks_ember` batched into 6 dynamic meshes with optional per-vertex `_UseFow` FoW gating, 4 flickering firelights, glowing volcanic window/chandelier/plaster `MaterialPropertyBlock` overrides, and van der Corput pop-free perimeter density scaling around the shrinking SafeZone floor seam), replacing the earlier procedural quad-card/cylinder fire shader.
+- 2026-12-22 — `TohnoEvolution.Satsujinki` unified upgraded form (`TohnoShikiD`, `TohnoShikiCombo`, `SatsujinkiF`, `TrueTohnoCombo`, `PureNanayaCombo`, `TohnoShikiTalents`, `TohnoMysticEyesOverlay`, `TalentVisuals.TohnoEmblem.cs`):
+  - **Semantic power gates (`TohnoShikiD.HasTrueTohnoPowers` / `TohnoShikiD.HasPureNanayaPowers`)**: separated
+    upgraded-form gameplay powers from single-form identity checks (`TohnoShikiD.IsTrueTohno` / `TohnoShikiD.IsPureNanaya` / `TohnoShikiD.IsSatsujinki`,
+    kept strictly for model prefabs, `TohnoShikiD` stance lock, `NanayaW` qiye1 baked-height quirk, `NanayaF`
+    exclusivity, and `Ability.AltSlotAbility`) so Satsujinki inherits every True Tohno and Pure Nanaya upgrade cleanly
+    without duplicating logic.
+  - **8-slot layout without `NanayaF` (Sensa) & stance-swapped F/G**: because Satsujinki keeps active D stance
+    swapping and `TrueTohnoT` on T in both stances, slot F switches by stance (`SatsujinkiF` Death Fissure in
+    Tohno stance ↔ upgraded `TohnoShikiCombo` Mystic Eyes in Nanaya stance, staying active across stance swaps
+    with True Tohno's `5 s` CD, `+25%` MS, `-6/s` decay, unobstructed vision, and glare-free overlay, omitting
+    `NanayaF`), while slot G switches between `TrueTohnoCombo` and `PureNanayaCombo`. Both G combos synchronize
+    `Ability.CooldownRemaining` via `Ability.ApplyCompleteCooldown` and `TrueTohnoCombo.UsedThisRound` / `PureNanayaCombo.UsedThisRound` on combo trigger so Satsujinki
+    keeps one shared G charge per round (zero new snapshot fields needed).
+  - **All-stance Death-Line deferred damage & 5/6 `TohnoShikiTalents.TreeVariantSatsujinki` emblem**: all damaging Nanaya skills
+    (`NanayaQ`, `NanayaW`, `NanayaE`, `NanayaR`, `NanayaQ2`, `NanayaE2`) now route through `TohnoShikiD.OnTrueTohnoSkillDamage` (no-op outside
+    `TohnoShikiD.HasTrueTohnoPowers`), so Satsujinki stacks and detonates deferred damage in both stances. Talent sync grants
+    `TohnoShikiTalents.SatsujinkiMask` (5/6 nodes, leaving only `TohnoShikiTalents.NanayaSensa` excluded on the
+    dual Glasses + Knife emblem under `TohnoShikiTalents.TreeVariantSatsujinki`).
+- 2026-12-23 — Round 8 Void/Duel sync (`DuelPhase.VoidEscapeHold`), R8/R10 no-draw rules & all-client Round 10 Finale Movies
+  (`TohnoVoidTrial.cs`, `DuelState.cs`, `SimulationMatch.cs`, `SimulationMatch.Duel.cs`, `SimulationMatch.TohnoMansion.cs`,
+  `TohnoMansionEventState.cs`, `TohnoShikiD.cs`, `TohnoShikiLoadoutView.cs`, `TohnoQteDirectorView.cs`, `QteTrialOverlay.cs`, `LocalIllusionOverlay.cs`):
+  - **Synced Round 8 Void lifetime & post-Duel `30 s` escape hold**: Round 8 Void Trial runs alongside the Duel for up
+    to `TohnoVoidTrial.MaxRound8Duration` (`120 s`), rather than truncating mid-duel at `60 s` or being cleared by
+    round reset in 2v2+. When a Round 8 Duel finishes while any hero is still in Void, `SimulationMatch.Duel.cs`
+    freezes arena combat into `DuelPhase.VoidEscapeHold` (preserving `DuelState.PendingVoidHoldWinner` / `DuelState.PendingVoidHoldReason`),
+    triggers a `30 s` `TohnoVoidTrial.EscapeCountdownActive` bar in `LocalIllusionOverlay`, and finalizes `Simulation.EndRound`
+    (with bet payouts and Yellow talent) the instant Void ends.
+  - **No draws on Round 8 Duel & Round 10 Mansion + shared `TohnoMansionEventState.FinaleActive` cinema**: natural
+    timeout/mutual-wipe draws on Round 8 Duel and Round 10 Mansion resolve deterministically without returning `-1`
+    (retaining `RoundEndReason.Forced` for sandbox/admin ends). Round 10 Mansion ends immediately in defeat for Tohno's
+    team if the trigger Tohno dies or his Mystic Eyes reach `TohnoShikiCombo.MinVisionRadius` (pausing environmental fire/eye decay once
+    all enemies are already defeated). Before transitioning to Round 11, `TohnoMansionEventState.FinaleActive` broadcasts
+    the Grand Foyer movie (`TohnoQteOpponent.TohnoInterceptMovie` on win → `TohnoEvolution.Satsujinki`;
+    `TohnoQteOpponent.TohnoLastArcMovie` on defeat → `TohnoEvolution.PureNanaya` with `playAwakening: false`) to all
+    clients via `TohnoQteTrial.SyncFromMansionFinale` even when Tohno died, hiding world units and Mansion fire overlays
+    so Round 11 starts cleanly with full Buy Phase.
+- 2026-12-23 — Satsujinki `13.50 s` accelerating awakening transition (`TohnoSatsujinkiAwakening.cs`, `TohnoShikiD.cs`,
+  `AbilityRoles.cs`, `SatsujinkiAwakeningView.cs`, `TohnoMysticEyesOverlay.cs`, `HoverOutlineRenderFeature.MysticEyes.cs`,
+  `MysticEyes.shader`, `MapSky.cs`, `LocalIllusionOverlay.cs`, `FollowCamera.cs`):
+  - **Shared pure-Core `SatsujinkiAwakeningSchedule` & `TohnoShikiD.PendingSatsujinkiAwakening` R10→R11 handoff**: Round 10 Mansion
+    victory sets `TohnoEvolution.Satsujinki` immediately (preserving existing round-end evolution/talent invariants) and
+    arms `TohnoShikiD.PendingSatsujinkiAwakening`, which survives round-return cleanup (while `RoundState.Active` is false) and fires inside
+    Round 11 `Simulation.StartRound` → `Ability.OnRoundReset` (when `RoundState.Active` is true), plus F10 preset 6. Putting the 13-proc timeline (`0.55..11.84 s`,
+    virtual `50→99` Nanaya stacks, `12.00 s` final snap, `13.50 s` unlock) in `SatsujinkiAwakeningSchedule` keeps Core
+    `LocalIllusionState` (`LocalIllusionState.SnapAtmosphere`) and View (`SatsujinkiAwakeningView`) lockstep across host and remote snapshots.
+  - **Combined Mystic Eyes + Schizophrenia world shader channel (`_MysticEyesTexel.z`) & zero camera override**: added
+    `combinedSchizo` on `HoverOutlineRenderFeature.SetMysticEyes` (routed through unused `_MysticEyesTexel.z`, zero-impact
+    when `0`) so each proc layers full 3D Lines of Death simultaneously over escalating `50→99` nocturnal Schizophrenia
+    grading, swirling mist, shattered spectacles corners, and chromatic tears without compounding double S-curve black crush,
+    while `LocalIllusionState.SnapAtmosphere` snaps `MapSky` / `LocalIllusionOverlay` cleanly back to normal world vision on
+    every gap and keeps `FollowCamera` angle, roll, and FOV untouched while locking focus on the hero and hiding HUD chrome
+    (keeping `LocalIllusionOverlay` active) via `UnitViews.IUnitLoadoutView`.
+- 2026-12-23 — Round 10 Tohno Mansion enemy-visible ally heartbeat fog echoes (`TohnoMansionEventState.cs`,
+  `SimulationMatch.TohnoMansion.cs`, `TohnoMansionHeartbeatView.cs`, `MansionHeartbeatEcho.shader`,
+  `HoverOutlineRenderFeature.cs`, `HoverOutlineRenderFeature.MysticEyes.cs`, `TohnoMansionEventView.cs`):
+  - **Frozen snapshot echo without revealing live units**: rather than exposing `Simulation.IsVisibleTo` or `FogOfWarView`
+    sight masks, `TohnoMansionEventState.HeartbeatPingSlots` periodically snapshots each non-Tohno alive ally's
+    `MansionHeartbeatPingSlot.Position`, `MansionHeartbeatPingSlot.Facing`, and `MansionHeartbeatPingSlot.PoseHint`
+    (`2.60 s` echo, emitting `SimEventKind.MansionCue` with `TohnoMansionEventState.CueAllyHeartbeatPing`)
+    so opponents only learn where the ally *was* while the real hero stays untargetable and hidden in Fog of War.
+  - **Self-occluded X-ray silhouette + wall-safe procedural Mystic Eyes wave (`MansionHeartbeatEchoPass`)**: instead of drawing
+    translucent `ZTest Always` hero meshes directly (which creates overlapping internal X-ray limbs) or sampling scene depth for
+    the expanding Death-Line wave (which would leak hidden room geometry behind opaque FoW), `HoverOutlineRenderFeature` runs a
+    dedicated pass at `AfterRenderingTransparents + 3` (zero cost when idle) with a cleared transient depth attachment: Pass 2
+    draws the twin lub-dub Mystic Eyes crimson wavefronts and Voronoi Death-Line wake on a world-XZ procedural plane, Pass 0 writes
+    only the ghost hero's own silhouette depth (preserving `_ALPHATEST_ON` cutouts), and Pass 1 shades the frontmost crimson silhouette
+    and 3D Death Lines once per pixel cleanly through mansion walls, 2F floors, and opaque FoW.

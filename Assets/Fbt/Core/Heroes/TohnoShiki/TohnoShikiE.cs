@@ -78,7 +78,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 2f))),
                 CastTime = Math.Max(0.02f, Kv1.Float(values, "custom_cast_time", 0.10f)),
-                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 13.0f)),
+                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 10.0f)),
                 CastRange = Math.Max(60f, Kv1.Float(values, "cast_range", 130f)),
                 CastLeashBonus = Math.Max(0f, Kv1.Float(values, "cast_leash_bonus", 50f)),
                 RunUpRange = Math.Max(130f, Kv1.Float(values, "run_up_range", 600f)),
@@ -252,6 +252,17 @@ namespace Fbt.Core
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
             sim.EstimateHitDamage(caster, target, RawLaunchDamage(caster), magical: true);
+
+        protected internal override void OnDashStep(Simulation sim, Unit caster, DashState dash, Vector2 fromPos, Vector2 toPos)
+        {
+            TohnoShikiD.NotifyFakeGankDashStep(sim, caster, dash, fromPos, toPos);
+        }
+
+        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
+        {
+            if (reason == DashEnd.Hit && dash != null && caster != null && caster.IsAlive)
+                TohnoShikiD.NotifyFakeGankDashStep(sim, caster, dash, dash.From, caster.Position);
+        }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {

@@ -50,6 +50,7 @@ namespace Fbt.Core
         public bool ToggleAbilityMode(Unit unit, int abilityIndex)
         {
             if (!IsAuthority || unit == null || abilityIndex < 0 || abilityIndex >= unit.abilities.Count) return false;
+            if (unit.Kind == UnitKind.Master && Rounds.TohnoMansionEvent.Active) return false;
             var active = ActiveForm(unit, abilityIndex);
             if (active is IRightClickToggleAbility toggle && toggle.CanRightClickToggle(unit))
                 return toggle.ToggleRightClickMode(this, unit);
@@ -72,7 +73,7 @@ namespace Fbt.Core
 
         public bool SelectRoundRule(Unit unit, int ruleId, int activationSeconds)
         {
-            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero) return false;
+            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || IsInVoidTrial(unit)) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is IRoundRuleAbility picker && picker.TrySelectRoundRule(this, unit, ruleId, activationSeconds))
                     return true;
@@ -81,7 +82,7 @@ namespace Fbt.Core
 
         public bool PrepareCommandBook(Unit unit, int condSlot, int effSlot, int powSlot, int slotIndex = -1)
         {
-            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero) return false;
+            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || IsInVoidTrial(unit)) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is ICommandBookAbility book && book.TryPrepareBookCommand(this, unit, slotIndex, condSlot, effSlot, powSlot))
                     return true;
@@ -90,7 +91,7 @@ namespace Fbt.Core
 
         public bool SelectCommandBookSlot(Unit unit, int slotIndex)
         {
-            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero) return false;
+            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || IsInVoidTrial(unit)) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is ICommandBookAbility book && book.TrySelectBookSlot(this, unit, slotIndex))
                     return true;
@@ -100,6 +101,8 @@ namespace Fbt.Core
         public bool SelectMasterRoute(Unit unit, int routeId)
         {
             if (!IsAuthority || unit == null) return false;
+            var hero = unit.Kind == UnitKind.Hero ? unit : GetHero(unit);
+            if (IsInVoidTrial(hero) || Rounds.TohnoMansionEvent.Active) return false;
             var master = unit.Kind == UnitKind.Master ? unit : GetMaster(unit);
             if (master == null || master.Kind != UnitKind.Master) return false;
             for (int i = 0; i < master.abilities.Count; i++)
@@ -108,10 +111,10 @@ namespace Fbt.Core
             return false;
         }
 
-        /// <summary>True when hero Combo (G) is blocked by an active round event (Duel or Round 12 Pepsiman Race).</summary>
+        /// <summary>True when hero Combo (G) is blocked by an active round event (Duel, Round 10 Tohno Mansion, or Round 12 Pepsiman Race).</summary>
         public bool IsAbilityBlockedInDuel(Unit unit, Ability ability) =>
             ability != null && ability.IsComboFor(unit) && unit != null
-            && (Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null || Rounds.PepsimanRace.IsActive)
+            && (Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null || Rounds.PepsimanRace.IsActive || Rounds.TohnoMansionEvent.Active)
             && !AllowsAbilityInVoidTrial(unit, ability);
 
         public bool IsInVoidTrial(Unit unit)
@@ -122,6 +125,20 @@ namespace Fbt.Core
                     return true;
             return false;
         }
+
+        static bool HasMirroredMove(Unit unit)
+        {
+            if (unit == null) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is ILocalIllusionAbility ill
+                    && ill.TryGetLocalIllusionState(unit, out var st)
+                    && st.Active && st.MirrorMoveActive)
+                    return true;
+            return false;
+        }
+
+        static Vector2 MirrorPointIfActive(Unit unit, Vector2 point) =>
+            HasMirroredMove(unit) ? unit.Position * 2f - point : point;
 
         public bool AllowsAbilityInVoidTrial(Unit unit, Ability ability)
         {
@@ -134,36 +151,45 @@ namespace Fbt.Core
 
         public bool Apply(Unit unit, Order order)
         {
-            if (IsSimulationPaused || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
+            if (IsSimulationPaused || IsMansionFinaleActive || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
             bool inVoidTrial = IsInVoidTrial(unit);
+            if (!inVoidTrial && Rounds.Duel.IsVoidEscapeHold) return false;
             if (order.Kind == OrderKind.UseItem)
             {
                 if (inVoidTrial || Rounds.Duel.IsPreFight) return false;
                 var itemHero = unit.Kind == UnitKind.Hero ? unit : GetHero(unit);
+                if (itemHero != null)
+                {
+                    for (int i = 0; i < itemHero.abilities.Count; i++)
+                    {
+                        using (BeginAbilityDamageScope(itemHero, i))
+                            if (itemHero.abilities[i].TryInterceptOrder(this, itemHero, order)) return true;
+                    }
+                }
                 if (IsBenchedInDuel(itemHero))
                 {
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= ItemCatalog.MainSlotCount
                         || !ItemCatalog.IsDuelExclusiveItem(itemHero.inventory[order.AbilityIndex].Id))
                         return false;
                 }
-                return UseItem(itemHero, order.AbilityIndex, order.Point, order.TargetUnitId);
+                return UseItem(itemHero, order.AbilityIndex, MirrorPointIfActive(itemHero, order.Point), order.TargetUnitId);
             }
             if (order.ForMaster && unit.Kind == UnitKind.Hero)
             {
-                if (inVoidTrial || Rounds.Duel.IsPreFight) return false;
+                if (inVoidTrial || Rounds.Duel.IsPreFight || Rounds.TohnoMansionEvent.Active) return false;
                 var master = GetMaster(unit);
                 if (master == null) return false;
                 master.ViewLag = unit.ViewLag;
                 unit = master;
                 order = order.WithMaster(false);
             }
-            if (Rounds.Duel.IsPreFight && unit.Kind == UnitKind.Master) return false;
+            if ((Rounds.Duel.IsPreFight || Rounds.TohnoMansionEvent.Active) && unit.Kind == UnitKind.Master) return false;
             if (!inVoidTrial && Rounds.Duel.IsIntro && order.Kind != OrderKind.Stop) return false;
             if (order.Kind == OrderKind.Aim)
-                return IssueCastAim(unit, order.Point);
+                return IssueCastAim(unit, MirrorPointIfActive(unit, order.Point));
             if (order.Kind == OrderKind.WeaponSwitch)
             {
-                if (IsMasterWithDeadHero(unit)) return false;
+                if (inVoidTrial || IsMasterWithDeadHero(unit)) return false;
                 for (int i = 0; i < unit.abilities.Count; i++)
                     if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.TrySwitchFirstPersonWeapon(this, unit, order.AbilityIndex))
                         return true;
@@ -171,7 +197,7 @@ namespace Fbt.Core
             }
             if (order.Kind == OrderKind.DrawStroke)
             {
-                if (IsMasterWithDeadHero(unit)) return false;
+                if (inVoidTrial || IsMasterWithDeadHero(unit)) return false;
                 for (int i = 0; i < unit.abilities.Count; i++)
                 {
                     if (unit.abilities[i] is IInkDrawingAbility drawer)
@@ -185,13 +211,13 @@ namespace Fbt.Core
             }
             if (order.Kind == OrderKind.RemoveZone)
             {
-                if (Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
+                if (inVoidTrial || Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
                 return TryApplyGroundZoneRemove(unit, order.Point);
             }
             if (order.Kind == OrderKind.QteInput)
             {
-                if (IsMasterWithDeadHero(unit)) return false;
-                if (order.AbilityIndex <= (int)QteKey.None || order.AbilityIndex > (int)QteKey.D) return false;
+                if (inVoidTrial || IsMasterWithDeadHero(unit)) return false;
+                if (order.AbilityIndex <= (int)QteKey.None || order.AbilityIndex > (int)QteKey.CameraLookAt) return false;
                 var qteKey = (QteKey)order.AbilityIndex;
                 for (int i = 0; i < unit.abilities.Count; i++)
                     if (unit.abilities[i] is IQteTrialAbility qte && qte.TryHandleQteInput(this, unit, qteKey))
@@ -199,6 +225,8 @@ namespace Fbt.Core
                 for (int i = 0; i < unit.abilities.Count; i++)
                     if (unit.abilities[i] is ILocalIllusionAbility ill && ill.TryHandleFieldQteInput(this, unit, qteKey))
                         return true;
+                if (Rounds.TohnoMansionEvent.TryHandleFieldQteInput(this, unit, qteKey))
+                    return true;
                 return false;
             }
             bool isInstantToggleCast = order.Kind == OrderKind.Cast
@@ -216,6 +244,7 @@ namespace Fbt.Core
             }
             if (order.Kind == OrderKind.Stop)
             {
+                if (inVoidTrial) return false;
                 for (int i = 0; i < unit.abilities.Count; i++)
                 {
                     using (BeginAbilityDamageScope(unit, i))
@@ -254,8 +283,11 @@ namespace Fbt.Core
                         unit.BufferOrder(order);
                         return true;
                     }
-                    return IssueMove(unit, order.IsStandFacing ? unit.Position : order.Point, allowCancel,
-                        hasFacingAngle: order.AbilityIndex == 1 || order.AbilityIndex == 2 || order.IsStandFacing,
+                    var movePoint = order.IsStandFacing
+                        ? unit.Position
+                        : MirrorPointIfActive(unit, order.Point);
+                    return IssueMove(unit, movePoint, allowCancel,
+                        hasFacingAngle: order.HasFirstPersonFacing,
                         facingAngle: order.Angle,
                         jumpRequested: order.RequestsJump);
                 case OrderKind.AttackMove:
@@ -274,13 +306,17 @@ namespace Fbt.Core
                                 return IssueAttackTarget(unit, attackTarget, allowCancel, fromAttackCommand: order.IsExplicitAttackCommand);
                         }
                     }
-                    return IssueAttackMove(unit, order.Point, allowCancel);
+                    var attackMovePoint = MirrorPointIfActive(unit, order.Point);
+                    return IssueAttackMove(unit, attackMovePoint, allowCancel);
                 case OrderKind.Cast:
                     if (!inVoidTrial && IsBenchedInDuel(unit)) return false;
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
                     if (order.TargetUnitId < -1 || (order.TargetUnitId >= 0 && GetUnit(order.TargetUnitId) == null)) return false;
                     var slotAbility = unit.abilities[order.AbilityIndex];
-                    var castTarget = new CastTarget(order.Point, GetUnit(order.TargetUnitId), order.Angle, order.IsVector);
+                    bool mirrorCast = HasMirroredMove(unit);
+                    var castPoint = mirrorCast ? unit.Position * 2f - order.Point : order.Point;
+                    float castAngle = mirrorCast && order.IsVector ? order.Angle + MathF.PI : order.Angle;
+                    var castTarget = new CastTarget(castPoint, GetUnit(order.TargetUnitId), castAngle, order.IsVector);
                     var activeAbility = ActiveForm(unit, order.AbilityIndex).ResolveCastAbility(this, unit, castTarget);
                     if (inVoidTrial)
                     {
@@ -304,10 +340,10 @@ namespace Fbt.Core
                     var releaseAbility = ActiveForm(unit, order.AbilityIndex);
                     if (unit.Casting != releaseAbility) return false;
                     using (BeginAbilityDamageScope(unit, releaseAbility))
-                        return releaseAbility.TryInterceptCast(this, unit, CastTarget.At(order.Point), out bool releaseHandled)
+                        return releaseAbility.TryInterceptCast(this, unit, CastTarget.At(MirrorPointIfActive(unit, order.Point)), out bool releaseHandled)
                             && releaseHandled;
                 case OrderKind.Interact:
-                    if (Rounds.InBuyPhase || Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
+                    if (inVoidTrial || Rounds.InBuyPhase || Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
                     if (!CanMoveOrInteract(unit) && !OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
                     {
                         unit.BufferOrder(order);
@@ -725,7 +761,8 @@ namespace Fbt.Core
                 && unit.Kind == UnitKind.Master
                 && unit.MasterState == MasterState.Active
                 && UsesDirectFirstPersonMovement(GetHero(unit));
-            bool directFpsMove = UsesDirectFirstPersonMovement(unit) || directMasterFpsMove;
+            bool directVoidFpsMove = hasFacingAngle && IsInVoidTrial(unit);
+            bool directFpsMove = UsesDirectFirstPersonMovement(unit) || directMasterFpsMove || directVoidFpsMove;
             if (unit.Kind == UnitKind.Master)
                 unit.MasterDirectFacingMove = directMasterFpsMove;
             if (directFpsMove)
@@ -888,12 +925,12 @@ namespace Fbt.Core
 
         bool IssueCastInternal(Unit unit, Ability ability, CastTarget target, bool bufferOnBusy, Order rawOrder, bool allowCancel = true)
         {
-            if (IsSimulationPaused) return false;
+            if (IsSimulationPaused || IsMansionFinaleActive) return false;
             ability = ability.ResolveCastAbility(this, unit, target);
             bool allowedInVoid = IsInVoidTrial(unit) && AllowsAbilityInVoidTrial(unit, ability);
             if (!allowedInVoid)
             {
-                if (Rounds.Duel.IsPreFight || IsBenchedInDuel(unit)) return false;
+                if (Rounds.Duel.IsPreFight || Rounds.Duel.IsVoidEscapeHold || IsBenchedInDuel(unit)) return false;
                 if (Rounds.InBuyPhase && !ability.UsableInBuyPhaseFor(unit)) return false;
             }
             bool controlled = (unit.IsStunned || unit.IsSilenced) && !CanCastThroughControl(unit, ability);

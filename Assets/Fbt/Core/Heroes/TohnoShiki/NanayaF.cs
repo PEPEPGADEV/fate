@@ -84,12 +84,12 @@ namespace Fbt.Core
         public float PassThroughAfterHit { get; private set; } = 210f;
         public float HomingCorridorRadius { get; private set; } = 340f;
         public float CollisionRadius { get; private set; } = 95f;
-        public float BaseDamageMult { get; private set; } = 1.50f;
-        public float FinalDamageMult { get; private set; } = 2.45f;
+        public float BaseDamageMult { get; private set; } = 1.70f;
+        public float FinalDamageMult { get; private set; } = 2.80f;
         public float DamageBonusPerBounceMult { get; private set; } = 0.50f;
         public float RepeatHitDamageScale { get; private set; } = 0.70f;
         public float PassStunDuration { get; private set; } = 0f;
-        public float FinalStunDuration { get; private set; } = 0f;
+        public float FinalStunDuration { get; private set; } = 1.00f;
         public float PostLandLock { get; private set; } = 0.20f;
 
         public NanayaFPhase Phase { get; internal set; }
@@ -199,12 +199,12 @@ namespace Fbt.Core
                 PassThroughAfterHit = Math.Clamp(Kv1.Float(values, "pass_through_after_hit", 210f), 80f, 600f),
                 HomingCorridorRadius = Math.Clamp(Kv1.Float(values, "homing_corridor_radius", 340f), 0f, 600f),
                 CollisionRadius = Math.Max(40f, Kv1.Float(values, "collision_radius", 95f)),
-                BaseDamageMult = Math.Max(0f, Kv1.Float(values, "base_damage_mult", 1.50f)),
-                FinalDamageMult = Math.Max(0f, Kv1.Float(values, "final_damage_mult", 2.45f)),
+                BaseDamageMult = Math.Max(0f, Kv1.Float(values, "base_damage_mult", 1.70f)),
+                FinalDamageMult = Math.Max(0f, Kv1.Float(values, "final_damage_mult", 2.80f)),
                 DamageBonusPerBounceMult = Math.Max(0f, Kv1.Float(values, "damage_bonus_per_bounce_mult", 0.50f)),
                 RepeatHitDamageScale = Math.Clamp(Kv1.Float(values, "repeat_hit_damage_scale", 0.70f), 0.1f, 1f),
                 PassStunDuration = Math.Max(0f, Kv1.Float(values, "pass_stun_duration", 0f)),
-                FinalStunDuration = Math.Max(0f, Kv1.Float(values, "final_stun_duration", 0f)),
+                FinalStunDuration = Math.Max(0f, Kv1.Float(values, "final_stun_duration", 1.00f)),
                 PostLandLock = Math.Max(0f, Kv1.Float(values, "post_land_lock", 0.20f)),
             };
         }
@@ -1431,6 +1431,7 @@ namespace Fbt.Core
             // Cleave any tight-stacked secondary enemy right next to the primary impact point.
             var units = sim.Units;
             float cleaveR = FinalHitRadius;
+            int cleaveLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int cleaveClampDelta);
             for (int i = 0; i < units.Count; i++)
             {
                 var other = units[i];
@@ -1439,14 +1440,19 @@ namespace Fbt.Core
                 int otherPrior = GetHitCount(other.Id);
                 float otherScale = otherPrior > 0 ? MathF.Pow(RepeatHitDamageScale, otherPrior) : 1f;
                 float otherRaw = RawFinalDiveDamage(caster, BouncesCompleted) * otherScale;
+                var otherDir = Simulation.SafeDirection(target.Position, other.Position, dir, out _);
+                var def = sim.ResolveDefense(other, cleaveLvl, otherDir, caster.Position, canParry: false, out _, other.Position,
+                    blockedDamage: sim.EstimateHitDamage(caster, other, otherRaw, magical: false),
+                    attackerAbility: this, attacker: caster, attackLevelClampDelta: cleaveClampDelta);
+                if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
                 IncrementHitCount(other.Id);
                 bool otherCountered = false;
                 if (sim.IsAuthority)
                 {
-                    float dealt = sim.ApplyDamage(caster, other, otherRaw);
+                    float dealt = sim.ApplyDamage(caster, other, otherRaw, isDirect: false);
                     otherCountered = sim.WasHitCountered(caster, other, dealt);
                     if (!otherCountered && other.IsAlive && stun > 0f)
-                        sim.ApplyModifier<StunModifier>(other, caster, stun);
+                        sim.ApplyModifier<StunModifier>(other, caster, stun, isDirect: false);
                 }
             }
 

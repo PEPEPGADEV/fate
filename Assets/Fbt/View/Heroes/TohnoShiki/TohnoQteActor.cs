@@ -24,6 +24,9 @@ namespace Fbt.View
         public Renderer[] Renderers;
         public Material[][] OpaqueMats;
         public Material[][] FadeMats;
+        public Material[][] SmearMats;
+        public Material[][] SmearFadeMats;
+        public Vector3 StageOrigin = TohnoQteArenaView.StageOrigin;
         public Transform[] Bones;
         public Vector3[] RestPos;
         public Quaternion[] RestRot;
@@ -38,11 +41,15 @@ namespace Fbt.View
         public Renderer GlassesOff;
         public Renderer GlassesProp;
         public Transform ChestBone;
+        public Transform LeftHandBone;
         public Transform RightHandBone;
+        public Transform RightKnifeBone;
         public Transform HeadBone;
         public bool ManualClockMode;
         public bool CustomPoseActive;
         public bool UsingFade;
+        public bool UsingSmear;
+        public bool UsingSmearFade;
         public float AppliedAlpha = 1f;
         public string CurrentClip;
         public Vector3 WorldPos;
@@ -54,7 +61,18 @@ namespace Fbt.View
         static readonly int TintId = Shader.PropertyToID("_Tint");
         static readonly int GlowColorId = Shader.PropertyToID("_GlowColor");
         static readonly int AlphaId = Shader.PropertyToID("_Alpha");
+        static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+        static readonly int MainTexId = Shader.PropertyToID("_MainTex");
+        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        static readonly int SmearPivotWsId = Shader.PropertyToID("_SmearPivotWS");
+        static readonly int SmearAxisWsId = Shader.PropertyToID("_SmearAxisWS");
+        static readonly int SmearParamsId = Shader.PropertyToID("_SmearParams");
+        static readonly int SmearRimColorId = Shader.PropertyToID("_SmearRimColor");
+        static readonly int SrcBlendId = Shader.PropertyToID("_SrcBlend");
+        static readonly int DstBlendId = Shader.PropertyToID("_DstBlend");
+        static readonly int ZWriteId = Shader.PropertyToID("_ZWrite");
         static Shader fadeShader;
+        static Shader smearShader;
         static MaterialPropertyBlock propBlock;
 
         public static TohnoQteActor Spawn(GameObject prefab, string name, TohnoQteRigKind rigKind, bool paused)
@@ -85,7 +103,9 @@ namespace Fbt.View
             var rRot = new Quaternion[boneCount];
             var rScale = new Vector3[boneCount];
             Transform chestBone = null;
+            Transform leftHandBone = null;
             Transform rightHandBone = null;
+            Transform rightKnifeBone = null;
             Transform fallbackHandBone = null;
             Transform headBone = null;
             for (int i = 0; i < boneCount; i++)
@@ -98,10 +118,13 @@ namespace Fbt.View
                 string bn = tr.name.ToLowerInvariant();
                 if (chestBone == null && bn.Contains("chest")) chestBone = tr;
                 if (headBone == null && bn.Contains("head") && !bn.Contains("over")) headBone = tr;
+                if (leftHandBone == null && bn.Contains("left hand")) leftHandBone = tr;
                 if (rightHandBone == null && (bn.Contains("right hand") || bn.Contains("weapon ref"))) rightHandBone = tr;
+                if (rightKnifeBone == null && bn == "bone62") rightKnifeBone = tr;
                 if (fallbackHandBone == null && bn.Contains("hand")) fallbackHandBone = tr;
             }
             if (rightHandBone == null) rightHandBone = fallbackHandBone;
+            if (leftHandBone == null) leftHandBone = fallbackHandBone;
 
             var renderers = go.GetComponentsInChildren<Renderer>(true);
             var opaque = new Material[renderers.Length][];
@@ -149,7 +172,9 @@ namespace Fbt.View
                 GlassesOff = glassesOff,
                 GlassesProp = glassesProp,
                 ChestBone = chestBone,
+                LeftHandBone = leftHandBone,
                 RightHandBone = rightHandBone,
+                RightKnifeBone = rightKnifeBone,
                 HeadBone = headBone,
                 WorldPos = TohnoQteArenaView.StageOrigin,
                 VisualChestWorld = TohnoQteArenaView.StageOrigin + Vector3.up * 1.15f,
@@ -238,7 +263,7 @@ namespace Fbt.View
                 Anim.enabled = false;
 
             LocalPos = localPos;
-            WorldPos = TohnoQteArenaView.StageOrigin + localPos;
+            WorldPos = StageOrigin + localPos;
             if (Root == null) return;
 
             Root.transform.position = WorldPos;
@@ -320,6 +345,12 @@ namespace Fbt.View
             RefreshVisualAnchors();
         }
 
+        public void SetKnifeVisible(bool visible)
+        {
+            if (RightKnifeBone != null)
+                RightKnifeBone.localScale = visible ? Vector3.one : Vector3.zero;
+        }
+
         public void RefreshVisualAnchors()
         {
             VisualChestWorld = ChestBone != null ? ChestBone.position : WorldPos + Vector3.up * 1.15f;
@@ -343,17 +374,31 @@ namespace Fbt.View
             }
         }
 
+        public void PinBoneToLocalPos(Transform bone, Vector3 targetLocalPos)
+        {
+            if (Root == null || bone == null) return;
+            Vector3 desiredWorld = StageOrigin + targetLocalPos;
+            Vector3 delta = desiredWorld - bone.position;
+            if (delta.sqrMagnitude > 1e-8f)
+            {
+                Root.transform.position += delta;
+                WorldPos = Root.transform.position;
+                LocalPos = WorldPos - StageOrigin;
+                RefreshVisualAnchors();
+            }
+        }
+
         public Vector3 GetLocalBonePos(Transform bone, float fallbackY = 1.15f)
         {
             return bone != null
-                ? bone.position - TohnoQteArenaView.StageOrigin
+                ? bone.position - StageOrigin
                 : LocalPos + Vector3.up * fallbackY;
         }
 
         public void SetPose(Vector3 localPos, Vector3 lookLocal)
         {
             LocalPos = localPos;
-            WorldPos = TohnoQteArenaView.StageOrigin + localPos;
+            WorldPos = StageOrigin + localPos;
             if (Root == null) return;
             Root.transform.position = WorldPos;
             Vector3 dir = lookLocal - localPos;
@@ -365,7 +410,7 @@ namespace Fbt.View
         public void SetPoseWithTilt(Vector3 localPos, Vector3 lookLocal, float pitchDeg, float rollDeg = 0f)
         {
             LocalPos = localPos;
-            WorldPos = TohnoQteArenaView.StageOrigin + localPos;
+            WorldPos = StageOrigin + localPos;
             if (Root == null) return;
             Root.transform.position = WorldPos;
             Vector3 dir = lookLocal - localPos;
@@ -476,8 +521,129 @@ namespace Fbt.View
             }
         }
 
+        void EnsureSmearMaterials(bool translucent)
+        {
+            if (Renderers == null) return;
+            if (translucent && SmearFadeMats != null) return;
+            if (!translucent && SmearMats != null) return;
+            if (smearShader == null) smearShader = ViewRuntimeUtils.ResolveShader("HeroMotionSmear", "Fbt/HeroMotionSmear");
+            if (smearShader == null) return;
+
+            var table = new Material[Renderers.Length][];
+            for (int i = 0; i < Renderers.Length; i++)
+            {
+                var src = OpaqueMats[i];
+                if (src == null) continue;
+                var dst = new Material[src.Length];
+                for (int m = 0; m < src.Length; m++)
+                {
+                    var sMat = src[m];
+                    if (sMat == null) continue;
+                    var mat = new Material(smearShader)
+                    {
+                        name = (translucent ? "TohnoQteSmearFade " : "TohnoQteSmear ") + sMat.name,
+                        hideFlags = HideFlags.DontSave,
+                    };
+                    if (sMat.HasProperty(BaseMapId)) mat.SetTexture(BaseMapId, sMat.GetTexture(BaseMapId));
+                    else if (sMat.HasProperty(MainTexId)) mat.SetTexture(BaseMapId, sMat.GetTexture(MainTexId));
+                    if (sMat.HasProperty(BaseColorId)) mat.SetColor(BaseColorId, sMat.GetColor(BaseColorId));
+                    if (translucent)
+                    {
+                        mat.SetFloat(SrcBlendId, (float)BlendMode.SrcAlpha);
+                        mat.SetFloat(DstBlendId, (float)BlendMode.OneMinusSrcAlpha);
+                        mat.SetFloat(ZWriteId, 0f);
+                        mat.renderQueue = (int)RenderQueue.Transparent + 8;
+                    }
+                    else
+                    {
+                        mat.SetFloat(SrcBlendId, (float)BlendMode.One);
+                        mat.SetFloat(DstBlendId, (float)BlendMode.Zero);
+                        mat.SetFloat(ZWriteId, 1f);
+                        mat.renderQueue = (int)RenderQueue.Geometry;
+                    }
+                    dst[m] = mat;
+                }
+                table[i] = dst;
+            }
+            if (translucent) SmearFadeMats = table;
+            else SmearMats = table;
+        }
+
+        /// <summary>
+        /// Applies MBAACC-inspired horizontal squash &amp; scanline-slice velocity smear distortion directly
+        /// on this actor's skinned meshes via <c>Fbt/HeroMotionSmear</c>. Call <see cref="ClearMotionSmear"/>
+        /// when the impact smear beat finishes.
+        /// </summary>
+        public void SetMotionSmear(
+            Vector3 pivotWorld,
+            Vector3 throwAxisWorld,
+            float squash01,
+            float bandShearMeters,
+            float headSmear01,
+            float stepPhase,
+            float alpha = 1f,
+            Color? rimColor = null)
+        {
+            alpha = Mathf.Clamp01(alpha);
+            AppliedAlpha = alpha;
+            if (Root == null || Renderers == null) return;
+
+            bool show = alpha > 0.01f;
+            if (Root.activeSelf != show) Root.SetActive(show);
+            if (!show) return;
+
+            bool translucent = alpha < 0.99f;
+            EnsureSmearMaterials(translucent);
+            var table = translucent ? SmearFadeMats : SmearMats;
+            if (table == null) return;
+
+            if (!UsingSmear || UsingSmearFade != translucent || UsingFade)
+            {
+                for (int i = 0; i < Renderers.Length; i++)
+                    if (Renderers[i] != null && table[i] != null)
+                        Renderers[i].sharedMaterials = table[i];
+                UsingSmear = true;
+                UsingSmearFade = translucent;
+                UsingFade = false;
+            }
+
+            propBlock ??= new MaterialPropertyBlock();
+            Vector3 axis = throwAxisWorld.sqrMagnitude > 1e-4f ? throwAxisWorld.normalized : Vector3.right;
+            Color rim = rimColor ?? new Color(0.86f, 0.94f, 1.00f, 0.42f);
+            float headLocalY = Mathf.Clamp(VisualHeadWorld.y - pivotWorld.y, 0.78f, 2.10f);
+            for (int i = 0; i < Renderers.Length; i++)
+            {
+                var r = Renderers[i];
+                if (r == null) continue;
+                propBlock.Clear();
+                propBlock.SetVector(SmearPivotWsId, new Vector4(pivotWorld.x, pivotWorld.y, pivotWorld.z, headLocalY));
+                propBlock.SetVector(SmearAxisWsId, new Vector4(axis.x, axis.y, axis.z, 0f));
+                propBlock.SetVector(SmearParamsId, new Vector4(squash01, bandShearMeters, headSmear01, stepPhase));
+                propBlock.SetColor(SmearRimColorId, rim);
+                propBlock.SetFloat(AlphaId, alpha);
+                r.SetPropertyBlock(propBlock);
+            }
+        }
+
+        public void ClearMotionSmear()
+        {
+            if (!UsingSmear || Renderers == null) return;
+            for (int i = 0; i < Renderers.Length; i++)
+            {
+                var r = Renderers[i];
+                if (r == null) continue;
+                if (OpaqueMats[i] != null)
+                    r.sharedMaterials = OpaqueMats[i];
+                r.SetPropertyBlock(null);
+            }
+            UsingSmear = false;
+            UsingSmearFade = false;
+        }
+
         public void SetAlpha(float alpha, Color? tintOverride = null)
         {
+            if (UsingSmear)
+                ClearMotionSmear();
             alpha = Mathf.Clamp01(alpha);
             AppliedAlpha = alpha;
             if (Root == null || Renderers == null) return;
@@ -530,22 +696,30 @@ namespace Fbt.View
 
         public void Dispose(bool immediate)
         {
-            if (FadeMats != null)
-            {
-                for (int i = 0; i < FadeMats.Length; i++)
-                {
-                    var arr = FadeMats[i];
-                    if (arr == null) continue;
-                    for (int m = 0; m < arr.Length; m++)
-                        if (arr[m] != null) DestroyObj(arr[m], immediate);
-                }
-                FadeMats = null;
-            }
+            DestroyMaterialTable(ref FadeMats, immediate);
+            DestroyMaterialTable(ref SmearMats, immediate);
+            DestroyMaterialTable(ref SmearFadeMats, immediate);
+            UsingFade = false;
+            UsingSmear = false;
+            UsingSmearFade = false;
             if (Root != null)
             {
                 DestroyObj(Root, immediate);
                 Root = null;
             }
+        }
+
+        static void DestroyMaterialTable(ref Material[][] table, bool immediate)
+        {
+            if (table == null) return;
+            for (int i = 0; i < table.Length; i++)
+            {
+                var arr = table[i];
+                if (arr == null) continue;
+                for (int m = 0; m < arr.Length; m++)
+                    if (arr[m] != null) DestroyObj(arr[m], immediate);
+            }
+            table = null;
         }
 
         static void DestroyObj(Object obj, bool immediate) => TohnoQteChoreographyShared.DestroyQteObj(obj, immediate);

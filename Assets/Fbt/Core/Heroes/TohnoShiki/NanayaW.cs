@@ -13,9 +13,11 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Nanaya Shiki W (<c>nanaya_w</c>, Island Lord · Suwol empowered): instant direct-only backflip
-    /// jump that throws a LVL 1 knife forward mid-air; on hit, stuns the target, teleports behind
-    /// them for a brief stalking pause, and surges through in a piercing LVL 2 pass-through dash.
+    /// Nanaya Shiki W (<c>nanaya_w</c>, Island Lord · Suwol): instant direct-only backflip
+    /// jump that throws a LVL 1 knife forward mid-air (pierces buildings); on hit, teleports behind
+    /// the target for a brief stalking pause, and surges through in a piercing LVL 2 pass-through dash.
+    /// In Pure Nanaya and Satsujinki (<see cref="PassesBuildings"/>), both backflip and pass-through dash
+    /// pass through buildings; in base form they stop on walls.
     /// </summary>
     public sealed class NanayaW : Ability
     {
@@ -49,7 +51,7 @@ namespace Fbt.Core
         public float PassMaxSpeed { get; private set; } = 3200f;
         public float PassHitRadius { get; private set; } = 135f;
         public float PassCollisionRadius { get; private set; } = 95f;
-        public float PassDamageMultiplier { get; private set; } = 2.60f;
+        public float PassDamageMultiplier { get; private set; } = 3.20f;
         public float PassStunDuration { get; private set; } = 0f;
         public float PostPassLock { get; private set; } = 0.12f;
         public float PostWWindowDuration { get; private set; } = 3.50f;
@@ -66,6 +68,7 @@ namespace Fbt.Core
         public NanayaQ2 FollowUpQ2 { get; internal set; }
 
         public static NanayaW Of(Unit unit) => unit?.FindAbility<NanayaW>();
+        public static bool PassesBuildings(Unit caster) => TohnoShikiD.HasPureNanayaPowers(caster);
 
         public static NanayaW FromData()
         {
@@ -96,7 +99,7 @@ namespace Fbt.Core
                 PassMaxSpeed = passMaxSpeed,
                 PassHitRadius = Math.Max(20f, Kv1.Float(values, "pass_hit_radius", 145f)),
                 PassCollisionRadius = Math.Max(20f, Kv1.Float(values, "pass_collision_radius", 100f)),
-                PassDamageMultiplier = Math.Max(0f, Kv1.Float(values, "pass_damage_mult", 2.60f)),
+                PassDamageMultiplier = Math.Max(0f, Kv1.Float(values, "pass_damage_mult", 3.20f)),
                 PassStunDuration = Math.Max(0f, Kv1.Float(values, "pass_stun_duration", 0f)),
                 PostPassLock = Math.Max(0f, Kv1.Float(values, "post_pass_lock", 0.12f)),
                 PostWWindowDuration = Math.Clamp(Kv1.Float(values, "post_w_window_duration", 3.50f), 0.5f, 10f),
@@ -122,7 +125,7 @@ namespace Fbt.Core
 
         internal void OpenPostWWindow(Unit caster)
         {
-            if (caster != null && caster.IsAlive && TohnoShikiD.IsPureNanaya(caster) && PostWWindowDuration > 0f)
+            if (caster != null && caster.IsAlive && TohnoShikiD.HasNanayaFollowUps(caster) && PostWWindowDuration > 0f)
                 PostWWindowRemaining = PostWWindowDuration;
         }
 
@@ -130,11 +133,15 @@ namespace Fbt.Core
 
         internal Ability OverridePostWSlot(Unit caster, Ability slot)
         {
-            if (slot == null || !TohnoShikiD.IsPureNanaya(caster))
+            if (slot == null || !TohnoShikiD.HasNanayaFollowUps(caster))
                 return null;
-            bool windowOpen = PostWWindowRemaining > 1e-4f;
-            if (FollowUpQ2 != null && FollowUpQ2.CastFrom == slot && (windowOpen || FollowUpQ2.IsActive || caster.Casting == FollowUpQ2))
-                return FollowUpQ2;
+            if (FollowUpQ2 != null && FollowUpQ2.CastFrom == slot)
+            {
+                if (FollowUpQ2.IsActive || caster.Casting == FollowUpQ2)
+                    return FollowUpQ2;
+                if (PostWWindowRemaining > 1e-4f && TohnoShikiD.IsNanayaStance(caster))
+                    return FollowUpQ2;
+            }
             return null;
         }
 
@@ -172,7 +179,7 @@ namespace Fbt.Core
                 NoUnitHits = true,
                 KeepFacing = true,
                 Level = 0,
-                TerrainMode = DashTerrainMode.Stop,
+                TerrainMode = PassesBuildings(caster) ? DashTerrainMode.PassThroughAndSettle : DashTerrainMode.Stop,
             };
             sim.StartDash(caster, this, caster.Position - dir * BackDistance, BackSpeed, dp);
             if (caster.Dash == null)
@@ -188,6 +195,11 @@ namespace Fbt.Core
 
         protected internal override void OnDashStep(Simulation sim, Unit caster, DashState dash, Vector2 fromPos, Vector2 toPos)
         {
+            if (Phase == NanayaWPhase.PassDash)
+            {
+                TohnoShikiD.NotifyFakeGankDashStep(sim, caster, dash, fromPos, toPos);
+                return;
+            }
             if (Phase != NanayaWPhase.Backflip || KnifeThrown)
                 return;
             if (Vector2.Distance(BackStart, toPos) >= BackDistance * ThrowTriggerFraction)
@@ -201,7 +213,7 @@ namespace Fbt.Core
 
             var dir = Simulation.SafeForwardOr(AimDir, caster.Facing);
             var desiredStart = caster.Position - dir * KnifeBackOffset;
-            var startPos = sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceDashSegment(caster.Position, desiredStart, out var safeStart)
+            var startPos = (!PassesBuildings(caster) || sim.AreDashesBlockedByBuildings(caster)) && sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceDashSegment(caster.Position, desiredStart, out var safeStart)
                 ? safeStart
                 : desiredStart;
 
@@ -258,6 +270,11 @@ namespace Fbt.Core
         }
 
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target) => 0f;
+
+        protected internal override void OnProjectileStep(Simulation sim, Unit source, Projectile projectile, Vector2 fromPos, Vector2 toPos)
+        {
+            TohnoShikiD.NotifyFakeGankProjectileStep(sim, source, projectile, fromPos, toPos);
+        }
 
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
@@ -359,7 +376,7 @@ namespace Fbt.Core
         {
             if (PostWWindowRemaining > 0f)
             {
-                if (caster == null || !caster.IsAlive || !TohnoShikiD.IsPureNanaya(caster))
+                if (caster == null || !caster.IsAlive || !TohnoShikiD.HasNanayaFollowUps(caster))
                     PostWWindowRemaining = 0f;
                 else
                     PostWWindowRemaining = Math.Max(0f, PostWWindowRemaining - dt);
@@ -398,7 +415,7 @@ namespace Fbt.Core
                 Level = level,
                 LevelClampDelta = (sbyte)Math.Clamp(clampDelta, sbyte.MinValue, sbyte.MaxValue),
                 StopOnHit = false,
-                TerrainMode = DashTerrainMode.Stop,
+                TerrainMode = PassesBuildings(caster) ? DashTerrainMode.PassThroughAndSettle : DashTerrainMode.Stop,
             };
 
             Phase = NanayaWPhase.PassDash;
@@ -428,6 +445,8 @@ namespace Fbt.Core
             float raw = RawPassDamage(caster);
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
             bool countered = raw > 0f && sim.WasHitCountered(caster, target, dealt);
+            if (!countered && dealt > 0f)
+                TohnoShikiD.OnTrueTohnoSkillDamage(sim, caster, target, this, dealt);
             if (target.IsAlive && PassStunDuration > 0f && !countered)
                 sim.ApplyModifier<StunModifier>(target, caster, PassStunDuration);
 

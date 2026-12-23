@@ -690,7 +690,7 @@ namespace Fbt.Core
 
         public bool UnlockTalent(Unit hero, int nodeIndex)
         {
-            if (!IsAuthority || !TalentCatalog.CanUnlock(this, hero, nodeIndex)) return false;
+            if (!IsAuthority || IsInVoidTrial(hero) || !TalentCatalog.CanUnlock(this, hero, nodeIndex)) return false;
             if (!TalentCatalog.TryGetNode(hero.Loadout, nodeIndex, out var node)) return false;
             float oldMax = hero.MaxHealth;
             hero.SetTalentCurrency(node.Tier, hero.GetTalentCurrency(node.Tier) - node.Cost);

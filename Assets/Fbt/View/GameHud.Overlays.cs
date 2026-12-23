@@ -965,26 +965,27 @@ namespace Fbt.View
             }
         }
 
-        static Vector3 EvaluateElevatedArcWorld(System.Numerics.Vector4 fromNode, System.Numerics.Vector4 toNode, float u,
+        static Vector3 EvaluateElevatedArcWorld(Vector4 fromNode, Vector4 toNode, float u,
             float lateralBowMeters = 0f, float verticalLiftMeters = 0f)
         {
-            var fromSim = new System.Numerics.Vector2(fromNode.X, fromNode.Y);
-            var toSim = new System.Numerics.Vector2(toNode.X, toNode.Y);
-            var simPt = System.Numerics.Vector2.Lerp(fromSim, toSim, u);
-            float h = Mathf.Lerp(fromNode.Z, toNode.Z, u);
-            var wp = WorldScale.ToWorld(simPt) + Vector3.up * (Mathf.Max(0f, h) * WorldScale.MetersPerUnit + 0.08f);
+            float sx = Mathf.Lerp(fromNode.x, toNode.x, u);
+            float sy = Mathf.Lerp(fromNode.y, toNode.y, u);
+            float h = Mathf.Lerp(fromNode.z, toNode.z, u);
+            var wp = WorldScale.ToWorld(new System.Numerics.Vector2(sx, sy))
+                + Vector3.up * (Mathf.Max(0f, h) * WorldScale.MetersPerUnit + 0.08f);
             float quad = 4f * u * (1f - u);
             if (Mathf.Abs(verticalLiftMeters) > 1e-3f)
                 wp.y += quad * verticalLiftMeters;
             if (Mathf.Abs(lateralBowMeters) > 1e-3f)
             {
-                var d = toSim - fromSim;
-                float lenSq = d.LengthSquared();
+                float dx = toNode.x - fromNode.x;
+                float dy = toNode.y - fromNode.y;
+                float lenSq = dx * dx + dy * dy;
                 if (lenSq > 1e-2f)
                 {
                     float inv = 1f / Mathf.Sqrt(lenSq);
                     // Canonical sign-invariant horizontal normal so opposite A->B and B->A ping-pong legs bow cleanly apart.
-                    var perp = new Vector3(-d.Y * inv, 0f, d.X * inv);
+                    var perp = new Vector3(-dy * inv, 0f, dx * inv);
                     if (perp.x < -1e-3f || (Mathf.Abs(perp.x) <= 1e-3f && perp.z < 0f))
                         perp = -perp;
                     wp += perp * (quad * lateralBowMeters);
@@ -1004,23 +1005,22 @@ namespace Fbt.View
             }
         }
 
-        static bool SegmentsOverlapXZ(System.Numerics.Vector4 a0, System.Numerics.Vector4 a1,
-            System.Numerics.Vector4 b0, System.Numerics.Vector4 b1)
+        static bool SegmentsOverlapXZ(Vector4 a0, Vector4 a1, Vector4 b0, Vector4 b1)
         {
             const float threshSq = 280f * 280f;
-            float dSame = (a0.X - b0.X) * (a0.X - b0.X) + (a0.Y - b0.Y) * (a0.Y - b0.Y);
-            float dSame2 = (a1.X - b1.X) * (a1.X - b1.X) + (a1.Y - b1.Y) * (a1.Y - b1.Y);
+            float dSame = (a0.x - b0.x) * (a0.x - b0.x) + (a0.y - b0.y) * (a0.y - b0.y);
+            float dSame2 = (a1.x - b1.x) * (a1.x - b1.x) + (a1.y - b1.y) * (a1.y - b1.y);
             if (dSame <= threshSq && dSame2 <= threshSq) return true;
-            float dRev = (a0.X - b1.X) * (a0.X - b1.X) + (a0.Y - b1.Y) * (a0.Y - b1.Y);
-            float dRev2 = (a1.X - b0.X) * (a1.X - b0.X) + (a1.Y - b0.Y) * (a1.Y - b0.Y);
+            float dRev = (a0.x - b1.x) * (a0.x - b1.x) + (a0.y - b1.y) * (a0.y - b1.y);
+            float dRev2 = (a1.x - b0.x) * (a1.x - b0.x) + (a1.y - b0.y) * (a1.y - b0.y);
             return dRev <= threshSq && dRev2 <= threshSq;
         }
 
         void ProjectElevatedSegment(Camera cam, Vector3 camPos, Vector3 camFwd,
-            System.Numerics.Vector4 fromNode, System.Numerics.Vector4 toNode,
+            Vector4 fromNode, Vector4 toNode,
             Color mainColor, bool isPreview, float lateralBowMeters = 0f, float verticalLiftMeters = 0f)
         {
-            bool toWall = toNode.W > 0.5f;
+            bool toWall = toNode.w > 0.5f;
             bool curved = Mathf.Abs(lateralBowMeters) > 1e-3f || Mathf.Abs(verticalLiftMeters) > 1e-3f;
 
             var casingCol = new Color(0.04f, 0.02f, 0.06f, isPreview ? 0.78f : 0.88f);
@@ -1123,17 +1123,17 @@ namespace Fbt.View
         }
 
         void ProjectElevatedRouteNode(Camera cam, Vector3 camPos, Vector3 camFwd,
-            System.Numerics.Vector4 node,
+            Vector4 node,
             int nodeIndex, bool isActiveOrigin, bool isPreview, Color nodeAccentColor, int markerBaseCount)
         {
             bool isOrigin = nodeIndex == 0;
             float s = WorldScale.MetersPerUnit;
-            var simPos = new System.Numerics.Vector2(node.X, node.Y);
+            var simPos = new System.Numerics.Vector2(node.x, node.y);
             var groundBase = WorldScale.ToWorld(simPos);
             var groundPos = groundBase + Vector3.up * 0.08f;
-            var nodeWorld = groundBase + Vector3.up * (Mathf.Max(0f, node.Z) * s + 0.08f);
+            var nodeWorld = groundBase + Vector3.up * (Mathf.Max(0f, node.z) * s + 0.08f);
 
-            bool isWall = node.W > 0.5f;
+            bool isWall = node.w > 0.5f;
             var wallCol = nodeAccentColor.a > 0.01f ? nodeAccentColor : new Color(1.00f, 0.30f, 0.50f, 0.98f);
             var wallCore = new Color(1.00f, 0.96f, 0.98f, isPreview ? 0.92f : 0.99f);
             var goldCol = isPreview ? nodeAccentColor : new Color(1.00f, 0.74f, 0.16f, 0.99f);
@@ -1294,7 +1294,7 @@ namespace Fbt.View
             for (int i = 0; i < segCount; i++)
             {
                 bool isPrev = hasElevatedPreview && i == count - 1;
-                bool toWall = segTo[i].W > 0.5f;
+                bool toWall = segTo[i].w > 0.5f;
                 var segCol = toWall
                     ? (isPrev ? Color.Lerp(ElevatedBounceColor(Mathf.Max(0, count - 1)), Color.white, 0.24f) : ElevatedBounceColor(i))
                     : (isPrev ? elevatedPreviewColor : landSegCol);
@@ -1307,7 +1307,7 @@ namespace Fbt.View
                     int groupRank = 0;
                     for (int j = 0; j < segCount; j++)
                     {
-                        if (segTo[j].W <= 0.5f) continue;
+                        if (segTo[j].w <= 0.5f) continue;
                         if (j == i || SegmentsOverlapXZ(segFrom[i], segTo[i], segFrom[j], segTo[j]))
                         {
                             if (j < i) groupRank++;
@@ -1318,8 +1318,8 @@ namespace Fbt.View
                     {
                         float centered = groupRank - 0.5f * (groupSize - 1);
                         float segLenM = Mathf.Sqrt(
-                            (segTo[i].X - segFrom[i].X) * (segTo[i].X - segFrom[i].X)
-                            + (segTo[i].Y - segFrom[i].Y) * (segTo[i].Y - segFrom[i].Y)) * WorldScale.MetersPerUnit;
+                            (segTo[i].x - segFrom[i].x) * (segTo[i].x - segFrom[i].x)
+                            + (segTo[i].y - segFrom[i].y) * (segTo[i].y - segFrom[i].y)) * WorldScale.MetersPerUnit;
                         float bowStep = Mathf.Clamp(segLenM * 0.22f, 0.36f, 1.05f);
                         bow = centered * bowStep;
                         lift = (groupRank % 2 == 0) ? -0.14f : 0.24f;
@@ -1334,11 +1334,11 @@ namespace Fbt.View
                 ProjectElevatedStrikeLocks(cam, camPos, camFwd);
 
             int markerBase = projectedRouteMarkers.Count;
-            bool chainOpen = elevatedRouteNodes[count - 1].W > 0.5f;
+            bool chainOpen = elevatedRouteNodes[count - 1].w > 0.5f;
             for (int i = 0; i < count; i++)
             {
                 bool isActiveTail = chainOpen && i == count - 1 && count >= 2;
-                var nodeCol = i >= 1 && elevatedRouteNodes[i].W > 0.5f ? ElevatedBounceColor(i - 1) : landSegCol;
+                var nodeCol = i >= 1 && elevatedRouteNodes[i].w > 0.5f ? ElevatedBounceColor(i - 1) : landSegCol;
                 ProjectElevatedRouteNode(cam, camPos, camFwd, elevatedRouteNodes[i],
                     nodeIndex: i, isActiveOrigin: isActiveTail, isPreview: false, nodeAccentColor: nodeCol, markerBaseCount: markerBase);
             }
@@ -1346,7 +1346,7 @@ namespace Fbt.View
             if (hasElevatedPreview)
             {
                 int nextIdx = Mathf.Max(0, count - 1);
-                var previewCol = elevatedPreviewTarget.W > 0.5f
+                var previewCol = elevatedPreviewTarget.w > 0.5f
                     ? Color.Lerp(ElevatedBounceColor(nextIdx), Color.white, 0.26f)
                     : elevatedPreviewColor;
                 ProjectElevatedRouteNode(cam, camPos, camFwd, elevatedPreviewTarget,
@@ -1667,15 +1667,17 @@ namespace Fbt.View
         void UpdateRoundZoneBar(RoundState rounds, int ownTeam)
         {
             if (roundZoneBar == null) return;
-            bool showZone = rounds.HasCaptureZone && !rounds.Duel.IsPreFight;
+            bool showZone = rounds.HasCaptureZone && !rounds.Duel.IsPreFight && !rounds.TohnoMansionEvent.Active;
             HudChrome.SetDisplay(roundZoneBar, showZone);
             if (!showZone) return;
 
+            bool zoneSuspended = rounds.ZoneCaptureSuspended;
             bool zoneActive = rounds.IsCaptureZoneActive;
-            int mode = zoneActive ? 2 : 1;
+            int mode = zoneActive ? 2 : (zoneSuspended ? 3 : 1);
             if (mode != shownZoneMode)
             {
                 shownZoneMode = mode;
+                shownZoneActSec = -1;
                 HudChrome.SetClass(roundZoneBar, "pending", !zoneActive);
                 HudChrome.SetDisplay(zonePending, !zoneActive);
                 var activeDisp = zoneActive ? DisplayStyle.Flex : DisplayStyle.None;
@@ -1683,9 +1685,11 @@ namespace Fbt.View
                 HudChrome.SetDisplay(zoneDivider, activeDisp);
                 HudChrome.SetDisplay(zoneEnemy, activeDisp);
                 if (!zoneActive && shownZoneContested) { shownZoneContested = false; HudChrome.SetClass(roundZoneBar, "contested", false); }
+                if (mode == 3 && zonePending != null) zonePending.text = "ЗАХВАТ ОТКЛЮЧЁН";
             }
             if (!zoneActive)
             {
+                if (zoneSuspended) return;
                 int actSec = Mathf.CeilToInt(Mathf.Max(0f, rounds.ZoneActivationRemaining));
                 if (actSec != shownZoneActSec) { shownZoneActSec = actSec; if (zonePending != null) zonePending.text = actSec > 0 ? $"ЗОНА ЧЕРЕЗ {actSec} с" : "ОЖИДАНИЕ ЗОНЫ"; }
                 return;

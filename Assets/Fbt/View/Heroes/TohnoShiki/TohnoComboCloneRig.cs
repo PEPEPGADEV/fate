@@ -26,9 +26,12 @@ namespace Fbt.View
         public Vector3[] RestScale;
         public string CurrentClip;
         public Transform RightHandBone;
+        public Transform LeftHandBone;
+        public bool IsSatsujinki;
         public Renderer GlassesOn;
         public Renderer GlassesOff;
         public Renderer GlassesProp;
+        public Renderer SajuBlindfold;
         public Renderer[] Renderers;
         public Material[][] OpaqueMats;
         public Material[][] FadeMats;
@@ -62,6 +65,7 @@ namespace Fbt.View
             var rRot = new Quaternion[count];
             var rScale = new Vector3[count];
             Transform rightHand = null;
+            Transform leftHand = null;
             for (int i = 0; i < count; i++)
             {
                 var tr = allTr[i + 1];
@@ -69,12 +73,15 @@ namespace Fbt.View
                 rPos[i] = tr.localPosition;
                 rRot[i] = tr.localRotation;
                 rScale[i] = tr.localScale;
-                if (rightHand == null && tr.name == "right hand ref")
+                if (rightHand == null && (tr.name == "right hand ref" || tr.name == "Hand Right Ref"))
                     rightHand = tr;
+                else if (leftHand == null && (tr.name == "left hand ref" || tr.name == "Hand Left Ref"))
+                    leftHand = tr;
             }
 
+            bool isSaju = anim != null && anim["spell_zhaiyanzhao"] != null;
             var opaque = new Material[renderers.Length][];
-            Renderer gOn = null, gOff = null, gProp = null;
+            Renderer gOn = null, gOff = null, gProp = null, sBlindfold = null;
             for (int i = 0; i < renderers.Length; i++)
             {
                 var r = renderers[i];
@@ -85,7 +92,12 @@ namespace Fbt.View
                     smr.updateWhenOffscreen = true;
                     smr.forceMatrixRecalculationPerRender = true;
                 }
-                if (isTohnoCaster)
+                if (isSaju)
+                {
+                    if (!r.gameObject.activeSelf) r.gameObject.SetActive(true);
+                    if (r.name == "Geoset_5") sBlindfold = r;
+                }
+                else if (isTohnoCaster)
                 {
                     if (r.name == "Geoset_2") gOn = r;
                     else if (r.name == "Geoset_4") gOff = r;
@@ -103,9 +115,12 @@ namespace Fbt.View
                 RestRot = rRot,
                 RestScale = rScale,
                 RightHandBone = rightHand,
+                LeftHandBone = leftHand,
+                IsSatsujinki = isSaju,
                 GlassesOn = gOn,
                 GlassesOff = gOff,
                 GlassesProp = gProp,
+                SajuBlindfold = sBlindfold,
                 Renderers = renderers,
                 OpaqueMats = opaque,
             };
@@ -139,7 +154,11 @@ namespace Fbt.View
             st.speed = 0f;
             Anim.Sample();
             Bodygroups?.ApplyAt(st.clip, t);
-            if (forceGlassesOff)
+            if (IsSatsujinki)
+            {
+                if (SajuBlindfold != null) SajuBlindfold.enabled = !forceGlassesOff;
+            }
+            else if (forceGlassesOff)
             {
                 if (GlassesOn != null) GlassesOn.enabled = false;
                 if (GlassesOff != null) GlassesOff.enabled = true;
@@ -281,6 +300,7 @@ namespace Fbt.View
             OpaqueMats = null;
             CurrentClip = null;
             RightHandBone = null;
+            LeftHandBone = null;
             UsingFade = false;
             AppliedAlpha = 1f;
         }

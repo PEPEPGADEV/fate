@@ -270,10 +270,25 @@ namespace Fbt.Core
             bool hitBoundary = false;
             if (sim.Nav != null && sim.Nav.IsLoaded)
             {
-                sim.GetArenaBounds(prevPos, out var min, out var max);
-                var clamped = Vector2.Clamp(desired, min, max);
-                hitBoundary = Vector2.DistanceSquared(clamped, desired) > 1e-3f;
-                caster.Position = clamped;
+                if (sim.AreDashesBlockedByBuildings(caster))
+                {
+                    if (!sim.Nav.TraceDashSegment(prevPos, desired, out var wallSafe))
+                    {
+                        caster.Position = wallSafe;
+                        hitBoundary = true;
+                    }
+                    else
+                    {
+                        caster.Position = desired;
+                    }
+                }
+                else
+                {
+                    sim.GetArenaBounds(prevPos, out var min, out var max);
+                    var clamped = Vector2.Clamp(desired, min, max);
+                    hitBoundary = Vector2.DistanceSquared(clamped, desired) > 1e-3f;
+                    caster.Position = clamped;
+                }
             }
             else
             {
@@ -335,11 +350,21 @@ namespace Fbt.Core
             float dist = toBehind.Length();
             float step = DashSpeed * dt;
 
+            bool blockedByBuildings = sim.AreDashesBlockedByBuildings(caster) && sim.Nav != null && sim.Nav.IsLoaded;
             if (dist > Math.Max(45f, step) && Elapsed < StageDuration)
             {
                 var moveDir = toBehind / dist;
                 var nextPos = caster.Position + moveDir * step;
-                if (sim.Nav != null && sim.Nav.IsLoaded)
+                if (blockedByBuildings)
+                {
+                    if (!sim.Nav.TraceDashSegment(caster.Position, nextPos, out var wallSafe))
+                    {
+                        caster.Position = wallSafe;
+                        End(sim, caster);
+                        return;
+                    }
+                }
+                else if (sim.Nav != null && sim.Nav.IsLoaded)
                 {
                     sim.GetArenaBounds(caster.Position, out var min, out var max);
                     nextPos = Vector2.Clamp(nextPos, min, max);
@@ -355,7 +380,20 @@ namespace Fbt.Core
                 return;
             }
 
-            caster.Position = behindPos;
+            if (blockedByBuildings && !sim.Nav.TraceDashSegment(caster.Position, behindPos, out var safeBehind))
+            {
+                caster.Position = safeBehind;
+                if (Vector2.Distance(caster.Position, victim.Position) > BehindOffset + 120f
+                    || !sim.Nav.TraceDashSegment(caster.Position, victim.Position, out _))
+                {
+                    End(sim, caster);
+                    return;
+                }
+            }
+            else
+            {
+                caster.Position = behindPos;
+            }
             ArriveAndStrike1(sim, caster, victim);
         }
 

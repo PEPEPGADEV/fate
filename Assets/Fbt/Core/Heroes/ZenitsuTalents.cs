@@ -170,7 +170,7 @@ namespace Fbt.Core
             }
 
             var rawEnd2 = firstHit + dir2 * legDistance;
-            if (!HasLightningForm(caster) && !sim.Nav.TraceDashSegment(firstHit, rawEnd2, out var clampedEnd2))
+            if ((!HasLightningForm(caster) || sim.AreDashesBlockedByBuildings(caster)) && !sim.Nav.TraceDashSegment(firstHit, rawEnd2, out var clampedEnd2))
                 secondEnd = clampedEnd2;
             else
                 secondEnd = rawEnd2;

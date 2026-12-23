@@ -81,7 +81,7 @@ namespace Fbt.Core
         public Vector2 LandingPos { get; private set; }
         public Vector2 FacingDir { get; private set; } = Vector2.UnitX;
         public uint PhaseFlags { get; private set; }
-        public bool UsedThisRound { get; private set; }
+        public bool UsedThisRound { get; internal set; }
 
         long counterBlockTick = -1;
         int counterTargetId = -1;
@@ -110,7 +110,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(0, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 0f))),
                 CastTime = Math.Max(0f, F("custom_cast_time", 0.0f)),
-                Cooldown = Math.Max(1f, F("custom_cooldown", 260.0f)),
+                Cooldown = Math.Max(1f, F("custom_cooldown", 240.0f)),
                 StanceDuration = Math.Clamp(F("stance_duration", 1.00f), 0.20f, 5.00f),
                 CounterMinDamage = Math.Max(0f, F("counter_min_damage", DefaultCounterMinDamage)),
                 CounterAccumulatedDamage = Math.Max(0f, F("counter_accumulated_damage", DefaultCounterAccumulatedDamage)),
@@ -126,10 +126,14 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Pure;
         public override bool IsCombo => true;
         public override bool IsCounterAbility(Unit caster) => true;
-        public override Ability AltSlotAbility(Simulation sim, Unit caster) => null;
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            TohnoShikiD.IsSatsujinki(caster) ? TrueTohnoCombo.Of(caster) : null;
+
+        static bool IsSharedExhausted(Unit caster, bool ownUsed) =>
+            ownUsed || (TohnoShikiD.IsSatsujinki(caster) && TrueTohnoCombo.Of(caster)?.UsedThisRound == true);
 
         public override bool IsExhausted(Simulation sim, Unit caster) =>
-            UsedThisRound && !Active && (sim == null || !sim.Wtf);
+            IsSharedExhausted(caster, UsedThisRound) && !Active && (sim == null || !sim.Wtf);
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -151,9 +155,57 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster)
         {
             if (caster == null || !caster.IsAlive || Active || caster.IsHiddenFromMap) return false;
-            if (!TohnoShikiD.IsPureNanaya(caster)) return false;
-            if (sim != null && sim.Rounds.Enabled && UsedThisRound && !sim.Wtf) return false;
+            bool allowedForm = TohnoShikiD.IsPureNanaya(caster)
+                || (TohnoShikiD.IsSatsujinki(caster) && TohnoShikiD.IsNanayaStance(caster));
+            if (!allowedForm) return false;
+            if (TrueTohnoCombo.Of(caster)?.Active == true) return false;
+            if (sim != null && sim.Rounds.Enabled && IsSharedExhausted(caster, UsedThisRound) && !sim.Wtf) return false;
             return true;
+        }
+
+        public override float CooldownRemainingFor(Unit caster)
+        {
+            float rem = CooldownRemaining;
+            if (TohnoShikiD.IsSatsujinki(caster) && TrueTohnoCombo.Of(caster) is TrueTohnoCombo ttg)
+                rem = Math.Max(rem, ttg.CooldownRemaining);
+            return rem;
+        }
+
+        public override bool IsReadyFor(Unit caster) => CooldownRemainingFor(caster) <= 0f;
+
+        public override void GetDisplayedCooldown(Simulation sim, Unit caster, out float remaining, out float total)
+        {
+            remaining = CooldownRemainingFor(caster);
+            total = Math.Max(EffectiveCooldown(caster), remaining);
+        }
+
+        void SyncSharedCooldown(Unit caster)
+        {
+            if (TohnoShikiD.IsSatsujinki(caster) && TrueTohnoCombo.Of(caster) is TrueTohnoCombo ttg)
+                ttg.CooldownRemaining = Math.Max(ttg.CooldownRemaining, CooldownRemaining);
+        }
+
+        protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster)
+        {
+            base.ApplyCompleteCooldown(sim, caster);
+            SyncSharedCooldown(caster);
+        }
+
+        protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
+        {
+            base.ApplyInterruptCooldown(sim, caster, startCooldown, beforeCastStart);
+            if (startCooldown) SyncSharedCooldown(caster);
+        }
+
+        internal override float RefreshAbilityCooldown(Unit caster)
+        {
+            float refunded = base.RefreshAbilityCooldown(caster);
+            if (TohnoShikiD.IsSatsujinki(caster) && TrueTohnoCombo.Of(caster) is TrueTohnoCombo ttg)
+            {
+                refunded = Math.Max(refunded, ttg.CooldownRemaining);
+                ttg.CooldownRemaining = 0f;
+            }
+            return refunded;
         }
 
         internal override bool BlocksActions(Unit caster) => IsCutsceneStage;
@@ -172,7 +224,8 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            if (sim == null || caster == null || !caster.IsAlive || !TohnoShikiD.IsPureNanaya(caster))
+            if (sim == null || caster == null || !caster.IsAlive
+                || !TohnoShikiD.HasPureNanayaPowers(caster) || !TohnoShikiD.IsNanayaStance(caster))
                 return;
 
             Stage = PureNanayaComboStage.Stance;
@@ -263,9 +316,14 @@ namespace Fbt.Core
 
         void StartCombo(Simulation sim, Unit caster, Unit victim, Vector2 dir)
         {
-            if (sim.Rounds.Enabled && !sim.Wtf) UsedThisRound = true;
+            if (sim.Rounds.Enabled && !sim.Wtf)
+            {
+                UsedThisRound = true;
+                if (TohnoShikiD.IsSatsujinki(caster) && TrueTohnoCombo.Of(caster) is TrueTohnoCombo ttg)
+                    ttg.UsedThisRound = true;
+            }
 
-            // Cancel any in-flight Nanaya skills / casts / dashes / stuns on caster before locking into cutscene.
+            // Cancel any in-flight Nanaya/Tohno skills / casts / dashes / stuns on caster before locking into cutscene.
             if (caster.Casting != null)
                 sim.CancelCast(caster, startCooldown: false);
             if (caster.Dash != null)
@@ -284,6 +342,11 @@ namespace Fbt.Core
             NanayaF.Of(caster)?.CancelActive(sim, caster);
             NanayaQ2.Of(caster)?.CancelActive(sim, caster);
             NanayaE2.Of(caster)?.CancelActive(sim, caster);
+            TrueTohnoT.Of(caster)?.CancelActive(sim, caster);
+            TohnoShikiW.Of(caster)?.CancelActive(sim, caster);
+            TohnoShikiE.Of(caster)?.CancelActive(sim, caster);
+            TohnoShikiR.Of(caster)?.CancelActive(sim, caster);
+            SatsujinkiF.Of(caster)?.CancelActive(sim, caster);
             if (sim.IsAuthority)
                 caster.modifiers.RemoveAll(m => m is StunModifier);
 
@@ -327,9 +390,15 @@ namespace Fbt.Core
 
             if (sim.IsAuthority)
             {
+                float holdDur = TotalDuration + 0.50f;
+                for (int i = 0; i < victim.modifiers.Count; i++)
+                {
+                    if (victim.modifiers[i] is TohnoDeferredDamageModifier dm && (dm.Caster == null || dm.Caster == caster))
+                        dm.DecayDelayRemaining = MathF.Max(dm.DecayDelayRemaining, MathF.Max(dm.DecayDelay, holdDur));
+                }
+
                 using (sim.BeginAbilityDamageScope(caster, this))
                 {
-                    float holdDur = TotalDuration + 0.50f;
                     sim.ApplyModifier<StunModifier>(victim, caster, holdDur, isDirect: true);
                     var revoke = sim.ApplyModifier<RevokeModifier>(victim, caster, holdDur, isDirect: true);
                     if (revoke != null)
@@ -360,7 +429,7 @@ namespace Fbt.Core
 
             if (Stage == PureNanayaComboStage.Stance)
             {
-                if (!TohnoShikiD.IsPureNanaya(caster) || caster.IsHiddenFromMap)
+                if (!TohnoShikiD.HasPureNanayaPowers(caster) || !TohnoShikiD.IsNanayaStance(caster) || caster.IsHiddenFromMap)
                 {
                     End(sim, caster);
                     return;

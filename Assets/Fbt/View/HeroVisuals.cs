@@ -13,11 +13,12 @@ namespace Fbt.View
         public string UpgradeSummary;
         public Color AccentColor = Color.clear;
         public string Portrait;
+        public string GlitchPortrait;
         public string TopBanner;
         public string[] Effects = System.Array.Empty<string>();
 
-        Texture2D cachedPortrait, cachedTopBanner;
-        bool portraitLoaded, topBannerLoaded;
+        Texture2D cachedPortrait, cachedGlitchPortrait, cachedTopBanner;
+        bool portraitLoaded, glitchPortraitLoaded, topBannerLoaded;
 
         public Texture2D PortraitTexture
         {
@@ -29,6 +30,19 @@ namespace Fbt.View
                     if (!string.IsNullOrEmpty(Portrait)) cachedPortrait = Resources.Load<Texture2D>(Portrait);
                 }
                 return cachedPortrait;
+            }
+        }
+
+        public Texture2D GlitchPortraitTexture
+        {
+            get
+            {
+                if (!glitchPortraitLoaded)
+                {
+                    glitchPortraitLoaded = true;
+                    if (!string.IsNullOrEmpty(GlitchPortrait)) cachedGlitchPortrait = Resources.Load<Texture2D>(GlitchPortrait);
+                }
+                return cachedGlitchPortrait;
             }
         }
 
@@ -550,6 +564,7 @@ namespace Fbt.View
             RoleSubtitle = "Две стойки · Мистические глаза и эволюция формы",
             AccentColor = new Color(0.28f, 0.44f, 0.88f, 1f),
             Portrait = "Hud/tohno_portrait",
+            GlitchPortrait = "Hud/nanaya_portrait",
             TopBanner = "Hud/tohno_top",
             Effects = new[]
             {
@@ -624,6 +639,27 @@ namespace Fbt.View
                 "war3mapimported/zhanji-bluex-shu2.mdx",
             },
         };
+        static readonly HeroVisual TohnoShikiSchizo = new HeroVisual
+        {
+            Name = TohnoShiki.Name,
+            ShortName = TohnoShiki.ShortName,
+            RoleSubtitle = TohnoShiki.RoleSubtitle,
+            AccentColor = TohnoShiki.AccentColor,
+            Portrait = TohnoShiki.Portrait,
+            GlitchPortrait = TohnoShiki.GlitchPortrait,
+            TopBanner = "Hud/tohno_d",
+            Effects = TohnoShiki.Effects,
+        };
+        static readonly HeroVisual SatsujinkiShiki = new HeroVisual
+        {
+            Name = TohnoShiki.Name,
+            ShortName = TohnoShiki.ShortName,
+            RoleSubtitle = TohnoShiki.RoleSubtitle,
+            AccentColor = TohnoShiki.AccentColor,
+            Portrait = "Hud/satsujinki_portrait",
+            TopBanner = "Hud/satsujinki_d",
+            Effects = TohnoShiki.Effects,
+        };
         static readonly HeroVisual NanayaShiki = new HeroVisual
         {
             Name = TohnoShiki.Name,
@@ -686,8 +722,12 @@ namespace Fbt.View
         public static HeroVisual For(Unit unit)
         {
             if (unit == null) return Unknown;
-            if (unit.Loadout == Loadouts.TohnoShiki && TohnoShikiD.IsPureNanaya(unit))
-                return NanayaShiki;
+            if (unit.Loadout == Loadouts.TohnoShiki)
+            {
+                if (TohnoShikiD.IsSatsujinki(unit)) return SatsujinkiShiki;
+                if (TohnoShikiD.IsPureNanaya(unit)) return NanayaShiki;
+                if (TohnoShikiD.IsSchizoRoute(unit)) return TohnoShikiSchizo;
+            }
             return For(unit.Loadout);
         }
 

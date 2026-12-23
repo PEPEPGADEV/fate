@@ -16,6 +16,7 @@ namespace Fbt.View
         static readonly int IdSumiEExtra = Shader.PropertyToID("_SumiEExtra");
         static readonly int IdSumiEAnim = Shader.PropertyToID("_SumiEAnim");
         static readonly int IdSumiEInk = Shader.PropertyToID("_SumiEInk");
+        static readonly int IdSumiECoolPalette = Shader.PropertyToID("_SumiECoolPalette");
 
         static readonly List<Renderer> sumiERenderers = new List<Renderer>(32);
         static Texture sumiEKanjiTexture;
@@ -30,6 +31,7 @@ namespace Fbt.View
         static float sumiEEmbers;
         static Vector4 sumiEAnim;
         static Vector4 sumiEInk;
+        static float sumiECoolPalette;
 
         internal static bool HasSumiE =>
             sumiEIntensity > 0.001f || sumiECrimsonTint > 0.001f || sumiEFlash > 0.001f;
@@ -47,7 +49,8 @@ namespace Fbt.View
             float phase,
             float embers,
             Vector4 anim = default,
-            Vector4 ink = default)
+            Vector4 ink = default,
+            bool coolPalette = false)
         {
             if (intensity <= 0.001f && crimsonTint <= 0.001f && flash <= 0.001f)
             {
@@ -76,6 +79,7 @@ namespace Fbt.View
             sumiEEmbers = Mathf.Clamp01(embers);
             sumiEAnim = anim;
             sumiEInk = ink;
+            sumiECoolPalette = coolPalette ? 1f : 0f;
         }
 
         internal static void ClearSumiE()
@@ -92,6 +96,7 @@ namespace Fbt.View
             sumiEEmbers = 0f;
             sumiEAnim = new Vector4(-1f, -1f, -1f, 0f);
             sumiEInk = new Vector4(-1f, 0f, 0f, 0f);
+            sumiECoolPalette = 0f;
         }
 
         sealed class SumiEPass : ScriptableRenderPass
@@ -118,6 +123,7 @@ namespace Fbt.View
                 public Vector4 Extra;
                 public Vector4 Anim;
                 public Vector4 Ink;
+                public float CoolPalette;
             }
 
             public Material Material;
@@ -210,6 +216,7 @@ namespace Fbt.View
                     data.Extra = new Vector4(aspect, 1f / w, 1f / h, sumiEEmbers);
                     data.Anim = sumiEAnim;
                     data.Ink = sumiEInk;
+                    data.CoolPalette = sumiECoolPalette;
                     builder.UseTexture(compositeSrc, AccessFlags.Read);
                     builder.UseTexture(maskTex, AccessFlags.Read);
                     builder.SetRenderAttachment(compositeDst, 0, AccessFlags.Write);
@@ -223,6 +230,7 @@ namespace Fbt.View
                         ctx.cmd.SetGlobalVector(IdSumiEExtra, d.Extra);
                         ctx.cmd.SetGlobalVector(IdSumiEAnim, d.Anim);
                         ctx.cmd.SetGlobalVector(IdSumiEInk, d.Ink);
+                        ctx.cmd.SetGlobalFloat(IdSumiECoolPalette, d.CoolPalette);
                         Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, d.Material, 9);
                     });
                 }

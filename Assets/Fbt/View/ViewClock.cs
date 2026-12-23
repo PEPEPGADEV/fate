@@ -12,11 +12,36 @@ namespace Fbt.View
         static readonly int FbtMapTimeActiveId = Shader.PropertyToID("_FbtMapTimeActive");
         static float mapShaderTime;
 
+        public const float MansionFoggedSfxScale = 0.28f;
+        public const float MansionFoggedLowPassCutoff = 480f;
+
         public static float GlobalTimeScale { get; set; } = 1f;
         public static float OwnTimeScale { get; set; } = 1f;
+        public static bool MansionFoWAcousticActive { get; set; }
+        public static int MansionFoWOwnTeam { get; set; } = -1;
 
         static float snowMuffle;
         static float mentalMuffle;
+
+        /// <summary>
+        /// Evaluates per-source acoustic muffling through walls and Fog of War during the Round 10 Tohno Mansion Event:
+        /// visible sources play crystal-clear (returns <c>false</c>); fogged sources play attenuated (<c>0.28x</c>) and
+        /// muffled at <c>480 Hz</c> (returns <c>true</c>).
+        /// </summary>
+        public static bool EvaluateMansionSourceMuffle(Vector3 worldPos, out float sfxScale, out float lpCutoff)
+        {
+            sfxScale = 1f;
+            lpCutoff = 22000f;
+            if (!MansionFoWAcousticActive) return false;
+            var simPos = new System.Numerics.Vector2(
+                worldPos.x / WorldScale.MetersPerUnit,
+                worldPos.z / WorldScale.MetersPerUnit);
+            if (!FogOfWarView.TrySampleSimPointVisible(simPos, out bool visible, MansionFoWOwnTeam) || visible)
+                return false;
+            sfxScale = MansionFoggedSfxScale;
+            lpCutoff = MansionFoggedLowPassCutoff;
+            return true;
+        }
 
         /// <summary>
         /// Environmental audio muffle factor in [0..1] (e.g. inside an isolated roaring snowstorm or sensory hallucination):
@@ -54,6 +79,8 @@ namespace Fbt.View
         {
             snowMuffle = 0f;
             mentalMuffle = 0f;
+            MansionFoWAcousticActive = false;
+            MansionFoWOwnTeam = -1;
         }
 
         public static float EffectiveEnvironmentLowPassCutoff() =>

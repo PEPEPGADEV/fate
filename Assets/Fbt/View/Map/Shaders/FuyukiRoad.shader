@@ -63,19 +63,52 @@ Shader "Fbt/Map/FuyukiRoad"
 
             half4 Frag(Varyings i) : SV_Target
             {
-                float patches = NoiseLayer(i.worldXZ, 0.011, 0.3) * 0.6 + NoiseLayer(i.worldXZ, 0.037, 1.1) * 0.4;
-                float grain = NoiseLayer(i.worldXZ, 0.9, 0.7) * 0.6 + NoiseLayer(i.worldXZ, 2.3, 2.0) * 0.4;
+                float mad = _FbtMadnessParams.x;
+                float2 roadP = i.worldXZ;
+                if (mad > 0.22)
+                {
+                    // Subtle non-Euclidean street surface ripple as Fuyuki slips into distorted night.
+                    float tW = FbtMapTime();
+                    float warpAmt = smoothstep(0.22, 0.92, mad) * 0.34;
+                    roadP += float2(
+                        sin(roadP.y * 0.26 + tW * 0.55),
+                        cos(roadP.x * 0.24 - tW * 0.48)) * warpAmt;
+                }
+                float patches = NoiseLayer(roadP, 0.011, 0.3) * 0.6 + NoiseLayer(roadP, 0.037, 1.1) * 0.4;
+                float grain = NoiseLayer(roadP, 0.9, 0.7) * 0.6 + NoiseLayer(roadP, 2.3, 2.0) * 0.4;
                 half3 albedo;
+                half3 roadEmission = half3(0.0h, 0.0h, 0.0h);
                 if (_Kind > 0.5)
                 {
-                    float wear = smoothstep(0.3, 0.6, NoiseLayer(i.worldXZ, 0.19, 1.7) * 0.7 + grain * 0.3);
+                    float wear = smoothstep(0.3, 0.6, NoiseLayer(roadP, 0.19, 1.7) * 0.7 + grain * 0.3);
                     albedo = lerp(_AsphaltColor.rgb * 1.3h, _MarkingColor.rgb, (half)(0.55 + 0.45 * wear)) * (half)(0.92 + 0.08 * grain);
+                    if (mad > 0.26)
+                    {
+                        // Selective dried-rust / coagulated-blood streaks across worn nocturnal crosswalks (never solid neon-red zebras).
+                        float rustBand = smoothstep(0.56, 0.84, patches * 0.72 + wear * 0.35);
+                        float markAmt = smoothstep(0.26, 0.86, mad);
+                        albedo = lerp(albedo, half3(0.30h, 0.045h, 0.062h), (half)(rustBand * markAmt * 0.72));
+                        roadEmission = half3(0.14h, 0.008h, 0.018h) * (half)(rustBand * smoothstep(0.55, 0.96, mad));
+                    }
                 }
                 else
                 {
                     albedo = _AsphaltColor.rgb * (half)(0.86 + 0.22 * patches) * (half)(0.9 + 0.2 * grain);
+                    if (mad > 0.14)
+                    {
+                        // Wet midnight obsidian asphalt with rain-slick moonlight & distant crimson/cyan puddle sheen.
+                        float wetAmt = smoothstep(0.14, 0.80, mad);
+                        float highMad = smoothstep(0.45, 0.95, mad);
+                        float puddle = smoothstep(0.44, 0.74, patches);
+                        albedo *= (half)lerp(1.0, lerp(0.84, 0.66, puddle), wetAmt);
+                        float3 viewDir = normalize(_WorldSpaceCameraPos - i.positionWS);
+                        float fres = pow(1.0 - saturate(dot(normalize(i.normalWS), viewDir)), 3.2);
+                        float glint = (0.35 + 0.65 * grain) * puddle * (0.28 + 0.72 * fres);
+                        half3 sheenCol = lerp(half3(0.075h, 0.125h, 0.24h), half3(0.15h, 0.040h, 0.105h), (half)(highMad * smoothstep(0.45, 0.85, sin(roadP.x * 0.18 - roadP.y * 0.15) * 0.5 + 0.5)));
+                        roadEmission += sheenCol * (half)(glint * wetAmt * 0.70);
+                    }
                 }
-                return FbtLitMatte(i.positionWS, i.normalWS, i.positionCS, albedo, half3(0.0h, 0.0h, 0.0h), i.fogFactor);
+                return FbtLitMatte(i.positionWS, i.normalWS, i.positionCS, albedo, roadEmission, i.fogFactor);
             }
             ENDHLSL
         }

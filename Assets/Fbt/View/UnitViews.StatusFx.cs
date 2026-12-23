@@ -24,6 +24,8 @@ namespace Fbt.View
         const float StealthAlpha = 0.38f;
         static readonly Color StealthTint = Color.white;
         static readonly int IdRingBaseColor = Shader.PropertyToID("_BaseColor");
+        static readonly int IdColorProp = Shader.PropertyToID("_Color");
+        static readonly int IdEmissionColorProp = Shader.PropertyToID("_EmissionColor");
         static readonly int HeroStealthId = Shader.PropertyToID("_Stealth");
         static readonly int HeroChameleonId = Shader.PropertyToID("_Chameleon");
 
@@ -486,6 +488,7 @@ namespace Fbt.View
             }
 
             bool isWhite = tint == Color.white;
+            bool isSilhouetteDark = !isWhite && tint.r < 0.25f && tint.g < 0.25f && tint.b < 0.25f;
             if (!isWhite) block ??= new MaterialPropertyBlock();
             for (int i = 0; i < renderers.Length; i++)
             {
@@ -499,6 +502,9 @@ namespace Fbt.View
                 {
                     r.GetPropertyBlock(block);
                     block.SetColor(IdRingBaseColor, tint);
+                    block.SetColor(IdColorProp, tint);
+                    if (isSilhouetteDark)
+                        block.SetColor(IdEmissionColorProp, Color.black);
                     r.SetPropertyBlock(block);
                 }
             }
@@ -594,6 +600,7 @@ namespace Fbt.View
             e.HitogamiRatSeq = -1;
             if (e.VoiceAudio != null) e.VoiceAudio.Stop();
             CleanupTeterivBeerRig(id);
+            squashKatakanaVfx?.HideOwner(id);
             if (e.StrashilkaWaitAudio != null) e.StrashilkaWaitAudio.Stop();
             ApplyUnitAlpha(e, 1f, Color.white);
             e.HitFlashRemaining = 0f;
@@ -625,6 +632,7 @@ namespace Fbt.View
             boundClient = client;
             boundUnitId = client?.OwnUnitId ?? -1;
             ClearWorldAndOverlayFx();
+            HideAllSquashKatakana();
             VfxPlayer.ClearBoundEffects();
             VfxPlayer.StopAllSounds();
             smoothing.Clear();

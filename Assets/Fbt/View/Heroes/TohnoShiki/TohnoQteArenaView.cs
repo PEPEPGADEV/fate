@@ -630,14 +630,14 @@ namespace Fbt.View
             stageRoot.transform.SetPositionAndRotation(StageOrigin, Quaternion.identity);
 
             // 1. Soft-feathered obsidian mirror water floor (Queue=Transparent-20, melts cleanly over Moon corona)
-            var floorShader = Shader.Find("Fbt/QteMindscapeFloor") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            var floorShader = ViewRuntimeUtils.ResolveShader("QteMindscapeFloor", "Fbt/QteMindscapeFloor");
             floorMat = Track(new Material(floorShader) { name = "QteObsidianMirrorFloorMat", hideFlags = HideFlags.DontSave });
             floorMat.SetVector(FloorStageOriginId, new Vector4(StageOrigin.x, StageOrigin.y, StageOrigin.z, 0f));
             var floorMesh = Track(BuildCircularFloorMesh("QteObsidianFloor", FloorRadius, 72, 10));
             floorGo = CreateMeshChild(stageRoot.transform, "ObsidianFloor", floorMesh, floorMat, Vector3.zero);
 
             // 2. Compositional HDR Tsukihime Blood Moon (Queue=Transparent-40) + Drifting Crimson Mist Clouds (2965/2968)
-            var moonShader = Shader.Find("Fbt/QteMindscapeMoon") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            var moonShader = ViewRuntimeUtils.ResolveShader("QteMindscapeMoon", "Fbt/QteMindscapeMoon");
             moonMat = Track(new Material(moonShader) { name = "QteCrimsonMoonMat", hideFlags = HideFlags.DontSave });
 
             var cloudTex = Track(BuildMistCloudTexture(256, 128));

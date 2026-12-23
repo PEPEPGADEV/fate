@@ -289,7 +289,7 @@ namespace Fbt.Core
             bool friendly = caster != null && !SkillOpponent(caster, target);
             if (!target.IsTargetable && !(friendly && bypassInvulnerability && target.IsHiddenFromMap && target.Kind == UnitKind.Hero))
                 return false;
-            if (!friendly && (Rounds.Duel.IsPreFight || IsBenchedInDuel(target) || IsHarmPrevented(caster, target))) return false;
+            if (!friendly && (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || IsBenchedInDuel(target) || IsHarmPrevented(caster, target))) return false;
             if (!friendly && target.IsComboProtected) return false;
             if (!friendly && target.IsProtected && !(bypassInvulnerability && target.Kind == UnitKind.Hero)) return false;
             if (!friendly && target.SharesOwnerHealth && GetHero(target) is Unit targetOwner && targetOwner != target)
@@ -305,7 +305,7 @@ namespace Fbt.Core
             SkillOpponent(caster, target)
             && CanAffect(caster, target, isDirect, bypassInvulnerability);
 
-        public float Heal(Unit target, float amount)
+        public float Heal(Unit target, float amount, bool bypassInterceptors = false)
         {
             if (!IsAuthority || target == null || !target.IsAlive || !(amount > 0f))
                 return 0f;
@@ -315,8 +315,28 @@ namespace Fbt.Core
                 return 0f;
             float effAmount = amount * target.HealingMultiplier * target.IncomingHealingMultiplier;
             if (!(effAmount > 0f)) return 0f;
+            if (!bypassInterceptors && target.Kind == UnitKind.Hero)
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u == target || u.Kind != UnitKind.Hero || !u.IsAlive || u.Team == target.Team || u.ArePassivesDisabled)
+                        continue;
+                    for (int a = 0; a < u.abilities.Count; a++)
+                    {
+                        if (u.abilities[a] is IEnemyHealInterceptorAbility interceptor)
+                        {
+                            using (Acting(u, a))
+                            {
+                                if (interceptor.TryInterceptEnemyHeal(this, u, target, effAmount))
+                                    return 0f;
+                            }
+                        }
+                    }
+                }
+            }
             float before = target.Health;
-            float ceiling = Math.Max(before, target.MaxHealableHealth);
+            float ceiling = Math.Max(before, target.MaxHealth);
             target.Health = Math.Min(ceiling, target.Health + effAmount);
             SyncSharedCompanionHealth(target);
             return target.Health - before;
@@ -1802,6 +1822,30 @@ namespace Fbt.Core
                             });
                         }
                         return pairMatched ? Math.Max(0f, 0.5f * amount) : amount;
+                    }
+                }
+            }
+
+            if (!inContractMirrorDamage && !inAllyRedirectDamage && !inStoredDamageDetonation && !isDoT
+                && activeDamageSource != DamageSourceKind.Item
+                && activeDamageSource != DamageSourceKind.Master
+                && activeDamageSource != DamageSourceKind.Proc
+                && source != null && source != hpUnit && source.Team != hpUnit.Team && hpUnit.Kind == UnitKind.Hero
+                && hpUnit.BarrierFor(source, isDoT, activeDamageTravelDir) > 1e-3f)
+            {
+                Unit breakerOwner = source.Kind == UnitKind.Hero ? source : attackerHero;
+                if (breakerOwner != null && breakerOwner.IsAlive && !breakerOwner.ArePassivesDisabled)
+                {
+                    for (int i = 0; i < breakerOwner.abilities.Count; i++)
+                    {
+                        if (breakerOwner.abilities[i] is IBarrierBreakerAbility breaker)
+                        {
+                            using (BeginAbilityDamageScope(breakerOwner, i))
+                            {
+                                if (breaker.TryBreakTargetBarrier(this, breakerOwner, hpUnit, source, isDoT, activeDamageTravelDir))
+                                    break;
+                            }
+                        }
                     }
                 }
             }

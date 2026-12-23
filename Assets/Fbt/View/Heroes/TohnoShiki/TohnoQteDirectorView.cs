@@ -29,8 +29,18 @@ namespace Fbt.View
         public float RimSuppress;
         /// <summary>Extra neutral ambient fill (0..1) for bright white-speedline anime close-ups.</summary>
         public float AmbientBoost;
-        /// <summary>0 = normal QTE BGM volume; 1 = silence BGM for dramatic void/extinguish beats.</summary>
+        /// <summary>0 = normal QTE BGM volume; 1 = silence primary BGM for dramatic void/extinguish beats.</summary>
         public float BgmDuck;
+        /// <summary>Optional secondary BGM resource subpath (e.g. Tohno's theme taking over mid-movie via smooth crossfade).</summary>
+        public string BgmOverrideTrack;
+        /// <summary>0..1 equal-power crossfade blend from primary BGM (0) to <see cref="BgmOverrideTrack"/> (1).</summary>
+        public float BgmOverrideBlend;
+        /// <summary>Playback start offset in seconds for <see cref="BgmOverrideTrack"/> (e.g. skipping leading silence).</summary>
+        public float BgmOverrideStartTime;
+        /// <summary>Relative gain scale (&lt;= 0 defaults to 1.0) to match perceived loudness across tracks.</summary>
+        public float BgmOverrideGainScale;
+        /// <summary>0..1 graceful end-of-movie fade-out across all active movie BGM layers.</summary>
+        public float BgmOutroFade;
     }
 
     /// <summary>
@@ -62,6 +72,7 @@ namespace Fbt.View
         const string MdxKuriyama = "war3mapimported/kuriyamaq.mdx";
 
         const string SfxQteBgm = "TohnoShiki/QY-CusBGM6";
+        const string SfxMovieNanayaBgm = "TohnoShiki/MovieNanayaBgm";
         const string SfxDash = "TohnoShiki/LTL-SC";
         const string SfxBladeCut = "TohnoShiki/214-KJ";
         const string SfxClaHit = "TohnoShiki/QY-ClaHit";
@@ -100,6 +111,7 @@ namespace Fbt.View
         }
 
         const float HitStopFxSnapOpenWindow = 0.072f;
+        const float PostMovieFadeDuration = 2.60f;
 
         internal const float BulletTimeAnimRate = 0.34f;
         internal const float FarClipMindscape = 180f;
@@ -122,10 +134,21 @@ namespace Fbt.View
         GameObject sfxHost;
         AudioSource sfxSource;
         AudioSource voiceSource;
+        AudioSource bgmPrimarySource;
+        AudioSource bgmCrossfadeSource;
 
         bool active;
         bool isPaused;
         bool comboMusicStarted;
+        bool bgmCrossfadePlaying;
+        string activePrimaryBgmPath;
+        string activeCrossfadeTrack;
+        float lastAppliedPrimaryGain = 1f;
+        float lastAppliedCrossfadeGain = 1f;
+        bool lingeringBgmActive;
+        AudioSource lingeringBgmSource;
+        float lingeringBgmStartGain;
+        float lingeringBgmElapsed;
         bool ownsScreenFlash;
         bool glassesOffActive;
         bool allowMorphGlassesProp;
@@ -151,9 +174,13 @@ namespace Fbt.View
         float liveCamFov = 44f;
         float liveCamRoll;
         float bgmDuckSmoothed;
+        Vector3 activeStageOrigin = TohnoQteArenaView.StageOrigin;
 
         public bool IsActive => active;
-        public bool IsMusicActive => active && comboMusicStarted;
+        public bool IsMusicActive =>
+            (active && (comboMusicStarted || bgmCrossfadePlaying))
+            || (lingeringBgmActive && lingeringBgmSource != null && (lingeringBgmSource.isPlaying || isPaused));
+        internal Vector3 ActiveStageOrigin => activeStageOrigin;
 
         internal TohnoQteArenaView Arena => arena;
         internal TohnoQteActor TohnoActor => tohnoActor;
@@ -187,40 +214,29 @@ namespace Fbt.View
                 if (paused) voiceSource.Pause();
                 else voiceSource.UnPause();
             }
-            if (comboMusicStarted && lastEntry?.ComboMusic != null)
+            if (comboMusicStarted && bgmPrimarySource != null)
             {
-                if (paused) lastEntry.ComboMusic.Pause();
-                else lastEntry.ComboMusic.UnPause();
+                if (paused) bgmPrimarySource.Pause();
+                else bgmPrimarySource.UnPause();
+            }
+            if (bgmCrossfadePlaying && bgmCrossfadeSource != null)
+            {
+                if (paused) bgmCrossfadeSource.Pause();
+                else bgmCrossfadeSource.UnPause();
+            }
+            if (lingeringBgmActive && lingeringBgmSource != null)
+            {
+                if (paused) lingeringBgmSource.Pause();
+                else lingeringBgmSource.UnPause();
             }
         }
 
         public void OnModelSwapped(UnitViews owner, UnitViews.Entry prev, UnitViews.Entry next)
         {
             _ = owner;
-            if (!active || !comboMusicStarted) return;
-
-            float resumeTime = -1f;
-            if (prev?.ComboMusic != null && prev.ComboMusic.isPlaying)
-            {
-                resumeTime = prev.ComboMusic.time;
-                prev.ComboMusic.Stop();
-            }
-            lastEntry = next;
-            if (resumeTime >= 0f && next?.Transform != null && GameSettings.Current.MusicEnabled)
-            {
-                var bgm = LoadAudioClip(SfxQteBgm);
-                if (bgm != null)
-                {
-                    if (next.ComboMusic == null)
-                        next.ComboMusic = UnitViews.AddAudioSource(next.Transform.gameObject, spatial: false, priority: 32);
-                    next.ComboMusic.clip = bgm;
-                    next.ComboMusic.loop = true;
-                    next.ComboMusic.volume = GameSettings.Current.MusicVolume * 0.65f;
-                    next.ComboMusic.time = Mathf.Clamp(resumeTime, 0f, Mathf.Max(0f, bgm.length - 0.05f));
-                    next.ComboMusic.Play();
-                    if (isPaused) next.ComboMusic.Pause();
-                }
-            }
+            _ = prev;
+            if (active)
+                lastEntry = next;
         }
 
         public void OnLateUpdate()
@@ -233,7 +249,49 @@ namespace Fbt.View
                 secondaryEnemyActor.ApplyHeadGear(glassesOffActive);
         }
 
-        public void Reset(bool destroyImmediate)
+        public void ExitMoviePreserveBgm()
+        {
+            if (active)
+                Reset(destroyImmediate: false, preserveLingeringBgm: true);
+        }
+
+        public void StopLingeringBgm()
+        {
+            if (lingeringBgmSource != null && lingeringBgmSource.isPlaying)
+                lingeringBgmSource.Stop();
+            lingeringBgmActive = false;
+            lingeringBgmSource = null;
+            lingeringBgmStartGain = 0f;
+            lingeringBgmElapsed = 0f;
+        }
+
+        public void StepLingeringBgm()
+        {
+            if (!lingeringBgmActive)
+                return;
+            if (lingeringBgmSource == null || !GameSettings.Current.MusicEnabled)
+            {
+                StopLingeringBgm();
+                return;
+            }
+            if (isPaused || VfxPlayer.Paused)
+                return;
+
+            float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.08f);
+            float baseVol = GameSettings.Current.MusicVolume * 0.65f;
+
+            // Gentle ease-out fade tail after Movie 1, QTE, or early-exited Movie 2 ends (never cuts off abruptly).
+            lingeringBgmElapsed += dt;
+            float u = Mathf.Clamp01(lingeringBgmElapsed / PostMovieFadeDuration);
+            float remain = 1f - u;
+            lingeringBgmSource.volume = baseVol * lingeringBgmStartGain * (remain * remain);
+            if (u >= 1f || !lingeringBgmSource.isPlaying)
+                StopLingeringBgm();
+        }
+
+        public void Reset(bool destroyImmediate) => Reset(destroyImmediate, preserveLingeringBgm: false);
+
+        void Reset(bool destroyImmediate, bool preserveLingeringBgm)
         {
             nanayaChoreo.Reset(destroyImmediate);
             tohnoChoreo.Reset(destroyImmediate);
@@ -241,9 +299,52 @@ namespace Fbt.View
             arena.SetBackdropVisible(true);
             QteTrialOverlay.ClearLivePromptAnchor();
 
+            if (!destroyImmediate && preserveLingeringBgm && GameSettings.Current.MusicEnabled)
+            {
+                AudioSource tailSrc = null;
+                float tailGain = 0f;
+                if (bgmCrossfadePlaying && bgmCrossfadeSource != null && bgmCrossfadeSource.isPlaying && lastAppliedCrossfadeGain > 0.01f)
+                {
+                    tailSrc = bgmCrossfadeSource;
+                    tailGain = lastAppliedCrossfadeGain;
+                    if (bgmPrimarySource != null && bgmPrimarySource.isPlaying) bgmPrimarySource.Stop();
+                }
+                else if (comboMusicStarted && bgmPrimarySource != null && bgmPrimarySource.isPlaying && lastAppliedPrimaryGain > 0.01f)
+                {
+                    tailSrc = bgmPrimarySource;
+                    tailGain = lastAppliedPrimaryGain;
+                    if (bgmCrossfadeSource != null && bgmCrossfadeSource.isPlaying) bgmCrossfadeSource.Stop();
+                }
+
+                if (tailSrc != null)
+                {
+                    lingeringBgmActive = true;
+                    lingeringBgmSource = tailSrc;
+                    lingeringBgmStartGain = tailGain;
+                    lingeringBgmElapsed = 0f;
+                }
+                else
+                {
+                    StopLingeringBgm();
+                    if (bgmPrimarySource != null && bgmPrimarySource.isPlaying) bgmPrimarySource.Stop();
+                    if (bgmCrossfadeSource != null && bgmCrossfadeSource.isPlaying) bgmCrossfadeSource.Stop();
+                }
+            }
+            else
+            {
+                StopLingeringBgm();
+                if (bgmPrimarySource != null) bgmPrimarySource.Stop();
+                if (bgmCrossfadeSource != null) bgmCrossfadeSource.Stop();
+            }
+
             if (comboMusicStarted && lastEntry?.ComboMusic != null)
                 lastEntry.ComboMusic.Stop();
             comboMusicStarted = false;
+            activePrimaryBgmPath = null;
+            bgmCrossfadePlaying = false;
+            activeCrossfadeTrack = null;
+            lastAppliedPrimaryGain = 1f;
+            lastAppliedCrossfadeGain = 1f;
 
             if (sfxSource != null) sfxSource.Stop();
             if (voiceSource != null) voiceSource.Stop();
@@ -253,6 +354,8 @@ namespace Fbt.View
                 sfxHost = null;
                 sfxSource = null;
                 voiceSource = null;
+                bgmPrimarySource = null;
+                bgmCrossfadeSource = null;
             }
 
             if (ownsScreenFlash)
@@ -269,8 +372,16 @@ namespace Fbt.View
             if (decoyActor != null) { decoyActor.Dispose(destroyImmediate); decoyActor = null; }
             spawnedOpponent = TohnoQteOpponent.None;
 
-            if (destroyImmediate) arena.Dispose(immediate: true);
-            else arena.SetActive(false);
+            if (destroyImmediate)
+            {
+                arena.Dispose(immediate: true);
+                TohnoMansionMovieStage.DisposeSharedAssets();
+            }
+            else
+            {
+                arena.SetActive(false);
+            }
+            activeStageOrigin = TohnoQteArenaView.StageOrigin;
 
             active = false;
             glassesOffActive = false;
@@ -305,16 +416,19 @@ namespace Fbt.View
             int entryIndex,
             Simulation drawnWorld,
             Unit unit,
-            bool ownHeroUnit)
+            bool ownHeroUnit,
+            TohnoQteTrial overrideTrial = null)
         {
             _ = drawnWorld;
 
             var d = unit != null ? TohnoShikiD.Of(unit) : null;
-            var trial = d?.QteTrial;
-            if (!ownHeroUnit || unit == null || !unit.IsAlive || trial == null || !trial.Active)
+            bool isBroadcastMovie = overrideTrial != null && overrideTrial.Active;
+            var trial = isBroadcastMovie ? overrideTrial : d?.QteTrial;
+            if (unit == null || trial == null || !trial.Active || (!isBroadcastMovie && (!ownHeroUnit || !unit.IsAlive)))
             {
                 if (active)
-                    Reset(destroyImmediate: false);
+                    Reset(destroyImmediate: false, preserveLingeringBgm: true);
+                StepLingeringBgm();
                 return false;
             }
 
@@ -323,19 +437,24 @@ namespace Fbt.View
             lastEntryIndex = entryIndex;
             owner.HideCinematicChromeFor(unit.Id, hideBar: true, hideOutline: true);
 
-            bool justEntered = !active;
-            active = true;
-            arena.SetActive(true);
-            EnsureActorsAndAudio(owner, trial.Opponent);
-
             bool isNanayaRoute = trial.Opponent == TohnoQteOpponent.EnemyNanaya;
             bool isTohnoRoute = trial.Opponent == TohnoQteOpponent.EnemyTohno;
-            bool isLastArcMovie = trial.Opponent == TohnoQteOpponent.TohnoLastArcMovie;
+            bool isLastArcMovie = TohnoQteTrial.IsPureMovie(trial.Opponent);
             bool isDualRoute = trial.Opponent == TohnoQteOpponent.EnemyBoth;
+
+            bool justEntered = !active;
+            if (justEntered)
+                StopLingeringBgm();
+            active = true;
+            activeStageOrigin = isLastArcMovie ? TohnoMansionMovieStage.StageOrigin : TohnoQteArenaView.StageOrigin;
+            arena.SetActive(!isLastArcMovie);
+            EnsureActorsAndAudio(owner, trial.Opponent);
+            SyncActorsStageOrigin(activeStageOrigin);
+
             float rawDt = (isPaused || VfxPlayer.Paused) ? 0f : Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.08f);
             Color branchAccent = isLastArcMovie ? TrueTohnoAccent : (isTohnoRoute ? NanayaAccent : ResolveBranchAccent(trial.TargetEvolution));
 
-            SyncBgm(e);
+            SyncBgm(e, trial.Opponent);
 
             float btTarget = trial.IsBulletTimeActive ? 1f : 0f;
             float btSpeed = btTarget > bulletTimeBlend ? 14f : 20f;
@@ -357,6 +476,8 @@ namespace Fbt.View
                 lastBeatWasHit = false;
                 allowMorphGlassesProp = false;
                 clashSparkTimer = 0.16f;
+                if (phase == TohnoQtePhase.Intro)
+                    bgmDuckSmoothed = 0f;
                 if (isNanayaRoute)
                     nanayaChoreo.OnEnterPhase(this, owner, entryIndex, unit, phase, branchAccent);
                 else if (isTohnoRoute)
@@ -423,13 +544,12 @@ namespace Fbt.View
             else
                 frameCam = StepInterimChoreography(owner, unit, trial, rawDt, actorRateMult, inHitStop, phaseChanged, branchAccent);
 
-            // Smoothly duck battle BGM on dramatic silence beats (e.g. ref1 pitch-black intercept & MBTL 0:14.7 extinguish beat)
+            // Smoothly duck primary BGM on dramatic silence beats & handle equal-power crossfade into override theme (e.g. Tohno's intercept theme!)
             float targetDuck = Mathf.Clamp01(frameCam.BgmDuck);
             bgmDuckSmoothed = rawDt > 0f
                 ? Mathf.MoveTowards(bgmDuckSmoothed, targetDuck, rawDt * (targetDuck > bgmDuckSmoothed ? 6.5f : 2.5f))
                 : targetDuck;
-            if (comboMusicStarted && e?.ComboMusic != null && GameSettings.Current.MusicEnabled)
-                e.ComboMusic.volume = GameSettings.Current.MusicVolume * 0.65f * (1f - bgmDuckSmoothed);
+            ApplyBgmMix(e, frameCam);
 
             // Re-read inHitStop AFTER choreo.Step (impact frame can trigger HitStop inside Step!)
             bool postStepHitStop = hitStopRemaining > 0f;
@@ -453,7 +573,10 @@ namespace Fbt.View
             // and 3D-projected QTE prompt rings stay 100% locked to the live gliding camera in Play Mode!
             float smoothRate = frameCam.SnapImmediate ? 0f : frameCam.SmoothRate;
             QueueCamera(owner, frameCam.Position, frameCam.LookTarget, effectiveFov, frameCam.RollDeg,
-                smoothRate, frameCam.SnapImmediate);
+                smoothRate, frameCam.SnapImmediate,
+                backdropZone: isLastArcMovie ? MapWorld.MansionZone : null,
+                nocturnalBackdrop: isLastArcMovie,
+                suppressFogOfWar: isLastArcMovie);
 
             if (!hasLiveCam || justEntered || frameCam.SnapImmediate || smoothRate <= 0.01f || rawDt <= 0f)
             {
@@ -472,9 +595,6 @@ namespace Fbt.View
                 liveCamRoll = Mathf.LerpAngle(liveCamRoll, frameCam.RollDeg, posAlpha);
                 liveCamFov = Mathf.Lerp(liveCamFov, effectiveFov, fovAlpha);
             }
-
-            if (isLastArcMovie)
-                lastArcMovie.SyncCanvasToLiveCamera(liveCamPos, liveCamLook, liveCamFov, liveCamRoll);
 
             if (frameCam.HasPromptWorld && TohnoQteTrial.IsTimingBeat(phase) && !trial.PromptResolved)
             {
@@ -499,42 +619,47 @@ namespace Fbt.View
             if (secondaryEnemyActor != null && secondaryEnemyActor.RigKind == TohnoQteRigKind.Tohno)
                 secondaryEnemyActor.ApplyHeadGear(glassesOffActive);
 
-            // Sync grounded mirror reflection pools & contact shadows directly under duelists (using active G4 clone when real Nanaya is hidden!)
-            Vector3 pAnchorPos = tohnoActor != null ? tohnoActor.LocalPos : new Vector3(0f, 0f, -2.0f);
-            float tAlpha = tohnoActor != null && tohnoActor.Root != null && tohnoActor.Root.activeSelf ? tohnoActor.AppliedAlpha : 0f;
-            if (isTohnoRoute && tAlpha <= 0.02f && tohnoChoreo.TryGetPrimaryCloneAnchor(out Vector3 clonePos, out float cloneAlpha))
+            if (isLastArcMovie)
             {
-                pAnchorPos = clonePos;
-                tAlpha = cloneAlpha;
+                lastArcMovie.SyncMansionLighting(rawDt, liveCamPos, liveCamLook, frameCam.RimSuppress, frameCam.StudioKeyBoost);
             }
-            float eAlpha = enemyActor != null && enemyActor.Root != null && enemyActor.Root.activeSelf ? enemyActor.AppliedAlpha : 0f;
-            if (isLastArcMovie && eAlpha <= 0.02f && lastArcMovie.IsOpenerRigVisible)
-                eAlpha = 1f;
-            Color playerPoolCol = isTohnoRoute ? NanayaAccent : TohnoGlowCol;
-            Color enemyPoolCol = isTohnoRoute ? TrueTohnoAccent : (isDualRoute ? DualAccent : NanayaAccent);
-            arena.SetFighterAnchors(
-                pAnchorPos,
-                tAlpha,
-                enemyActor != null ? enemyActor.LocalPos : new Vector3(0f, 0f, 2.4f),
-                eAlpha,
-                playerPoolCol,
-                enemyPoolCol);
+            else
+            {
+                // Sync grounded mirror reflection pools & contact shadows directly under duelists (using active G4 clone when real Nanaya is hidden!)
+                Vector3 pAnchorPos = tohnoActor != null ? tohnoActor.LocalPos : new Vector3(0f, 0f, -2.0f);
+                float tAlpha = tohnoActor != null && tohnoActor.Root != null && tohnoActor.Root.activeSelf ? tohnoActor.AppliedAlpha : 0f;
+                if (isTohnoRoute && tAlpha <= 0.02f && tohnoChoreo.TryGetPrimaryCloneAnchor(out Vector3 clonePos, out float cloneAlpha))
+                {
+                    pAnchorPos = clonePos;
+                    tAlpha = cloneAlpha;
+                }
+                float eAlpha = enemyActor != null && enemyActor.Root != null && enemyActor.Root.activeSelf ? enemyActor.AppliedAlpha : 0f;
+                Color playerPoolCol = isTohnoRoute ? NanayaAccent : TohnoGlowCol;
+                Color enemyPoolCol = isTohnoRoute ? TrueTohnoAccent : (isDualRoute ? DualAccent : NanayaAccent);
+                arena.SetFighterAnchors(
+                    pAnchorPos,
+                    tAlpha,
+                    enemyActor != null ? enemyActor.LocalPos : new Vector3(0f, 0f, 2.4f),
+                    eAlpha,
+                    playerPoolCol,
+                    enemyPoolCol);
 
-            // Drive Mindscape arena from exact live smoothed camera pose + compositional Blood Moon cues
-            arena.Step(
-                rawDt,
-                trial,
-                branchAccent,
-                liveCamPos,
-                liveCamLook,
-                liveCamRoll,
-                frameCam.MoonYawDeg,
-                frameCam.MoonPitchDeg > 0.1f ? frameCam.MoonPitchDeg : 8.5f,
-                frameCam.MoonScale > 0.1f ? frameCam.MoonScale : 1.0f,
-                frameCam.MoonDim >= 0f ? frameCam.MoonDim : 1.0f,
-                frameCam.StudioKeyBoost,
-                frameCam.RimSuppress,
-                frameCam.AmbientBoost);
+                // Drive Mindscape arena from exact live smoothed camera pose + compositional Blood Moon cues
+                arena.Step(
+                    rawDt,
+                    trial,
+                    branchAccent,
+                    liveCamPos,
+                    liveCamLook,
+                    liveCamRoll,
+                    frameCam.MoonYawDeg,
+                    frameCam.MoonPitchDeg > 0.1f ? frameCam.MoonPitchDeg : 8.5f,
+                    frameCam.MoonScale > 0.1f ? frameCam.MoonScale : 1.0f,
+                    frameCam.MoonDim >= 0f ? frameCam.MoonDim : 1.0f,
+                    frameCam.StudioKeyBoost,
+                    frameCam.RimSuppress,
+                    frameCam.AmbientBoost);
+            }
             return true;
         }
 
@@ -845,39 +970,128 @@ namespace Fbt.View
             }
         }
 
-        void SyncBgm(UnitViews.Entry e)
+        void SyncBgm(UnitViews.Entry e, TohnoQteOpponent opponent)
         {
-            if (e?.Transform == null) return;
+            _ = e;
             if (!GameSettings.Current.MusicEnabled)
             {
-                if (comboMusicStarted && e.ComboMusic != null && e.ComboMusic.isPlaying)
-                    e.ComboMusic.Stop();
+                if (comboMusicStarted && bgmPrimarySource != null && bgmPrimarySource.isPlaying)
+                    bgmPrimarySource.Stop();
+                if (bgmCrossfadePlaying && bgmCrossfadeSource != null && bgmCrossfadeSource.isPlaying)
+                    bgmCrossfadeSource.Stop();
                 comboMusicStarted = false;
+                bgmCrossfadePlaying = false;
+                activePrimaryBgmPath = null;
+                activeCrossfadeTrack = null;
                 return;
             }
-            if (!comboMusicStarted)
+            string desiredBgm = TohnoQteTrial.IsPureMovie(opponent) ? SfxMovieNanayaBgm : SfxQteBgm;
+            if (!comboMusicStarted || activePrimaryBgmPath != desiredBgm)
             {
-                var bgm = LoadAudioClip(SfxQteBgm);
-                if (bgm != null)
+                if (bgmCrossfadeSource != null && bgmCrossfadeSource.isPlaying)
+                    bgmCrossfadeSource.Stop();
+                bgmCrossfadePlaying = false;
+                activeCrossfadeTrack = null;
+
+                var bgm = LoadAudioClip(desiredBgm);
+                if (bgm != null && sfxHost != null)
                 {
-                    if (e.ComboMusic == null)
-                        e.ComboMusic = UnitViews.AddAudioSource(e.Transform.gameObject, spatial: false, priority: 32);
-                    e.ComboMusic.clip = bgm;
-                    e.ComboMusic.loop = true;
-                    e.ComboMusic.volume = GameSettings.Current.MusicVolume * 0.65f;
-                    e.ComboMusic.time = 0f;
-                    e.ComboMusic.Play();
-                    if (isPaused) e.ComboMusic.Pause();
+                    if (bgmPrimarySource == null)
+                        bgmPrimarySource = UnitViews.AddAudioSource(sfxHost, spatial: false, priority: 32);
+                    bgmPrimarySource.Stop();
+                    bgmPrimarySource.clip = bgm;
+                    bgmPrimarySource.loop = true;
+                    bgmPrimarySource.volume = GameSettings.Current.MusicVolume * 0.65f;
+                    bgmPrimarySource.time = 0f;
+                    bgmPrimarySource.Play();
+                    if (isPaused) bgmPrimarySource.Pause();
                     comboMusicStarted = true;
+                    activePrimaryBgmPath = desiredBgm;
+                    lastAppliedPrimaryGain = 1f;
                 }
             }
-            else if (e.ComboMusic != null)
+            else if (bgmPrimarySource != null)
             {
-                e.ComboMusic.volume = GameSettings.Current.MusicVolume * 0.65f;
+                bgmPrimarySource.volume = GameSettings.Current.MusicVolume * 0.65f;
             }
         }
 
-        void QueueCamera(UnitViews owner, Vector3 camPos, Vector3 camLook, float fov, float roll, float smooth, bool snapImmediate)
+        void ApplyBgmMix(UnitViews.Entry e, in TohnoQteFrameCamera frameCam)
+        {
+            _ = e;
+            if (!GameSettings.Current.MusicEnabled) return;
+            float baseVol = GameSettings.Current.MusicVolume * 0.65f;
+            float outroKeep = 1f - Mathf.Clamp01(frameCam.BgmOutroFade);
+            float blend = !string.IsNullOrEmpty(frameCam.BgmOverrideTrack) ? Mathf.Clamp01(frameCam.BgmOverrideBlend) : 0f;
+
+            if (blend > 0.001f)
+            {
+                if (bgmCrossfadeSource == null && sfxHost != null)
+                    bgmCrossfadeSource = UnitViews.AddAudioSource(sfxHost, spatial: false, priority: 32);
+                if (bgmCrossfadeSource != null && (!bgmCrossfadePlaying || activeCrossfadeTrack != frameCam.BgmOverrideTrack))
+                {
+                    var overrideClip = LoadAudioClip(frameCam.BgmOverrideTrack);
+                    if (overrideClip != null)
+                    {
+                        bgmCrossfadeSource.Stop();
+                        bgmCrossfadeSource.clip = overrideClip;
+                        bgmCrossfadeSource.loop = true;
+                        bgmCrossfadeSource.volume = 0f;
+                        float startAt = Mathf.Clamp(frameCam.BgmOverrideStartTime, 0f, Mathf.Max(0f, overrideClip.length - 0.1f));
+                        bgmCrossfadeSource.time = startAt;
+                        bgmCrossfadeSource.Play();
+                        if (isPaused) bgmCrossfadeSource.Pause();
+                        bgmCrossfadePlaying = true;
+                        activeCrossfadeTrack = frameCam.BgmOverrideTrack;
+                    }
+                }
+            }
+            else if (bgmCrossfadePlaying && bgmCrossfadeSource != null)
+            {
+                bgmCrossfadeSource.Stop();
+                bgmCrossfadePlaying = false;
+                activeCrossfadeTrack = null;
+                lastAppliedCrossfadeGain = 0f;
+            }
+
+            float primaryFade = Mathf.Cos(blend * Mathf.PI * 0.5f);
+            float secondaryFade = Mathf.Sin(blend * Mathf.PI * 0.5f);
+
+            if (comboMusicStarted && bgmPrimarySource != null)
+            {
+                lastAppliedPrimaryGain = (1f - bgmDuckSmoothed) * primaryFade * outroKeep;
+                bgmPrimarySource.volume = baseVol * lastAppliedPrimaryGain;
+                if (blend >= 0.999f && bgmPrimarySource.isPlaying)
+                    bgmPrimarySource.Stop();
+            }
+
+            if (bgmCrossfadePlaying && bgmCrossfadeSource != null)
+            {
+                float gainScale = frameCam.BgmOverrideGainScale > 0.001f ? frameCam.BgmOverrideGainScale : 1f;
+                lastAppliedCrossfadeGain = gainScale * secondaryFade * outroKeep;
+                bgmCrossfadeSource.volume = baseVol * lastAppliedCrossfadeGain;
+            }
+        }
+
+        void SyncActorsStageOrigin(Vector3 origin)
+        {
+            if (tohnoActor != null) tohnoActor.StageOrigin = origin;
+            if (enemyActor != null) enemyActor.StageOrigin = origin;
+            if (secondaryEnemyActor != null) secondaryEnemyActor.StageOrigin = origin;
+            if (decoyActor != null) decoyActor.StageOrigin = origin;
+        }
+
+        void QueueCamera(
+            UnitViews owner,
+            Vector3 camPos,
+            Vector3 camLook,
+            float fov,
+            float roll,
+            float smooth,
+            bool snapImmediate,
+            string backdropZone = null,
+            bool nocturnalBackdrop = false,
+            bool suppressFogOfWar = false)
         {
             owner.QueueSideComboCamera(new UnitViews.SideComboCamera
             {
@@ -892,6 +1106,9 @@ namespace Fbt.View
                 FarClipPlane = FarClipMindscape,
                 BlackBackdrop = true,
                 HideHud = true,
+                BackdropZone = backdropZone,
+                NocturnalBackdrop = nocturnalBackdrop,
+                SuppressFogOfWar = suppressFogOfWar,
             });
         }
 
@@ -1177,7 +1394,7 @@ namespace Fbt.View
             _ => DualAccent,
         };
 
-        internal Vector3 Stage(Vector3 local) => TohnoQteArenaView.StageOrigin + local;
+        internal Vector3 Stage(Vector3 local) => activeStageOrigin + local;
 
         internal static float ResolveAftermathT(TohnoQteTrial trial, in TohnoQteTrial.BeatSpec beat)
         {

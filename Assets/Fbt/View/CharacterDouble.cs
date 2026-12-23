@@ -28,6 +28,7 @@ namespace Fbt.View
         internal CharacterDouble(UnitViews.Entry e)
         {
             root = new GameObject("Character double").transform;
+            root.gameObject.hideFlags = HideFlags.DontSave;
             root.SetParent(e.Transform.parent, false);
             bones.Add(e.Transform, root);
             Renderers = new Renderer[e.Renderers.Length];
@@ -66,6 +67,8 @@ namespace Fbt.View
                 copy.rootBone = Mirror(skin.rootBone);
                 copy.localBounds = skin.localBounds;
                 copy.quality = skin.quality;
+                copy.updateWhenOffscreen = true;
+                copy.forceMatrixRecalculationPerRender = true;
                 return copy;
             }
             if (source is MeshRenderer && source.TryGetComponent(out MeshFilter mesh))
@@ -121,17 +124,59 @@ namespace Fbt.View
         {
             if (copy == null) return;
             copy.Hide();
-            if (copy.root != null) Object.Destroy(copy.root.gameObject);
+            if (copy.root != null)
+            {
+                var go = copy.root.gameObject;
+                ViewRuntimeUtils.DestroySafe(ref go);
+            }
             copy = null;
         }
 
         internal void CopyPose(UnitViews.Entry e)
         {
             if (!Visible) return;
-            if (e.HiddenByFog || e.MeshHidden || e.Transform == null || !e.Transform.gameObject.activeInHierarchy)
+            if (!CopySkeleton(e)) return;
+            root.position += Offset;
+            SyncAllRenderers(e);
+            SyncRenderer(e.Ring, ring);
+        }
+
+        /// <summary>
+        /// Mirrors the live unit's exact post-animation skeleton, geosets, materials, and optional ground-flat ring
+        /// onto an arbitrary world position (e.g. a hallucination/flashback projection in another map zone).
+        /// </summary>
+        internal void CopyPoseAt(UnitViews.Entry e, Vector3 worldPos, bool showRing, float ringGroundY)
+        {
+            if (e == null || e.HiddenByFog || e.MeshHidden || e.Transform == null || !e.Transform.gameObject.activeInHierarchy)
             {
                 Hide();
                 return;
+            }
+            if (!Visible) root.gameObject.SetActive(true);
+            if (!CopySkeleton(e)) return;
+            root.position = worldPos;
+            SyncAllRenderers(e);
+            if (ring != null)
+            {
+                if (showRing)
+                {
+                    SyncRenderer(e.Ring, ring);
+                    if (ring.enabled)
+                        ring.transform.SetPositionAndRotation(new Vector3(worldPos.x, ringGroundY + 0.045f, worldPos.z), Quaternion.identity);
+                }
+                else
+                {
+                    ring.enabled = false;
+                }
+            }
+        }
+
+        bool CopySkeleton(UnitViews.Entry e)
+        {
+            if (e == null || e.HiddenByFog || e.MeshHidden || e.Transform == null || !e.Transform.gameObject.activeInHierarchy)
+            {
+                Hide();
+                return false;
             }
             foreach (var pair in bones)
             {
@@ -140,10 +185,13 @@ namespace Fbt.View
                 pair.Value.SetLocalPositionAndRotation(pos, rot);
                 pair.Value.localScale = pair.Key.localScale;
             }
-            root.position += Offset;
+            return true;
+        }
+
+        void SyncAllRenderers(UnitViews.Entry e)
+        {
             for (int i = 0; i < Renderers.Length; i++)
                 SyncRenderer(e.Renderers[i], Renderers[i]);
-            SyncRenderer(e.Ring, ring);
         }
 
         void SyncRenderer(Renderer source, Renderer copy)

@@ -42,6 +42,19 @@ namespace Fbt.View
         const string ClipAerialSnap = "spell_channel_four";   // WC3 qiye1 index 29 (upside-down neck-snap twist)
         const string ClipLandPose = "spell_throw_six";        // WC3 qiye1 index 22 (ground kneeling landing)
 
+        // Satsujinki (tohno_saju.fbx) native Kyokushi animations:
+        // spell_channel_four (2.000 s) encodes the full Kyokushi sequence: -0.56 m backstep & 2.51 m overhead knife raise
+        // (0.00..0.48 s) -> inverted upside-down shoulder press (1.15 s, baked Y=[2.39..4.78 m]) -> inverted neck-snap
+        // twist (1.34 s, baked Y=[2.31..4.61 m], Z_mid=+0.19 m) -> grounded one-knee Kyokushi kneel (1.68..1.99 s);
+        // spell_slam_one (0.667 s) delivers Satsujinki's coiled horizontal knife-throw whip on Cut 1.
+        const string SajuClipKyokushi = "spell_channel_four";
+        const string SajuClipThrowSlash = "spell_slam_one";
+        const float SajuAerialHoldSampleT = 1.15f;
+        const float SajuAerialSnapSampleT = 1.34f;
+        const float SajuAerialHoldRootY = -1.02f; // Locks baked +2.39 m planted palm flush onto victim's skull/shoulders (~1.37 m)
+        const float SajuAerialSnapRootY = -0.94f; // Locks baked +2.31 m planted palm flush onto victim's neck (zero vertical pop)
+        const float SajuAerialSnapBackMeters = 0.14f; // Cancels Z_mid=+0.19 m forward lean during neck-snap torque
+
         const float Cut1StartSec = (PureNanayaCombo.OpenerTicks + PureNanayaCombo.ThrowCutRelTicks) * Simulation.TickDt;   // 0.817 s
         const float Clone2FadeStartSec = (PureNanayaCombo.OpenerTicks + PureNanayaCombo.Clone2FadeRelTicks) * Simulation.TickDt; // 1.017 s
         const float Cut2StartSec = (PureNanayaCombo.OpenerTicks + PureNanayaCombo.ThrowSetupTicks) * Simulation.TickDt;    // 1.033 s
@@ -61,6 +74,7 @@ namespace Fbt.View
         readonly PureNanayaGComboCam camDirector = new PureNanayaGComboCam();
 
         TohnoNanayaOpenerRig openerRig;
+        TohnoComboCloneRig sajuOpenerRig;
         TohnoComboCloneRig throwCloneRig;
         TohnoComboCloneRig aerialLandRig;
         TohnoComboCloneRig aerialGhostRig;
@@ -70,6 +84,7 @@ namespace Fbt.View
         string victimHitClip;
         string victimDeathClip;
         int clonedVictimId = -1;
+        bool clonedIsSaju;
 
         bool active;
         bool ownsScreenFlash;
@@ -191,15 +206,16 @@ namespace Fbt.View
                     owner.HideCinematicChromeFor(combo.VictimId, hideBar: true, hideOutline: true);
             }
 
-            EnsureClones(owner, combo.VictimId);
-            UpdateOpenerClone(groundCaster, fwd, total, stage, sceneVisible);
-            UpdateThrowClone(groundCaster, fwd, total, stage, combo.PhaseFlags, sceneVisible);
-            UpdateAerialAndLandingClones(groundVictim, groundLanding, fwd, total, stage, stageElapsed, sceneVisible);
+            bool isSaju = TohnoShikiD.IsSatsujinki(unit);
+            EnsureClones(owner, combo.VictimId, isSaju);
+            UpdateOpenerClone(groundCaster, fwd, total, stage, sceneVisible, isSaju);
+            UpdateThrowClone(groundCaster, fwd, total, stage, combo.PhaseFlags, sceneVisible, isSaju);
+            UpdateAerialAndLandingClones(groundVictim, groundLanding, fwd, total, stage, stageElapsed, sceneVisible, isSaju);
             UpdateVictimClone(groundVictim, fwd, total, stage, sceneVisible);
 
             TriggerTimelineCues(owner, unit, combo, groundCaster, groundVictim, groundLanding, fwd, simTotal, sceneVisible, isParticipant);
 
-            camDirector.QueueCamera(owner, combo, total, groundCaster, groundVictim, groundLanding, fwd, isParticipant);
+            camDirector.QueueCamera(owner, combo, total, groundCaster, groundVictim, groundLanding, fwd, isParticipant, isSaju);
             return true;
         }
 
@@ -231,17 +247,34 @@ namespace Fbt.View
                 Reset(destroyImmediate: false);
         }
 
-        void EnsureClones(UnitViews owner, int victimId)
+        void EnsureClones(UnitViews owner, int victimId, bool isSaju)
         {
-            var qiyePrefab = owner.ResolveTohnoShikiModel(1);
-            if (openerRig == null)
-                openerRig = TohnoNanayaOpenerRig.Spawn(qiyePrefab);
+            if (clonedIsSaju != isSaju && (openerRig != null || sajuOpenerRig != null || throwCloneRig != null || aerialLandRig != null || aerialGhostRig != null))
+            {
+                openerRig?.DestroyRig(); openerRig = null;
+                sajuOpenerRig?.DestroyRig(); sajuOpenerRig = null;
+                throwCloneRig?.DestroyRig(); throwCloneRig = null;
+                aerialLandRig?.DestroyRig(); aerialLandRig = null;
+                aerialGhostRig?.DestroyRig(); aerialGhostRig = null;
+            }
+            clonedIsSaju = isSaju;
+
+            var casterPrefab = owner.ResolveTohnoShikiModel(isSaju ? 2 : 1);
+            if (isSaju)
+            {
+                if (sajuOpenerRig == null)
+                    sajuOpenerRig = TohnoComboCloneRig.Spawn(casterPrefab, "PureNanayaG_SajuOpener", isTohnoCaster: false);
+            }
+            else if (openerRig == null)
+            {
+                openerRig = TohnoNanayaOpenerRig.Spawn(casterPrefab);
+            }
             if (throwCloneRig == null)
-                throwCloneRig = TohnoComboCloneRig.Spawn(qiyePrefab, "PureNanayaG_ThrowClone", isTohnoCaster: false);
+                throwCloneRig = TohnoComboCloneRig.Spawn(casterPrefab, "PureNanayaG_ThrowClone", isTohnoCaster: false);
             if (aerialLandRig == null)
-                aerialLandRig = TohnoComboCloneRig.Spawn(qiyePrefab, "PureNanayaG_AerialLand", isTohnoCaster: false);
+                aerialLandRig = TohnoComboCloneRig.Spawn(casterPrefab, "PureNanayaG_AerialLand", isTohnoCaster: false);
             if (aerialGhostRig == null)
-                aerialGhostRig = TohnoComboCloneRig.Spawn(qiyePrefab, "PureNanayaG_AerialGhost", isTohnoCaster: false);
+                aerialGhostRig = TohnoComboCloneRig.Spawn(casterPrefab, "PureNanayaG_AerialGhost", isTohnoCaster: false);
 
             if (victimId >= 0 && (victimRig == null || clonedVictimId != victimId))
             {
@@ -262,12 +295,34 @@ namespace Fbt.View
             }
         }
 
-        void UpdateOpenerClone(Vector3 groundCaster, Vector3 fwd, float total, PureNanayaComboStage stage, bool visible)
+        void UpdateOpenerClone(Vector3 groundCaster, Vector3 fwd, float total, PureNanayaComboStage stage, bool visible, bool isSaju)
         {
-            if (openerRig == null || openerRig.Root == null) return;
             float fadeElapsed = total - Cut1StartSec;
             float alpha = !visible ? 0f
                 : (fadeElapsed <= 0f ? 1f : Mathf.Clamp01(1f - fadeElapsed / FadeFastDuration));
+
+            if (isSaju)
+            {
+                if (sajuOpenerRig == null || sajuOpenerRig.Root == null) return;
+                if (alpha <= 0.01f)
+                {
+                    sajuOpenerRig.SetAlpha(0f);
+                    return;
+                }
+                if (!sajuOpenerRig.Root.activeSelf) sajuOpenerRig.Root.SetActive(true);
+                float clampedSaju = stage == PureNanayaComboStage.Opener ? Mathf.Min(total, 0.52f) : 0.52f;
+                float backU = Mathf.Clamp01(clampedSaju / 0.24f);
+                backU = backU * (2f - backU);
+                // spell_channel_four (0.00..0.38 s) turns 180° to local -Z (Z_mid=-0.56 m), so orienting root along -fwd
+                // faces Satsujinki & his raised knife directly into Cut 0's front-3/4 lens while backstepping -0.98 m total.
+                sajuOpenerRig.Root.transform.position = groundCaster - fwd * (0.98f * backU);
+                sajuOpenerRig.Root.transform.rotation = Quaternion.LookRotation(-fwd, Vector3.up);
+                sajuOpenerRig.Sample(SajuClipKyokushi, clampedSaju * 0.72f, forceGlassesOff: true);
+                sajuOpenerRig.SetAlpha(alpha);
+                return;
+            }
+
+            if (openerRig == null || openerRig.Root == null) return;
             if (alpha <= 0.01f)
             {
                 openerRig.SetAlpha(0f);
@@ -282,7 +337,7 @@ namespace Fbt.View
             openerRig.SetAlpha(alpha);
         }
 
-        void UpdateThrowClone(Vector3 groundCaster, Vector3 fwd, float total, PureNanayaComboStage stage, uint flags, bool visible)
+        void UpdateThrowClone(Vector3 groundCaster, Vector3 fwd, float total, PureNanayaComboStage stage, uint flags, bool visible, bool isSaju)
         {
             if (throwCloneRig == null || throwCloneRig.Root == null) return;
             bool spawned = stage > PureNanayaComboStage.ThrowSetup
@@ -304,7 +359,11 @@ namespace Fbt.View
             if (!throwCloneRig.Root.activeSelf) throwCloneRig.Root.SetActive(true);
             throwCloneRig.Root.transform.position = groundCaster;
             throwCloneRig.Root.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
-            throwCloneRig.Sample(ClipThrowSlash, Mathf.Max(0f, total - Cut1StartSec));
+            float relT = Mathf.Max(0f, total - Cut1StartSec);
+            if (isSaju)
+                throwCloneRig.Sample(SajuClipThrowSlash, 0.10f + relT * 1.45f, forceGlassesOff: true);
+            else
+                throwCloneRig.Sample(ClipThrowSlash, relT);
             throwCloneRig.SetAlpha(alpha);
         }
 
@@ -315,10 +374,13 @@ namespace Fbt.View
             float total,
             PureNanayaComboStage stage,
             float stageElapsed,
-            bool visible)
+            bool visible,
+            bool isSaju)
         {
             Quaternion fwdRot = Quaternion.LookRotation(fwd, Vector3.up);
             Vector3 aerialPos = groundVictim + Vector3.up * (PureNanayaCombo.AerialHeightWc3 * Wc3ToMeters);
+            Vector3 sajuHoldPos = groundVictim + Vector3.up * SajuAerialHoldRootY;
+            Vector3 sajuSnapPos = groundVictim - fwd * SajuAerialSnapBackMeters + Vector3.up * SajuAerialSnapRootY;
 
             if (aerialLandRig != null && aerialLandRig.Root != null)
             {
@@ -328,21 +390,34 @@ namespace Fbt.View
                 {
                     if (stage == PureNanayaComboStage.AerialHold)
                     {
-                        aerialLandRig.Root.transform.position = aerialPos;
+                        aerialLandRig.Root.transform.position = isSaju ? sajuHoldPos : aerialPos;
                         aerialLandRig.Root.transform.rotation = fwdRot;
-                        aerialLandRig.Sample(ClipAerialHold, 0f);
+                        if (isSaju)
+                            aerialLandRig.Sample(SajuClipKyokushi, SajuAerialHoldSampleT, forceGlassesOff: true);
+                        else
+                            aerialLandRig.Sample(ClipAerialHold, 0f);
                     }
                     else if (stage == PureNanayaComboStage.NeckSnap)
                     {
-                        aerialLandRig.Root.transform.position = aerialPos;
+                        aerialLandRig.Root.transform.position = isSaju ? sajuSnapPos : aerialPos;
                         aerialLandRig.Root.transform.rotation = fwdRot;
-                        aerialLandRig.Sample(ClipAerialSnap, 0f);
+                        if (isSaju)
+                            aerialLandRig.Sample(SajuClipKyokushi, SajuAerialSnapSampleT, forceGlassesOff: true);
+                        else
+                            aerialLandRig.Sample(ClipAerialSnap, 0f);
                     }
                     else
                     {
-                        aerialLandRig.Root.transform.position = groundLanding;
-                        aerialLandRig.Root.transform.rotation = fwdRot;
-                        aerialLandRig.Sample(ClipLandPose, Mathf.Max(0f, stageElapsed));
+                        // spell_channel_four (1.68..1.99 s) kneels facing local -Z (Z_mid=-0.38 m); orienting root along -fwd
+                        // faces Satsujinki straight into Cut 3's low hero camera with his back turned coldly to the dying victim.
+                        aerialLandRig.Root.transform.position = isSaju
+                            ? groundLanding - fwd * 0.36f + Vector3.up * 0.06f
+                            : groundLanding;
+                        aerialLandRig.Root.transform.rotation = isSaju ? Quaternion.LookRotation(-fwd, Vector3.up) : fwdRot;
+                        if (isSaju)
+                            aerialLandRig.Sample(SajuClipKyokushi, Mathf.Min(1.99f, 1.68f + Mathf.Max(0f, stageElapsed) * 0.52f), forceGlassesOff: true);
+                        else
+                            aerialLandRig.Sample(ClipLandPose, Mathf.Max(0f, stageElapsed));
                     }
                     aerialLandRig.SetAlpha(1f);
                 }
@@ -365,9 +440,12 @@ namespace Fbt.View
                     else
                     {
                         if (!aerialGhostRig.Root.activeSelf) aerialGhostRig.Root.SetActive(true);
-                        aerialGhostRig.Root.transform.position = aerialPos;
+                        aerialGhostRig.Root.transform.position = isSaju ? sajuSnapPos : aerialPos;
                         aerialGhostRig.Root.transform.rotation = fwdRot;
-                        aerialGhostRig.Sample(ClipAerialSnap, 0f);
+                        if (isSaju)
+                            aerialGhostRig.Sample(SajuClipKyokushi, SajuAerialSnapSampleT, forceGlassesOff: true);
+                        else
+                            aerialGhostRig.Sample(ClipAerialSnap, 0f);
                         aerialGhostRig.SetAlpha(alpha);
                     }
                 }
@@ -502,6 +580,9 @@ namespace Fbt.View
         {
             openerRig?.DestroyRig();
             openerRig = null;
+            sajuOpenerRig?.DestroyRig();
+            sajuOpenerRig = null;
+            clonedIsSaju = false;
             throwCloneRig?.DestroyRig();
             throwCloneRig = null;
             aerialLandRig?.DestroyRig();

@@ -103,6 +103,10 @@ namespace Fbt.Core
         public ulong RequiredHumanHeroMask { get; set; }
         /// <summary>True while an event start briefing is waiting for every required player to confirm reading it.</summary>
         public bool IsEventBriefingPaused => Rounds.Enabled && Rounds.EventBriefing.IsActive;
+        /// <summary>True while the Round 10 Tohno Mansion finale cinema movie is playing before transitioning to the next round.</summary>
+        public bool IsMansionFinaleActive => Rounds.Enabled && Rounds.TohnoMansionEvent.Active && Rounds.TohnoMansionEvent.FinaleActive;
+        /// <summary>True while combat is frozen by a post-event hold (post-Duel Void escape hold or Round 10 Mansion finale movie).</summary>
+        public bool IsCombatFrozenByRoundEvent => Rounds.Duel.IsVoidEscapeHold || IsMansionFinaleActive;
         /// <summary>True when either manual/disconnect pause or an event briefing pause holds the simulation.</summary>
         public bool IsSimulationPaused => Paused || IsEventBriefingPaused;
         public TrainingDummyState Dummy { get; } = new TrainingDummyState();
@@ -610,7 +614,7 @@ namespace Fbt.Core
         {
             if (mover == null || Nav == null || !Nav.IsLoaded || !HasActiveTerrainBypass(mover)) return false;
             byte zone = ResolveUnitZone(from);
-            if (Nav.IsExterior(to.X, to.Y, zone)) return false;
+            if (!IsPointInTerrainBypass(mover, to) && Nav.IsExterior(to.X, to.Y, zone)) return false;
             var delta = to - from;
             float dist = delta.Length();
             if (dist <= 1f) return IsPointInTerrainBypass(mover, to) || Nav.IsWalkablePoint(to.X, to.Y);
@@ -621,13 +625,13 @@ namespace Fbt.Core
             {
                 float t = s / (float)steps;
                 var p = from + delta * t;
-                if (Nav.IsExterior(p.X, p.Y, zone)) return false;
                 bool inBypass = IsPointInTerrainBypass(mover, p);
                 if (inBypass)
                 {
                     touchedBypass = true;
                 }
-                else if (!Nav.IsWalkablePoint(p.X, p.Y)
+                else if (Nav.IsExterior(p.X, p.Y, zone)
+                    || !Nav.IsWalkablePoint(p.X, p.Y)
                     || (!IsPointInTerrainBypass(mover, prev) && !Nav.TraceSegment(prev, p, out _)))
                 {
                     return false;
@@ -635,6 +639,82 @@ namespace Fbt.Core
                 prev = p;
             }
             return touchedBypass;
+        }
+
+        internal bool TryCarveTerrainBypassOnDash(Unit mover, DashState dash, Vector2 from, Vector2 wallStop, Vector2 dir)
+        {
+            if (mover == null || dash == null) return false;
+            EnsureAbilityCapabilities();
+            int count = dynamicTerrainSources.Count;
+            if (count == 0) return false;
+            Ability dashAbility = dash.AbilityIndex >= 0 && dash.AbilityIndex < mover.abilities.Count
+                ? mover.abilities[dash.AbilityIndex]
+                : null;
+            for (int i = 0; i < count; i++)
+            {
+                var (u, dt) = dynamicTerrainSources[i];
+                if (dt.TryCarveTerrainBypassOnDash(this, u, mover, dashAbility, from, wallStop, dir))
+                    return true;
+            }
+            return false;
+        }
+
+        internal bool TraceDashSegmentWithTerrainBypass(Unit mover, Vector2 from, Vector2 to, out Vector2 lastFree)
+        {
+            if (Nav == null || !Nav.IsLoaded) { lastFree = to; return true; }
+            if (Nav.TraceDashSegment(from, to, out lastFree))
+                return true;
+            if (mover == null || !HasActiveTerrainBypass(mover))
+                return false;
+
+            byte zone = ResolveUnitZone(from);
+            var delta = to - from;
+            float dist = delta.Length();
+            if (dist <= 1f)
+            {
+                if (IsPointInTerrainBypass(mover, to) || (!Nav.IsExterior(to.X, to.Y, zone) && Nav.IsDashTraversablePoint(to.X, to.Y)))
+                {
+                    lastFree = to;
+                    return true;
+                }
+                lastFree = from;
+                return false;
+            }
+
+            int steps = Math.Max(2, (int)MathF.Ceiling(dist / 24f));
+            Vector2 prev = from;
+            bool prevInBypass = IsPointInTerrainBypass(mover, prev);
+            for (int s = 1; s <= steps; s++)
+            {
+                float t = s / (float)steps;
+                var p = from + delta * t;
+                bool inBypass = IsPointInTerrainBypass(mover, p);
+                if (inBypass)
+                {
+                    prev = p;
+                    prevInBypass = true;
+                    continue;
+                }
+                if (Nav.IsExterior(p.X, p.Y, zone))
+                {
+                    lastFree = prev;
+                    return false;
+                }
+                if (Nav.IsDashTraversablePoint(p.X, p.Y) && (prevInBypass || Nav.TraceDashSegment(prev, p, out _)))
+                {
+                    prev = p;
+                    prevInBypass = false;
+                    continue;
+                }
+                if (!prevInBypass && Nav.TraceDashSegment(prev, p, out var partial))
+                    lastFree = partial;
+                else
+                    lastFree = prev;
+                return false;
+            }
+
+            lastFree = to;
+            return true;
         }
 
         internal bool TraceDynamicObstacleSegment(Unit mover, Vector2 from, Vector2 to, float moverRadius, out Vector2 safe, out Vector2 normal)
@@ -988,7 +1068,7 @@ namespace Fbt.Core
                     unit.MoveTarget = null;
                     return;
                 }
-                if (!HasFirstPersonMode(unit) && !unit.MasterDirectFacingMove) Face(unit, dir, instant: false);
+                if (!HasFirstPersonMode(unit) && !unit.MasterDirectFacingMove && !IsInVoidTrial(unit)) Face(unit, dir, instant: false);
                 bool arrived = dist <= budget;
                 var desired = arrived ? goal : unit.Position + dir * budget;
                 var obsResolved = ResolveDynamicWalkStep(unit, unit.Position, desired, out bool blockedByObs, out _);
@@ -1022,14 +1102,14 @@ namespace Fbt.Core
                     AdvanceMoveWaypoint(unit);
                     continue;
                 }
-                if (fpMode == null && !unit.MasterDirectFacingMove) Face(unit, dir, instant: false);
+                if (fpMode == null && !unit.MasterDirectFacingMove && !IsInVoidTrial(unit)) Face(unit, dir, instant: false);
                 bool arrived = dist <= budget;
                 var desired = arrived ? goal : unit.Position + dir * budget;
                 bool desiredInBypass = IsPointInTerrainBypass(unit, desired);
                 if (onTerrainBypass || desiredInBypass)
                 {
                     byte zone = ResolveUnitZone(unit.Position);
-                    if (!Nav.IsExterior(desired.X, desired.Y, zone) && (desiredInBypass || Nav.IsWalkablePoint(desired.X, desired.Y)))
+                    if (desiredInBypass || (!Nav.IsExterior(desired.X, desired.Y, zone) && Nav.IsWalkablePoint(desired.X, desired.Y)))
                     {
                         var from = unit.Position;
                         bool goalOccupied = unit.moveWaypoints.Count == 0 && IsGoalOccupiedByBlockingUnit(unit, desired, goal);
@@ -1046,7 +1126,7 @@ namespace Fbt.Core
                     {
                         // Smoothly slide along the erased corridor toward the goal so diagonal clicks never snag on walls.
                         if (TrySlideAlongTerrainBypass(unit, unit.Position, goal, budget, out var corridorNext)
-                            && !Nav.IsExterior(corridorNext.X, corridorNext.Y, zone))
+                            && (IsPointInTerrainBypass(unit, corridorNext) || !Nav.IsExterior(corridorNext.X, corridorNext.Y, zone)))
                         {
                             float movedC = Vector2.Distance(unit.Position, corridorNext);
                             unit.Position = corridorNext;
@@ -1059,10 +1139,10 @@ namespace Fbt.Core
                         }
                         var candX = new Vector2(desired.X, unit.Position.Y);
                         var candY = new Vector2(unit.Position.X, desired.Y);
-                        bool okX = MathF.Abs(desired.X - unit.Position.X) > 1e-4f && !Nav.IsExterior(candX.X, candX.Y, zone)
-                            && (IsPointInTerrainBypass(unit, candX) || Nav.IsWalkablePoint(candX.X, candX.Y));
-                        bool okY = MathF.Abs(desired.Y - unit.Position.Y) > 1e-4f && !Nav.IsExterior(candY.X, candY.Y, zone)
-                            && (IsPointInTerrainBypass(unit, candY) || Nav.IsWalkablePoint(candY.X, candY.Y));
+                        bool okX = MathF.Abs(desired.X - unit.Position.X) > 1e-4f
+                            && (IsPointInTerrainBypass(unit, candX) || (!Nav.IsExterior(candX.X, candX.Y, zone) && Nav.IsWalkablePoint(candX.X, candX.Y)));
+                        bool okY = MathF.Abs(desired.Y - unit.Position.Y) > 1e-4f
+                            && (IsPointInTerrainBypass(unit, candY) || (!Nav.IsExterior(candY.X, candY.Y, zone) && Nav.IsWalkablePoint(candY.X, candY.Y)));
                         if (okX || okY)
                         {
                             var chosen = okX && okY
@@ -1173,7 +1253,7 @@ namespace Fbt.Core
                 unit.MoveTarget = null;
                 return;
             }
-            if (!HasFirstPersonMode(unit) && !unit.MasterDirectFacingMove) Face(unit, dir, instant: false);
+            if (!HasFirstPersonMode(unit) && !unit.MasterDirectFacingMove && !IsInVoidTrial(unit)) Face(unit, dir, instant: false);
             bool arrived = dist <= budget;
             var desired = arrived ? goal : unit.Position + dir * budget;
             byte zone = ResolveUnitZone(unit.Position);
@@ -1293,7 +1373,10 @@ namespace Fbt.Core
                 : null;
             k.Elapsed += TickDt * owner.TimeScale;
             float progress = Math.Min(1f, k.Elapsed / k.Duration);
-            var desired = k.Start + (k.End - k.Start) * progress;
+            float horizProgress = sourceAbility != null
+                ? Math.Clamp(sourceAbility.EvaluateKnockbackHorizontalProgress(progress), 0f, 1f)
+                : progress;
+            var desired = k.Start + (k.End - k.Start) * horizProgress;
             var prevPos = unit.Position;
             if (k.PassThroughTerrain)
             {
@@ -1632,6 +1715,13 @@ namespace Fbt.Core
             projectiles.Clear();
             ResetMapProps();
             Dummy.ResetCombo();
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Master) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    u.abilities[a].CancelActive(this, u);
+            }
             foreach (var u in units)
             {
                 if (u.Loadout == null) continue;
@@ -1662,6 +1752,12 @@ namespace Fbt.Core
                 u.LastAttackTick = -1;
                 u.RoundRevivePending = false;
                 u.Health = u.MaxHealth;
+                if (u.Kind == UnitKind.Hero && Nav != null && Nav.IsLoaded
+                    && Nav.ZoneId(u.Position.X, u.Position.Y) == MapNavGrid.ZoneSnow)
+                {
+                    var fallback = Rounds.Enabled ? Rounds.SpawnOf(u.Team) : Vector2.Zero;
+                    MasterCore.SnapUnit(this, u, FindClearSpace(u, Nav.NearestFree(fallback, MapNavGrid.ZoneArena)));
+                }
                 if (u.Kind == UnitKind.Master)
                 {
                     var hold = MasterCoreAbility.Of(u)?.HoldingPosition ?? u.Position;

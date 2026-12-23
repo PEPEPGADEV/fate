@@ -10,6 +10,9 @@ namespace Fbt.View
 
         float lastShare = -1f;
         bool lastEnabled;
+        Color baseColor = Color.white;
+        Color lastColor = Color.white;
+        bool hasBaseColor;
 
         public float MaxIntensity
         {
@@ -26,7 +29,9 @@ namespace Fbt.View
             lastShare = -1f;
         }
 
-        public void ApplyNightShare(float share)
+        public void ApplyNightShare(float share) => ApplyNightShareTinted(share, Color.white, useTint: false);
+
+        public void ApplyNightShareTinted(float share, Color tintColor, bool useTint = true)
         {
             if (targetLight == null)
             {
@@ -34,12 +39,24 @@ namespace Fbt.View
                 if (targetLight == null) return;
                 lastShare = -1f;
             }
+            if (!hasBaseColor)
+            {
+                baseColor = targetLight.color;
+                lastColor = baseColor;
+                hasBaseColor = true;
+            }
+            Color desiredColor = useTint ? tintColor : baseColor;
             bool shouldEnable = share > 0.01f;
-            if (lastShare >= 0f && shouldEnable == lastEnabled && Mathf.Abs(share - lastShare) < 0.005f)
+            bool colorChanged = Mathf.Abs(desiredColor.r - lastColor.r) > 0.008f
+                || Mathf.Abs(desiredColor.g - lastColor.g) > 0.008f
+                || Mathf.Abs(desiredColor.b - lastColor.b) > 0.008f;
+            if (lastShare >= 0f && shouldEnable == lastEnabled && Mathf.Abs(share - lastShare) < 0.005f && !colorChanged)
                 return;
             lastShare = share;
             lastEnabled = shouldEnable;
+            lastColor = desiredColor;
             targetLight.intensity = maxIntensity * share;
+            targetLight.color = desiredColor;
             if (targetLight.enabled != shouldEnable)
                 targetLight.enabled = shouldEnable;
         }

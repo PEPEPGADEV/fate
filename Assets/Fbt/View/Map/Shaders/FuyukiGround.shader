@@ -328,6 +328,17 @@ Shader "Fbt/Map/FuyukiGround"
             half4 Frag(Varyings i) : SV_Target
             {
                 int k0 = (int)round(_Kinds.x);
+                float mad = _FbtMadnessParams.x;
+                float2 groundP = i.worldXZ;
+                if (mad > 0.22)
+                {
+                    // Subtle non-Euclidean paving/flagstone warp at high schizophrenia so straight sidewalks gently swim.
+                    float tG = FbtMapTime();
+                    float wAmt = smoothstep(0.22, 0.94, mad) * 0.16;
+                    groundP += float2(
+                        sin(groundP.y * 0.42 + tG * 0.48),
+                        cos(groundP.x * 0.38 - tG * 0.42)) * wAmt;
+                }
 
                 half3 albedo;
                 if (_UseMap > 0.5 && k0 != 5)
@@ -336,13 +347,13 @@ Shader "Fbt/Map/FuyukiGround"
                     float2 uv = (src - _MapOrigin) / _MapExtent;
                     float2 ddxUv = ddx(uv);
                     float2 ddyUv = ddy(uv);
-                    float2 ddxP = ddx(i.worldXZ);
-                    float2 ddyP = ddy(i.worldXZ);
+                    float2 ddxP = ddx(groundP);
+                    float2 ddyP = ddy(groundP);
                     bool inside = uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0;
                     float4 g = inside ? SAMPLE_TEXTURE2D_GRAD(_GroundMap, sampler_GroundMap, uv, ddxUv, ddyUv) : float4(0.0, 0.0, 0.0, 0.0);
                     float dPave = MapDistance(g.r);
                     float aa = fwidth(dPave) * 0.75 + 0.004;
-                    albedo = SrgbToLin((half3)MapColor(g, i.worldXZ, uv, aa, ddxP, ddyP, i.painted));
+                    albedo = SrgbToLin((half3)MapColor(g, groundP, uv, aa, ddxP, ddyP, i.painted));
                 }
                 else
                 {
@@ -353,33 +364,52 @@ Shader "Fbt/Map/FuyukiGround"
                     float left = 1.0;
                     if (i.amounts.x > 0.0001)
                     {
-                        float4 c1 = GroundLayer(k1, Turn2(i.worldXZ, _Rotations.y));
+                        float4 c1 = GroundLayer(k1, Turn2(groundP, _Rotations.y));
                         float w1 = ModulateBlend(i.amounts.x, c1.a, i.softness.x);
                         blended += w1 * c1.rgb;
                         left -= w1;
                     }
                     if (i.amounts.y > 0.0001 && left > 0.0001)
                     {
-                        float4 c2 = GroundLayer(k2, Turn2(i.worldXZ, _Rotations.z));
+                        float4 c2 = GroundLayer(k2, Turn2(groundP, _Rotations.z));
                         float w2 = clamp(ModulateBlend(i.amounts.y, c2.a, i.softness.y), 0.0, left);
                         blended += w2 * c2.rgb;
                         left -= w2;
                     }
                     if (i.amounts.z > 0.0001 && left > 0.0001)
                     {
-                        float4 c3 = GroundLayer(k3, Turn2(i.worldXZ, _Rotations.w));
+                        float4 c3 = GroundLayer(k3, Turn2(groundP, _Rotations.w));
                         float w3 = clamp(ModulateBlend(i.amounts.z, c3.a, i.softness.z), 0.0, left);
                         blended += w3 * c3.rgb;
                         left -= w3;
                     }
                     if (left > 0.0001)
                     {
-                        blended += left * GroundLayer(k0, Turn2(i.worldXZ, _Rotations.x)).rgb;
+                        blended += left * GroundLayer(k0, Turn2(groundP, _Rotations.x)).rgb;
                     }
                     albedo = SrgbToLin((half3)blended) * (half3)i.painted;
                 }
 
-                return FbtLitMatte(i.positionWS, i.normalWS, i.positionCS, albedo, half3(0.0h, 0.0h, 0.0h), i.fogFactor);
+                half3 groundEmission = half3(0.0h, 0.0h, 0.0h);
+                if (mad > 0.14)
+                {
+                    // Wither daytime park grass into dark midnight frost-ash & give wet stone plazas cold moonlight sheen.
+                    float wither = smoothstep(0.14, 0.78, mad);
+                    float greenDom = saturate((albedo.g - max(albedo.r, albedo.b)) * 3.8);
+                    half lum = dot(albedo, half3(0.299h, 0.587h, 0.114h));
+                    half3 deadGrass = lum * half3(0.24h, 0.25h, 0.36h);
+                    albedo = lerp(albedo, deadGrass, (half)(greenDom * wither * 0.92));
+
+                    float wetField = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, groundP / 14.0).r;
+                    float wetPatch = smoothstep(0.48, 0.78, wetField) * smoothstep(0.26, 0.85, mad);
+                    float3 viewDir = normalize(_WorldSpaceCameraPos - i.positionWS);
+                    float fres = pow(1.0 - saturate(dot(normalize(i.normalWS), viewDir)), 3.0);
+                    float highMad = smoothstep(0.50, 0.96, mad);
+                    half3 sheenCol = lerp(half3(0.055h, 0.095h, 0.19h), half3(0.14h, 0.028h, 0.078h), (half)highMad);
+                    groundEmission += sheenCol * (half)(wetPatch * (0.24 + 0.76 * fres) * 0.55);
+                }
+
+                return FbtLitMatte(i.positionWS, i.normalWS, i.positionCS, albedo, groundEmission, i.fogFactor);
             }
             ENDHLSL
         }

@@ -93,27 +93,39 @@ Shader "Fbt/Map/FuyukiLeaf"
                 float3 p = float3(relOS.x, relOS.y, -relOS.z) * UNITY_TO_FUYUKI;
                 corner = v.uv1 * UNITY_TO_FUYUKI;
 
+                float mad = _FbtMadnessParams.x;
+                float freezeBlend = smoothstep(0.18, 0.46, mad);
+                float riseBlend = smoothstep(0.48, 0.76, mad);
+                float swayScale = lerp(1.0, 0.12, smoothstep(0.18, 0.72, mad));
+
                 if (card.w > 0.5)
                 {
                     float fall = frac(t * lerp(0.075, 0.14, card.z) + card.y * 7.0 + seed);
+                    float up = frac(t * lerp(0.045, 0.085, card.z) + card.y * 7.0 + seed);
                     float swing = card.y * 60.0 + seed * 20.0;
                     float drop = p.y;
-                    p.y = lerp(drop, 0.12, fall * fall * 0.35 + fall * 0.65);
-                    p.x += fall * drop * 0.32 + sin(fall * 13.0 + swing) * 0.45;
-                    p.z += fall * drop * 0.1 + cos(fall * 10.0 + swing * 1.7) * 0.4;
-                    float spin = t * lerp(2.0, 4.5, frac(card.y * 13.0)) + swing;
+                    float yDown = lerp(drop, 0.12, fall * fall * 0.35 + fall * 0.65);
+                    float yHover = drop * (0.45 + 0.38 * card.z) + sin(t * 0.6 + swing) * 0.06;
+                    float yUp = lerp(0.18, drop + 1.35, up);
+                    p.y = lerp(yDown, lerp(yHover, yUp, riseBlend), freezeBlend);
+                    float driftPhase = lerp(fall, up, riseBlend);
+                    p.x += driftPhase * drop * 0.26 * (1.0 - freezeBlend * 0.55) + sin(driftPhase * 13.0 + swing) * 0.42 * swayScale;
+                    p.z += driftPhase * drop * 0.08 + cos(driftPhase * 10.0 + swing * 1.7) * 0.36 * swayScale;
+                    float spin = t * lerp(2.0, 4.5, frac(card.y * 13.0)) * lerp(1.0, 0.25, freezeBlend) + swing;
                     corner = Turned(corner, spin * 0.6);
                     corner.x *= 0.25 + 0.75 * abs(sin(spin));
-                    corner *= smoothstep(0.0, 0.04, fall) * (1.0 - smoothstep(0.95, 1.0, fall));
+                    float envDown = smoothstep(0.0, 0.04, fall) * (1.0 - smoothstep(0.95, 1.0, fall));
+                    float envUp = smoothstep(0.0, 0.08, up) * (1.0 - smoothstep(0.88, 1.0, up));
+                    corner *= lerp(envDown, lerp(1.0, envUp, riseBlend), freezeBlend) * lerp(1.0, 1.45, smoothstep(0.18, 0.68, mad));
                 }
                 else
                 {
                     float phase = t * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
                     float lift = max(p.y, 0.0);
-                    p.x += sin(phase) * _Sway * lift;
-                    p.z += cos(phase * 0.8) * _Sway * 0.6 * lift;
-                    p.xz += float2(sin(t * 1.9 + card.y * 31.0), cos(t * 1.6 + card.y * 17.0)) * 0.035;
-                    corner = Turned(corner, sin(t * 1.7 + card.y * 40.0) * 0.06);
+                    p.x += sin(phase) * _Sway * lift * swayScale;
+                    p.z += cos(phase * 0.8) * _Sway * 0.6 * lift * swayScale;
+                    p.xz += float2(sin(t * 1.9 + card.y * 31.0), cos(t * 1.6 + card.y * 17.0)) * (0.035 * swayScale);
+                    corner = Turned(corner, sin(t * 1.7 + card.y * 40.0) * (0.06 * swayScale));
                 }
                 float3 posLocalChunk = v.treeOrigin.xyz + float3(p.x, p.y, -p.z) * (scale / UNITY_TO_FUYUKI);
                 posWS = TransformObjectToWorld(posLocalChunk);
@@ -125,27 +137,39 @@ Shader "Fbt/Map/FuyukiLeaf"
                 float3 p = float3(v.positionOS.x, v.positionOS.y, -v.positionOS.z) * UNITY_TO_FUYUKI;
                 corner = v.uv1 * UNITY_TO_FUYUKI;
 
+                float mad = _FbtMadnessParams.x;
+                float freezeBlend = smoothstep(0.18, 0.46, mad);
+                float riseBlend = smoothstep(0.48, 0.76, mad);
+                float swayScale = lerp(1.0, 0.12, smoothstep(0.18, 0.72, mad));
+
                 if (card.w > 0.5)
                 {
                     float fall = frac(t * lerp(0.075, 0.14, card.z) + card.y * 7.0 + seed);
+                    float up = frac(t * lerp(0.045, 0.085, card.z) + card.y * 7.0 + seed);
                     float swing = card.y * 60.0 + seed * 20.0;
                     float drop = p.y;
-                    p.y = lerp(drop, 0.12, fall * fall * 0.35 + fall * 0.65);
-                    p.x += fall * drop * 0.32 + sin(fall * 13.0 + swing) * 0.45;
-                    p.z += fall * drop * 0.1 + cos(fall * 10.0 + swing * 1.7) * 0.4;
-                    float spin = t * lerp(2.0, 4.5, frac(card.y * 13.0)) + swing;
+                    float yDown = lerp(drop, 0.12, fall * fall * 0.35 + fall * 0.65);
+                    float yHover = drop * (0.45 + 0.38 * card.z) + sin(t * 0.6 + swing) * 0.06;
+                    float yUp = lerp(0.18, drop + 1.35, up);
+                    p.y = lerp(yDown, lerp(yHover, yUp, riseBlend), freezeBlend);
+                    float driftPhase = lerp(fall, up, riseBlend);
+                    p.x += driftPhase * drop * 0.26 * (1.0 - freezeBlend * 0.55) + sin(driftPhase * 13.0 + swing) * 0.42 * swayScale;
+                    p.z += driftPhase * drop * 0.08 + cos(driftPhase * 10.0 + swing * 1.7) * 0.36 * swayScale;
+                    float spin = t * lerp(2.0, 4.5, frac(card.y * 13.0)) * lerp(1.0, 0.25, freezeBlend) + swing;
                     corner = Turned(corner, spin * 0.6);
                     corner.x *= 0.25 + 0.75 * abs(sin(spin));
-                    corner *= smoothstep(0.0, 0.04, fall) * (1.0 - smoothstep(0.95, 1.0, fall));
+                    float envDown = smoothstep(0.0, 0.04, fall) * (1.0 - smoothstep(0.95, 1.0, fall));
+                    float envUp = smoothstep(0.0, 0.08, up) * (1.0 - smoothstep(0.88, 1.0, up));
+                    corner *= lerp(envDown, lerp(1.0, envUp, riseBlend), freezeBlend) * lerp(1.0, 1.45, smoothstep(0.18, 0.68, mad));
                 }
                 else
                 {
                     float phase = t * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
                     float lift = max(p.y, 0.0);
-                    p.x += sin(phase) * _Sway * lift;
-                    p.z += cos(phase * 0.8) * _Sway * 0.6 * lift;
-                    p.xz += float2(sin(t * 1.9 + card.y * 31.0), cos(t * 1.6 + card.y * 17.0)) * 0.035;
-                    corner = Turned(corner, sin(t * 1.7 + card.y * 40.0) * 0.06);
+                    p.x += sin(phase) * _Sway * lift * swayScale;
+                    p.z += cos(phase * 0.8) * _Sway * 0.6 * lift * swayScale;
+                    p.xz += float2(sin(t * 1.9 + card.y * 31.0), cos(t * 1.6 + card.y * 17.0)) * (0.035 * swayScale);
+                    corner = Turned(corner, sin(t * 1.7 + card.y * 40.0) * (0.06 * swayScale));
                 }
                 float3 posLocalUnity = float3(p.x, p.y, -p.z) / UNITY_TO_FUYUKI;
                 posWS = TransformObjectToWorld(posLocalUnity);
@@ -234,7 +258,39 @@ Shader "Fbt/Map/FuyukiLeaf"
                 LIGHT_LOOP_END
                 #endif
 
-                half3 col = albedo * totalLight;
+                half3 leafEmission = half3(0.0h, 0.0h, 0.0h);
+                float mad = _FbtMadnessParams.x;
+                float eclipse = _FbtMadnessParams.z;
+                if (mad > 0.01 || eclipse > 0.01)
+                {
+                    if (i.card.w > 0.5)
+                    {
+                        // Falling/rising petals turn from pink sakura into glowing pale bone-ash & floating crimson cinders in the midnight air.
+                        float ashAmt = smoothstep(0.12, 0.50, mad);
+                        float isCrimsonFlake = step(0.52, i.card.z);
+                        half3 ashOrBlood = lerp(half3(0.78h, 0.82h, 0.92h), half3(0.98h, 0.04h, 0.09h), (half)isCrimsonFlake);
+                        albedo = lerp(albedo, ashOrBlood, (half)saturate(ashAmt + eclipse * 0.7));
+                        leafEmission = lerp(half3(0.24h, 0.28h, 0.38h), half3(1.18h, 0.032h, 0.088h), (half)isCrimsonFlake)
+                            * (half)saturate(ashAmt * 0.92 + eclipse * 0.95);
+                    }
+                    else
+                    {
+                        // Strip ALL cheerful sakura pink -> midnight obsidian-ash canopy laced with eerie smoldering blood-crimson leaves!
+                        half lum = dot(albedo, half3(0.299h, 0.587h, 0.114h));
+                        float deadAmt = saturate(smoothstep(0.08, 0.50, mad) + eclipse * 0.65);
+                        float bloodPatch = smoothstep(0.52, 0.84, i.card.z * 0.55 + (0.5 + 0.5 * sin(i.positionWS.x * 0.9 + i.positionWS.z * 1.1)) * 0.45);
+                        half3 deadBone = lum * half3(0.34h, 0.38h, 0.52h);
+                        half3 charredInk = lum * half3(0.12h, 0.11h, 0.18h);
+                        half3 coagBlood = half3(0.28h, 0.014h, 0.034h) * (half)(0.45 + 0.85 * lum);
+                        half3 canopy = lerp(deadBone, charredInk, (half)smoothstep(0.35, 0.85, mad));
+                        canopy = lerp(canopy, coagBlood, (half)(bloodPatch * smoothstep(0.26, 0.78, mad + eclipse * 0.45)));
+                        albedo = lerp(albedo, canopy, (half)deadAmt);
+                        leafEmission = half3(0.38h, 0.010h, 0.032h) * (half)(bloodPatch * smoothstep(0.42, 0.94, mad + eclipse * 0.5) * 0.56);
+                    }
+                }
+                FbtApplyWorldMadness(i.positionWS, nWS, albedo, leafEmission);
+
+                half3 col = albedo * totalLight + leafEmission;
                 col = MixFog(col, i.fogFactor);
                 return half4(col, 1.0h);
             }

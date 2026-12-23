@@ -100,6 +100,7 @@ namespace Fbt.Core
             // Disable normal round capture zone during the Pepsiman Race.
             Rounds.HasCaptureZone = false;
             Rounds.ZoneContested = false;
+            Rounds.ZoneCaptureSuspended = false;
             Rounds.ZoneProgress0 = Rounds.ZoneProgress1 = 0f;
             Rounds.NoTimeLimit = true;
             Rounds.BuyTimeRemaining = 0f;

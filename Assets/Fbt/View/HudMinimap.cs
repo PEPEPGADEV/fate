@@ -367,6 +367,19 @@ namespace Fbt.View
                     DisguiseColor = default,
                 });
             }
+            if (views != null && views.IllusionCameraFocus.HasAmbientMinimapGhost)
+            {
+                markers.Add(new Marker
+                {
+                    SimPos = views.IllusionCameraFocus.AmbientMinimapGhostPos,
+                    IsSelf = false,
+                    ColorKind = 2,
+                    IsHero = true,
+                    IsMaster = false,
+                    Disguised = false,
+                    DisguiseColor = default,
+                });
+            }
 
             hasBaseZones = world.Rounds.Enabled && string.Equals(activeZone, MapWorld.ArenaZone, StringComparison.Ordinal);
             if (hasBaseZones)
@@ -680,10 +693,18 @@ namespace Fbt.View
                 bool isMansion = zoneName == MapWorld.MansionZone;
                 bool isDuelArenaOnly = zoneName == DuelArenaOnlyZone;
                 bool isDuel = zoneName == MapWorld.DuelZone || isDuelArenaOnly;
-                var cGround = (Color32)(isSnow ? new Color(0.76f, 0.88f, 0.96f, 1f) : isMansion ? new Color(0.50f, 0.14f, 0.17f, 1f) : isDuel ? new Color(0.32f, 0.30f, 0.28f, 1f) : GroundColor);
-                var cMansionStair = (Color32)new Color(0.68f, 0.45f, 0.22f, 1f);
-                var cMansionUpper = (Color32)new Color(0.74f, 0.30f, 0.30f, 1f);
-                var cBlocked = (Color32)(isSnow ? new Color(0.08f, 0.14f, 0.22f, 1f) : isMansion ? new Color(0.11f, 0.08f, 0.07f, 1f) : isDuel ? new Color(0.06f, 0.06f, 0.08f, 1f) : BlockedColor);
+                var cGround = (Color32)(isSnow ? new Color(0.76f, 0.88f, 0.96f, 1f) : isMansion ? new Color(0.48f, 0.14f, 0.17f, 1f) : isDuel ? new Color(0.32f, 0.30f, 0.28f, 1f) : GroundColor);
+                var cMansionStair = (Color32)new Color(0.78f, 0.56f, 0.24f, 1f);
+                var cMansionUpper = (Color32)new Color(0.72f, 0.29f, 0.29f, 1f);
+                var cMansionStone = (Color32)new Color(0.69f, 0.65f, 0.56f, 1f);
+                var cMansionMarble = (Color32)new Color(0.55f, 0.54f, 0.58f, 1f);
+                var cMansionKitchen = (Color32)new Color(0.59f, 0.54f, 0.47f, 1f);
+                var cMansionTatami = (Color32)new Color(0.67f, 0.61f, 0.37f, 1f);
+                var cMansionLawn = (Color32)new Color(0.24f, 0.42f, 0.23f, 1f);
+                var cMansionHedge = (Color32)new Color(0.13f, 0.29f, 0.14f, 1f);
+                var cMansionWater = (Color32)new Color(0.22f, 0.62f, 0.82f, 1f);
+                var cMansionDoor = (Color32)new Color(0.95f, 0.86f, 0.56f, 1f);
+                var cBlocked = (Color32)(isSnow ? new Color(0.08f, 0.14f, 0.22f, 1f) : isMansion ? new Color(0.10f, 0.08f, 0.07f, 1f) : isDuel ? new Color(0.06f, 0.06f, 0.08f, 1f) : BlockedColor);
                 var cTree = (Color32)TreeColor;
                 for (int py = 0; py < h; py++)
                 {
@@ -695,10 +716,65 @@ namespace Fbt.View
                         bool walkable = isDuelArenaOnly
                             ? nav.ZoneId(simX, simY) == MapNavGrid.ZoneDuel && nav.IsWalkablePoint(simX, simY)
                             : nav.IsWalkablePoint(simX, simY);
-                        if (isMansion && walkable)
+                        if (isMansion)
                         {
-                            float gh = nav.GroundHeight(simX, simY);
-                            pixels[rowOffset + px] = gh >= 520f ? cMansionUpper : gh >= 320f ? cMansionStair : cGround;
+                            float lx = simX - MapNavGrid.MansionCenter.X;
+                            float ly = simY - MapNavGrid.MansionCenter.Y;
+                            float ax = Mathf.Abs(lx);
+                            if (MapNavGrid.IsInsideAnyMansionDoorPublic(lx, ly))
+                            {
+                                pixels[rowOffset + px] = cMansionDoor;
+                            }
+                            else if (walkable)
+                            {
+                                float gh = nav.GroundHeight(simX, simY);
+                                if (gh >= 520f)
+                                    pixels[rowOffset + px] = cMansionUpper;
+                                else if (gh >= 320f)
+                                    pixels[rowOffset + px] = cMansionStair;
+                                else if (ax < MapNavGrid.MansionBalconyOuterX && ly < MapNavGrid.MansionFoyerSouthY)
+                                    pixels[rowOffset + px] = cMansionStone; // South Forecourt
+                                else if (ax < MapNavGrid.MansionGardenHalfW && ly > MapNavGrid.MansionNorthLandingTopY + 64f)
+                                {
+                                    // North Rear Rose Garden: cross-axial stone paths & fountain plaza vs manicured lawn!
+                                    bool onPath = Mathf.Abs(ly - 3296f) < 220f || Mathf.Abs(ly - 1960f) < 210f
+                                        || ax < 210f || (ax < 580f && Mathf.Abs(ly - 2816f) < 580f);
+                                    pixels[rowOffset + px] = onPath ? cMansionStone : cMansionLawn;
+                                }
+                                else if (ax >= MapNavGrid.MansionGardenHalfW + 64f && ax < MapNavGrid.MansionGardenTerraceOuterX && ly > MapNavGrid.MansionGardenStairSouthY)
+                                    pixels[rowOffset + px] = cMansionStone; // Lower Garden Terrace & Stone Stair Foot
+                                else if (lx < -MapNavGrid.MansionMidSplitX && ly >= MapNavGrid.MansionSouthWingWallY + 64f && ly < MapNavGrid.MansionNorthWingWallY)
+                                    pixels[rowOffset + px] = cMansionStone; // West Glass Conservatory
+                                else if (lx < -MapNavGrid.MansionWingInnerX && ly < MapNavGrid.MansionSouthWingWallY)
+                                {
+                                    bool onBallroomRug = (ly >= -3180f && ly <= -2388f) && ((lx >= -4760f && lx <= -3940f) || (lx >= -3360f && lx <= -2280f));
+                                    pixels[rowOffset + px] = onBallroomRug ? cGround : cMansionMarble; // SW Ballroom
+                                }
+                                else if (lx >= MapNavGrid.MansionWingInnerX && lx < MapNavGrid.MansionTatamiWallX && ly < MapNavGrid.MansionSouthWingWallY)
+                                    pixels[rowOffset + px] = cMansionKitchen; // SE Kitchen
+                                else if (lx >= MapNavGrid.MansionTatamiWallX + 64f && ly < MapNavGrid.MansionSouthWingWallY)
+                                    pixels[rowOffset + px] = cMansionTatami; // Kohaku's Tatami Annex
+                                else
+                                    pixels[rowOffset + px] = cGround;
+                            }
+                            else if (ax < MapNavGrid.MansionGardenHalfW && ly > MapNavGrid.MansionNorthLandingTopY + 64f)
+                            {
+                                float fdx = lx, fdy = ly - 2816f;
+                                if (fdx * fdx + fdy * fdy <= 320f * 320f)
+                                    pixels[rowOffset + px] = cMansionWater; // Rose Garden Fountain
+                                else if (ax >= 832f && ly >= 2336f)
+                                    pixels[rowOffset + px] = cMansionHedge; // Rose Parterres & Cypress Trees
+                                else
+                                    pixels[rowOffset + px] = cBlocked;
+                            }
+                            else if (ax >= 576f && ax < 1536f && ly < -3712f && ly > -MapNavGrid.MansionInnerHalfD)
+                            {
+                                pixels[rowOffset + px] = cMansionHedge; // South Forecourt Hedges & Trees
+                            }
+                            else
+                            {
+                                pixels[rowOffset + px] = cBlocked;
+                            }
                         }
                         else
                         {

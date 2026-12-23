@@ -24,6 +24,7 @@ namespace Fbt.Core
     public sealed class SquashAbility : Ability
     {
         public const float ScanInterval = 0.05f;
+        public const float InvisibleStalkerHopRangeMultiplier = 0.65f;
         // Fits inside 15 non-negative bits so SimEventKind.ItemEffect's Int16 wire encoding is lossless:
         // bits 0..2 = kind (0..7), bits 3..11 = privateTargetUnitId (0..511),
         // bit 12 = stalkerRevealed, bit 13 = isBigBob, bit 14 = hasPrivateTarget.
@@ -70,6 +71,9 @@ namespace Fbt.Core
         public int PrivateTargetUnitId { get; private set; } = -1;
         public bool IsPrivateHallucination => PrivateTargetUnitId >= 0;
         public bool IsInvisibleStalker => IsPrivateHallucination && IsBigBob;
+        public float EffectiveBigBobHopRange => IsInvisibleStalker
+            ? DuelState.BigBobHopRange * InvisibleStalkerHopRangeMultiplier
+            : DuelState.BigBobHopRange;
 
         public float StageProgress =>
             StageDuration > 1e-4f ? Math.Clamp(StageElapsed / StageDuration, 0f, 1f) : 1f;
@@ -278,7 +282,7 @@ namespace Fbt.Core
                         StageDuration = Math.Max(0.05f, DuelState.BigBobPreLaunchDuration);
                         TargetUnitId = bobTarget.Id;
                         StartPosition = squash.Position;
-                        LandPosition = ComputeBigBobJumpDestination(sim, StartPosition, bobTarget.Position, DuelState.BigBobHopRange);
+                        LandPosition = ComputeBigBobJumpDestination(sim, StartPosition, bobTarget.Position, EffectiveBigBobHopRange);
                         if (Simulation.TryDirection(squash.Position, bobTarget.Position, out var bDir, out _))
                             Simulation.Face(squash, bDir, instant: true);
                         bool stalkerRevealed = IsInvisibleStalker && Simulation.RevealsInvisibleStalkers(bobTarget);
@@ -462,7 +466,7 @@ namespace Fbt.Core
             {
                 if (sim.IsBenchedInDuel(target))
                     return;
-                LandPosition = ComputeBigBobJumpDestination(sim, StartPosition, target.Position, DuelState.BigBobHopRange);
+                LandPosition = ComputeBigBobJumpDestination(sim, StartPosition, target.Position, EffectiveBigBobHopRange);
             }
             else if (IsPrivateHallucination)
             {

@@ -253,7 +253,7 @@ namespace Fbt.Core
             bool airborneLaunch = LaunchHeight > 0.5f;
             Vector2 dest = caster.Position + dir * dashDistance;
             if (airborneLaunch && HeiW.Of(caster) is HeiW airW)
-                dest = airW.ClampAirPoint(sim, caster.Position, dest);
+                dest = airW.ClampAirPoint(sim, caster.Position, dest, caster);
 
             var dash = new DashParams
             {
@@ -311,7 +311,8 @@ namespace Fbt.Core
                     Vector2 glideDir = dash != null
                         ? Simulation.SafeDirection(dash.From, dash.Destination, caster.Facing, out _)
                         : Simulation.SafeForward(caster);
-                    HeiW.Of(caster)?.ResumeAirGlide(sim, caster, airH, glideDir * 520f, velZ: 60f, zone, comp);
+                    Vector2 resumeVel = dash != null && dash.HitTerrain ? Vector2.Zero : glideDir * 520f;
+                    HeiW.Of(caster)?.ResumeAirGlide(sim, caster, airH, resumeVel, velZ: 60f, zone, comp);
                 }
                 else if (sim != null && sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(caster.Position.X, caster.Position.Y))
                 {

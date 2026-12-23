@@ -173,7 +173,7 @@ namespace Fbt.Core
             }
         }
 
-        public bool HasLineOfSight(Vector2 from, Vector2 to)
+        public bool HasLineOfSight(Vector2 from, Vector2 to, uint blockedDoorMask = 0u)
         {
             int w = Width, h = Height;
             if (!IsLoaded || cellHeights.Length < w * h) return true;
@@ -184,7 +184,7 @@ namespace Fbt.Core
                 bool fIn = IsInsideMansionBounds(from.X, from.Y, 512f);
                 bool tIn = IsInsideMansionBounds(to.X, to.Y, 512f);
                 if (fIn || tIn)
-                    return fIn && tIn && mansionSubGrid.HasLineOfSight(from, to);
+                    return fIn && tIn && mansionSubGrid.HasLineOfSight(from, to, blockedDoorMask);
             }
 
             if (HasSnowZone)
@@ -206,7 +206,7 @@ namespace Fbt.Core
                 || endCol < 0 || endRow < 0 || endCol >= w || endRow >= h)
                 return false;
 
-            byte[] fl = flags;
+            byte[] fl = ResolveSightFlags(blockedDoorMask);
             float[] ch = cellHeights;
             float ox = OriginX, oy = OriginY, cell = Cell;
             float viewerH = GroundHeight(from.X, from.Y);
@@ -222,14 +222,13 @@ namespace Fbt.Core
 
             int startCol = col, startRow = row;
             bool startInTree = (fl[startRow * w + startCol] & NavTree) != 0;
-            return TraceSightCells(from, startCol, startRow, endCol, endRow, to.X - from.X, to.Y - from.Y, maxVisH, closeMelee, startInTree, checkTargetCell: true);
+            return TraceSightCells(fl, from, startCol, startRow, endCol, endRow, to.X - from.X, to.Y - from.Y, maxVisH, closeMelee, startInTree, checkTargetCell: true);
         }
 
-        bool TraceSightCells(Vector2 origin, int startCol, int startRow, int endCol, int endRow,
+        bool TraceSightCells(byte[] fl, Vector2 origin, int startCol, int startRow, int endCol, int endRow,
             float dx, float dy, float maxVisH, bool closeMelee, bool startInTree, bool checkTargetCell)
         {
             int w = Width;
-            byte[] fl = flags;
             float[] ch = cellHeights;
             float ox = OriginX, oy = OriginY, cell = Cell;
             int col = startCol, row = startRow;
@@ -452,31 +451,31 @@ namespace Fbt.Core
             StampCircleMaskCore(center, radius, localMask, c0, r0, bw, bh, bw, featherUnits);
         }
 
-        public void StampSightMask(Vector2 viewerPos, float radius, byte[] mask, float featherUnits = 96f)
+        public void StampSightMask(Vector2 viewerPos, float radius, byte[] mask, float featherUnits = 96f, uint blockedDoorMask = 0u)
         {
-            StampSightCircleCore(viewerPos, radius, mask, 0, 0, Width, Height, Width, featherUnits);
+            StampSightCircleCore(viewerPos, radius, mask, 0, 0, Width, Height, Width, featherUnits, blockedDoorMask);
         }
 
-        public void StampSightMask(Vector2 viewerPos, in VisionProfile vision, byte[] mask, float featherUnits = 96f)
+        public void StampSightMask(Vector2 viewerPos, in VisionProfile vision, byte[] mask, float featherUnits = 96f, uint blockedDoorMask = 0u)
         {
             if (!vision.IsDirectional)
             {
                 if (vision.Unobstructed) StampCircleMaskCore(viewerPos, vision.Radius, mask, 0, 0, Width, Height, Width, featherUnits);
-                else StampSightCircleCore(viewerPos, vision.Radius, mask, 0, 0, Width, Height, Width, featherUnits);
+                else StampSightCircleCore(viewerPos, vision.Radius, mask, 0, 0, Width, Height, Width, featherUnits, blockedDoorMask);
                 return;
             }
-            StampSightDirectionalCore(viewerPos, in vision, mask, 0, 0, Width, Height, Width, featherUnits);
+            StampSightDirectionalCore(viewerPos, in vision, mask, 0, 0, Width, Height, Width, featherUnits, blockedDoorMask);
         }
 
-        public void StampSightMaskLocal(Vector2 viewerPos, in VisionProfile vision, byte[] localMask, int c0, int r0, int bw, int bh, float featherUnits = 96f)
+        public void StampSightMaskLocal(Vector2 viewerPos, in VisionProfile vision, byte[] localMask, int c0, int r0, int bw, int bh, float featherUnits = 96f, uint blockedDoorMask = 0u)
         {
             if (!vision.IsDirectional)
             {
                 if (vision.Unobstructed) StampCircleMaskCore(viewerPos, vision.Radius, localMask, c0, r0, bw, bh, bw, featherUnits);
-                else StampSightCircleCore(viewerPos, vision.Radius, localMask, c0, r0, bw, bh, bw, featherUnits);
+                else StampSightCircleCore(viewerPos, vision.Radius, localMask, c0, r0, bw, bh, bw, featherUnits, blockedDoorMask);
                 return;
             }
-            StampSightDirectionalCore(viewerPos, in vision, localMask, c0, r0, bw, bh, bw, featherUnits);
+            StampSightDirectionalCore(viewerPos, in vision, localMask, c0, r0, bw, bh, bw, featherUnits, blockedDoorMask);
         }
 
         void StampCircleMaskCore(Vector2 center, float radius, byte[] mask,
@@ -537,7 +536,7 @@ namespace Fbt.Core
         }
 
         void StampSightCircleCore(Vector2 viewerPos, float radius, byte[] mask,
-            int dstC0, int dstR0, int dstW, int dstH, int dstStride, float featherUnits)
+            int dstC0, int dstR0, int dstW, int dstH, int dstStride, float featherUnits, uint blockedDoorMask)
         {
             int w = Width, h = Height;
             if (!IsLoaded || radius <= 0f || !float.IsFinite(radius)
@@ -550,7 +549,7 @@ namespace Fbt.Core
             if (startCol < 0 || startRow < 0 || startCol >= w || startRow >= h)
                 return;
 
-            byte[] fl = flags;
+            byte[] fl = ResolveSightFlags(blockedDoorMask);
             float[] ch = cellHeights;
             float ox = OriginX, oy = OriginY, cell = Cell;
             float invCell = 1f / cell;
@@ -855,7 +854,7 @@ namespace Fbt.Core
         }
 
         void StampSightDirectionalCore(Vector2 viewerPos, in VisionProfile vision, byte[] mask,
-            int dstC0, int dstR0, int dstW, int dstH, int dstStride, float featherUnits)
+            int dstC0, int dstR0, int dstW, int dstH, int dstStride, float featherUnits, uint blockedDoorMask)
         {
             int w = Width, h = Height;
             float maxR = vision.MaxRadius;
@@ -932,7 +931,7 @@ namespace Fbt.Core
                 return;
             }
 
-            byte[] fl = flags;
+            byte[] fl = ResolveSightFlags(blockedDoorMask);
             float[] ch = cellHeights;
             float viewerH = GroundHeight(viewerPos.X, viewerPos.Y);
             float maxVisH = viewerH + CliffSightHeight;

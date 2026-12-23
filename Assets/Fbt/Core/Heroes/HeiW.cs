@@ -981,6 +981,14 @@ namespace Fbt.Core
                         velXY *= MathF.Exp(-3.0f * subDt);
 
                     Vector2 nextXY = posXY + velXY * subDt;
+                    if (sim.AreDashesBlockedByBuildings(caster) && sim.Nav != null && sim.Nav.IsLoaded
+                        && !sim.Nav.TraceDashSegment(posXY, nextXY, out var groundWallSafe))
+                    {
+                        posXY = groundWallSafe;
+                        velXY = Vector2.Zero;
+                        reachedAnchor = true;
+                        break;
+                    }
                     if (IsOutsideZoneBounds(sim, nextXY, zone)
                         || (sim.Nav != null && sim.Nav.IsLoaded
                             && (IsTallBuildingWallCell(sim.Nav, nextXY) || sim.Nav.IsExterior(nextXY.X, nextXY.Y, zone))))
@@ -1074,8 +1082,18 @@ namespace Fbt.Core
                 }
 
                 // 4. Integrate 3D position.
+                Vector2 prevSubXY = posXY;
                 posXY += velXY * subDt;
                 posZ += velZ * subDt;
+
+                if (sim.AreDashesBlockedByBuildings(caster) && sim.Nav != null && sim.Nav.IsLoaded
+                    && !sim.Nav.TraceDashSegment(prevSubXY, posXY, out var pullWallSafe))
+                {
+                    posXY = pullWallSafe;
+                    velXY = Vector2.Zero;
+                    reachedAnchor = true;
+                    break;
+                }
 
                 // 5. Ground clearance cushion so high-anchor hooks skim cleanly above asphalt; low-anchor chains touch down cleanly.
                 gZ = GroundAt(sim, posXY);
@@ -1218,8 +1236,8 @@ namespace Fbt.Core
             CurZ = caster != null ? GroundAt(sim, caster.Position) : 0f;
         }
 
-        internal Vector2 ClampAirPoint(Simulation sim, Vector2 from, Vector2 desired) =>
-            ClampInsideZone(sim, from, desired);
+        internal Vector2 ClampAirPoint(Simulation sim, Vector2 from, Vector2 desired, Unit caster = null) =>
+            StepHorizontalMove(sim, caster, from, desired, out _);
 
         /// <summary>Seamlessly resumes mid-air W gliding at the exact height after an airborne E dash completes.</summary>
         internal void ResumeAirGlide(Simulation sim, Unit caster, float heightAboveGround, Vector2 velXY, float velZ, byte zoneHint, ushort compHint)

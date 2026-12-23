@@ -108,6 +108,7 @@ namespace Fbt.Core
 
         public static bool Activate(Simulation sim, Unit master, float? duration, Vector2 destination)
         {
+            if (sim == null || sim.Rounds.TohnoMansionEvent.Active) return false;
             if (master == null || master.Kind != UnitKind.Master || master.MasterState != MasterState.Parked) return false;
             var hero = sim.GetMasterTargetHero(master);
             if (hero == null || !hero.IsAlive) return false;
@@ -127,6 +128,7 @@ namespace Fbt.Core
 
         public static bool Manifest(Simulation sim, Unit master, float duration, Vector2 destination)
         {
+            if (sim == null || sim.Rounds.TohnoMansionEvent.Active) return false;
             if (master == null || master.Kind != UnitKind.Master) return false;
             if (master.MasterState == MasterState.Downed || master.MasterState == MasterState.LenLastStand) return false;
             var hero = sim.GetMasterTargetHero(master);

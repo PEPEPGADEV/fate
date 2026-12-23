@@ -108,7 +108,7 @@ namespace Fbt.Core
                 var ev = events[i];
                 w.Write(ev.Id);
                 w.Write((ushort)System.Math.Clamp(Tick - ev.Tick, 0, ushort.MaxValue));
-                w.Write((ushort)ev.UnitId);
+                w.Write((ushort)(ev.UnitId < 0 ? ushort.MaxValue : ev.UnitId));
                 w.Write((byte)ev.Kind);
                 if (ev.Kind == SimEventKind.PropShocked)
                 {
@@ -125,6 +125,13 @@ namespace Fbt.Core
                 }
                 if (ev.Kind == SimEventKind.DuelCue || ev.Kind == SimEventKind.PepsimanCue)
                 {
+                    w.Write((short)ev.SecondaryId);
+                    Write(w, ev.Position);
+                    continue;
+                }
+                if (ev.Kind == SimEventKind.MansionCue)
+                {
+                    w.Write((sbyte)ev.AbilityIndex);
                     w.Write((short)ev.SecondaryId);
                     Write(w, ev.Position);
                     continue;
@@ -355,9 +362,11 @@ namespace Fbt.Core
             {
                 uint id = r.ReadUInt32();
                 long evTick = Tick - r.ReadUInt16();
-                int unitId = r.ReadUInt16();
+                ushort unitRaw = r.ReadUInt16();
+                int unitId = unitRaw == ushort.MaxValue ? -1 : unitRaw;
                 byte kindByte = r.ReadByte();
-                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.PepsimanCue)
+                if (id < 1 || id >= nextEventId || evTick < 0 || kindByte > (byte)SimEventKind.MansionCue
+                    || (unitId == -1 ? kindByte != (byte)SimEventKind.MansionCue : unitId >= units.Count))
                     throw new InvalidDataException("Bad event.");
                 var kind = (SimEventKind)kindByte;
                 if (kind == SimEventKind.PropShocked)
@@ -398,6 +407,14 @@ namespace Fbt.Core
                     int cueId = r.ReadInt16();
                     var cuePos = ReadFiniteVector(r, "event cue position");
                     events.Add(new SimEvent(id, evTick, unitId, kind, -1, default, cuePos, cueId));
+                    continue;
+                }
+                if (kind == SimEventKind.MansionCue)
+                {
+                    int mAbility = r.ReadSByte();
+                    int mCueId = r.ReadInt16();
+                    var mCuePos = ReadFiniteVector(r, "event mansion cue position");
+                    events.Add(new SimEvent(id, evTick, unitId, kind, mAbility, default, mCuePos, mCueId));
                     continue;
                 }
                 int ability;

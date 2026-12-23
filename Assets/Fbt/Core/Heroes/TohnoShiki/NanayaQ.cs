@@ -23,7 +23,7 @@ namespace Fbt.Core
         public float DashMaxDuration { get; private set; } = 0.55f;
         public float DashHitRadius { get; private set; } = 100f;
         public float CollisionRadius { get; private set; } = 95f;
-        public float DamageMultiplier { get; private set; } = 1.50f;
+        public float DamageMultiplier { get; private set; } = 2.05f;
         public float StunDuration { get; private set; } = 0f;
         public float TargetPushDistance { get; private set; } = 55f;
         public float TargetPushDuration { get; private set; } = 0.08f;
@@ -60,7 +60,7 @@ namespace Fbt.Core
                 DashMaxDuration = Math.Max(0.05f, Kv1.Float(values, "dash_max_duration", 0.70f)),
                 DashHitRadius = Math.Max(20f, Kv1.Float(values, "dash_hit_radius", 100f)),
                 CollisionRadius = Math.Max(20f, Kv1.Float(values, "collision_radius", 95f)),
-                DamageMultiplier = Math.Max(0f, Kv1.Float(values, "damage_multiplier", 1.50f)),
+                DamageMultiplier = Math.Max(0f, Kv1.Float(values, "damage_multiplier", 2.05f)),
                 StunDuration = Math.Max(0f, Kv1.Float(values, "stun_duration", 0f)),
                 TargetPushDistance = Math.Max(0f, Kv1.Float(values, "target_push_distance", 60f)),
                 TargetPushDuration = Math.Max(0f, Kv1.Float(values, "target_push_duration", 0.08f)),
@@ -86,7 +86,7 @@ namespace Fbt.Core
 
         internal void OpenPostQWindow(Unit caster)
         {
-            if (caster != null && caster.IsAlive && TohnoShikiD.IsPureNanaya(caster) && PostQWindowDuration > 0f)
+            if (caster != null && caster.IsAlive && TohnoShikiD.HasNanayaFollowUps(caster) && PostQWindowDuration > 0f)
                 PostQWindowRemaining = PostQWindowDuration;
         }
 
@@ -94,11 +94,15 @@ namespace Fbt.Core
 
         internal Ability OverridePostQSlot(Unit caster, Ability slot)
         {
-            if (slot == null || !TohnoShikiD.IsPureNanaya(caster))
+            if (slot == null || !TohnoShikiD.HasNanayaFollowUps(caster))
                 return null;
-            bool windowOpen = PostQWindowRemaining > 1e-4f;
-            if (FollowUpE2 != null && FollowUpE2.CastFrom == slot && (windowOpen || FollowUpE2.IsActive || caster.Casting == FollowUpE2))
-                return FollowUpE2;
+            if (FollowUpE2 != null && FollowUpE2.CastFrom == slot)
+            {
+                if (FollowUpE2.IsActive || caster.Casting == FollowUpE2)
+                    return FollowUpE2;
+                if (PostQWindowRemaining > 1e-4f && TohnoShikiD.IsNanayaStance(caster))
+                    return FollowUpE2;
+            }
             return null;
         }
 
@@ -106,7 +110,7 @@ namespace Fbt.Core
         {
             if (PostQWindowRemaining > 0f)
             {
-                if (caster == null || !caster.IsAlive || !TohnoShikiD.IsPureNanaya(caster))
+                if (caster == null || !caster.IsAlive || !TohnoShikiD.HasNanayaFollowUps(caster))
                     PostQWindowRemaining = 0f;
                 else
                     PostQWindowRemaining = Math.Max(0f, PostQWindowRemaining - dt);
@@ -180,6 +184,12 @@ namespace Fbt.Core
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
             PassThroughActive ? 0f : sim.EstimateHitDamage(caster, target, RawDamage(caster), magical: true);
 
+        protected internal override void OnDashStep(Simulation sim, Unit caster, DashState dash, Vector2 fromPos, Vector2 toPos)
+        {
+            if (!PassThroughActive)
+                TohnoShikiD.NotifyFakeGankDashStep(sim, caster, dash, fromPos, toPos);
+        }
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             HitTargetId = target.Id;
@@ -189,6 +199,8 @@ namespace Fbt.Core
             float raw = RawDamage(caster);
             float dealt = sim.ApplyMagicalDamage(caster, target, raw, isDirect: isDirect);
             bool countered = raw > 0f && sim.WasHitCountered(caster, target, dealt);
+            if (!countered && dealt > 0f)
+                TohnoShikiD.OnTrueTohnoSkillDamage(sim, caster, target, this, dealt);
             if (target.IsAlive && !countered)
             {
                 if (StunDuration > 0f)
@@ -221,6 +233,8 @@ namespace Fbt.Core
 
             if (reason == DashEnd.Hit && caster.IsAlive && !caster.IsStunned && !caster.IsRooted && !caster.IsAnchored)
             {
+                if (dash != null)
+                    TohnoShikiD.NotifyFakeGankDashStep(sim, caster, dash, dash.From, caster.Position);
                 var dir = Simulation.SafeForwardOr(HitDir, caster.Facing);
                 if (sim.GetUnit(HitTargetId) is Unit hitU && PassStartBeforeTarget > 0f)
                 {

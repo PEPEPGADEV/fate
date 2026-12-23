@@ -19,6 +19,7 @@ namespace Fbt.Core
         EnemyTohno = 2,
         EnemyBoth = 3,
         TohnoLastArcMovie = 4,
+        TohnoInterceptMovie = 5,
     }
 
     /// <summary>
@@ -98,7 +99,8 @@ namespace Fbt.Core
 
         public const float IntroDuration = 1.65f;
         public const float NanayaIntroDuration = 1.25f;
-        public const float PureMovieDuration = 12.00f;
+        public const float PureMovieDuration = 9.40f;
+        public const float InterceptMovieDuration = 11.60f;
         public const float PureMovieOutroDuration = 0.45f;
         public const float ClashDuration = 2.80f;
         public const float ClashMinFinishTime = 0.55f;
@@ -190,11 +192,13 @@ namespace Fbt.Core
             TohnoQteOpponent.EnemyTohno => EnemyTohnoBeats,
             TohnoQteOpponent.EnemyBoth => EnemyBothBeats,
             TohnoQteOpponent.TohnoLastArcMovie => Array.Empty<BeatSpec>(),
+            TohnoQteOpponent.TohnoInterceptMovie => Array.Empty<BeatSpec>(),
             _ => EnemyNanayaBeats,
         };
 
         public static bool IsPureMovie(TohnoQteOpponent opponent) =>
-            opponent == TohnoQteOpponent.TohnoLastArcMovie;
+            opponent == TohnoQteOpponent.TohnoLastArcMovie
+            || opponent == TohnoQteOpponent.TohnoInterceptMovie;
 
         public static bool UsesClashPhase(TohnoQteOpponent opponent) =>
             opponent != TohnoQteOpponent.EnemyNanaya
@@ -214,9 +218,11 @@ namespace Fbt.Core
         }
 
         public static float GetIntroDuration(TohnoQteOpponent opponent) =>
-            IsPureMovie(opponent)
+            opponent == TohnoQteOpponent.TohnoLastArcMovie
                 ? PureMovieDuration
-                : ((opponent == TohnoQteOpponent.EnemyNanaya || opponent == TohnoQteOpponent.EnemyTohno) ? NanayaIntroDuration : IntroDuration);
+                : (opponent == TohnoQteOpponent.TohnoInterceptMovie
+                    ? InterceptMovieDuration
+                    : ((opponent == TohnoQteOpponent.EnemyNanaya || opponent == TohnoQteOpponent.EnemyTohno) ? NanayaIntroDuration : IntroDuration));
 
         public static float GetOutroWinDuration(TohnoQteOpponent opponent) =>
             IsPureMovie(opponent)
@@ -308,6 +314,34 @@ namespace Fbt.Core
             ReturnPosition = returnPos;
             ReturnFacing = returnFacing.LengthSquared() > 1e-6f ? Vector2.Normalize(returnFacing) : Vector2.UnitX;
             Outcome = QteTrialOutcome.None;
+        }
+
+        /// <summary>Populates a transient View-side playback mirror for the Round 10 Mansion Finale movie.</summary>
+        public void SyncFromMansionFinale(bool isVictory, float elapsed, float totalDuration)
+        {
+            var opp = isVictory ? TohnoQteOpponent.TohnoInterceptMovie : TohnoQteOpponent.TohnoLastArcMovie;
+            float introDur = GetIntroDuration(opp);
+            float outroDur = MathF.Max(0.05f, totalDuration > introDur ? totalDuration - introDur : GetOutroWinDuration(opp));
+            float clamped = MathF.Max(0f, elapsed);
+            bool inOutro = clamped >= introDur;
+
+            Active = true;
+            TargetEvolution = isVictory ? TohnoEvolution.Satsujinki : TohnoEvolution.PureNanaya;
+            Opponent = opp;
+            Phase = inOutro ? TohnoQtePhase.OutroWin : TohnoQtePhase.Intro;
+            PhaseElapsed = inOutro ? MathF.Min(outroDur, clamped - introDur) : clamped;
+            PhaseDuration = inOutro ? outroDur : introDur;
+            TotalElapsed = clamped;
+            ResolvedAtElapsed = inOutro ? 0f : -1f;
+            PromptResolved = inOutro;
+            LastJudge = inOutro ? QteJudge.Perfect : QteJudge.None;
+            JudgeSeq = 0;
+            ClashTapSeq = 0;
+            ClashMeter = 0f;
+            HitsLanded = 0;
+            PerfectCount = 0;
+            MissCount = 0;
+            Outcome = inOutro ? QteTrialOutcome.Victory : QteTrialOutcome.None;
         }
 
         internal void Reset()
@@ -651,7 +685,7 @@ namespace Fbt.Core
             bool validPhase = phase <= (byte)TohnoQtePhase.Beat12
                 || (phase >= (byte)TohnoQtePhase.Clash && phase <= (byte)TohnoQtePhase.OutroFail);
             if (targetEvo > (byte)TohnoEvolution.TrueTohno
-                || opponent > (byte)TohnoQteOpponent.TohnoLastArcMovie
+                || opponent > (byte)TohnoQteOpponent.TohnoInterceptMovie
                 || !validPhase
                 || !float.IsFinite(phaseElapsed) || phaseElapsed < 0f || phaseElapsed > 60f
                 || !float.IsFinite(phaseDuration) || phaseDuration < 0f || phaseDuration > 60f

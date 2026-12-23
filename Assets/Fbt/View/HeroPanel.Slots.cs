@@ -9,6 +9,46 @@ namespace Fbt.View
         VisualElement portraitFallback, comboFallback;
         ulong sealedShakeActiveMask;
 
+        void ResolveLocalIllusionSkillState()
+        {
+            illusionDisguiseIcon = null;
+            illusionSkillGrace = false;
+            illusionSkillForbid = false;
+            ownHeroIllusionDisguiseIcon = null;
+            ownHeroIllusionSkillGrace = false;
+            ownHeroIllusionSkillForbid = false;
+            illusionSchizoAmbient = false;
+            illusionMadness01 = 0f;
+            if (ownHero == null || !ownHero.IsAlive)
+                return;
+            var abs = ownHero.Abilities;
+            for (int i = 0; i < abs.Count; i++)
+            {
+                if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(ownHero, out var st))
+                {
+                    if (st.Active && st.ReplaceSkillIconsAbilityIndex >= 0 && st.ReplaceSkillIconsAbilityIndex < abs.Count)
+                    {
+                        var disguiseAb = abs[st.ReplaceSkillIconsAbilityIndex];
+                        ownHeroIllusionDisguiseIcon = AbilityVisual.For(disguiseAb, ownHero)?.IconTexture;
+                        ownHeroIllusionSkillGrace = st.SkillPressGraceActive;
+                        ownHeroIllusionSkillForbid = st.ForbidSkillPressActive;
+                    }
+                    if (unit == ownHero && !inspectedSkillsFogged && !hideEnemyDetails)
+                    {
+                        if (st.SchizoRouteAmbient)
+                        {
+                            illusionSchizoAmbient = true;
+                            illusionMadness01 = Mathf.Max(illusionMadness01, st.MadnessLevel01);
+                        }
+                        illusionDisguiseIcon = ownHeroIllusionDisguiseIcon;
+                        illusionSkillGrace = ownHeroIllusionSkillGrace;
+                        illusionSkillForbid = ownHeroIllusionSkillForbid;
+                    }
+                    break;
+                }
+            }
+        }
+
         void UpdateSlot(Slot slot, float now)
         {
             if (unit == null || world == null || slot.AbilityIndex >= unit.Abilities.Count) return;
@@ -47,7 +87,7 @@ namespace Fbt.View
             int queued = hideEnemyDetails ? 0 : world.QueuedCountForSlot(unit, slot.AbilityIndex);
             bool usable = !sealedSlot && !silencedSlot && (passive || casting || queued > 0 || (!lockedByRelic && (hideEnemyDetails || cooldownsSpoofed || ability.CanUseInCurrentState(world, unit))));
 
-            var icon = look?.IconTexture;
+            var icon = illusionDisguiseIcon != null ? illusionDisguiseIcon : look?.IconTexture;
             if (icon != slot.ShownIcon)
             {
                 slot.ShownIcon = icon;
@@ -145,7 +185,7 @@ namespace Fbt.View
                 ? HudPerception.Cooldown(world, ownHero, unit, alt, altTotal)
                 : 0f;
             bool altReady = alt != null && altRem <= 0f;
-            bool showDualCard = !sealedSlot && !inspectedSkillsFogged && !hideEnemyDetails && alt != null
+            bool showDualCard = illusionDisguiseIcon == null && !sealedSlot && !inspectedSkillsFogged && !hideEnemyDetails && alt != null
                 && (ability.ShowsDualCooldownSlot(world, unit) || baseAbility.ShowsDualCooldownSlot(world, unit));
             HudChrome.SetDisplay(slot.AltPip, !showDualCard);
             HudChrome.SetClass(slot.AltPip, "alt-ready", !showDualCard && altReady);
@@ -270,6 +310,25 @@ namespace Fbt.View
             HudChrome.SetClass(slot.Root, "locked", !sealedSlot && !silencedSlot && !usable && remaining <= 0f && !spent);
             HudChrome.SetClass(slot.Root, "armed", !sealedSlot && !IsReadOnlyInspect && playerInput != null && playerInput.ArmedSlot == slot.SlotIndex);
             HudChrome.SetClass(slot.Root, "rejected", !IsReadOnlyInspect && now < slot.RejectUntil);
+            HudChrome.SetClass(slot.Root, "illusion-skill-grace", !sealedSlot && illusionSkillGrace);
+            HudChrome.SetClass(slot.Root, "illusion-skill-forbid", !sealedSlot && illusionSkillForbid);
+            if (!sealedSlot)
+            {
+                ulong shakeBit = (uint)slot.SlotIndex < 64u ? (1UL << slot.SlotIndex) : 0UL;
+                if (illusionSkillForbid)
+                {
+                    // Nervous twitch on every skill slot during SkillObsession forbidden phase ("don't press!").
+                    float jx = Mathf.Sin(now * 46f + slot.SlotIndex * 2.1f) * 1.45f;
+                    float jy = Mathf.Cos(now * 39f + slot.SlotIndex * 1.7f) * 1.05f;
+                    slot.Root.style.translate = new Translate(jx, jy);
+                    sealedShakeActiveMask |= shakeBit;
+                }
+                else if (shakeBit != 0UL && (sealedShakeActiveMask & shakeBit) != 0UL)
+                {
+                    sealedShakeActiveMask &= ~shakeBit;
+                    slot.Root.style.translate = new Translate(0f, 0f);
+                }
+            }
         }
 
         void StepSealedSlotTearFx(Slot slot, bool sealedSlot, float now)
@@ -380,10 +439,11 @@ namespace Fbt.View
             {
                 look = AbilityVisual.ForSlot(world, unit, slot.AbilityIndex, out ability);
             }
-            if (look?.IconTexture != null && look.IconTexture != slot.ShownIcon)
+            var comboIcon = illusionDisguiseIcon != null ? illusionDisguiseIcon : look?.IconTexture;
+            if (comboIcon != null && comboIcon != slot.ShownIcon)
             {
-                slot.ShownIcon = look.IconTexture;
-                comboArt.style.backgroundImage = new StyleBackground(look.IconTexture);
+                slot.ShownIcon = comboIcon;
+                comboArt.style.backgroundImage = new StyleBackground(comboIcon);
             }
             HudChrome.SetDisplay(comboFallback, slot.ShownIcon == null && comboArt?.style.backgroundImage.keyword == StyleKeyword.None);
 
@@ -412,6 +472,8 @@ namespace Fbt.View
             HudChrome.SetClass(comboBanner, "silenced", silencedCombo);
             HudChrome.SetClass(comboBanner, "active", active || casting);
             HudChrome.SetClass(comboBanner, "rejected", !IsReadOnlyInspect && now < slot.RejectUntil);
+            HudChrome.SetClass(comboBanner, "illusion-skill-grace", illusionSkillGrace);
+            HudChrome.SetClass(comboBanner, "illusion-skill-forbid", illusionSkillForbid);
             HudChrome.SetClass(comboCol, "cooling", cooling);
             HudChrome.SetClass(comboCol, "active", active || casting);
 
@@ -419,7 +481,7 @@ namespace Fbt.View
             int comboVal = 0;
             float comboFloat = 0f;
             if (inspectedSkillsFogged) comboKind = 0;
-            else if (blockedInDuel) comboKind = world.Rounds.PepsimanRace.IsActive ? 11 : 9;
+            else if (blockedInDuel) comboKind = world.Rounds.PepsimanRace.IsActive ? 11 : world.Rounds.TohnoMansionEvent.Active ? 12 : 9;
             else if (lockedByRelic) comboKind = 1;
             else if (active)
             {
@@ -457,6 +519,7 @@ namespace Fbt.View
                     9 => "не в дуэли",
                     10 => "не открыто",
                     11 => "не в забеге",
+                    12 => "не в поместье",
                     _ => unavailText,
                 };
                 if (cText != shownComboStatus)

@@ -140,6 +140,8 @@ namespace Fbt.Core
         public float ZoneProgress0 { get; internal set; }
         public float ZoneProgress1 { get; internal set; }
         public bool ZoneContested { get; internal set; }
+        /// <summary>True while capture-zone progress is suspended (e.g. Master Len Snowstorm isolating a team's last remaining live enemy).</summary>
+        public bool ZoneCaptureSuspended { get; internal set; }
         public bool OvertimeActive { get; internal set; }
         public float OvertimeElapsed { get; internal set; }
         public float OvertimeGraceRemaining { get; internal set; }
@@ -153,7 +155,7 @@ namespace Fbt.Core
             Enabled && Active && OvertimeActive
                 ? 1f + MathF.Floor(OvertimeElapsed + 1e-4f) * OvertimeDamageRampPerSecond
                 : 1f;
-        public bool IsCaptureZoneActive => Enabled && HasCaptureZone && Active && !InBuyPhase && ZoneActivationRemaining <= 0f;
+        public bool IsCaptureZoneActive => Enabled && HasCaptureZone && Active && !InBuyPhase && ZoneActivationRemaining <= 0f && !ZoneCaptureSuspended;
         public ReadOnlySpan<Vector2> ZoneSlots => HasZoneLayout ? zoneSlots : ReadOnlySpan<Vector2>.Empty;
 
         public bool Team0HadDeath { get; internal set; }
@@ -166,6 +168,7 @@ namespace Fbt.Core
         public DuelState Duel { get; } = new DuelState();
         public EventBriefingState EventBriefing { get; } = new EventBriefingState();
         public PepsimanRaceState PepsimanRace { get; } = new PepsimanRaceState();
+        public TohnoMansionEventState TohnoMansionEvent { get; } = new TohnoMansionEventState();
         public IReadOnlyList<PendingContract> PendingContracts => pendingContracts;
 
         public bool MatchEnded => MatchWinner >= 0;
@@ -438,6 +441,7 @@ namespace Fbt.Core
             ZoneProgress0 = 0f;
             ZoneProgress1 = 0f;
             ZoneContested = false;
+            ZoneCaptureSuspended = false;
             if (!HasCaptureZone) return;
             if (!HasZoneLayout)
             {
@@ -473,8 +477,16 @@ namespace Fbt.Core
                 ZoneActivationRemaining = ZoneActivationRemaining - globalDt <= epsilon
                     ? 0f : ZoneActivationRemaining - globalDt;
                 ZoneContested = false;
+                ZoneCaptureSuspended = false;
                 return false;
             }
+            if (LenSnowstorm.IsCaptureZoneSuspended(sim))
+            {
+                ZoneContested = false;
+                ZoneCaptureSuspended = true;
+                return false;
+            }
+            ZoneCaptureSuspended = false;
             int c0 = 0, c1 = 0;
             float r2 = ZoneRadius * ZoneRadius;
             for (int i = 0; i < units.Count; i++)
@@ -569,6 +581,7 @@ namespace Fbt.Core
             ZoneProgress0 = 0f;
             ZoneProgress1 = 0f;
             ZoneContested = false;
+            ZoneCaptureSuspended = false;
             OvertimeActive = false;
             OvertimeElapsed = 0f;
             OvertimeGraceRemaining = 0f;
@@ -580,6 +593,7 @@ namespace Fbt.Core
             Duel.Reset();
             EventBriefing.Reset();
             PepsimanRace.Reset();
+            TohnoMansionEvent.Reset();
             ResetWardStock();
             pendingContracts.Clear();
         }
@@ -666,6 +680,7 @@ namespace Fbt.Core
             w.Write(flags);
             bool writeBriefing = EventBriefing.HasSnapshotState;
             bool writePepsiman = PepsimanRace.HasSnapshotState;
+            bool writeTohnoMansion = TohnoMansionEvent.HasSnapshotState;
             byte deathFlags = 0;
             if (Team0HadDeath) deathFlags |= 1 << 0;
             if (Team1HadDeath) deathFlags |= 1 << 1;
@@ -673,6 +688,8 @@ namespace Fbt.Core
             if (DefeatRemaining1 >= 0f) deathFlags |= 1 << 3;
             if (writeBriefing) deathFlags |= 1 << 4;
             if (writePepsiman) deathFlags |= 1 << 5;
+            if (writeTohnoMansion) deathFlags |= 1 << 6;
+            if (HasCaptureZone && ZoneCaptureSuspended) deathFlags |= 1 << 7;
             w.Write(deathFlags);
             w.Write((ushort)Math.Clamp(RoundNumber, 0, ushort.MaxValue));
             w.Write(Remaining);
@@ -703,6 +720,7 @@ namespace Fbt.Core
             if (writeDuel) Duel.Write(w);
             if (writeBriefing) EventBriefing.Write(w);
             if (writePepsiman) PepsimanRace.Write(w);
+            if (writeTohnoMansion) TohnoMansionEvent.Write(w);
             w.Write(BuyTimeDuration);
             w.Write(BuyTimeRemaining);
             w.Write((byte)LastEndReason);
@@ -744,6 +762,8 @@ namespace Fbt.Core
             bool hasDefeat1 = (deathFlags & (1 << 3)) != 0;
             bool hasBriefing = (deathFlags & (1 << 4)) != 0;
             bool hasPepsiman = (deathFlags & (1 << 5)) != 0;
+            bool hasTohnoMansion = (deathFlags & (1 << 6)) != 0;
+            ZoneCaptureSuspended = HasCaptureZone && (deathFlags & (1 << 7)) != 0;
 
             RoundNumber = r.ReadUInt16();
             Remaining = r.ReadSingle();
@@ -800,6 +820,7 @@ namespace Fbt.Core
             if (hasDuel) Duel.Read(r); else Duel.Reset();
             if (hasBriefing) EventBriefing.Read(r); else EventBriefing.Reset();
             if (hasPepsiman) PepsimanRace.Read(r); else PepsimanRace.Reset();
+            if (hasTohnoMansion) TohnoMansionEvent.Read(r); else TohnoMansionEvent.Reset();
             BuyTimeDuration = r.ReadSingle();
             BuyTimeRemaining = r.ReadSingle();
             byte endReasonByte = r.ReadByte();

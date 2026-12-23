@@ -750,6 +750,7 @@ Shader "Fbt/HoverOutline"
             float4 _SumiEExtra;  // x = aspect, y = 1/w, z = 1/h, w = embers
             float4 _SumiEAnim;   // x = zesshouAge, y = moukoAge, z = kouhaizanAge, w = shatterBleed (0..1)
             float4 _SumiEInk;    // x = inkExplosionAge (<0 off), y = silhouetteFade (0..1), z = backdropDarkness (0..1), w = impactInvert (0..1)
+            float _SumiECoolPalette; // 0 = warm fiery crimson (Li Shuwen / Metal Bat), 1 = nocturnal lunar obsidian-cyan
 
             float Hash21Sumi(float2 p)
             {
@@ -939,20 +940,27 @@ Shader "Fbt/HoverOutline"
                     float cVig = smoothstep(lerp(0.36, 0.14, bgDark), lerp(0.98, 0.72, bgDark), length(vp));
                     half maxCh = max(sceneCol.r, max(sceneCol.g, sceneCol.b));
                     float brightProtect = smoothstep(0.95, 2.3, (float)maxCh);
-                    float fMask = bgDark > 0.55 ? SAMPLE_TEXTURE2D_LOD(_FbtSumiEMaskTex, sampler_FbtSumiEMaskTex, uv, 0).r : 0.0;
+                    float fMask = bgDark > 0.15 ? SAMPLE_TEXTURE2D_LOD(_FbtSumiEMaskTex, sampler_FbtSumiEMaskTex, uv, 0).r * smoothstep(0.15, 0.55, bgDark) : 0.0;
                     float fighterKeep = smoothstep(0.15, 0.65, fMask);
 
                     half luma = dot(sceneCol, half3(0.299h, 0.587h, 0.114h));
                     half darkScale = (half)lerp(0.92, 0.07, bgDark);
+                    half cool = (half)saturate(_SumiECoolPalette);
                     half3 warmBg = half3(luma * darkScale + (half)lerp(0.045, 0.009, bgDark),
                                          luma * darkScale * 0.24h + (half)lerp(0.010, 0.002, bgDark),
                                          luma * darkScale * 0.10h + (half)lerp(0.004, 0.001, bgDark));
-                    half3 bgCol = lerp(sceneCol * half3(1.05h, 0.60h, 0.44h), warmBg, (half)lerp(0.48, 0.96, bgDark));
+                    half3 coolBg = half3(luma * darkScale * 0.28h + (half)lerp(0.006, 0.002, bgDark),
+                                         luma * darkScale * 0.48h + (half)lerp(0.014, 0.004, bgDark),
+                                         luma * darkScale * 0.92h + (half)lerp(0.036, 0.010, bgDark));
+                    half3 tintBase = lerp(sceneCol * half3(1.05h, 0.60h, 0.44h), sceneCol * half3(0.62h, 0.78h, 1.06h), cool);
+                    half3 bgCol = lerp(tintBase, lerp(warmBg, coolBg, cool), (half)lerp(0.48, 0.96, bgDark));
                     bgCol *= (half)lerp(1.0, lerp(0.14, 0.04, bgDark), cVig * vigStrength);
-                    // Subtle warm fiery radial backlight right around the duelists & beam (step_129_shot_4).
+                    // Subtle radial backlight right around the duelists & focal action.
                     float centerGlow = exp(-dot((uv - float2(0.46, 0.48)) * float2(1.1, 1.6), (uv - float2(0.46, 0.48)) * float2(1.1, 1.6)) * 2.2) * bgDark;
-                    bgCol += half3(0.055h, 0.016h, 0.005h) * (half)centerGlow;
-                    half3 fighterCol = sceneCol * half3(1.22h, 0.95h, 0.84h) + half3(0.035h, 0.014h, 0.006h);
+                    bgCol += lerp(half3(0.055h, 0.016h, 0.005h), half3(0.014h, 0.040h, 0.072h), cool) * (half)centerGlow;
+                    half3 warmFighter = sceneCol * half3(1.22h, 0.95h, 0.84h) + half3(0.035h, 0.014h, 0.006h);
+                    half3 coolFighter = sceneCol * half3(1.08h, 1.14h, 1.24h) + half3(0.008h, 0.020h, 0.036h);
+                    half3 fighterCol = lerp(warmFighter, coolFighter, cool);
                     half3 graded = lerp(bgCol, fighterCol, (half)(fighterKeep * 0.88));
                     graded = lerp(graded, sceneCol * half3(1.10h, 0.98h, 0.94h), (half)(brightProtect * 0.95));
                     sceneCol = lerp(sceneCol, graded, (half)crimson);
@@ -969,8 +977,11 @@ Shader "Fbt/HoverOutline"
                     float vig = smoothstep(0.24, 0.96, length(vp));
                     float grain = (Hash21Sumi(floor(uv * 320.0)) - 0.5) * 0.012;
                     float vigMul = vig * vigStrength * (1.0 - silFade * 0.72);
+                    half cool = (half)saturate(_SumiECoolPalette);
                     half3 normalPaper = lerp(half3(0.86h, 0.85h, 0.87h), half3(0.022h, 0.022h, 0.026h), (half)vigMul);
-                    half3 invertPaper = lerp(half3(0.014h, 0.006h, 0.010h), half3(0.24h, 0.012h, 0.018h), (half)(vig * vigStrength));
+                    half3 warmInvPaper = lerp(half3(0.014h, 0.006h, 0.010h), half3(0.24h, 0.012h, 0.018h), (half)(vig * vigStrength));
+                    half3 coolInvPaper = lerp(half3(0.008h, 0.014h, 0.024h), half3(0.032h, 0.14h, 0.26h), (half)(vig * vigStrength));
+                    half3 invertPaper = lerp(warmInvPaper, coolInvPaper, cool);
                     half3 paper = lerp(normalPaper, invertPaper, (half)impactInv);
                     paper = max(half3(0.0h, 0.0h, 0.0h), paper + (half)grain);
 
@@ -983,7 +994,8 @@ Shader "Fbt/HoverOutline"
                         float ray1 = pow(abs(sin(sang * 29.0 + phase * 11.0)), 14.0);
                         float ray2 = pow(abs(sin(sang * 53.0 - phase * 17.0 + 1.3)), 18.0);
                         float speedLines = saturate((ray1 * 0.85 + ray2 * 0.65) * smoothstep(0.16, 0.56, sr));
-                        half3 lineCol = lerp(half3(0.02h, 0.01h, 0.02h), half3(1.15h, 0.22h, 0.18h), (half)impactInv);
+                        half3 invLineCol = lerp(half3(1.15h, 0.22h, 0.18h), half3(0.68h, 0.94h, 1.25h), cool);
+                        half3 lineCol = lerp(half3(0.02h, 0.01h, 0.02h), invLineCol, (half)impactInv);
                         paper = lerp(paper, lineCol, (half)(speedLines * lerp(0.55, 0.85, impactInv)));
                     }
 

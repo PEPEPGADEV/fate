@@ -111,7 +111,8 @@ namespace Fbt.Core
         public override float RangeHint => MaxRange;
         public override float AreaHint => ImpactRadius;
         public override bool AimOnHudClick => true;
-        public override Ability AltSlotAbility(Simulation sim, Unit caster) => null;
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            TohnoShikiD.IsSatsujinki(caster) ? TohnoShikiCombo.Of(caster) : null;
 
         public float RawSlamDamage(Unit caster) => (caster?.Agility ?? 0f) * SlamDamageMult;
 
@@ -122,11 +123,15 @@ namespace Fbt.Core
 
         public override bool SuppressesDefaultCastClip(Unit caster) => true;
 
-        // Slot F shows Death Fissure in TrueTohno (hidden when queried directly outside TrueTohno).
-        internal override bool IsHiddenSlot(Unit caster) => !TohnoShikiD.IsTrueTohno(caster);
+        static bool IsAvailableInCurrentStance(Unit caster) =>
+            TohnoShikiD.IsTrueTohno(caster)
+            || (TohnoShikiD.IsSatsujinki(caster) && !TohnoShikiD.IsNanayaStance(caster));
+
+        // Slot F shows Death Fissure in TrueTohno and in Satsujinki Tohno stance.
+        internal override bool IsHiddenSlot(Unit caster) => !IsAvailableInCurrentStance(caster);
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
-            TohnoShikiD.IsTrueTohno(caster);
+            IsAvailableInCurrentStance(caster);
 
         internal override bool AffectsUnitHeight => true;
         // Exact jo_fbt YY_F2 (L59336..L58750): untargetable / AoE-immune ('A009') from windup start through landing.
@@ -144,7 +149,11 @@ namespace Fbt.Core
             var dir = dist > 1e-4f ? rawDelta / dist : Simulation.SafeForward(caster);
             float clampedDist = Math.Min(dist, MaxRange);
             var desiredTarget = caster.Position + dir * clampedDist;
-            var safeTarget = sim.ClampBlink(caster.Position, desiredTarget);
+            var safeTarget = sim.AreDashesBlockedByBuildings(caster) && sim.Nav != null && sim.Nav.IsLoaded
+                ? (sim.Nav.TraceDashSegment(caster.Position, desiredTarget, out var wallStop)
+                    ? desiredTarget
+                    : sim.Nav.SettleDashPosition(wallStop, caster.Position))
+                : sim.ClampBlink(caster.Position, desiredTarget);
 
             Simulation.Face(caster, dir, instant: true);
             caster.MoveTarget = null;

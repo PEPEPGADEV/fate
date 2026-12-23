@@ -658,7 +658,8 @@ namespace Fbt.Core
                 AirTDropWindupRemaining = MathF.Max(0f, AirTDropWindupRemaining - dt);
                 VelXY *= MathF.Exp(-8.0f * dt);
                 VelZ = MathF.Max(-140f, VelZ - GlideGravity * 0.85f * dt);
-                Vector2 hoverXY = ClampInsideZone(sim, caster.Position, caster.Position + VelXY * dt);
+                Vector2 hoverXY = StepHorizontalMove(sim, caster, caster.Position, caster.Position + VelXY * dt, out bool hoverWall);
+                if (hoverWall) VelXY = Vector2.Zero;
                 caster.Position = hoverXY;
                 float hoverG = GroundAt(sim, hoverXY);
                 CurZ = MathF.Max(hoverG + 65f, CurZ + VelZ * dt);
@@ -682,7 +683,8 @@ namespace Fbt.Core
             VelZ = MathF.Max(maxFall, VelZ - grav * dt);
             VelXY *= MathF.Exp(-4.5f * dt);
 
-            Vector2 nextXY = ClampInsideZone(sim, caster.Position, caster.Position + VelXY * dt);
+            Vector2 nextXY = StepHorizontalMove(sim, caster, caster.Position, caster.Position + VelXY * dt, out bool hitWall);
+            if (hitWall) VelXY = Vector2.Zero;
             float nextZ = CurZ + VelZ * dt;
             float groundZ = GroundAt(sim, nextXY);
 
@@ -915,7 +917,8 @@ namespace Fbt.Core
                 }
             }
 
-            Vector2 nextXY = ClampInsideZone(sim, caster.Position, caster.Position + VelXY * dt);
+            Vector2 nextXY = StepHorizontalMove(sim, caster, caster.Position, caster.Position + VelXY * dt, out bool hitWall);
+            if (hitWall) VelXY = Vector2.Zero;
             float nextZ = CurZ + VelZ * dt;
             float groundZ = GroundAt(sim, nextXY);
             if (TowSpinActive && nextZ < groundZ + 115f)

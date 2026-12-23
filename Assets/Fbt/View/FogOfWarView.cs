@@ -41,7 +41,9 @@ namespace Fbt.View
             public bool IsolatedVision;
             public bool RoundsEnabled;
             public int DynamicSightStamp;
+            public uint BlockedDoorMask;
             public int SnowSlot;
+            public bool BloodEclipse;
 
             public bool Equals(in VisionHeader other) =>
                 OwnTeam == other.OwnTeam
@@ -49,7 +51,9 @@ namespace Fbt.View
                 && IsolatedVision == other.IsolatedVision
                 && RoundsEnabled == other.RoundsEnabled
                 && DynamicSightStamp == other.DynamicSightStamp
-                && SnowSlot == other.SnowSlot;
+                && BlockedDoorMask == other.BlockedDoorMask
+                && SnowSlot == other.SnowSlot
+                && BloodEclipse == other.BloodEclipse;
         }
 
         struct VisionSource
@@ -67,6 +71,7 @@ namespace Fbt.View
             public int Id;
             public MapNavGrid Nav;
             public int DynamicVersion;
+            public uint BlockedDoorMask;
             public int Qx, Qy, Qr, Qfr, Qfx, Qfy, Qci, Qco;
             public bool Unobstructed;
             public bool IsAllied;
@@ -80,6 +85,10 @@ namespace Fbt.View
         static readonly Color FogColor = new Color(0.008f, 0.014f, 0.030f, 0.78f);
         static readonly Color BlackoutFogColor = new Color(0.004f, 0.007f, 0.018f, 0.90f);
         static readonly Color SnowFogColor = new Color(0.065f, 0.115f, 0.185f, 0.86f);
+        // True opaque Fog of War (alpha = 1.0): completely conceals unseen rooms, corridors, walls & courtyard
+        // so players only see drifting nocturnal mist billows outside their personal vision radius / closed doors.
+        static readonly Color MansionNightFogColor = new Color(0.005f, 0.008f, 0.017f, 1.00f);
+        static readonly Color MansionFireFogColor = new Color(0.024f, 0.007f, 0.005f, 1.00f);
 
         static readonly int IdFowTex = Shader.PropertyToID("_FbtFowTex");
         static readonly int IdFowBounds = Shader.PropertyToID("_FbtFowBounds");
@@ -134,6 +143,7 @@ namespace Fbt.View
         static float smoothUploadAccum;
 
         static Vector4 lastFowBounds;
+        static Color lastFowColor;
         static Vector4 lastFowTexelSize;
 
         internal static bool IsActive { get; private set; }
@@ -249,6 +259,7 @@ namespace Fbt.View
             isSmoothing = false;
             smoothUploadAccum = 0f;
             lastFowBounds = default;
+            lastFowColor = default;
             lastFowTexelSize = default;
             TextureVersion++;
             MinimapVersion++;
@@ -295,6 +306,8 @@ namespace Fbt.View
 
         static void UpdateCore(Simulation world, Unit ownUnit, UnitViews views, bool active)
         {
+            if (views != null && views.ActiveSideCamera.Active && views.ActiveSideCamera.SuppressFogOfWar)
+                active = false;
             if (!active || world == null || ownUnit == null)
             {
                 if (IsActive || boundNav != null) Clear();
@@ -309,7 +322,10 @@ namespace Fbt.View
             }
 
             var nav = world.Nav;
-            if (MapWorld.Current != null && MapWorld.Current.ShownZone == MapWorld.MansionZone && nav.MansionSubGrid != null)
+            bool inMansionSubGrid = nav.MansionSubGrid != null
+                && ((MapWorld.Current != null && MapWorld.Current.ShownZone == MapWorld.MansionZone)
+                    || MapNavGrid.IsInsideMansionBounds(ownUnit.Position.X, ownUnit.Position.Y));
+            if (inMansionSubGrid)
                 nav = nav.MansionSubGrid;
             int w = nav.Width;
             int h = nav.Height;
@@ -416,16 +432,21 @@ namespace Fbt.View
             boundSnowSlot = snowSlot;
             boundRound = roundNumber;
 
+            bool mansionEvent = world.Rounds.TohnoMansionEvent.Active;
+            uint blockedDoorMask = mansionEvent ? world.Rounds.TohnoMansionEvent.BlockedDoorSightMask : 0u;
+            bool doorMaskChanged = hasPrevVisionSig && blockedDoorMask != prevVisionHeader.BlockedDoorMask;
             double now = Time.unscaledTimeAsDouble;
-            if (snap || viewerChanged || navChanged || Math.Abs(now - lastStampTime) >= StampInterval)
+            if (snap || viewerChanged || navChanged || doorMaskChanged || Math.Abs(now - lastStampTime) >= StampInterval)
             {
                 lastStampTime = now;
                 int dynamicSightStamp = nav.GetDynamicSightStamp();
-                GatherVisionInputs(world, ownUnit, isolated, dynamicSightStamp, snowSlot, views, out var curHeader);
+                if (mansionEvent)
+                    dynamicSightStamp ^= unchecked((int)(blockedDoorMask * 2654435761u));
+                GatherVisionInputs(world, ownUnit, isolated, dynamicSightStamp, blockedDoorMask, snowSlot, views, out var curHeader);
                 if (snap || navChanged || !hasPrevVisionSig || !VisionInputsMatch(in curHeader))
                 {
                     SaveVisionInputs(in curHeader);
-                    StampTeamVision(nav, dynamicSightStamp, ncells, snap);
+                    StampTeamVision(nav, dynamicSightStamp, blockedDoorMask, ncells, snap);
                 }
             }
 
@@ -592,11 +613,38 @@ namespace Fbt.View
 
             bool becameActive = !IsActive;
             IsActive = true;
-            var fogColor = inSnow ? SnowFogColor : (isolated ? BlackoutFogColor : FogColor);
-            if (anyByteChanged || becameActive || viewerChanged || fowBounds != lastFowBounds || fowTexelSize != lastFowTexelSize || !HoverOutlineRenderFeature.HasFogOfWar)
+            bool mansionFlashback = views != null && views.IllusionCameraFocus.MansionFlashbackActive
+                && MapWorld.Current != null && MapWorld.Current.ShownZone == MapWorld.MansionZone;
+            Color fogColor;
+            if (inSnow)
+            {
+                fogColor = SnowFogColor;
+            }
+            else if (mansionEvent && !mansionFlashback)
+            {
+                float fireBlend = world.Rounds.TohnoMansionEvent.FireActive
+                    ? Mathf.Clamp01(0.28f + world.Rounds.TohnoMansionEvent.FireElapsed / 16f)
+                    : 0f;
+                fogColor = Color.Lerp(MansionNightFogColor, MansionFireFogColor, fireBlend);
+            }
+            else
+            {
+                fogColor = isolated || mansionFlashback ? BlackoutFogColor : FogColor;
+            }
+            if (!inSnow && !isolated && !mansionFlashback && !mansionEvent && views != null)
+            {
+                float madDereal = views.IllusionCameraFocus.WorldDerealization01;
+                float madEclipse = views.IllusionCameraFocus.BloodEclipse01;
+                if (madDereal > 0.02f)
+                    fogColor = Color.Lerp(fogColor, new Color(0.011f, 0.006f, 0.020f, Mathf.Max(fogColor.a, 0.90f)), Mathf.Clamp01(madDereal * 0.94f));
+                if (madEclipse > 0.01f)
+                    fogColor = Color.Lerp(fogColor, new Color(0.028f, 0.005f, 0.014f, fogColor.a), madEclipse * 0.92f);
+            }
+            if (anyByteChanged || becameActive || viewerChanged || fowBounds != lastFowBounds || fowTexelSize != lastFowTexelSize || fogColor != lastFowColor || !HoverOutlineRenderFeature.HasFogOfWar)
             {
                 lastFowBounds = fowBounds;
                 lastFowTexelSize = fowTexelSize;
+                lastFowColor = fogColor;
                 Shader.SetGlobalTexture(IdFowTex, fowTex);
                 Shader.SetGlobalVector(IdFowBounds, fowBounds);
                 Shader.SetGlobalVector(IdFowTexelSize, fowTexelSize);
@@ -607,16 +655,18 @@ namespace Fbt.View
             EnemyVisionConeView.Update(world, ownUnit, views, active: true);
         }
 
-        static void GatherVisionInputs(Simulation world, Unit ownUnit, bool isolated, int dynamicSightStamp, int snowSlot, UnitViews views, out VisionHeader header)
+        static void GatherVisionInputs(Simulation world, Unit ownUnit, bool isolated, int dynamicSightStamp, uint blockedDoorMask, int snowSlot, UnitViews views, out VisionHeader header)
         {
             int ownTeam = ownUnit.Team;
             int ownUnitId = ownUnit.Id;
             bool roundsEnabled = world.Rounds.Enabled;
+            bool mansionEvent = world.Rounds.TohnoMansionEvent.Active;
             bool shiftedSnow = snowSlot > 0;
             float snowShiftX = shiftedSnow ? MapNavGrid.SnowSlotOffsetX(snowSlot) : 0f;
             bool hasZone = !isolated && !shiftedSnow && world.Rounds.IsCaptureZoneActive;
             bool hasSpawn = !isolated && !shiftedSnow && roundsEnabled && (ownTeam == 0 || ownTeam == 1);
 
+            bool bloodEclipse = !isolated && views != null && views.IllusionCameraFocus.BloodEclipseActive;
             header = new VisionHeader
             {
                 OwnTeam = ownTeam,
@@ -624,10 +674,30 @@ namespace Fbt.View
                 IsolatedVision = isolated,
                 RoundsEnabled = roundsEnabled,
                 DynamicSightStamp = dynamicSightStamp,
+                BlockedDoorMask = blockedDoorMask,
                 SnowSlot = snowSlot,
+                BloodEclipse = bloodEclipse,
             };
 
             curSources.Clear();
+            if (views != null && views.IllusionCameraFocus.MansionFlashbackActive
+                && MapWorld.Current != null && MapWorld.Current.ShownZone == MapWorld.MansionZone)
+            {
+                var mp = views.IllusionCameraFocus.MansionSimPos;
+                const float FlashbackRadius = 680f;
+                curSources.Add(new VisionSource
+                {
+                    Id = ownUnitId,
+                    Pos = mp,
+                    Vision = VisionProfile.Circle(FlashbackRadius, unobstructed: false),
+                    Qx = Mathf.RoundToInt(mp.X * InvPosQuantUnits),
+                    Qy = Mathf.RoundToInt(mp.Y * InvPosQuantUnits),
+                    Qr = Mathf.RoundToInt(FlashbackRadius * InvPosQuantUnits),
+                    Unobstructed = false,
+                    IsAllied = true,
+                });
+                return;
+            }
             if (hasZone)
             {
                 var zonePos = world.Rounds.ZoneCenter;
@@ -738,10 +808,13 @@ namespace Fbt.View
                 {
                     if (isolated && u.Id != ownUnitId) continue;
                     vision = world.GetUnitVision(u);
+                    if (bloodEclipse && u.Id == ownUnitId && vision.MaxRadius > 820f)
+                        vision = VisionProfile.Circle(820f, vision.Unobstructed);
                     unobstructed = vision.Unobstructed;
                 }
                 else
                 {
+                    if (mansionEvent) continue;
                     if (u.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(u)?.Stage != StrashilkaMineStage.Opening)
                         continue;
                     bool hasTrueSight = isolated ? world.HasTrueSightFor(u, ownUnit) : world.HasTrueSight(u, ownTeam);
@@ -816,7 +889,7 @@ namespace Fbt.View
                 prevSources.Add(curSources[i]);
         }
 
-        static void StampTeamVision(MapNavGrid nav, int dynamicSightStamp, int ncells, bool fullClear)
+        static void StampTeamVision(MapNavGrid nav, int dynamicSightStamp, uint blockedDoorMask, int ncells, bool fullClear)
         {
             int w = nav.Width;
             int h = nav.Height;
@@ -850,7 +923,7 @@ namespace Fbt.View
             {
                 var src = curSources[i];
                 if (!src.IsAllied) continue;
-                var cache = GetOrUpdateSourceCache(nav, in src, dynamicSightStamp, prevStampGen, curStampGen, fullClear);
+                var cache = GetOrUpdateSourceCache(nav, in src, dynamicSightStamp, blockedDoorMask, prevStampGen, curStampGen, fullClear);
                 if (cache.Bw > 0 && cache.Bh > 0)
                 {
                     CompositeLocalMask(targetMask, w, cache.Mask, cache.C0, cache.R0, cache.Bw, cache.Bh);
@@ -867,7 +940,7 @@ namespace Fbt.View
             {
                 var src = curSources[i];
                 if (src.IsAllied) continue;
-                var cache = GetOrUpdateSourceCache(nav, in src, dynamicSightStamp, prevStampGen, curStampGen, fullClear);
+                var cache = GetOrUpdateSourceCache(nav, in src, dynamicSightStamp, blockedDoorMask, prevStampGen, curStampGen, fullClear);
                 if (cache.Bw > 0 && cache.Bh > 0)
                 {
                     CompositeLocalMask(targetMask, w, cache.Mask, cache.C0, cache.R0, cache.Bw, cache.Bh);
@@ -915,7 +988,7 @@ namespace Fbt.View
         }
 
         static SourceMaskCache GetOrUpdateSourceCache(
-            MapNavGrid nav, in VisionSource src, int dynamicSightStamp,
+            MapNavGrid nav, in VisionSource src, int dynamicSightStamp, uint blockedDoorMask,
             int prevStampGen, int curStampGen, bool fullClear)
         {
             if (!sourceCaches.TryGetValue(src.Id, out var cache))
@@ -930,9 +1003,11 @@ namespace Fbt.View
 
             bool wasActivePrev = !fullClear && cache.LastUsedStamp == prevStampGen;
             int dynVer = src.Unobstructed ? 0 : dynamicSightStamp;
+            uint doorMask = src.Unobstructed ? 0u : blockedDoorMask;
             bool cacheHit = cache.Valid
                 && ReferenceEquals(cache.Nav, nav)
                 && cache.DynamicVersion == dynVer
+                && cache.BlockedDoorMask == doorMask
                 && cache.Qx == src.Qx && cache.Qy == src.Qy
                 && cache.Qr == src.Qr && cache.Qfr == src.Qfr
                 && cache.Qfx == src.Qfx && cache.Qfy == src.Qfy
@@ -959,11 +1034,12 @@ namespace Fbt.View
                     if (src.Unobstructed && !src.Vision.IsDirectional)
                         nav.StampCircleMaskLocal(src.Pos, src.Vision.Radius, cache.Mask, c0, r0, bw, bh, FeatherUnits);
                     else
-                        nav.StampSightMaskLocal(src.Pos, in src.Vision, cache.Mask, c0, r0, bw, bh, FeatherUnits);
+                        nav.StampSightMaskLocal(src.Pos, in src.Vision, cache.Mask, c0, r0, bw, bh, FeatherUnits, doorMask);
                 }
 
                 cache.Nav = nav;
                 cache.DynamicVersion = dynVer;
+                cache.BlockedDoorMask = doorMask;
                 cache.Qx = src.Qx;
                 cache.Qy = src.Qy;
                 cache.Qr = src.Qr;

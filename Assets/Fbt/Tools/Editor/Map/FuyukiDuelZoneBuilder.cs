@@ -276,7 +276,7 @@ namespace Fbt.Tools
             // Craggy cliff skirt dropping down into the dark cavern abyss.
             AddIrregularChasmSkirt(deepCliff, c, rx + 3.6f, ry + 3.4f, yAbyss, y0 - 0.14f, 72);
 
-            // Ancient weathered Grail Sanctuary duel courtyard in the center (r = 7.0 m) — authentic carved stone, zero Pokeball lines!
+            // Ancient weathered Grail Sanctuary duel courtyard in the center (r = 14.0 m) — authentic carved stone, zero Pokeball lines!
             BuildAncientDuelSanctuary(c, y0, ruinC, runeGold);
 
             // Far-end duelist spawn shrines (X = ±32.6 m) + broken ancient stone road fragments + monumental ruined stone arches!
@@ -638,10 +638,10 @@ namespace Fbt.Tools
 
         static void BuildAncientDuelSanctuary(Vector2 c, float y0, FuyukiMeshGen ruin, FuyukiMeshGen runeGold)
         {
-            float capR = DuelState.ZoneRadius * S; // 7.00 m
+            float capR = DuelState.ZoneRadius * S; // 14.00 m
 
-            // Weathered ancient broken stone ring pavers marking the 7.0 m capture circle naturally.
-            const int Slabs = 28;
+            // Weathered ancient broken stone ring pavers marking the 14.0 m capture circle naturally.
+            const int Slabs = 48;
             for (int i = 0; i < Slabs; i++)
             {
                 float aMid = (i + 0.5f) * Mathf.PI * 2f / Slabs;
@@ -655,12 +655,12 @@ namespace Fbt.Tools
             }
 
             // Inner scattered ring of weathered ancient courtyard flagstones (broken/sunken look!).
-            const int InnerSlabs = 16;
+            const int InnerSlabs = 24;
             for (int i = 0; i < InnerSlabs; i++)
             {
                 if (Hash01(i * 53 + 7) < 0.22f) continue; // natural missing/buried stone gaps
                 float aMid = (i + 0.5f) * Mathf.PI * 2f / InnerSlabs;
-                float r = 4.25f + (Hash01(i * 13 + 9) - 0.5f) * 0.45f;
+                float r = capR * 0.58f + (Hash01(i * 13 + 9) - 0.5f) * 0.65f;
                 Vector2 p = c + new Vector2(Mathf.Cos(aMid) * r, Mathf.Sin(aMid) * r);
                 float yaw = Mathf.Atan2(Mathf.Cos(aMid), Mathf.Sin(aMid)) * Mathf.Rad2Deg + (Hash01(i * 17) - 0.5f) * 12f;
                 ruin.AddBox(new Vector3(p.x, y0 + 0.007f, p.y), new Vector3(1.45f, 0.014f, 1.05f), yaw);
@@ -675,7 +675,7 @@ namespace Fbt.Tools
                 ruin.AddBox(new Vector3(marker.x, y0 + 0.018f, marker.y), new Vector3(0.68f, 0.036f, 0.68f), yaw + 45f);
                 runeGold.AddBox(new Vector3(marker.x, y0 + 0.038f, marker.y), new Vector3(0.32f, 0.006f, 0.32f), yaw + 45f);
             }
-            AddSegmentedAnnulus(runeGold, c, capR - 0.045f, capR + 0.045f, y0 + 0.022f, arcs: 8, arcFrac: 0.72f, segsPerArc: 6);
+            AddSegmentedAnnulus(runeGold, c, capR - 0.045f, capR + 0.045f, y0 + 0.022f, arcs: 8, arcFrac: 0.72f, segsPerArc: 10);
 
             // Subtle weathered carved 8-sided ancient medallion at the exact center (flush, understated).
             AddDiscTop(ruin, c, 2.05f, y0 + 0.012f, 8);

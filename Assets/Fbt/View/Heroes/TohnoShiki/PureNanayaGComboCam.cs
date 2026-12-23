@@ -43,7 +43,8 @@ namespace Fbt.View
             Vector3 groundVictim,
             Vector3 groundLanding,
             Vector3 fwd,
-            bool isParticipant)
+            bool isParticipant,
+            bool isSaju = false)
         {
             if (!isParticipant || combo == null || !combo.IsCutsceneStage)
                 return;
@@ -112,9 +113,9 @@ namespace Fbt.View
                 float snapEase = snapU * (2f - snapU);
                 anchor = groundVictim + fwd * (Mathf.Lerp(-245f, 24f, rushU) * Wc3ToMeters);
                 aoaDeg = 355f;
-                distWc3 = Mathf.Lerp(500f, 400f, u5) - 24f * snapEase;
+                distWc3 = Mathf.Lerp(isSaju ? 585f : 500f, isSaju ? 495f : 400f, u5) - 24f * snapEase;
                 hFovDeg = Mathf.Lerp(90f, 82f, u5) - 2.5f * snapEase;
-                zWc3 = Mathf.Lerp(218f, 206f, u5);
+                zWc3 = Mathf.Lerp(isSaju ? 268f : 218f, isSaju ? 254f : 206f, u5);
                 rotOffsetDeg = 115f;
                 rollDeg = 8f + 2f * snapEase;
                 smoothRate = t < 0.25f ? 140f : 80f;

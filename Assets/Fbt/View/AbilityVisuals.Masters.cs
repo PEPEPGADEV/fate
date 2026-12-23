@@ -629,7 +629,7 @@ namespace Fbt.View
                     ? $" Отдельная перезарядка: {DescriptionBlocks.Ctrl($"осталось {DescriptionBlocks.Sec(s.CooldownRemaining, "0")} из {DescriptionBlocks.Sec(s.Cooldown, "0")}")}."
                     : $" Отдельная перезарядка: {DescriptionBlocks.Val(DescriptionBlocks.Sec(s.Cooldown, "0"))}.";
                 b.Recast("R → R · СНЕЖНАЯ БУРЯ",
-                    $"Выбирает помеченного врага в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(s.CastRange, "0"))} от вашего героя и переносит обоих в изолированную заснеженную бурю на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(s.StormDuration, "0"))}: враг замедлен на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(s.MoveSlowPct, "0")}%")}, его личный обзор ограничен до {DescriptionBlocks.Ctrl(DescriptionBlocks.Num(s.EnemyVisionCap, "0"))}, а перезарядка F Лен сбрасывается при входе на арену. Если ваш герой взаимодействует с объектами карты, на арене появляются снежные столбы, ели и другие объекты окружения.{cdNote}",
+                    $"Выбирает помеченного врага в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(s.CastRange, "0"))} от вашего героя и переносит обоих в изолированную заснеженную бурю на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(s.StormDuration, "0"))}: враг замедлен на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(s.MoveSlowPct, "0")}%")}, его личный обзор ограничен до {DescriptionBlocks.Ctrl(DescriptionBlocks.Num(s.EnemyVisionCap, "0"))}, а перезарядка F Лен сбрасывается при входе на арену. Если у врагов не осталось других живых героев вне снежной арены, захват зоны отключается на время бури. Если ваш герой взаимодействует с объектами карты, на арене появляются снежные столбы, ели и другие объекты окружения.{cdNote}",
                     "Hud/len_r2");
             }
             return b.ToString();
@@ -670,6 +670,7 @@ namespace Fbt.View
                 .Stat("Замедление врага", DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(s.MoveSlowPct, "0")}% к скорости передвижения"))
                 .Stat("Срез обзора врага", $"{DescriptionBlocks.Ctrl(DescriptionBlocks.Num(s.EnemyVisionCap, "0"))} {DescriptionBlocks.Muted("(только личный обзор — без союзников, вардов, базы и зоны)")}")
                 .Stat("Вход на арену", DescriptionBlocks.Guard("сбрасывает перезарядку F Лен"))
+                .Stat("Захват зоны", "отключается на время бури, если у врагов не осталось других живых героев вне снежной арены")
                 .Stat("Объекты арены", "если герой Лен взаимодействует с объектами карты, на арене появляются заснеженные фонарные столбы, ели, скамейки, ящики и гидранты")
                 .Note("Поглощает все активные метки сна. Недоступно, пока герой или цель неуязвимы в комбо.")
                 .ToString();

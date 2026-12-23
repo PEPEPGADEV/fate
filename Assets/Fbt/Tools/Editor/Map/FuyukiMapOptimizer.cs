@@ -457,7 +457,7 @@ namespace Fbt.Tools
             return dict;
         }
 
-        static Material GetOrCreatePaletteMaterial() =>
+        internal static Material GetOrCreatePaletteMaterial() =>
             GetOrCreatePaletteMaterial(PaletteMatPath, "fuyuki_building_palette", CullMode.Back);
 
         static Material GetOrCreatePaletteTwoSidedMaterial() =>
@@ -483,7 +483,7 @@ namespace Fbt.Tools
             return mat;
         }
 
-        static Material GetOrCreateBarkChunkMaterial()
+        internal static Material GetOrCreateBarkChunkMaterial()
         {
             var shader = Shader.Find("Fbt/Map/FuyukiBark");
             var mat = AssetDatabase.LoadAssetAtPath<Material>(BarkChunkMatPath);
@@ -509,7 +509,7 @@ namespace Fbt.Tools
             return mat;
         }
 
-        static Material GetOrCreateLeafChunkMaterial(Material srcLeaf, Dictionary<Material, Material> cache)
+        internal static Material GetOrCreateLeafChunkMaterial(Material srcLeaf, Dictionary<Material, Material> cache)
         {
             if (cache.TryGetValue(srcLeaf, out var cached)) return cached;
             var shader = Shader.Find("Fbt/Map/FuyukiLeaf");

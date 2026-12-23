@@ -226,6 +226,18 @@ namespace Fbt.View
             if (float.IsPositiveInfinity(e.ActionRemaining) && unit.Dash == null) e.ActionRemaining = 0f;
         }
 
+        bool CanHearMansionFoggedSound(Unit sourceUnit, System.Numerics.Vector2 simPos)
+        {
+            var world = boundClient?.World;
+            if (world == null || !world.Rounds.TohnoMansionEvent.Active || sourceUnit == null || sourceUnit.IsHiddenFromMap)
+                return false;
+            var ownUnit = world.GetUnit(boundUnitId);
+            if (ownUnit == null || world.IsInVoidTrial(ownUnit) || sourceUnit.Id == ownUnit.Id)
+                return false;
+            const float MaxHearDist = 2600f;
+            return System.Numerics.Vector2.DistanceSquared(ownUnit.Position, simPos) <= MaxHearDist * MaxHearDist;
+        }
+
         void DispatchSimEvent(Entry e, Unit unit, SimEvent ev, bool own, bool hidden, AbilityVisual boostLook)
         {
             switch (ev.Kind)
@@ -235,6 +247,7 @@ namespace Fbt.View
                     var visual = Visual(unit, ev.AbilityIndex);
                     var castAbility = (uint)ev.AbilityIndex < (uint)unit.Abilities.Count ? unit.Abilities[ev.AbilityIndex] : null;
                     if (!hidden) { PlaySound(e, visual?.CastSound); e.LoadoutView?.OnCastStart(this, e, unit, ev.AbilityIndex, hidden); }
+                    else if (CanHearMansionFoggedSound(unit, unit.Position)) PlaySound(e, visual?.CastSound);
                     if (!hidden && visual != null && castAbility is Core.IkkiF)
                         ShowIkkiFCastStart(e, unit);
                     bool skipCastClip = (castAbility is Core.LiShuwenW lwStart && lwStart.Active)
@@ -270,6 +283,13 @@ namespace Fbt.View
                             if (isThrust) ShowLiShuwenComboThrust(e, unit, harmonyBlue: isQ && IsLiShuwenHarmonyDominant(unit));
                         }
                     }
+                    else if (CanHearMansionFoggedSound(unit, unit.Position))
+                    {
+                        PlaySound(e, visual?.ExecuteSound);
+                        if (visual?.DashSound != null && (unit.Dash?.AbilityIndex == ev.AbilityIndex
+                            || (unit.LastDashAbility == ev.AbilityIndex && unit.LastDashEndTick >= ev.Tick)))
+                            PlaySound(e, visual.DashSoundAlt != null && Random.Range(0, 2) == 0 ? visual.DashSoundAlt : visual.DashSound);
+                    }
                     bool skipExecShake = execAbility is Core.LiShuwenW lwExec && lwExec.Active;
                     if (own && !skipExecShake && visual != null && visual.Shake > 0f) FollowCamera.Shake(visual.Shake, visual.ShakeSeconds);
                     if (visual?.DashClip != null && unit.Dash != null)
@@ -288,7 +308,7 @@ namespace Fbt.View
                 {
                     var visual = Visual(unit, ev.AbilityIndex);
                     bool finished = ev.DashEnd == DashEnd.Completed || ev.DashEnd == DashEnd.Hit;
-                    if (finished && !hidden) PlaySound(e, visual?.FinishSound);
+                    if (finished && (!hidden || CanHearMansionFoggedSound(unit, unit.Position))) PlaySound(e, visual?.FinishSound);
                     if (visual?.DashClip != null && e.Clip == visual.DashClip && unit.LastCastTick < ev.Tick)
                     {
                         if (finished && unit.IsAlive)
@@ -355,7 +375,8 @@ namespace Fbt.View
                     if (hidden && unit.IsInvisible) break;
                     bool fromVisible = IsPointVisible(ev.Position);
                     if (!hidden) PlaySound(e, boostLook?.BlinkSound);
-                    else if (fromVisible) PlayPositionalSound(boostLook?.BlinkSound, WorldScale.ToWorld(ev.Position), unit.TimeScale, unit.Id);
+                    else if (fromVisible || CanHearMansionFoggedSound(unit, ev.Position != default ? ev.Position : unit.Position))
+                        PlayPositionalSound(boostLook?.BlinkSound, WorldScale.ToWorld(ev.Position != default ? ev.Position : unit.Position), unit.TimeScale, unit.Id);
                     if (fromVisible)
                     {
                         if (boostLook?.BlinkEffect != null)
@@ -524,6 +545,20 @@ namespace Fbt.View
                             FollowCamera.Shake(7.0f, 0.24f);
                         }
                     }
+                    else if (CanHearMansionFoggedSound(unit, ev.Position != default ? ev.Position : unit.Position))
+                    {
+                        var sfxPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                        if (itemId == ItemId.ZelretchSword) PlaySound(e, "Items/refresher");
+                        else if (itemId == ItemId.FatePig || itemId == ItemId.MegaPigShroom) PlaySound(e, "Items/fate_pig_summon");
+                        else if ((itemId == ItemId.TeterivBeer || itemId == ItemId.CraftBeer) && !e.HiddenByCamo) PlaySound(e, "Items/teteriv_beer");
+                        else if (itemId == ItemId.Kawarimi || itemId == ItemId.TohsakaTokiomi || itemId == ItemId.Bat)
+                            PlayPositionalSound("Items/D_Tick", sfxPos, unit.TimeScale, unit.Id, volumeScale: 0.75f, minDist: 20f, maxDist: 75f);
+                        else if (itemId == ItemId.Contract) PlaySound(e, "Items/contract");
+                        else if (itemId == ItemId.Squash)
+                            PlayPositionalSound((ev.Id & 1u) == 0u ? "Items/Squash/plant" : "Items/Squash/plant2", sfxPos, unit.TimeScale, unit.Id, volumeScale: 1.15f, minDist: 28f, maxDist: 110f);
+                        else if (itemId == ItemId.MegaStrashilkaSquash)
+                            PlayPositionalSound("Items/Squash/plant", sfxPos, unit.TimeScale, unit.Id, volumeScale: 0.95f, minDist: 24f, maxDist: 90f);
+                    }
                     break;
                 }
                 case SimEventKind.ItemCombined:
@@ -531,7 +566,7 @@ namespace Fbt.View
                     bool hasWorldPos = ev.Position != default;
                     var worldPos = hasWorldPos ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
                     bool posVisible = hasWorldPos ? IsPointVisible(ev.Position) : !hidden;
-                    if (!hidden || own || posVisible)
+                    if (!hidden || own || posVisible || CanHearMansionFoggedSound(unit, hasWorldPos ? ev.Position : unit.Position))
                     {
                         PlayPositionalSound("Items/refresher", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.72f, minDist: 24f, maxDist: 90f);
                         if (posVisible || own)
@@ -555,7 +590,7 @@ namespace Fbt.View
                     bool hasWorldPos = ev.Position != default;
                     var worldPos = hasWorldPos ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
                     bool posVisible = hasWorldPos ? IsPointVisible(ev.Position) : !hidden;
-                    if (!hidden || own || posVisible)
+                    if (!hidden || own || posVisible || CanHearMansionFoggedSound(unit, hasWorldPos ? ev.Position : unit.Position))
                     {
                         PlayPositionalSound("MetalBat/Sfx/mb_sfx_prop_shatter", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.92f, minDist: 26f, maxDist: 95f);
                         if (posVisible || own)
@@ -582,7 +617,7 @@ namespace Fbt.View
                     switch (itemId)
                     {
                         case ItemId.PigBrick:
-                            if (!hidden) PlaySound(e, "Items/pig_hit");
+                            if (!hidden || CanHearMansionFoggedSound(unit, hasWorldPos ? ev.Position : unit.Position)) PlaySound(e, "Items/pig_hit");
                             break;
                         case ItemId.FatePig:
                             if (posVisible)
@@ -590,6 +625,10 @@ namespace Fbt.View
                                 var fx = SpawnTimed("particles/valve/techies/techies_land_mine_explode.vpcf", unit, -1, null, 3f, worldPos, Quaternion.identity);
                                 fx?.SetControlPoint(0, worldPos, Quaternion.identity);
                                 fx?.SetControlPoint(1, worldPos, Quaternion.identity);
+                                PlayPositionalSound("Items/fate_pig_explosion", worldPos, unit.TimeScale, unit.Id);
+                            }
+                            else if (CanHearMansionFoggedSound(unit, hasWorldPos ? ev.Position : unit.Position))
+                            {
                                 PlayPositionalSound("Items/fate_pig_explosion", worldPos, unit.TimeScale, unit.Id);
                             }
                             break;
@@ -712,9 +751,13 @@ namespace Fbt.View
                                 SpawnTimed("particles/main/items/kagebunshin/naruto_kagebunshin_poof.vpcf", unit, -1, null, 3f, worldPos, Quaternion.identity);
                                 PlayPositionalSound("Items/kawarimi", worldPos, unit.TimeScale, unit.Id);
                             }
+                            else if (CanHearMansionFoggedSound(unit, hasWorldPos ? ev.Position : unit.Position))
+                            {
+                                PlayPositionalSound("Items/kawarimi", worldPos, unit.TimeScale, unit.Id);
+                            }
                             break;
                         case ItemId.DanteClock:
-                            if (!hidden) PlaySound(e, "Items/dante_finish");
+                            if (!hidden || CanHearMansionFoggedSound(unit, hasWorldPos ? ev.Position : unit.Position)) PlaySound(e, "Items/dante_finish");
                             break;
                         case ItemId.Kaleidoscope:
                         {
@@ -820,27 +863,46 @@ namespace Fbt.View
                             }
                             else if (squashEvKind == 2)
                             {
-                                // Miss / outer-splash impact: clean flat ground crater + crisp shockwave rings.
+                                // Miss / outer-splash impact: clean flat ground crater + crisp shockwave rings
+                                // (for hallucination regular squashes, reveal a sharp crimson schizophrenia shatter!).
                                 var crack = SpawnTimed(ItemVisual.SquashCrackMdx, unit, -1, null, 1.8f, worldPos, Quaternion.identity);
                                 if (crack != null) { crack.SetUniformScale(isBigBob ? 1.38f : 0.85f); crack.Stop(); }
                                 float r = isBigBob ? DuelState.BigBobImpactRadius : ItemCatalog.SquashImpactRadius;
                                 float startR = isBigBob ? 140f : 95f;
-                                SpawnTimedAoeRingFlash(
-                                    unit.Id, worldPos, startR, 0.28f,
-                                    new Color(0.56f, 0.94f, 0.24f, 0.55f),
-                                    new Color(0.88f, 1.00f, 0.44f, 0.88f),
-                                    dashed: false, endScale: r / startR);
-                                SpawnTimedAoeRingFlash(
-                                    unit.Id, worldPos, r, 0.42f,
-                                    new Color(0.95f, 0.62f, 0.20f, 0.42f),
-                                    new Color(1.00f, 0.82f, 0.36f, 0.72f),
-                                    dashed: true, endScale: 1.10f);
+                                if (isHallucination && !isBigBob)
+                                {
+                                    SpawnTimedAoeRingFlash(
+                                        unit.Id, worldPos, startR, 0.34f,
+                                        new Color(0.92f, 0.06f, 0.16f, 0.65f),
+                                        new Color(1.00f, 0.32f, 0.42f, 0.94f),
+                                        dashed: false, endScale: Mathf.Max(1.35f, r / startR));
+                                    var dl = SpawnTimed(AbilityVisual.TohnoSajuDeathLineRedMdx, unit, -1, null, 0.36f, worldPos + Vector3.up * 0.65f, Quaternion.Euler(0f, (ev.Id * 37u) % 360u, -20f), destroyImmediate: true);
+                                    if (dl != null) dl.Scale = 1.15f;
+                                }
+                                else
+                                {
+                                    SpawnTimedAoeRingFlash(
+                                        unit.Id, worldPos, startR, 0.28f,
+                                        new Color(0.56f, 0.94f, 0.24f, 0.55f),
+                                        new Color(0.88f, 1.00f, 0.44f, 0.88f),
+                                        dashed: false, endScale: r / startR);
+                                    SpawnTimedAoeRingFlash(
+                                        unit.Id, worldPos, r, 0.42f,
+                                        new Color(0.95f, 0.62f, 0.20f, 0.42f),
+                                        new Color(1.00f, 0.82f, 0.36f, 0.72f),
+                                        dashed: true, endScale: 1.10f);
+                                }
                                 PlayPositionalSound("Items/Squash/gargantuar_thump", worldPos, unit.TimeScale, unit.Id, volumeScale: isBigBob ? 1.62f : 1.40f, minDist: isBigBob ? 46f : 34f, maxDist: isBigBob ? 170f : 135f);
                                 FollowCamera.Shake(isBigBob ? 18f : 14f, isBigBob ? 0.36f : 0.32f);
                             }
                             else if (squashEvKind == 3)
                             {
-                                // Direct hit pancake crush: no ground impact VFX at all — pure clean pancakes + thump + shake.
+                                // Direct hit pancake crush: reveal crimson shatter for hallucination regular squashes.
+                                if (isHallucination && !isBigBob)
+                                {
+                                    var dl = SpawnTimed(AbilityVisual.TohnoSajuDeathLineRedMdx, unit, -1, null, 0.38f, worldPos + Vector3.up * 0.75f, Quaternion.Euler(0f, (ev.Id * 53u) % 360u, 22f), destroyImmediate: true);
+                                    if (dl != null) dl.Scale = 1.25f;
+                                }
                                 PlayPositionalSound("Items/Squash/gargantuar_thump", worldPos, unit.TimeScale, unit.Id, volumeScale: isBigBob ? 1.68f : 1.45f, minDist: isBigBob ? 46f : 34f, maxDist: isBigBob ? 170f : 135f);
                                 FollowCamera.Shake(isBigBob ? 22f : 18f, isBigBob ? 0.45f : 0.40f);
                             }
@@ -850,6 +912,10 @@ namespace Fbt.View
                             if (posVisible)
                             {
                                 SpawnTimed("particles/main/items/bat/phantom_assassin_phantom_strike_end.vpcf", unit, -1, null, 2f, worldPos, e.Transform.rotation);
+                                PlayPositionalSound("Items/kawarimi", worldPos, unit.TimeScale, unit.Id);
+                            }
+                            else if (CanHearMansionFoggedSound(unit, hasWorldPos ? ev.Position : unit.Position))
+                            {
                                 PlayPositionalSound("Items/kawarimi", worldPos, unit.TimeScale, unit.Id);
                             }
                             break;
@@ -874,12 +940,20 @@ namespace Fbt.View
                                     dashed: true, endScale: 1.02f);
                                 PlayPositionalSound("Items/dust_of_appearance", worldPos, unit.TimeScale, unit.Id);
                             }
+                            else if (CanHearMansionFoggedSound(unit, hasWorldPos ? ev.Position : unit.Position))
+                            {
+                                PlayPositionalSound("Items/dust_of_appearance", worldPos, unit.TimeScale, unit.Id);
+                            }
                             break;
                         case ItemId.Contract:
                             if (!hidden)
                             {
                                 var followAt = e.HitLocation != null ? e.HitLocation : e.Transform;
                                 SpawnTimed("particles/items2_fx/refresher.vpcf", unit, unit.Id, followAt, 2f, HitPos(e, 1f), e.Transform.rotation, positionOnly: true);
+                                PlaySound(e, "Items/contract");
+                            }
+                            else if (CanHearMansionFoggedSound(unit, hasWorldPos ? ev.Position : unit.Position))
+                            {
                                 PlaySound(e, "Items/contract");
                             }
                             break;

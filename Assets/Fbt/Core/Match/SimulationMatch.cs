@@ -111,6 +111,10 @@ namespace Fbt.Core
                 StartBlackMarketAuction();
                 BeginPepsimanRaceEvent();
             }
+            else if (TryEnterTohnoMansionRound())
+            {
+                StartBlackMarketAuction();
+            }
             else
             {
                 StartBlackMarketAuction();
@@ -141,6 +145,8 @@ namespace Fbt.Core
             }
             if (Rounds.PepsimanRace.IsActive)
                 CleanupPepsimanRace(keepLastResult: false);
+            if (Rounds.TohnoMansionEvent.Active)
+                Rounds.TohnoMansionEvent.EndActive();
             CleanupActiveBigPepsiCansOnRoundReset();
             Rounds.EventBriefing.ClearActive();
             ReturnRoundHeroes();
@@ -167,6 +173,7 @@ namespace Fbt.Core
             CleanupPepsimanRace(keepLastResult: false);
             CleanupActiveBigPepsiCansOnRoundReset();
             Rounds.PepsimanRace.Reset();
+            Rounds.TohnoMansionEvent.Reset();
             Rounds.NoTimeLimit = false;
             Rounds.ResetWardStock();
             ResetAllUnitsForFreshMatch();
@@ -248,6 +255,29 @@ namespace Fbt.Core
         public void EndRound(int winner, RoundEndReason reason = RoundEndReason.Forced)
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.Active) return;
+
+            if (reason != RoundEndReason.Forced)
+            {
+                if (winner != 0 && winner != 1 && IsDrawForbiddenThisRound())
+                {
+                    winner = ResolveNoDrawWinner(mutualWipe: reason == RoundEndReason.MutualWipeDraw);
+                    if (reason == RoundEndReason.MutualWipeDraw) reason = RoundEndReason.Elimination;
+                    else if (reason == RoundEndReason.TimeoutDraw) reason = RoundEndReason.TimeoutZone;
+                }
+
+                if (Rounds.Duel.IsFighting && AnyAliveHeroInVoidTrial())
+                {
+                    BeginDuelVoidEscapeHold(winner, reason);
+                    return;
+                }
+
+                if (Rounds.TohnoMansionEvent.Active && !Rounds.TohnoMansionEvent.FinaleActive
+                    && TryBeginTohnoMansionFinale(winner, reason))
+                {
+                    return;
+                }
+            }
+
             projectiles.Clear();
             ClearPendingClashOutcomes();
             Rounds.Active = false;
@@ -257,6 +287,7 @@ namespace Fbt.Core
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
             Rounds.ZoneContested = false;
+            Rounds.ZoneCaptureSuspended = false;
             Rounds.OvertimeActive = false;
             Rounds.OvertimeElapsed = 0f;
             Rounds.OvertimeGraceRemaining = 0f;
@@ -272,6 +303,11 @@ namespace Fbt.Core
             FinishDuelOnRoundEnd(winner);
             if (Rounds.PepsimanRace.IsActive)
                 CleanupPepsimanRace(keepLastResult: false);
+            if (Rounds.TohnoMansionEvent.Active)
+            {
+                NotifyMansionEventEnded(winner);
+                Rounds.TohnoMansionEvent.EndActive();
+            }
             CleanupActiveBigPepsiCansOnRoundReset();
             ReturnRoundHeroes();
 
@@ -309,6 +345,7 @@ namespace Fbt.Core
             Rounds.ZoneProgress0 = 0f;
             Rounds.ZoneProgress1 = 0f;
             Rounds.ZoneContested = false;
+            Rounds.ZoneCaptureSuspended = false;
             Rounds.OvertimeActive = false;
             Rounds.OvertimeElapsed = 0f;
             Rounds.OvertimeGraceRemaining = 0f;
@@ -318,6 +355,7 @@ namespace Fbt.Core
             CleanupPepsimanRace(keepLastResult: false);
             CleanupActiveBigPepsiCansOnRoundReset();
             Rounds.PepsimanRace.Reset();
+            Rounds.TohnoMansionEvent.Reset();
             Rounds.NoTimeLimit = false;
             Rounds.ResetWardStock();
 
@@ -475,6 +513,8 @@ namespace Fbt.Core
 
         void ReturnRoundHeroes()
         {
+            // Clear non-hero entities and end Master abilities (e.g. LenSnowstorm) first without
+            // teleporting duelists back to mid-map origins, then snap every living hero to team spawn.
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -494,11 +534,14 @@ namespace Fbt.Core
                 {
                     if (u.Casting != null) CancelCast(u, startCooldown: false);
                     for (int a = 0; a < u.abilities.Count; a++)
-                        u.abilities[a].CancelActive(this, u);
+                        u.abilities[a].OnRoundReturn(this, u);
                     if (u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand)
                         MasterCore.ReturnToHolding(this, u);
-                    continue;
                 }
+            }
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
                 if (!IsRoundHero(u)) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                     u.abilities[a].OnRoundReset(this, u);
@@ -564,7 +607,7 @@ namespace Fbt.Core
 
         bool IsTeamDefeated(int team)
         {
-            if (Rounds.Duel.IsPreFight || Rounds.PepsimanRace.IsActive) return false;
+            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || Rounds.PepsimanRace.IsActive) return false;
             if (Rounds.Duel.IsFighting)
             {
                 int duelistId = Rounds.Duel.DuelistOf(team);
@@ -584,7 +627,7 @@ namespace Fbt.Core
         void NotifyRoundHeroKilled(Unit killed)
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !IsRoundHero(killed)) return;
-            if (Rounds.Duel.IsPreFight || Rounds.PepsimanRace.IsActive) return;
+            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || Rounds.PepsimanRace.IsActive) return;
             if (Rounds.Duel.IsFighting && !Rounds.Duel.IsDuelist(killed)) return;
             int team = killed.Team;
             if (team == 0) Rounds.Team0HadDeath = true;
@@ -614,6 +657,17 @@ namespace Fbt.Core
                         Rounds.Duel.IntroRemaining = Rounds.Duel.IntroRemaining - clientDt <= Epsilon
                             ? 0f : Rounds.Duel.IntroRemaining - clientDt;
                     }
+                    else if (Rounds.Duel.IsVoidEscapeHold && Rounds.Duel.VoidHoldRemaining > 0f)
+                    {
+                        Rounds.Duel.VoidHoldRemaining = Rounds.Duel.VoidHoldRemaining - clientDt <= Epsilon
+                            ? 0f : Rounds.Duel.VoidHoldRemaining - clientDt;
+                    }
+                    else if (Rounds.TohnoMansionEvent.Active && Rounds.TohnoMansionEvent.FinaleActive)
+                    {
+                        Rounds.TohnoMansionEvent.FinaleElapsed = MathF.Min(
+                            Rounds.TohnoMansionEvent.FinaleDuration,
+                            Rounds.TohnoMansionEvent.FinaleElapsed + clientDt);
+                    }
                     else if (Rounds.BuyTimeRemaining > 0f)
                     {
                         Rounds.BuyTimeRemaining = Rounds.BuyTimeRemaining - clientDt <= Epsilon
@@ -641,8 +695,20 @@ namespace Fbt.Core
                 StepDuelIntro(globalDt);
                 return;
             }
+            if (Rounds.Duel.IsVoidEscapeHold)
+            {
+                StepDuelVoidEscapeHold(globalDt);
+                return;
+            }
+            if (Rounds.TohnoMansionEvent.Active && Rounds.TohnoMansionEvent.FinaleActive)
+            {
+                StepTohnoMansionFinale(globalDt);
+                return;
+            }
             if (Rounds.BuyTimeRemaining > 0f)
             {
+                if (Rounds.TohnoMansionEvent.Active)
+                    StepTohnoMansionEvent(globalDt, inBuyPhase: true);
                 Rounds.BuyTimeRemaining = Rounds.BuyTimeRemaining - globalDt <= Epsilon
                     ? 0f
                     : Rounds.BuyTimeRemaining - globalDt;
@@ -653,6 +719,12 @@ namespace Fbt.Core
                 StepDuelSquashRain(globalDt);
 
             StepBlackMarket(globalDt);
+
+            if (Rounds.TohnoMansionEvent.Active)
+            {
+                StepTohnoMansionEvent(globalDt, inBuyPhase: false);
+                if (!Rounds.Active || Rounds.TohnoMansionEvent.FinaleActive) return;
+            }
 
             if (Rounds.PepsimanRace.IsActive)
             {
@@ -688,6 +760,12 @@ namespace Fbt.Core
                     Rounds.Remaining = Math.Max(0f, Rounds.Remaining - globalDt);
                     if (Rounds.Remaining > Epsilon) return;
                 }
+                if (Rounds.TohnoMansionEvent.Active)
+                {
+                    if (!Rounds.TohnoMansionEvent.FireActive)
+                        StartMansionFire();
+                    return;
+                }
                 bool holdOvertime = Rounds.ShouldHoldOvertime(zoneTeam0, zoneTeam1, Epsilon);
                 if (!Rounds.OvertimeActive)
                 {
@@ -713,13 +791,79 @@ namespace Fbt.Core
             }
         }
 
+        bool IsDrawForbiddenThisRound() =>
+            (Rounds.Duel.IsActive && Rounds.RoundNumber == DuelState.EventRound)
+            || Rounds.TohnoMansionEvent.Active;
+
+        int ResolveNoDrawWinner(bool mutualWipe)
+        {
+            if (Rounds.TohnoMansionEvent.Active)
+            {
+                int trigTeam = Rounds.TohnoMansionEvent.TriggerTeam;
+                if (mutualWipe && (trigTeam == 0 || trigTeam == 1))
+                    return 1 - trigTeam;
+
+                int alive0 = 0, alive1 = 0;
+                float hpFrac0 = 0f, hpFrac1 = 0f;
+                float dmg0 = 0f, dmg1 = 0f;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!IsRoundHero(u)) continue;
+                    if (u.Team == 0)
+                    {
+                        dmg0 += u.RoundDamageDealt;
+                        if (u.IsAlive) { alive0++; hpFrac0 += u.MaxHealth > 1e-3f ? u.Health / u.MaxHealth : 0f; }
+                    }
+                    else if (u.Team == 1)
+                    {
+                        dmg1 += u.RoundDamageDealt;
+                        if (u.IsAlive) { alive1++; hpFrac1 += u.MaxHealth > 1e-3f ? u.Health / u.MaxHealth : 0f; }
+                    }
+                }
+                if (alive0 != alive1) return alive0 > alive1 ? 0 : 1;
+                if (MathF.Abs(hpFrac0 - hpFrac1) > 1e-4f) return hpFrac0 > hpFrac1 ? 0 : 1;
+                if (MathF.Abs(dmg0 - dmg1) > 1e-2f) return dmg0 > dmg1 ? 0 : 1;
+                if (trigTeam == 0 || trigTeam == 1) return 1 - trigTeam;
+                return Rounds.NextRandomInt(2);
+            }
+
+            if (Rounds.Duel.IsActive)
+            {
+                var d0 = GetUnit(Rounds.Duel.Duelist0Id);
+                var d1 = GetUnit(Rounds.Duel.Duelist1Id);
+                bool a0 = d0 != null && d0.IsAlive;
+                bool a1 = d1 != null && d1.IsAlive;
+                if (a0 != a1) return a0 ? 0 : 1;
+                if (Rounds.HasCaptureZone && MathF.Abs(Rounds.ZoneProgress0 - Rounds.ZoneProgress1) > Epsilon)
+                    return Rounds.ZoneProgress0 > Rounds.ZoneProgress1 ? 0 : 1;
+                float frac0 = d0 != null && d0.MaxHealth > 1e-3f ? d0.Health / d0.MaxHealth : 0f;
+                float frac1 = d1 != null && d1.MaxHealth > 1e-3f ? d1.Health / d1.MaxHealth : 0f;
+                if (MathF.Abs(frac0 - frac1) > 1e-4f) return frac0 > frac1 ? 0 : 1;
+                float hp0 = d0 != null ? d0.Health : 0f;
+                float hp1 = d1 != null ? d1.Health : 0f;
+                if (MathF.Abs(hp0 - hp1) > 1e-2f) return hp0 > hp1 ? 0 : 1;
+                float dmg0 = d0 != null ? d0.RoundDamageDealt : 0f;
+                float dmg1 = d1 != null ? d1.RoundDamageDealt : 0f;
+                if (MathF.Abs(dmg0 - dmg1) > 1e-2f) return dmg0 > dmg1 ? 0 : 1;
+                if (Rounds.Team0Score != Rounds.Team1Score) return Rounds.Team0Score < Rounds.Team1Score ? 0 : 1;
+                return Rounds.NextRandomInt(2);
+            }
+
+            if (Rounds.Team0Score != Rounds.Team1Score) return Rounds.Team0Score < Rounds.Team1Score ? 0 : 1;
+            return Rounds.NextRandomInt(2);
+        }
+
         void ResolveRoundTimeout()
         {
             bool team0Wiped = Rounds.Team0HadDeath && IsTeamDefeated(0);
             bool team1Wiped = Rounds.Team1HadDeath && IsTeamDefeated(1);
             if (team0Wiped && team1Wiped)
             {
-                EndRound(-1, RoundEndReason.MutualWipeDraw);
+                if (IsDrawForbiddenThisRound())
+                    EndRound(ResolveNoDrawWinner(mutualWipe: true), RoundEndReason.Elimination);
+                else
+                    EndRound(-1, RoundEndReason.MutualWipeDraw);
                 return;
             }
             if (team0Wiped)
@@ -745,7 +889,10 @@ namespace Fbt.Core
                     return;
                 }
             }
-            EndRound(-1, RoundEndReason.TimeoutDraw);
+            if (IsDrawForbiddenThisRound())
+                EndRound(ResolveNoDrawWinner(mutualWipe: false), RoundEndReason.TimeoutZone);
+            else
+                EndRound(-1, RoundEndReason.TimeoutDraw);
         }
 
         bool StepTeamDefeatTimer(int team, float globalDt)
@@ -759,8 +906,12 @@ namespace Fbt.Core
                 return false;
             }
             for (int i = 0; i < units.Count; i++)
-                if ((units[i].IsAlive || units[i].RoundRevivePending) && units[i].PausesDefeatTimer)
+            {
+                var u = units[i];
+                if (Rounds.Duel.IsFighting && !Rounds.Duel.IsDuelist(u)) continue;
+                if ((u.IsAlive || u.RoundRevivePending) && u.PausesDefeatTimer)
                     return false;
+            }
             rem = Math.Max(0f, rem - globalDt);
             if (team == 0) Rounds.DefeatRemaining0 = rem;
             else Rounds.DefeatRemaining1 = rem;
@@ -769,9 +920,16 @@ namespace Fbt.Core
             int other = team == 0 ? 1 : 0;
             bool otherHadDeath = other == 0 ? Rounds.Team0HadDeath : Rounds.Team1HadDeath;
             if (otherHadDeath && IsTeamDefeated(other))
-                EndRound(-1, RoundEndReason.MutualWipeDraw);
+            {
+                if (IsDrawForbiddenThisRound())
+                    EndRound(ResolveNoDrawWinner(mutualWipe: true), RoundEndReason.Elimination);
+                else
+                    EndRound(-1, RoundEndReason.MutualWipeDraw);
+            }
             else
+            {
                 EndRound(other, RoundEndReason.Elimination);
+            }
             return true;
         }
 
@@ -852,7 +1010,7 @@ namespace Fbt.Core
         /// <summary>Buys +1 Command Seal for the hero's paired Master at the Base Shop (3000 gold base).</summary>
         public bool BuyMasterSeal(Unit hero)
         {
-            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || !hero.IsAlive) return false;
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || !hero.IsAlive || IsInVoidTrial(hero)) return false;
             if (!IsInBaseShop(hero)) return false;
             var master = GetMaster(hero);
             if (master == null || master.MasterMana >= master.MasterMaxMana) return false;
@@ -866,7 +1024,7 @@ namespace Fbt.Core
         /// <summary>Refreshes cooldowns on the 4 basic Master Command Seals (Q/W/E/D) at the Base Shop (5000 gold base); never resets unique Master abilities (F/R) or passive ManaRestoreAbility.</summary>
         public bool RefreshMasterSeals(Unit hero)
         {
-            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || !hero.IsAlive) return false;
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || !hero.IsAlive || IsInVoidTrial(hero)) return false;
             if (!IsInBaseShop(hero)) return false;
             var master = GetMaster(hero);
             if (master == null) return false;
@@ -892,7 +1050,7 @@ namespace Fbt.Core
         /// <summary>Buys item_hero_relic (10000 gold base) at either Base Shop (or anywhere in solo training). Outside own base requires an empty main inventory slot.</summary>
         public bool BuyHeroRelic(Unit hero)
         {
-            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || IsInVoidTrial(hero)) return false;
             var relic = ItemCatalog.RelicForHero(hero.Loadout);
             if (relic == ItemId.None || hero.HasItem(relic)) return false;
             if (!IsInBaseShop(hero)) return false;
@@ -952,7 +1110,7 @@ namespace Fbt.Core
         /// <summary>Buys a base-shop item at 1× on either base, or a remote-eligible consumable (<see cref="ItemCatalog.IsBuyableAnywhere"/>) outside base at <see cref="RoundState.RemoteShopPriceMultiplier"/> directly into main inventory.</summary>
         public bool BuyShopItem(Unit hero, ItemId id)
         {
-            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || IsInVoidTrial(hero)) return false;
             if (!ItemCatalog.IsBaseShopItem(id) || (!ItemCatalog.IsBuyableAnywhere(id) && !IsInBaseShop(hero))) return false;
             if (ItemCatalog.HasShopStock(id) && Rounds.GetShopStock(hero.Team, id) <= 0) return false;
             int cost = GetBaseShopItemCost(hero, id);
@@ -1020,7 +1178,7 @@ namespace Fbt.Core
         /// <summary>Sells a refundable item at the Base Shop, refunding gold and clearing the slot (or 1 piece from a stack unless <paramref name="wholeStack"/> is true).</summary>
         public bool SellItem(Unit hero, int slot, bool wholeStack = false)
         {
-            if (!IsAuthority) return false;
+            if (!IsAuthority || IsInVoidTrial(hero)) return false;
             int refund = GetSellRefund(hero, slot, wholeStack);
             if (refund <= 0) return false;
             ref var item = ref hero.inventory[slot];
@@ -1197,7 +1355,7 @@ namespace Fbt.Core
 
         public bool SwapItemSlots(Unit hero, int fromSlot, int toSlot)
         {
-            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || IsInVoidTrial(hero)) return false;
             if (fromSlot < 0 || fromSlot >= ItemCatalog.TotalSlotCount || toSlot < 0 || toSlot >= ItemCatalog.TotalSlotCount || fromSlot == toSlot)
                 return false;
             bool touchesMain = fromSlot < ItemCatalog.MainSlotCount || toSlot < ItemCatalog.MainSlotCount;

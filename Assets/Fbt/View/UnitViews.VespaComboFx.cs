@@ -57,6 +57,12 @@ namespace Fbt.View
             public float FarClipPlane;
             public bool BlackBackdrop;
             public bool HideHud;
+            /// <summary>When non-empty alongside <see cref="BlackBackdrop"/>, keeps <see cref="MapWorld"/> visible and activates this map zone (e.g. <c>mansion</c>) with dark sky clear instead of hiding the map.</summary>
+            public string BackdropZone;
+            /// <summary>When true alongside <see cref="BackdropZone"/>, dims baked interior lights and hides daytime sun patches.</summary>
+            public bool NocturnalBackdrop;
+            /// <summary>When true, temporarily disables Fog of War so off-arena cinematic zones render cleanly.</summary>
+            public bool SuppressFogOfWar;
         }
 
         internal SideComboCamera ActiveSideCamera;

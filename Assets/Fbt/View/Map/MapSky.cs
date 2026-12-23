@@ -35,6 +35,9 @@ namespace Fbt.View
         static readonly int GlowId = Shader.PropertyToID("_Glow");
         static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
         static readonly int MapNightShareId = Shader.PropertyToID("_MapNightShare");
+        static readonly int MadnessParamsId = Shader.PropertyToID("_FbtMadnessParams");
+        static readonly int MadnessHeroPosId = Shader.PropertyToID("_FbtMadnessHeroPos");
+        static readonly int MadnessLampPosId = Shader.PropertyToID("_FbtMadnessLampPos");
 
         [SerializeField] Light sun;
         [SerializeField] MapSkyPreset[] presets = Array.Empty<MapSkyPreset>();
@@ -58,6 +61,8 @@ namespace Fbt.View
         MapSkyPreset toPreset;
         MapSkyPreset runtimeCavernPreset;
         MapSkyPreset runtimeMansionPreset;
+        MapSkyPreset runtimeVoidMansionPreset;
+        MapSkyPreset runtimeAbandonedMansionPreset;
         float transitionElapsed;
         float transitionDuration;
         float currentNightShare;
@@ -69,6 +74,16 @@ namespace Fbt.View
         int lastAppliedFowVersion = -1;
         bool lastAppliedFowActive;
         double lastFowLightTime = -100.0;
+        float localMadnessDereal;
+        float targetMadnessDereal;
+        float localMadnessGlassesOff;
+        float localMadnessEclipse;
+        float localMadnessLinesPulse;
+        float localMadnessBlackout;
+        Vector3 localMadnessHeroPos;
+        Vector3 localMadnessLampPos;
+        float localMadnessLampRadius;
+        double lastMadnessTick;
         Camera lastCullCam;
         Vector3 lastCullCamPos;
         Quaternion lastCullCamRot;
@@ -123,6 +138,9 @@ namespace Fbt.View
             if (Current == this) Current = null;
             CleanupAllGlowOverrides();
             Shader.SetGlobalFloat(MapNightShareId, 0f);
+            Shader.SetGlobalVector(MadnessParamsId, Vector4.zero);
+            Shader.SetGlobalVector(MadnessHeroPosId, Vector4.zero);
+            Shader.SetGlobalVector(MadnessLampPosId, Vector4.zero);
         }
 
         void OnDestroy()
@@ -144,6 +162,16 @@ namespace Fbt.View
             {
                 DestroyImmediate(runtimeMansionPreset);
                 runtimeMansionPreset = null;
+            }
+            if (runtimeVoidMansionPreset != null)
+            {
+                DestroyImmediate(runtimeVoidMansionPreset);
+                runtimeVoidMansionPreset = null;
+            }
+            if (runtimeAbandonedMansionPreset != null)
+            {
+                DestroyImmediate(runtimeAbandonedMansionPreset);
+                runtimeAbandonedMansionPreset = null;
             }
         }
 
@@ -190,11 +218,22 @@ namespace Fbt.View
                 dirty = true;
                 if (lt >= 1f) lampScaleDuration = 0f;
             }
+            if (Application.isPlaying && Mathf.Abs(localMadnessDereal - targetMadnessDereal) > 0.001f)
+            {
+                float udt = VfxPlayer.Paused ? 0f : Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+                if (udt > 0f)
+                {
+                    float rate = targetMadnessDereal > localMadnessDereal ? 0.55f : 1.85f;
+                    localMadnessDereal = Mathf.MoveTowards(localMadnessDereal, targetMadnessDereal, udt * rate);
+                    dirty = true;
+                }
+            }
+            float effLamp = ComputeEffectiveLampShare();
             if (dirty)
             {
                 PushValues();
             }
-            else if (Application.isPlaying && currentNightShare * curLampScale > 0.005f)
+            else if (Application.isPlaying && effLamp > 0.005f)
             {
                 bool fowActive = FogOfWarView.IsActive;
                 int fowVer = fowActive ? FogOfWarView.TextureVersion : -1;
@@ -223,9 +262,68 @@ namespace Fbt.View
                     || ((fowVer != lastAppliedFowVersion || camChanged)
                         && Math.Abs(Time.unscaledTimeAsDouble - lastFowLightTime) >= FowNightLightInterval))
                 {
-                    ApplyNightLightsWithFog(currentNightShare * curLampScale);
+                    ApplyNightLightsWithFog(effLamp);
                 }
             }
+        }
+
+        static float ComputeMadnessNightShare(float dereal) =>
+            dereal <= 0.001f ? 0f : Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((dereal - 0.06f) / 0.72f));
+
+        float ComputeEffectiveLampShare()
+        {
+            float nightWithMadness = Mathf.Max(currentNightShare, ComputeMadnessNightShare(localMadnessDereal));
+            return nightWithMadness * curLampScale * (1f - localMadnessEclipse * 0.90f);
+        }
+
+        /// <summary>
+        /// Applies a strictly local-only atmospheric and world-shader shift on Fuyuki (derealized cold lead/ash light,
+        /// reverse river &amp; suspended petals, 3D world-space Death Lines, flickering nearby streetlights, eerie cold/crimson
+        /// windows, Blood Eclipse nightfall, and cascading StreetBlackout with one safe lamp pool) without mutating base sky
+        /// presets or affecting other players.
+        /// </summary>
+        internal void SetLocalMadnessAtmosphere(
+            float derealization01,
+            float eclipse01,
+            Vector3 heroWorldPos,
+            float glassesOff01 = 0f,
+            float worldLinesPulse01 = 0f,
+            float blackout01 = 0f,
+            Vector3 blackoutLampWorldPos = default,
+            float blackoutLampRadiusMeters = 0f,
+            bool snapDereal = false)
+        {
+            float d = Mathf.Clamp01(derealization01);
+            float g = Mathf.Clamp01(glassesOff01);
+            float e = Mathf.Clamp01(eclipse01);
+            float lp = Mathf.Clamp01(worldLinesPulse01);
+            float bo = Mathf.Clamp01(blackout01);
+            bool anyWorld = d > 0.004f || localMadnessDereal > 0.004f || g > 0.004f || e > 0.004f || lp > 0.004f || bo > 0.004f;
+            bool changed = Mathf.Abs(d - targetMadnessDereal) > 0.004f
+                || Mathf.Abs(g - localMadnessGlassesOff) > 0.004f
+                || Mathf.Abs(e - localMadnessEclipse) > 0.004f
+                || Mathf.Abs(lp - localMadnessLinesPulse) > 0.004f
+                || Mathf.Abs(bo - localMadnessBlackout) > 0.004f
+                || (anyWorld && (heroWorldPos - localMadnessHeroPos).sqrMagnitude > 0.09f)
+                || (bo > 0.004f && ((blackoutLampWorldPos - localMadnessLampPos).sqrMagnitude > 0.04f || Mathf.Abs(blackoutLampRadiusMeters - localMadnessLampRadius) > 0.05f));
+            bool activeFlicker = localMadnessDereal >= 0.16f || d >= 0.16f || e > 0.01f || bo > 0.01f;
+            double now = Application.isPlaying ? Time.unscaledTimeAsDouble : 0.0;
+            bool flickerTick = activeFlicker && Math.Abs(now - lastMadnessTick) >= 0.065;
+            if (!changed && !flickerTick)
+                return;
+            targetMadnessDereal = d;
+            // Snap immediately in EditMode, when leaving the arena/schizo state cleanly, or during crisp awakening beats.
+            if (!Application.isPlaying || d <= 0.001f || snapDereal)
+                localMadnessDereal = d;
+            localMadnessGlassesOff = g;
+            localMadnessEclipse = e;
+            localMadnessLinesPulse = lp;
+            localMadnessBlackout = bo;
+            localMadnessHeroPos = heroWorldPos;
+            localMadnessLampPos = blackoutLampWorldPos;
+            localMadnessLampRadius = Mathf.Max(0f, blackoutLampRadiusMeters);
+            lastMadnessTick = now;
+            PushValues();
         }
 
         /// <summary>Scales night streetlights, glowing bulbs, and lit window emissions (e.g. dimmed power-grid brownout during blackout rounds).</summary>
@@ -379,6 +477,10 @@ namespace Fbt.View
                 return EnsureCavernPreset();
             if (string.Equals(presetName, "mansion", StringComparison.OrdinalIgnoreCase))
                 return EnsureMansionPreset();
+            if (string.Equals(presetName, "void_mansion", StringComparison.OrdinalIgnoreCase))
+                return EnsureVoidMansionPreset();
+            if (string.Equals(presetName, "abandoned_mansion", StringComparison.OrdinalIgnoreCase))
+                return EnsureAbandonedMansionPreset();
             return presets != null && presets.Length > 0 ? presets[0] : null;
         }
 
@@ -390,14 +492,54 @@ namespace Fbt.View
             p.PresetName = "mansion";
             p.SunAngles = new Vector2(52f, 152f);
             p.SunColor = new Color(1.00f, 0.96f, 0.89f, 1f);
-            p.SunIntensity = 0.92f;
-            p.AmbientColor = new Color(0.46f, 0.47f, 0.52f, 1f);
+            p.SunIntensity = 0.94f;
+            p.AmbientColor = new Color(0.47f, 0.49f, 0.54f, 1f);
             p.AmbientIntensity = 1.0f;
-            p.BackgroundColor = new Color(0.045f, 0.042f, 0.052f, 1f);
-            p.FogColor = new Color(0.06f, 0.055f, 0.068f, 1f);
-            p.FogDensity = 0.0007f;
+            // Soft sunlit Ref 1 estate pale sky blue (replaces pitch-black void behind the North Baroque pediment!).
+            p.BackgroundColor = new Color(0.50f, 0.64f, 0.80f, 1f);
+            p.FogColor = new Color(0.60f, 0.70f, 0.82f, 1f);
+            p.FogDensity = 0.00055f;
             p.LampShare = 0f;
             runtimeMansionPreset = p;
+            return p;
+        }
+
+        MapSkyPreset EnsureVoidMansionPreset()
+        {
+            if (runtimeVoidMansionPreset != null) return runtimeVoidMansionPreset;
+            var p = ScriptableObject.CreateInstance<MapSkyPreset>();
+            p.hideFlags = HideFlags.HideAndDontSave;
+            p.PresetName = "void_mansion";
+            p.SunAngles = new Vector2(38f, 148f);
+            p.SunColor = new Color(0.62f, 0.74f, 0.98f, 1f);
+            p.SunIntensity = 0.42f;
+            p.AmbientColor = new Color(0.16f, 0.20f, 0.29f, 1f);
+            p.AmbientIntensity = 1.0f;
+            p.BackgroundColor = Color.black;
+            p.FogColor = Color.black;
+            p.FogDensity = 0f;
+            p.LampShare = 0f;
+            runtimeVoidMansionPreset = p;
+            return p;
+        }
+
+        MapSkyPreset EnsureAbandonedMansionPreset()
+        {
+            if (runtimeAbandonedMansionPreset != null) return runtimeAbandonedMansionPreset;
+            var p = ScriptableObject.CreateInstance<MapSkyPreset>();
+            p.hideFlags = HideFlags.HideAndDontSave;
+            p.PresetName = "abandoned_mansion";
+            // Balanced cool full-moon elevation: crisp readability for Tohno's Mystic Eyes without harsh daytime "spotlight" inside 600 u vision.
+            p.SunAngles = new Vector2(56f, 206f);
+            p.SunColor = new Color(0.64f, 0.78f, 1.00f, 1f);
+            p.SunIntensity = 0.72f;
+            p.AmbientColor = new Color(0.24f, 0.29f, 0.42f, 1f);
+            p.AmbientIntensity = 1.0f;
+            p.BackgroundColor = new Color(0.006f, 0.009f, 0.018f, 1f);
+            p.FogColor = new Color(0.012f, 0.018f, 0.034f, 1f);
+            p.FogDensity = 0.0065f;
+            p.LampShare = 0f;
+            runtimeAbandonedMansionPreset = p;
             return p;
         }
 
@@ -422,21 +564,65 @@ namespace Fbt.View
 
         void PushValues()
         {
-            float effectiveLampShare = currentNightShare * curLampScale;
+            float madDereal = localMadnessDereal;
+            float madNight = ComputeMadnessNightShare(madDereal);
+            float madEclipse = localMadnessEclipse;
+            float madBlackout = localMadnessBlackout;
+            float effectiveLampShare = ComputeEffectiveLampShare();
             Shader.SetGlobalFloat(MapNightShareId, effectiveLampShare);
+            Shader.SetGlobalVector(MadnessParamsId, new Vector4(madDereal, localMadnessGlassesOff, madEclipse, localMadnessLinesPulse));
+            Shader.SetGlobalVector(MadnessHeroPosId, new Vector4(localMadnessHeroPos.x, localMadnessHeroPos.y, localMadnessHeroPos.z, madBlackout));
+            Shader.SetGlobalVector(MadnessLampPosId, new Vector4(localMadnessLampPos.x, localMadnessLampPos.y, localMadnessLampPos.z, localMadnessLampRadius));
+
+            Vector2 effAngles = curAngles;
+            Color effSunCol = curSunColor;
+            float effSunInt = curSunIntensity;
+            Color effAmbCol = curAmbient * curAmbientIntensity;
+            if (madDereal > 0.001f)
+            {
+                // Gradually drag Day/Dawn/Sunset into a true distorted midnight Fuyuki — and drag Night even deeper
+                // into low-moon crimson-indigo chiaroscuro with elongated shadows and atmospheric corrupted streetlamps.
+                float peakNight = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((madDereal - 0.42f) / 0.56f));
+                float angleBlend = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((madDereal - 0.10f) / 0.85f));
+                float targetPitch = Mathf.Lerp(44f, 30f, peakNight);
+                float targetYaw = Mathf.Lerp(-186f, -212f, peakNight);
+                effAngles = new Vector2(
+                    Mathf.LerpAngle(curAngles.x, targetPitch, angleBlend * 0.90f),
+                    Mathf.LerpAngle(curAngles.y, targetYaw, angleBlend * 0.85f));
+
+                var moonCol = Color.Lerp(new Color(0.54f, 0.68f, 0.98f, 1f), new Color(0.68f, 0.52f, 0.78f, 1f), peakNight);
+                float moonInt = Mathf.Lerp(0.48f, 0.40f, peakNight);
+                effSunCol = Color.Lerp(effSunCol, moonCol, Mathf.Clamp01(madNight * 0.94f));
+                effSunInt = Mathf.Lerp(effSunInt, moonInt, Mathf.Clamp01(madNight * 0.92f));
+
+                var nightAmb = Color.Lerp(new Color(0.135f, 0.165f, 0.265f, 1f), new Color(0.115f, 0.102f, 0.180f, 1f), peakNight);
+                effAmbCol = Color.Lerp(effAmbCol, nightAmb, Mathf.Clamp01(madNight * 0.94f));
+            }
+            if (madEclipse > 0.001f)
+            {
+                effSunCol = Color.Lerp(effSunCol, new Color(0.66f, 0.18f, 0.24f, 1f), madEclipse);
+                effSunInt = Mathf.Lerp(effSunInt, 0.22f, madEclipse * 0.82f);
+                effAmbCol = Color.Lerp(effAmbCol, new Color(0.11f, 0.038f, 0.062f, 1f), madEclipse * 0.88f);
+            }
+            if (madBlackout > 0.001f)
+            {
+                effSunCol = Color.Lerp(effSunCol, new Color(0.18f, 0.22f, 0.34f, 1f), madBlackout * 0.88f);
+                effSunInt *= 1f - madBlackout * 0.72f;
+                effAmbCol = Color.Lerp(effAmbCol, new Color(0.042f, 0.048f, 0.080f, 1f), madBlackout * 0.86f);
+            }
 
             bool suppressLighting = Application.isPlaying && SuppressMapSkyLighting;
             if (!suppressLighting)
             {
                 if (sun != null)
                 {
-                    sun.transform.rotation = Quaternion.Euler(curAngles.x, curAngles.y, 0f);
-                    sun.color = curSunColor;
-                    sun.intensity = curSunIntensity;
+                    sun.transform.rotation = Quaternion.Euler(effAngles.x, effAngles.y, 0f);
+                    sun.color = effSunCol;
+                    sun.intensity = effSunInt;
                 }
 
                 RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-                RenderSettings.ambientLight = curAmbient * curAmbientIntensity;
+                RenderSettings.ambientLight = effAmbCol;
             }
             bool backdropLocked = Application.isPlaying && FollowCamera.BlackBackdropActive;
             if (!backdropLocked)
@@ -448,6 +634,7 @@ namespace Fbt.View
             {
                 bool useRuntimeClones = Application.isPlaying;
                 if (useRuntimeClones) EnsureRuntimeGlowMaterials();
+                float nowT = Application.isPlaying ? Time.unscaledTime : 0f;
 
                 for (int i = 0; i < glowEntries.Length; i++)
                 {
@@ -460,6 +647,11 @@ namespace Fbt.View
                     if (e.UseShaderGlow && targetMat.HasProperty(GlowId))
                     {
                         float targetGlow = Mathf.Lerp(e.DayGlow, e.NightGlow, effectiveLampShare);
+                        if (madDereal >= 0.22f)
+                        {
+                            float wFlick = 0.64f + 0.36f * Mathf.Sin(nowT * (2.8f + (i % 5) * 1.0f) + i * 1.7f);
+                            targetGlow *= Mathf.Lerp(1f, wFlick, Mathf.Clamp01((madDereal - 0.22f) / 0.70f));
+                        }
                         if (Mathf.Abs(targetMat.GetFloat(GlowId) - targetGlow) > 1e-5f)
                         {
                             if (!useRuntimeClones) SnapshotMaterialGlow(targetMat);
@@ -470,6 +662,23 @@ namespace Fbt.View
                     else if (targetMat.HasProperty(EmissionColorId))
                     {
                         Color targetEmission = Color.Lerp(e.DayEmission, e.NightEmission, effectiveLampShare);
+                        if (madDereal >= 0.20f || madEclipse > 0.02f)
+                        {
+                            float madWin = Mathf.Clamp01((madDereal - 0.20f) / 0.72f);
+                            float lum = targetEmission.r * 0.299f + targetEmission.g * 0.587f + targetEmission.b * 0.114f;
+                            var coldWin = new Color(lum * 0.44f, lum * 0.72f, lum * 1.18f, targetEmission.a);
+                            targetEmission = Color.Lerp(targetEmission, coldWin, madWin * 0.78f);
+                            // Corrupted midnight windows: select groups burn an unsettling watching crimson glow.
+                            bool crimsonGroup = (i & 3) == 1 || (madDereal >= 0.72f && (i % 5) == 2);
+                            if (crimsonGroup && (madDereal >= 0.42f || madEclipse > 0.05f))
+                            {
+                                float watchPulse = 0.58f + 0.42f * Mathf.Sin(nowT * (1.9f + (i % 3) * 0.7f) + i * 2.1f);
+                                float crimsonAmt = Mathf.Max(Mathf.Clamp01((madDereal - 0.42f) / 0.48f) * watchPulse, madEclipse * 0.85f);
+                                float baseBoost = Mathf.Max(lum, 0.36f);
+                                var eerieCrimson = new Color(baseBoost * 1.70f, baseBoost * 0.06f, baseBoost * 0.15f, targetEmission.a);
+                                targetEmission = Color.Lerp(targetEmission, eerieCrimson, crimsonAmt * 0.84f);
+                            }
+                        }
                         if (targetMat.GetColor(EmissionColorId) != targetEmission)
                         {
                             if (!useRuntimeClones) SnapshotMaterialGlow(targetMat);
@@ -489,16 +698,43 @@ namespace Fbt.View
 
         void ApplyBackdropSettings()
         {
-            RenderSettings.fog = curFogDensity > 0.00001f;
+            Color effFogCol = curFogColor;
+            float effFogDen = curFogDensity;
+            Color effBg = curBackground;
+            if (localMadnessDereal > 0.001f)
+            {
+                float madNight = ComputeMadnessNightShare(localMadnessDereal);
+                float highMad = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((localMadnessDereal - 0.42f) / 0.56f));
+                var nightFog = Color.Lerp(new Color(0.056f, 0.072f, 0.140f, 1f), new Color(0.046f, 0.020f, 0.054f, 1f), highMad);
+                effFogCol = Color.Lerp(effFogCol, nightFog, Mathf.Clamp01(madNight * 0.94f));
+                float targetNightFog = Mathf.Lerp(0.0022f, 0.0056f, madNight) + highMad * 0.0012f;
+                effFogDen = Mathf.Max(effFogDen, targetNightFog);
+                var nightBg = Color.Lerp(new Color(0.018f, 0.024f, 0.048f, 1f), new Color(0.014f, 0.006f, 0.020f, 1f), highMad);
+                effBg = Color.Lerp(effBg, nightBg, Mathf.Clamp01(madNight * 0.94f));
+            }
+            if (localMadnessEclipse > 0.001f)
+            {
+                effFogCol = Color.Lerp(effFogCol, new Color(0.08f, 0.015f, 0.030f, 1f), localMadnessEclipse);
+                effFogDen += localMadnessEclipse * 0.0022f;
+                effBg = Color.Lerp(effBg, new Color(0.045f, 0.008f, 0.018f, 1f), localMadnessEclipse);
+            }
+            if (localMadnessBlackout > 0.001f)
+            {
+                effFogCol = Color.Lerp(effFogCol, new Color(0.035f, 0.042f, 0.068f, 1f), localMadnessBlackout * 0.92f);
+                effFogDen += localMadnessBlackout * 0.0026f;
+                effBg = Color.Lerp(effBg, new Color(0.018f, 0.022f, 0.036f, 1f), localMadnessBlackout * 0.92f);
+            }
+
+            RenderSettings.fog = effFogDen > 0.00001f;
             RenderSettings.fogMode = FogMode.Exponential;
-            RenderSettings.fogColor = curFogColor;
-            RenderSettings.fogDensity = curFogDensity;
+            RenderSettings.fogColor = effFogCol;
+            RenderSettings.fogDensity = effFogDen;
 
             var cam = Application.isPlaying ? HudChrome.MainCamera : Camera.main;
             if (cam != null)
             {
                 cam.clearFlags = CameraClearFlags.SolidColor;
-                cam.backgroundColor = curBackground;
+                cam.backgroundColor = effBg;
             }
         }
 
@@ -538,6 +774,9 @@ namespace Fbt.View
             }
 
             bool sampleFog = useFog && effectiveLampShare > 0.005f;
+            bool corruptLamps = localMadnessDereal >= 0.16f && effectiveLampShare > 0.01f;
+            float flickerT = Application.isPlaying ? Time.unscaledTime : 0f;
+            float lampCorrupt01 = corruptLamps ? Mathf.Clamp01((localMadnessDereal - 0.16f) / 0.72f) : 0f;
             for (int i = 0; i < nightLights.Count; i++)
             {
                 var nl = nightLights[i];
@@ -550,7 +789,70 @@ namespace Fbt.View
                 float vis = sampleFog
                     ? FogOfWarView.SampleSmoothVisibility(nightLightSimPos[i])
                     : 1f;
-                nl.ApplyNightShare(effectiveLampShare * vis);
+                float mult = 1f;
+                bool useTint = false;
+                Color tint = Color.white;
+                if (localMadnessBlackout > 0.01f && vis > 0.05f)
+                {
+                    // Cascade streetlights off from the outer perimeter inward, preserving only lamps right at the safe sanctuary pool.
+                    var lp = nl.transform.position;
+                    float safeDx = lp.x - localMadnessLampPos.x;
+                    float safeDz = lp.z - localMadnessLampPos.z;
+                    float safeR = Mathf.Max(localMadnessLampRadius + 3.2f, 4.5f);
+                    if (safeDx * safeDx + safeDz * safeDz <= safeR * safeR)
+                    {
+                        mult = 1.25f;
+                    }
+                    else
+                    {
+                        float hdx = lp.x - localMadnessHeroPos.x;
+                        float hdz = lp.z - localMadnessHeroPos.z;
+                        float distFromHero = Mathf.Sqrt(hdx * hdx + hdz * hdz);
+                        float cutoffDist = Mathf.Lerp(26f, 0f, localMadnessBlackout);
+                        mult = distFromHero >= cutoffDist ? 0f : Mathf.Lerp(1f, 0.15f, localMadnessBlackout);
+                    }
+                }
+                else if (corruptLamps && vis > 0.05f)
+                {
+                    // City streetlights fracture as Fuyuki slips into distorted night: ~32% die out into dark gaps,
+                    // ~38% turn eerie cold moonlit cyan-blue, and ~30% burn luminous pulsing crimson pools across wet asphalt.
+                    int bucket = (i * 7 + 3) % 8;
+                    bool deadLamp = (bucket == 0 || (bucket == 3 && lampCorrupt01 > 0.32f) || (bucket == 6 && lampCorrupt01 > 0.68f));
+                    bool crimsonLamp = (bucket == 2 || (bucket == 5 && lampCorrupt01 > 0.25f) || (bucket == 7 && lampCorrupt01 > 0.74f));
+                    if (deadLamp)
+                    {
+                        mult = Mathf.Lerp(1f, 0.0f, Mathf.Clamp01(lampCorrupt01 * 1.45f));
+                    }
+                    else
+                    {
+                        useTint = true;
+                        if (crimsonLamp)
+                        {
+                            float pulse = 0.78f + 0.22f * Mathf.Sin(flickerT * (2.6f + (i % 4) * 0.9f) + i * 1.3f);
+                            tint = Color.Lerp(new Color(0.96f, 0.58f, 0.46f, 1f), new Color(0.92f, 0.20f, 0.26f, 1f), Mathf.Clamp01(lampCorrupt01 * 1.15f));
+                            mult = Mathf.Lerp(0.88f, 0.78f * pulse, lampCorrupt01);
+                        }
+                        else
+                        {
+                            tint = Color.Lerp(new Color(0.84f, 0.86f, 0.94f, 1f), new Color(0.46f, 0.72f, 1.00f, 1f), lampCorrupt01 * 0.92f);
+                            mult = Mathf.Lerp(0.90f, 0.84f, lampCorrupt01);
+                        }
+
+                        var lp = nl.transform.position;
+                        float dx = lp.x - localMadnessHeroPos.x;
+                        float dz = lp.z - localMadnessHeroPos.z;
+                        float distSq = dx * dx + dz * dz;
+                        if (distSq < 324f) // within 18 m of Tohno
+                        {
+                            float prox = 1f - Mathf.Sqrt(distSq) / 18f;
+                            float wave = Mathf.Sin(flickerT * (7.5f + (i % 5) * 2.1f) + i * 1.9f)
+                                * Mathf.Sin(flickerT * (16.3f + (i % 3) * 3.7f) + i * 0.7f);
+                            float dip = wave > 0.34f ? 0.10f : (0.72f + 0.28f * wave);
+                            mult *= Mathf.Lerp(1f, dip, prox * (0.42f + 0.58f * lampCorrupt01));
+                        }
+                    }
+                }
+                nl.ApplyNightShareTinted(effectiveLampShare * vis * mult, tint, useTint);
             }
         }
 

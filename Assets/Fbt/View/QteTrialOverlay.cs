@@ -24,6 +24,8 @@ namespace Fbt.View
         const float ShockwaveDuration = 0.42f;
         const float CalloutDuration = 0.80f;
         const float ClashBarWidth = 440f;
+        const float ReturnFromBlackHoldDuration = 0.10f;
+        const float ReturnFromBlackFadeDuration = 1.00f;
 
         // Optional hero-agnostic 3D-projected live prompt anchor set by active QTE directors.
         static bool hasLivePromptAnchor;
@@ -138,6 +140,9 @@ namespace Fbt.View
         bool shownKeycapVisible;
         bool shownClashVisible;
         bool shownPureMovieMode;
+        bool pureMovieReachedOutro;
+        bool returnFromBlackActive;
+        float returnFromBlackElapsed;
         QteTrialOutcome shownOutcome = QteTrialOutcome.None;
         int shownOutcomePerfect = -1;
         int shownOutcomeTotal = -1;
@@ -536,17 +541,56 @@ namespace Fbt.View
         {
             bool active = false;
             QteTrialHudState state = default;
-            if (!suppress && world != null && own != null)
+            if (!suppress && world != null)
             {
-                var abilities = own.Abilities;
-                for (int i = 0; i < abilities.Count; i++)
+                if (own != null)
                 {
-                    if (abilities[i] is IQteTrialAbility qte && qte.TryGetQteTrialState(own, out var cand) && cand.IsActive)
+                    var abilities = own.Abilities;
+                    for (int i = 0; i < abilities.Count; i++)
                     {
-                        state = cand;
-                        active = true;
-                        break;
+                        if (abilities[i] is IQteTrialAbility qte && qte.TryGetQteTrialState(own, out var cand) && cand.IsActive)
+                        {
+                            state = cand;
+                            active = true;
+                            break;
+                        }
                     }
+                }
+                if (!active && world.Rounds.TohnoMansionEvent.Active && world.Rounds.TohnoMansionEvent.FinaleActive)
+                {
+                    var mev = world.Rounds.TohnoMansionEvent;
+                    float outroDur = 0.45f;
+                    float introDur = Mathf.Max(0.2f, mev.FinaleDuration - outroDur);
+                    bool inOutro = mev.FinaleElapsed >= introDur;
+                    state = new QteTrialHudState(
+                        isActive: true,
+                        branchId: mev.FinaleIsVictory ? (byte)2 : (byte)1,
+                        opponentId: mev.FinaleIsVictory ? (byte)5 : (byte)4,
+                        phaseId: inOutro ? PhaseOutroWinId : (byte)1,
+                        phaseElapsed: inOutro ? Mathf.Min(outroDur, mev.FinaleElapsed - introDur) : mev.FinaleElapsed,
+                        phaseDuration: inOutro ? outroDur : introDur,
+                        promptKind: QtePromptKind.None,
+                        expectedKey: QteKey.None,
+                        windowProgress: -1f,
+                        sweetSpotCenter: 0.72f,
+                        perfectHalfWidth: 0.11f,
+                        goodHalfWidth: 0.24f,
+                        promptResolved: inOutro,
+                        lastJudge: QteJudge.None,
+                        judgeSeq: 0,
+                        clashTapSeq: 0,
+                        clashMeter: 0f,
+                        completedBeats: 0,
+                        totalBeats: 0,
+                        perfectCount: 0,
+                        missCount: 0,
+                        maxMisses: 0,
+                        screenAnchorX: 0.5f,
+                        screenAnchorY: 0.5f,
+                        outcome: inOutro ? QteTrialOutcome.Victory : QteTrialOutcome.None,
+                        failStackPenalty: 0,
+                        promptRole: QtePromptRole.Defense);
+                    active = true;
                 }
             }
 
@@ -555,10 +599,23 @@ namespace Fbt.View
                 IsActive = false;
                 if (visible)
                 {
-                    ResetAndHide();
+                    if (!suppress && shownPureMovieMode && pureMovieReachedOutro)
+                        BeginReturnFromBlack();
+                    else
+                        ResetAndHide();
+                }
+                else if (returnFromBlackActive)
+                {
+                    if (suppress)
+                        FinishReturnFromBlack();
+                    else
+                        StepReturnFromBlack();
                 }
                 return;
             }
+
+            if (returnFromBlackActive)
+                FinishReturnFromBlack();
 
             bool justActivated = !visible;
             IsActive = true;
@@ -618,12 +675,15 @@ namespace Fbt.View
 
             if (pureMovie)
             {
-                // Pure non-QTE cinema mode: only black letterbox bars + clean fade-to-black at end of OutroWin.
+                // Pure non-QTE cinema mode: only black letterbox bars + smooth fade to pitch-black across OutroWin
+                // (reaches 100% black before the final tick so the return-to-gameplay fade-in never flashes a bright frame).
                 bool isOutro = state.PhaseId == PhaseOutroWinId || state.Outcome != QteTrialOutcome.None;
                 if (isOutro && state.PhaseDuration > 0.05f)
                 {
-                    float u = Mathf.Clamp01(state.PhaseElapsed / state.PhaseDuration);
-                    exitVeil.style.backgroundColor = new Color(0.01f, 0.01f, 0.02f, u * u);
+                    pureMovieReachedOutro = true;
+                    float u = Mathf.Clamp01(state.PhaseElapsed / Mathf.Max(0.05f, state.PhaseDuration * 0.72f));
+                    float alpha = u * u * (3f - 2f * u);
+                    exitVeil.style.backgroundColor = new Color(0f, 0f, 0f, alpha);
                     HudChrome.SetDisplay(exitVeil, true);
                 }
                 else
@@ -640,11 +700,59 @@ namespace Fbt.View
             UpdateOutcomeBanner(state, dt);
         }
 
-        void ResetAndHide()
+        void BeginReturnFromBlack()
+        {
+            ResetAndHide(keepReturnVeil: true);
+            returnFromBlackActive = true;
+            returnFromBlackElapsed = 0f;
+            HudChrome.SetDisplay(ringCanvas, false);
+            HudChrome.SetDisplay(topBar, false);
+            HudChrome.SetDisplay(bottomBar, false);
+            exitVeil.style.backgroundColor = Color.black;
+            HudChrome.SetDisplay(exitVeil, true);
+            root.style.opacity = 1f;
+            root.style.display = DisplayStyle.Flex;
+        }
+
+        void StepReturnFromBlack()
+        {
+            returnFromBlackElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            if (returnFromBlackElapsed <= ReturnFromBlackHoldDuration)
+            {
+                exitVeil.style.backgroundColor = Color.black;
+                return;
+            }
+
+            float u = Mathf.Clamp01((returnFromBlackElapsed - ReturnFromBlackHoldDuration) / ReturnFromBlackFadeDuration);
+            float alpha = 1f - u * u * (3f - 2f * u);
+            if (alpha <= 0.002f)
+            {
+                FinishReturnFromBlack();
+                return;
+            }
+            exitVeil.style.backgroundColor = new Color(0f, 0f, 0f, alpha);
+        }
+
+        void FinishReturnFromBlack()
+        {
+            returnFromBlackActive = false;
+            returnFromBlackElapsed = 0f;
+            HudChrome.SetDisplay(ringCanvas, true);
+            HudChrome.SetDisplay(topBar, true);
+            HudChrome.SetDisplay(bottomBar, true);
+            HudChrome.SetDisplay(exitVeil, false);
+            if (!visible)
+                root.style.display = DisplayStyle.None;
+        }
+
+        void ResetAndHide(bool keepReturnVeil = false)
         {
             visible = false;
             overlayFade = 0f;
             guardBreakFlash = 0f;
+            pureMovieReachedOutro = false;
+            if (!keepReturnVeil && returnFromBlackActive)
+                FinishReturnFromBlack();
             if (guardShardsShaking)
             {
                 guardShardsShaking = false;
@@ -696,10 +804,12 @@ namespace Fbt.View
             HudChrome.SetDisplay(calloutLabel, false);
             HudChrome.SetDisplay(clashWrap, false);
             HudChrome.SetDisplay(outcomeBanner, false);
-            HudChrome.SetDisplay(exitVeil, false);
+            if (!keepReturnVeil)
+                HudChrome.SetDisplay(exitVeil, false);
             ClearLivePromptAnchor();
             ringCanvas.MarkDirtyRepaint();
-            root.style.display = DisplayStyle.None;
+            if (!keepReturnVeil)
+                root.style.display = DisplayStyle.None;
         }
 
         void UpdateBranchAndChrome(in QteTrialHudState state, float dt, float now)

@@ -57,25 +57,43 @@ Shader "Fbt/Map/FuyukiBark"
             {
                 Varyings o;
                 UNITY_SETUP_INSTANCE_ID(v);
+                float mad = _FbtMadnessParams.x;
+                float swayScale = lerp(1.0, 0.12, smoothstep(0.18, 0.72, mad));
+                float gnarl = smoothstep(0.24, 0.92, mad);
+                float tB = FbtMapTime();
                 #if defined(_BAKED_CHUNK)
                 float3 originWS = TransformObjectToWorld(v.treeOrigin.xyz);
                 float treeScale = max(v.treeOrigin.w, 0.001);
                 float3 relOS = (v.positionOS.xyz - v.treeOrigin.xyz) / treeScale;
                 float2 originXZ = UnityPosToFuyukiXZ(originWS);
-                float phase = FbtMapTime() * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                float phase = tB * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
                 float lift = max(relOS.y * UNITY_TO_FUYUKI, 0.0);
                 float3 swayedOS = v.positionOS.xyz;
-                swayedOS.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI * treeScale;
-                swayedOS.z -= (cos(phase * 0.8) * _Sway * 0.6 * lift) / UNITY_TO_FUYUKI * treeScale;
+                swayedOS.x += (sin(phase) * _Sway * lift * swayScale) / UNITY_TO_FUYUKI * treeScale;
+                swayedOS.z -= (cos(phase * 0.8) * _Sway * 0.6 * lift * swayScale) / UNITY_TO_FUYUKI * treeScale;
+                if (gnarl > 0.001 && lift > 0.35)
+                {
+                    float gH = smoothstep(0.35, 3.8, lift) * gnarl;
+                    float gAng = originXZ.x * 0.19 - originXZ.y * 0.17 + lift * 0.65 + sin(tB * 0.55 + originXZ.x * 0.13) * 0.4;
+                    swayedOS.x += (sin(gAng) * 0.58 * gH) / UNITY_TO_FUYUKI * treeScale;
+                    swayedOS.z += (cos(gAng * 1.15) * 0.58 * gH) / UNITY_TO_FUYUKI * treeScale;
+                }
                 o.localFuyuki = float3(relOS.x, relOS.y, -relOS.z) * UNITY_TO_FUYUKI;
                 #else
                 float3 originWS = float3(UNITY_MATRIX_M[0].w, UNITY_MATRIX_M[1].w, UNITY_MATRIX_M[2].w);
                 float2 originXZ = UnityPosToFuyukiXZ(originWS);
-                float phase = FbtMapTime() * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
+                float phase = tB * 1.1 + originXZ.x * 0.31 + originXZ.y * 0.23;
                 float lift = max(v.positionOS.y * UNITY_TO_FUYUKI, 0.0);
                 float3 swayedOS = v.positionOS.xyz;
-                swayedOS.x += (sin(phase) * _Sway * lift) / UNITY_TO_FUYUKI;
-                swayedOS.z -= (cos(phase * 0.8) * _Sway * 0.6 * lift) / UNITY_TO_FUYUKI;
+                swayedOS.x += (sin(phase) * _Sway * lift * swayScale) / UNITY_TO_FUYUKI;
+                swayedOS.z -= (cos(phase * 0.8) * _Sway * 0.6 * lift * swayScale) / UNITY_TO_FUYUKI;
+                if (gnarl > 0.001 && lift > 0.35)
+                {
+                    float gH = smoothstep(0.35, 3.8, lift) * gnarl;
+                    float gAng = originXZ.x * 0.19 - originXZ.y * 0.17 + lift * 0.65 + sin(tB * 0.55 + originXZ.x * 0.13) * 0.4;
+                    swayedOS.x += (sin(gAng) * 0.58 * gH) / UNITY_TO_FUYUKI;
+                    swayedOS.z += (cos(gAng * 1.15) * 0.58 * gH) / UNITY_TO_FUYUKI;
+                }
                 o.localFuyuki = float3(v.positionOS.x, v.positionOS.y, -v.positionOS.z) * UNITY_TO_FUYUKI;
                 #endif
                 o.positionWS = TransformObjectToWorld(swayedOS);
@@ -89,7 +107,16 @@ Shader "Fbt/Map/FuyukiBark"
             {
                 float streak = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, float2(atan2(i.localFuyuki.z, i.localFuyuki.x) * 0.9 + i.localFuyuki.x, i.localFuyuki.y * 0.12)).r;
                 half3 albedo = _Tint.rgb * (half)lerp(0.7, 1.25, smoothstep(0.3, 0.7, streak));
-                return FbtLitMatte(i.positionWS, i.normalWS, i.positionCS, albedo, half3(0.0h, 0.0h, 0.0h), i.fogFactor);
+                half3 barkEm = half3(0.0h, 0.0h, 0.0h);
+                float mad = _FbtMadnessParams.x;
+                if (mad > 0.22)
+                {
+                    float charAmt = smoothstep(0.22, 0.86, mad);
+                    albedo = lerp(albedo, half3(0.032h, 0.028h, 0.045h), (half)(charAmt * 0.82));
+                    float vein = smoothstep(0.76, 0.93, streak) * smoothstep(0.48, 0.94, mad);
+                    barkEm = half3(0.32h, 0.010h, 0.028h) * (half)(vein * 0.55);
+                }
+                return FbtLitMatte(i.positionWS, i.normalWS, i.positionCS, albedo, barkEm, i.fogFactor);
             }
             ENDHLSL
         }

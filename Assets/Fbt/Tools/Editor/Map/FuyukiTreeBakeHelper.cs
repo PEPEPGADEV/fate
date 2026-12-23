@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Fbt.Tools
 {
@@ -9,6 +10,55 @@ namespace Fbt.Tools
         Full,
         ArenaTrimTwigs,
         OutskirtsTrunkAndLowerLimbs,
+    }
+
+    internal readonly struct TreeBakeSpec
+    {
+        public readonly Mesh Mesh;
+        public readonly Material[] Materials;
+        public readonly Matrix4x4 LocalToWorld;
+        public readonly Vector3 OriginWS;
+        public readonly float Scale;
+        public readonly Color Tint;
+        public readonly bool CastShadowProxy;
+
+        public TreeBakeSpec(
+            Mesh mesh,
+            Material[] materials,
+            Matrix4x4 localToWorld,
+            Vector3 originWS,
+            float scale,
+            Color tint,
+            bool castShadowProxy = true)
+        {
+            Mesh = mesh;
+            Materials = materials;
+            LocalToWorld = localToWorld;
+            OriginWS = originWS;
+            Scale = scale;
+            Tint = tint;
+            CastShadowProxy = castShadowProxy;
+        }
+    }
+
+    internal readonly struct BakedTreeChunk
+    {
+        public readonly string Name;
+        public readonly Mesh Mesh;
+        public readonly Material[] Materials;
+        public readonly ShadowCastingMode ShadowMode;
+        public readonly bool ReceiveShadows;
+        public readonly bool IsShadowProxy;
+
+        public BakedTreeChunk(string name, Mesh mesh, Material[] materials, ShadowCastingMode shadowMode, bool receiveShadows, bool isShadowProxy)
+        {
+            Name = name;
+            Mesh = mesh;
+            Materials = materials;
+            ShadowMode = shadowMode;
+            ReceiveShadows = receiveShadows;
+            IsShadowProxy = isShadowProxy;
+        }
     }
 
     /// <summary>
@@ -25,6 +75,209 @@ namespace Fbt.Tools
             public Vector3[] Pos;
             public Vector3[] Nrm;
             public int[] Tris;
+        }
+
+        sealed class TreeSubAccum
+        {
+            public Material Material;
+            public bool IsLeaf;
+            public readonly List<Vector3> Pos = new List<Vector3>();
+            public readonly List<Vector3> Nrm = new List<Vector3>();
+            public readonly List<Vector2> Uv0 = new List<Vector2>();
+            public readonly List<Vector2> Uv1 = new List<Vector2>();
+            public readonly List<Vector4> Uv2 = new List<Vector4>();
+            public readonly List<Vector4> Uv3 = new List<Vector4>();
+            public readonly List<Color> Col = new List<Color>();
+            public readonly List<int> Tris = new List<int>();
+        }
+
+        sealed class TreeShadowCell
+        {
+            public readonly List<Vector3> Pos = new List<Vector3>(512);
+            public readonly List<Vector3> Nrm = new List<Vector3>(512);
+            public readonly List<int> Tris = new List<int>(1536);
+        }
+
+        /// <summary>
+        /// Bakes an arbitrary list of Fuyuki tree placements into SRP-Batcher-compatible <c>_BAKED_CHUNK</c> spatial
+        /// meshes (and optional opaque <see cref="ShadowCastingMode.ShadowsOnly"/> canopy/trunk shadow proxies).
+        /// Shared by <see cref="FuyukiMapOptimizer"/> and <see cref="FuyukiTohnoMansionBuilder"/>.
+        /// </summary>
+        public static List<BakedTreeChunk> BakeTreeSpecsIntoChunks(
+            IReadOnlyList<TreeBakeSpec> specs,
+            float cellMeters,
+            ShadowCastingMode shadowMode,
+            string prefix,
+            TreeBarkLodMode barkLodMode,
+            Material barkChunkMat,
+            Func<Material, Material> resolveLeafChunkMat,
+            Material shadowProxyMat,
+            bool skipFallingPetals = false,
+            string meshSuffix = "__opt")
+        {
+            var results = new List<BakedTreeChunk>();
+            if (specs == null || specs.Count == 0) return results;
+
+            var chunks = new Dictionary<(int cx, int cz), Dictionary<Material, TreeSubAccum>>();
+            var shadowCells = shadowProxyMat != null ? new Dictionary<(int cx, int cz), TreeShadowCell>() : null;
+            var barkPruneCache = new Dictionary<(Mesh mesh, int sub, TreeBarkLodMode mode), int[]>();
+            var shadowTemplateCache = shadowProxyMat != null ? new Dictionary<Mesh, object>() : null;
+            var sUv2 = new List<Vector4>();
+            var vertRemap = new Dictionary<int, int>(256);
+
+            for (int idx = 0; idx < specs.Count; idx++)
+            {
+                var spec = specs[idx];
+                var mesh = spec.Mesh;
+                var mats = spec.Materials;
+                if (mesh == null || mats == null || mats.Length == 0) continue;
+
+                var xf = spec.LocalToWorld;
+                Vector3 originWS = spec.OriginWS;
+                float absScale = Mathf.Max(Mathf.Abs(spec.Scale), 0.001f);
+                Vector4 treeOriginAttr = new Vector4(originWS.x, originWS.y, originWS.z, absScale);
+
+                var cell = (Mathf.FloorToInt(originWS.x / cellMeters), Mathf.FloorToInt(originWS.z / cellMeters));
+                if (!chunks.TryGetValue(cell, out var subDict))
+                    chunks[cell] = subDict = new Dictionary<Material, TreeSubAccum>();
+
+                var sPos = mesh.vertices;
+                var sNrm = mesh.normals;
+                var sUv0 = mesh.uv;
+                var sUv1 = mesh.uv2;
+                sUv2.Clear();
+                mesh.GetUVs(2, sUv2);
+                bool hasNrm = sNrm != null && sNrm.Length == sPos.Length;
+                bool hasUv0 = sUv0 != null && sUv0.Length == sPos.Length;
+                bool hasUv1 = sUv1 != null && sUv1.Length == sPos.Length;
+                bool hasUv2 = sUv2.Count == sPos.Length;
+
+                int subCount = Mathf.Min(mesh.subMeshCount, mats.Length);
+                for (int s = 0; s < subCount; s++)
+                {
+                    var m = mats[s];
+                    if (m == null || m.shader == null) continue;
+                    bool isLeaf = m.shader.name == "Fbt/Map/FuyukiLeaf";
+                    Material targetMat = isLeaf ? resolveLeafChunkMat(m) : barkChunkMat;
+                    if (targetMat == null) continue;
+
+                    if (!subDict.TryGetValue(targetMat, out var acc))
+                        subDict[targetMat] = acc = new TreeSubAccum { Material = targetMat, IsLeaf = isLeaf };
+
+                    var tris = isLeaf
+                        ? mesh.GetTriangles(s)
+                        : GetPrunedBarkTriangles(mesh, s, barkLodMode, barkPruneCache);
+                    if (tris == null || tris.Length == 0) continue;
+
+                    vertRemap.Clear();
+                    for (int i = 0; i + 2 < tris.Length; i += 3)
+                    {
+                        int i0 = tris[i], i1 = tris[i + 1], i2 = tris[i + 2];
+                        if (isLeaf && skipFallingPetals && hasUv2 && (sUv2[i0].w > 0.5f || sUv2[i1].w > 0.5f || sUv2[i2].w > 0.5f))
+                            continue;
+
+                        for (int k = 0; k < 3; k++)
+                        {
+                            int vi = k == 0 ? i0 : (k == 1 ? i1 : i2);
+                            if (!vertRemap.TryGetValue(vi, out int dstIdx))
+                            {
+                                dstIdx = acc.Pos.Count;
+                                vertRemap[vi] = dstIdx;
+                                acc.Pos.Add(xf.MultiplyPoint3x4(sPos[vi]));
+                                acc.Nrm.Add(hasNrm ? xf.MultiplyVector(sNrm[vi]).normalized : Vector3.up);
+                                acc.Uv0.Add(hasUv0 ? sUv0[vi] : Vector2.zero);
+                                acc.Uv1.Add(hasUv1 ? sUv1[vi] : Vector2.zero);
+                                acc.Uv2.Add(hasUv2 ? sUv2[vi] : Vector4.zero);
+                                acc.Uv3.Add(treeOriginAttr);
+                                acc.Col.Add(spec.Tint);
+                            }
+                            acc.Tris.Add(dstIdx);
+                        }
+                    }
+                }
+
+                if (shadowCells != null && spec.CastShadowProxy)
+                {
+                    if (!shadowCells.TryGetValue(cell, out var sc))
+                        shadowCells[cell] = sc = new TreeShadowCell();
+                    AppendTreeShadowProxy(mesh, mats, xf, sc.Pos, sc.Nrm, sc.Tris, shadowTemplateCache);
+                }
+            }
+
+            foreach (var kv in chunks)
+            {
+                var list = new List<TreeSubAccum>(kv.Value.Values);
+                list.Sort((a, b) => a.IsLeaf.CompareTo(b.IsLeaf));
+
+                int totalV = 0;
+                foreach (var a in list) totalV += a.Pos.Count;
+                if (totalV == 0) continue;
+
+                string mName = $"{prefix}_c{kv.Key.cx}_{kv.Key.cz}{meshSuffix}";
+                var outMesh = new Mesh { name = mName };
+                if (totalV > 65535) outMesh.indexFormat = IndexFormat.UInt32;
+
+                var pos = new List<Vector3>(totalV);
+                var nrm = new List<Vector3>(totalV);
+                var uv0 = new List<Vector2>(totalV);
+                var uv1 = new List<Vector2>(totalV);
+                var uv2 = new List<Vector4>(totalV);
+                var uv3 = new List<Vector4>(totalV);
+                var col = new List<Color>(totalV);
+                var outMats = new Material[list.Count];
+                var subTris = new int[list.Count][];
+
+                int vOff = 0;
+                for (int s = 0; s < list.Count; s++)
+                {
+                    var a = list[s];
+                    outMats[s] = a.Material;
+                    pos.AddRange(a.Pos);
+                    nrm.AddRange(a.Nrm);
+                    uv0.AddRange(a.Uv0);
+                    uv1.AddRange(a.Uv1);
+                    uv2.AddRange(a.Uv2);
+                    uv3.AddRange(a.Uv3);
+                    col.AddRange(a.Col);
+                    var tArr = new int[a.Tris.Count];
+                    for (int i = 0; i < tArr.Length; i++) tArr[i] = a.Tris[i] + vOff;
+                    subTris[s] = tArr;
+                    vOff += a.Pos.Count;
+                }
+
+                outMesh.SetVertices(pos);
+                outMesh.SetNormals(nrm);
+                outMesh.SetUVs(0, uv0);
+                outMesh.SetUVs(1, uv1);
+                outMesh.SetUVs(2, uv2);
+                outMesh.SetUVs(3, uv3);
+                outMesh.SetColors(col);
+                outMesh.subMeshCount = list.Count;
+                for (int s = 0; s < list.Count; s++)
+                    outMesh.SetTriangles(subTris[s], s, calculateBounds: false);
+                outMesh.RecalculateBounds();
+                var b = outMesh.bounds;
+                b.Expand(1.6f);
+                outMesh.bounds = b;
+                outMesh.UploadMeshData(false);
+
+                results.Add(new BakedTreeChunk(mName, outMesh, outMats, shadowMode, receiveShadows: true, isShadowProxy: false));
+
+                if (shadowCells != null && shadowCells.TryGetValue(kv.Key, out var sc) && sc.Tris.Count > 0)
+                {
+                    string sName = $"{prefix}_ShadowProxy_c{kv.Key.cx}_{kv.Key.cz}{meshSuffix}";
+                    var sMesh = new Mesh { name = sName };
+                    if (sc.Pos.Count > 65535) sMesh.indexFormat = IndexFormat.UInt32;
+                    sMesh.SetVertices(sc.Pos);
+                    sMesh.SetNormals(sc.Nrm);
+                    sMesh.SetTriangles(sc.Tris, 0, calculateBounds: false);
+                    sMesh.RecalculateBounds();
+                    sMesh.UploadMeshData(false);
+                    results.Add(new BakedTreeChunk(sName, sMesh, new[] { shadowProxyMat }, ShadowCastingMode.ShadowsOnly, receiveShadows: false, isShadowProxy: true));
+                }
+            }
+
+            return results;
         }
 
         const float Phi = 1.61803398875f;

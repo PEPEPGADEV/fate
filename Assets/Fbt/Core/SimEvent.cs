@@ -28,6 +28,7 @@ namespace Fbt.Core
         ItemCombined,
         DuelCue,
         PepsimanCue,
+        MansionCue,
     }
 
     /// <summary>

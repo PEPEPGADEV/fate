@@ -983,10 +983,15 @@ namespace Fbt.Core
             return isolated;
         }
 
+        /// <summary>True when <paramref name="viewer"/> cannot see teammates outside personal line of sight (Round 10 Mansion Event).</summary>
+        public bool HidesOutOfSightAllies(Unit viewer) =>
+            viewer != null && Rounds.TohnoMansionEvent.Active;
+
         /// <summary>True when <paramref name="viewer"/> currently has personal-only vision (no shared sight from allies, wards, base, or capture zone).</summary>
         public bool IsVisionIsolated(Unit viewer)
         {
             if (viewer == null) return false;
+            if (Rounds.TohnoMansionEvent.Active) return true;
             if (TryGetEnemyVisionIsolation(viewer.Team, out _)) return true;
             for (int i = 0; i < viewer.modifiers.Count; i++)
                 if (viewer.modifiers[i].IsolatesOwnerVision) return true;
@@ -1017,14 +1022,35 @@ namespace Fbt.Core
                 for (int i = 0; i < unit.abilities.Count; i++)
                     if (unit.abilities[i] is IPassiveStatsAbility ps) visionFlat += ps.VisionRadiusBonus(this, unit);
             }
+            bool inMansionEvent = Rounds.TohnoMansionEvent.Active;
+            bool hasBeaconBoost = false;
             for (int i = 0; i < unit.modifiers.Count; i++)
             {
                 var m = unit.modifiers[i];
+                if (m is MansionBeaconVisionModifier) hasBeaconBoost = true;
                 visionPct += m.VisionRadiusPercent;
                 visionFlat += m.VisionRadiusBonus;
                 float cap = m.VisionRadiusCap;
                 if (cap >= 0f && (visionCap < 0f || cap < visionCap))
                     visionCap = cap;
+            }
+            if (inMansionEvent)
+            {
+                bool isMansionTrigger = unit.Id == Rounds.TohnoMansionEvent.TriggerUnitId || HasMansionFullVision(unit);
+                if (isMansionTrigger)
+                {
+                    // Trigger/schizo heroes keep their own full Mystic Eyes vision (not capped to 600 u);
+                    // lighting a beacon temporarily lifts eroded eyes by +BeaconVisionBonus up to HeroVisionRange.
+                    if (hasBeaconBoost && visionCap >= 0f && visionCap < HeroVisionRange)
+                        visionCap = Math.Min(HeroVisionRange, visionCap + TohnoMansionEventState.BeaconVisionBonus);
+                }
+                else
+                {
+                    float mansionCap = hasBeaconBoost ? TohnoMansionEventState.BeaconVisionCap : TohnoMansionEventState.DefaultVisionCap;
+                    if (hasBeaconBoost && visionCap >= 0f && visionCap < mansionCap)
+                        visionCap = Math.Min(mansionCap, visionCap + TohnoMansionEventState.BeaconVisionBonus);
+                    visionCap = visionCap < 0f ? mansionCap : Math.Min(visionCap, mansionCap);
+                }
             }
             baseRadius = Math.Max(0f, baseRadius + visionFlat);
             if (visionPct != 0f)
@@ -1034,8 +1060,15 @@ namespace Fbt.Core
             if (unit.hasVisionModifierAbility)
             {
                 for (int i = 0; i < unit.abilities.Count; i++)
+                {
                     if (unit.abilities[i].TryModifyVision(unit, baseRadius, out var modified))
-                        return visionCap >= 0f ? ClampVisionProfile(modified, visionCap) : modified;
+                    {
+                        var clamped = visionCap >= 0f ? ClampVisionProfile(modified, visionCap) : modified;
+                        return inMansionEvent && clamped.Unobstructed
+                            ? VisionProfile.Circle(clamped.MaxRadius, unobstructed: false)
+                            : clamped;
+                    }
+                }
             }
             return VisionProfile.Circle(baseRadius);
         }
@@ -1376,7 +1409,7 @@ namespace Fbt.Core
             if (!viewer.IsAlive || viewer.IsHiddenByItem) return false;
             var vision = GetUnitVision(viewer);
             return vision.MaxRadius > 0f && vision.Contains(viewer.Position, point)
-                && (vision.Unobstructed || Nav.HasLineOfSight(viewer.Position, point));
+                && (vision.Unobstructed || Nav.HasLineOfSight(viewer.Position, point, Rounds.TohnoMansionEvent.BlockedDoorSightMask));
         }
 
         /// <summary>True if <paramref name="viewer"/> personally has True Sight over <paramref name="target"/> (isolated vision excludes allies' wards and true-sight auras).</summary>
@@ -1407,7 +1440,7 @@ namespace Fbt.Core
             if (!grantsTrueSight) return false;
             var vision = GetUnitVision(viewer);
             return vision.MaxRadius > 0f && vision.Contains(viewer.Position, target.Position)
-                && (vision.Unobstructed || Nav == null || !Nav.IsLoaded || Nav.HasLineOfSight(viewer.Position, target.Position));
+                && (vision.Unobstructed || Nav == null || !Nav.IsLoaded || Nav.HasLineOfSight(viewer.Position, target.Position, Rounds.TohnoMansionEvent.BlockedDoorSightMask));
         }
 
         internal static bool HasUnitTargetReveal(Unit viewer, Unit target)
@@ -1481,7 +1514,14 @@ namespace Fbt.Core
                 return HasSightFor(viewer, target.Position);
             }
             if (viewer == null) return true;
-            if (target.Team == viewer.Team) return true;
+            if (target.Team == viewer.Team)
+            {
+                if (target == viewer) return true;
+                if (!HidesOutOfSightAllies(viewer)) return true;
+                if (target.Kind == UnitKind.Master && target.MasterState != MasterState.Active && target.MasterState != MasterState.LenLastStand)
+                    return false;
+                return HasSightFor(viewer, target.Position);
+            }
             if (target.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(target)?.Stage != StrashilkaMineStage.Opening)
                 return false;
             if (target.Loadout == Loadouts.HitogamiRat && HitogamiRatAbility.Of(target)?.Stage == HitogamiRatStage.Infested)
@@ -1493,15 +1533,16 @@ namespace Fbt.Core
                 var scaledVision = ScaleVisionProfile(GetUnitVision(viewer), targetVisionMult);
                 if (scaledVision.MaxRadius <= 0f || !scaledVision.Contains(viewer.Position, target.Position))
                     return false;
-                if (!scaledVision.Unobstructed && Nav != null && Nav.IsLoaded && !Nav.HasLineOfSight(viewer.Position, target.Position))
+                if (!scaledVision.Unobstructed && Nav != null && Nav.IsLoaded && !Nav.HasLineOfSight(viewer.Position, target.Position, Rounds.TohnoMansionEvent.BlockedDoorSightMask))
                     return false;
                 return !target.IsInvisible || HasTrueSightFor(target, viewer);
             }
 
             if (!IsVisionIsolated(viewer)) return IsVisibleToTeam(target, viewer.Team);
-            bool selfRevealed = (target.RevealsOwnerToEnemies && !HasLenStealth(target)) || HasUnitTargetReveal(viewer, target);
-            bool modFogReveal = HasModifierFogReveal(target, viewer.Team);
-            bool personalEnemyFog = viewer.IsAlive && viewer.GrantsEnemyFogVision;
+            bool inMansionEvent = Rounds.TohnoMansionEvent.Active;
+            bool selfRevealed = !inMansionEvent && ((target.RevealsOwnerToEnemies && !HasLenStealth(target)) || HasUnitTargetReveal(viewer, target));
+            bool modFogReveal = !inMansionEvent && HasModifierFogReveal(target, viewer.Team);
+            bool personalEnemyFog = !inMansionEvent && viewer.IsAlive && viewer.GrantsEnemyFogVision;
             bool fogBypass = selfRevealed || modFogReveal || (target.Kind != UnitKind.Ward
                 && !(target.Kind == UnitKind.Master && target.MasterState != MasterState.Active && target.MasterState != MasterState.LenLastStand)
                 && !IsBenchedInDuel(target)

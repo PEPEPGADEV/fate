@@ -64,6 +64,7 @@ namespace Fbt.View
             public Label Keycap, Cooldown, Charges;
             public int SlotIndex;
             public ItemId ShownId;
+            public Texture2D ShownIcon;
             public ushort ShownCharges;
             public int ShownCdKey = -1;
             public string ShownCd;
@@ -153,6 +154,16 @@ namespace Fbt.View
         int shownBaseShopHeaderState = -1;
         int shownMasterSealCost = -1, shownMasterRefreshCost = -1;
         int shownRelicCost = -1, shownRelicStatusKind = -1, shownRelicStatusGold = -1, shownRelicStatusCost = -1;
+        Texture2D illusionDisguiseIcon;
+        bool illusionSkillGrace;
+        bool illusionSkillForbid;
+        Texture2D ownHeroIllusionDisguiseIcon;
+        bool ownHeroIllusionSkillGrace;
+        bool ownHeroIllusionSkillForbid;
+        uint itemShakeActiveMask;
+        bool illusionSchizoAmbient;
+        float illusionMadness01;
+        bool portraitGlitchApplied;
         int shownBuyRelicBtnState = -1;
         readonly int[] shownGrailBoonStates = { -1, -1, -1 };
         int shownSealsCur = -1, shownSealsMax = -1, shownMasterHpVal = int.MinValue, shownMasterRegenVal = -1;
@@ -473,13 +484,58 @@ namespace Fbt.View
                 : unit;
             string displayLoadout = displayHeroUnit?.Loadout;
             if (displayLoadout != loadout) Build(displayLoadout);
+
+            float now = Time.unscaledTime;
+            ResolveLocalIllusionSkillState();
+
             if (!(isInspecting && inspectedFogged && hasSeenInspectData))
             {
                 var portraitUnit = (isInspecting && inspectedFogged) ? null : displayHeroUnit;
-                ApplyHeroPortrait(ResolveDisplayedPortrait(displayLoadout, portraitUnit));
+                var portraitTex = ResolveDisplayedPortrait(displayLoadout, portraitUnit);
+                bool portraitDisguised = illusionDisguiseIcon != null && portraitUnit != null && portraitUnit == ownHero;
+                bool portraitDisguiseGrace = portraitDisguised && illusionSkillGrace;
+                bool portraitDisguiseForbid = portraitDisguised && illusionSkillForbid;
+                bool glitchNow = false;
+                bool portraitOffsetNow = false;
+                if (portraitDisguised)
+                {
+                    portraitTex = illusionDisguiseIcon;
+                    if (portraitDisguiseForbid)
+                    {
+                        float jx = Mathf.Sin(now * 46f + 0.7f) * 1.45f;
+                        float jy = Mathf.Cos(now * 39f + 0.5f) * 1.05f;
+                        portrait.style.translate = new Translate(jx, jy);
+                        portraitOffsetNow = true;
+                    }
+                }
+                else if (illusionSchizoAmbient && illusionMadness01 >= 0.50f && portraitUnit != null && portraitUnit == ownHero)
+                {
+                    var glitchTex = HeroVisual.For(portraitUnit)?.GlitchPortraitTexture;
+                    if (glitchTex != null)
+                    {
+                        float tHi = Mathf.Clamp01((illusionMadness01 - 0.50f) / 0.50f);
+                        float period = Mathf.Lerp(6.2f, 2.5f, tHi);
+                        float phase = now % period;
+                        glitchNow = phase < 0.11f || (illusionMadness01 >= 0.80f && phase >= 0.17f && phase < 0.23f);
+                        if (glitchNow)
+                        {
+                            portraitTex = glitchTex;
+                            float jx = ((int)(now * 60f) & 1) == 0 ? -2f : 2f;
+                            portrait.style.translate = new Translate(jx, 0f);
+                            portraitOffsetNow = true;
+                        }
+                    }
+                }
+                if (!portraitOffsetNow && portraitGlitchApplied)
+                    portrait.style.translate = StyleKeyword.Null;
+                portraitGlitchApplied = portraitOffsetNow;
+                portrait.EnableInClassList("madness-glitch", glitchNow);
+                portrait.EnableInClassList("madness-high", illusionSchizoAmbient && illusionMadness01 >= 0.60f && portraitUnit == ownHero);
+                portrait.EnableInClassList("illusion-skill-grace", portraitDisguiseGrace);
+                portrait.EnableInClassList("illusion-skill-forbid", portraitDisguiseForbid);
+                ApplyHeroPortrait(portraitTex);
             }
 
-            float now = Time.unscaledTime;
             if (castToast != null && castToast.style.display == DisplayStyle.Flex && now >= toastUntil)
                 castToast.style.display = DisplayStyle.None;
 
@@ -515,9 +571,20 @@ namespace Fbt.View
                 }
                 else
                 {
-                    deckFrame?.SetColors(
-                        isMaster ? HudTheme.Crimson : HudTheme.FrameEdge,
-                        isMaster ? new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.7f) : HudTheme.Gold);
+                    if (!isMaster && illusionSchizoAmbient && illusionMadness01 >= 0.55f)
+                    {
+                        float tMad = Mathf.Clamp01((illusionMadness01 - 0.55f) / 0.45f);
+                        float pulse = 0.78f + 0.22f * Mathf.Sin(now * Mathf.Lerp(2.4f, 6.2f, tMad));
+                        var edge = Color.Lerp(HudTheme.FrameEdge, HudTheme.Crimson, tMad * 0.72f * pulse);
+                        var acc = Color.Lerp(HudTheme.Gold, HudTheme.Crimson, tMad * 0.85f * pulse);
+                        deckFrame?.SetColors(edge, acc);
+                    }
+                    else
+                    {
+                        deckFrame?.SetColors(
+                            isMaster ? HudTheme.Crimson : HudTheme.FrameEdge,
+                            isMaster ? new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.7f) : HudTheme.Gold);
+                    }
                 }
 
                 if (portraitBadge != null)

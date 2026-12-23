@@ -490,6 +490,7 @@ namespace Fbt.Core
         bool IsPointInTerrainBypass(Unit owner, Unit mover, Vector2 point);
         bool TrySlideAlongTerrainBypass(Unit owner, Unit mover, Vector2 from, Vector2 goal, float budget, out Vector2 next);
         bool TryBuildTerrainBypassPath(Simulation sim, Unit owner, Unit mover, Vector2 from, Vector2 goal, System.Collections.Generic.List<Vector2> outWaypoints);
+        bool TryCarveTerrainBypassOnDash(Simulation sim, Unit owner, Unit mover, Ability dashAbility, Vector2 from, Vector2 wallStop, Vector2 dir) => false;
         bool TraceDynamicObstacle(Simulation sim, Unit owner, Unit mover, Vector2 from, Vector2 to, float moverRadius, out Vector2 safe, out Vector2 normal);
         bool IsPointInsideDynamicObstacle(Unit owner, Unit mover, Vector2 point, float moverRadius) => false;
         bool TryBreachDynamicObstacle(Simulation sim, Unit owner, Unit mover, Vector2 from, Vector2 to, float moverRadius, int attackLevel, int attackLevelClampDelta = 0) => false;
@@ -865,6 +866,10 @@ namespace Fbt.Core
         T = 7,
         C = 8,
         D = 9,
+        /// <summary>Client-reported camera telemetry for local-illusion gaze challenges (camera panned safely away from silhouettes).</summary>
+        CameraLookAway = 10,
+        /// <summary>Client-reported camera telemetry for local-illusion gaze challenges (camera pulled back toward silhouettes).</summary>
+        CameraLookAt = 11,
     }
 
     /// <summary>Active QTE prompt type shown by the HUD overlay.</summary>
@@ -1010,6 +1015,15 @@ namespace Fbt.Core
         AllyParanoia = 4,
         FakeGank = 5,
         PhantomNanaya = 6,
+        SkillObsession = 7,
+        MirrorControls = 8,
+        SilhouetteGaze = 9,
+        SilhouetteGazeSafe = 10,
+        MansionFlashback = 11,
+        BloodEclipse = 12,
+        AnemiaAttack = 13,
+        StreetBlackout = 14,
+        AnemiaPutGlassesOn = 15,
     }
 
     /// <summary>Hero-agnostic snapshot of local-only perception hallucinations and non-blocking field QTE prompts.</summary>
@@ -1052,6 +1066,41 @@ namespace Fbt.Core
         public readonly bool FieldQteHasWorldAnchor;
         public readonly LocalIllusionHint Hint;
         public readonly float HintProgress01;
+        public readonly int ReplaceSkillIconsAbilityIndex;
+        public readonly bool SkillPressGraceActive;
+        public readonly bool ForbidSkillPressActive;
+        public readonly bool MirrorMoveWarnActive;
+        public readonly bool MirrorMoveActive;
+        public readonly float ChromaticShift01;
+        public readonly bool SchizoRouteAmbient;
+        public readonly float MadnessLevel01;
+        public readonly bool ChairsCombatPaused;
+        public readonly bool HasNearestChair;
+        public readonly Vector2 NearestChairPos;
+        public readonly float ChairDangerRadius;
+        public readonly float CameraOrbitYawDegrees;
+        public readonly float SilhouetteBlend01;
+        public readonly bool CameraPullActive;
+        public readonly Vector2 CameraPullTargetPos;
+        public readonly float CameraPullStrength01;
+        public readonly float SilhouetteSafeDist;
+        public readonly bool MansionFlashbackActive;
+        public readonly Vector2 MansionVisualPos;
+        public readonly float MansionVisualElevation;
+        public readonly bool HideMinimap;
+        public readonly float WorldDerealization01;
+        public readonly bool BloodEclipseActive;
+        public readonly float BloodEclipse01;
+        public readonly float AnemiaIntensity01;
+        public readonly bool GlassesOffActive;
+        public readonly bool StreetBlackoutActive;
+        public readonly float StreetBlackout01;
+        public readonly Vector2 StreetBlackoutLampPos;
+        public readonly float StreetBlackoutSafeRadius;
+        public readonly float PhantomUnitCastProgress01;
+        public readonly bool PhantomUnitGlitch;
+        /// <summary>When true, View atmosphere/overlay snaps crisply to each beat without slow damping or camera roll.</summary>
+        public readonly bool SnapAtmosphere;
 
         public LocalIllusionState(
             bool active,
@@ -1090,7 +1139,41 @@ namespace Fbt.Core
             Vector2 fieldQteWorldAnchor,
             bool fieldQteHasWorldAnchor,
             LocalIllusionHint hint,
-            float hintProgress01)
+            float hintProgress01,
+            int replaceSkillIconsAbilityIndex = -1,
+            bool skillPressGraceActive = false,
+            bool forbidSkillPressActive = false,
+            bool mirrorMoveWarnActive = false,
+            bool mirrorMoveActive = false,
+            float chromaticShift01 = 0f,
+            bool schizoRouteAmbient = false,
+            float madnessLevel01 = 0f,
+            bool chairsCombatPaused = false,
+            bool hasNearestChair = false,
+            Vector2 nearestChairPos = default,
+            float chairDangerRadius = 0f,
+            float cameraOrbitYawDegrees = 0f,
+            float silhouetteBlend01 = 0f,
+            bool cameraPullActive = false,
+            Vector2 cameraPullTargetPos = default,
+            float cameraPullStrength01 = 0f,
+            float silhouetteSafeDist = 0f,
+            bool mansionFlashbackActive = false,
+            Vector2 mansionVisualPos = default,
+            float mansionVisualElevation = 0f,
+            bool hideMinimap = false,
+            float worldDerealization01 = 0f,
+            bool bloodEclipseActive = false,
+            float bloodEclipse01 = 0f,
+            float anemiaIntensity01 = 0f,
+            bool glassesOffActive = false,
+            bool streetBlackoutActive = false,
+            float streetBlackout01 = 0f,
+            Vector2 streetBlackoutLampPos = default,
+            float streetBlackoutSafeRadius = 0f,
+            float phantomUnitCastProgress01 = 0f,
+            bool phantomUnitGlitch = false,
+            bool snapAtmosphere = false)
         {
             Active = active;
             ReplacePropsWithChairs = replacePropsWithChairs;
@@ -1129,6 +1212,40 @@ namespace Fbt.Core
             FieldQteHasWorldAnchor = fieldQteHasWorldAnchor;
             Hint = hint;
             HintProgress01 = hintProgress01;
+            ReplaceSkillIconsAbilityIndex = replaceSkillIconsAbilityIndex;
+            SkillPressGraceActive = skillPressGraceActive;
+            ForbidSkillPressActive = forbidSkillPressActive;
+            MirrorMoveWarnActive = mirrorMoveWarnActive;
+            MirrorMoveActive = mirrorMoveActive;
+            ChromaticShift01 = chromaticShift01;
+            SchizoRouteAmbient = schizoRouteAmbient;
+            MadnessLevel01 = madnessLevel01;
+            ChairsCombatPaused = chairsCombatPaused;
+            HasNearestChair = hasNearestChair;
+            NearestChairPos = nearestChairPos;
+            ChairDangerRadius = chairDangerRadius;
+            CameraOrbitYawDegrees = cameraOrbitYawDegrees;
+            SilhouetteBlend01 = silhouetteBlend01;
+            CameraPullActive = cameraPullActive;
+            CameraPullTargetPos = cameraPullTargetPos;
+            CameraPullStrength01 = cameraPullStrength01;
+            SilhouetteSafeDist = silhouetteSafeDist;
+            MansionFlashbackActive = mansionFlashbackActive;
+            MansionVisualPos = mansionVisualPos;
+            MansionVisualElevation = mansionVisualElevation;
+            HideMinimap = hideMinimap;
+            WorldDerealization01 = worldDerealization01;
+            BloodEclipseActive = bloodEclipseActive;
+            BloodEclipse01 = bloodEclipse01;
+            AnemiaIntensity01 = anemiaIntensity01;
+            GlassesOffActive = glassesOffActive;
+            StreetBlackoutActive = streetBlackoutActive;
+            StreetBlackout01 = streetBlackout01;
+            StreetBlackoutLampPos = streetBlackoutLampPos;
+            StreetBlackoutSafeRadius = streetBlackoutSafeRadius;
+            PhantomUnitCastProgress01 = phantomUnitCastProgress01;
+            PhantomUnitGlitch = phantomUnitGlitch;
+            SnapAtmosphere = snapAtmosphere;
         }
     }
 
@@ -1381,6 +1498,24 @@ namespace Fbt.Core
         void OnWorldRewound(Simulation sim, Unit owner, float rewoundSeconds);
     }
 
+    /// <summary>Phase of the horror Strashilka stalker encounter inside a Void Mansion.</summary>
+    public enum VoidStrashilkaPhase : byte
+    {
+        Inactive = 0,
+        Stalking = 1,
+        Jumpscare = 2,
+    }
+
+    /// <summary>Behavioral stage of the Void Mansion Squash Stalker ("Кабачок").</summary>
+    public enum VoidSquashStage : byte
+    {
+        Stalking = 0,
+        Looking = 1,
+        PreLaunch = 2,
+        Slamming = 3,
+        Slammed = 4,
+    }
+
     /// <summary>Hero-agnostic view snapshot of a personal black-void trail event (e.g. Round 8 hidden trail).</summary>
     public readonly struct VoidTrialViewState
     {
@@ -1397,6 +1532,56 @@ namespace Fbt.Core
         public readonly int FurthestWaypointIndex;
         public readonly int WaypointCount;
         public readonly int ToggleSlotIndex;
+        public readonly int PhantomsHitCount;
+        public readonly int ShardsCollectedThisTrial;
+        public readonly int TotalMemoryShards;
+        public readonly int ShardCount;
+        public readonly bool KeyCollected;
+        public readonly Vector2 KeyPosition;
+        public readonly float KeyElevationY;
+        public readonly int KeyWaypointIndex;
+        public readonly float ExitLockedNoticeRemaining;
+        public readonly float VisionRadius;
+        public readonly float MaxVisionRadius;
+        public readonly float VisionFraction01;
+        public readonly float EyesCooldownRemaining;
+        public readonly float EyesCooldownTotal;
+        public readonly VoidStrashilkaPhase StrashilkaPhase;
+        public readonly Vector2 StrashilkaPosition;
+        public readonly Vector2 StrashilkaFacing;
+        public readonly float StrashilkaElapsed;
+        public readonly float StrashilkaStareProgress01;
+        public readonly bool IsCrouching;
+        public readonly bool IsSprinting;
+        public readonly float SprintStamina01;
+        public readonly float ExitUnlockProgress01;
+        public readonly bool SanctuaryActive;
+        public readonly Vector2 SanctuaryPosition;
+        public readonly float SanctuaryElevationY;
+        public readonly int SlammedTrapDoorIndex;
+        public readonly float SlammedTrapRemaining;
+        public readonly ushort WarpSeq;
+        public readonly Vector2 WarpExitFacing;
+        public readonly int SequenceDoorCount;
+        public readonly int SequenceTraversedCount;
+        public readonly int SequenceLockedCount;
+        public readonly sbyte LastTraversedSequenceStep;
+        public readonly bool SquashActive;
+        public readonly Vector2 SquashPosition;
+        public readonly Vector2 SquashFacing;
+        public readonly float SquashElevationY;
+        public readonly float SquashHop01;
+        public readonly float SquashAnticipation01;
+        public readonly float SquashSlamPulse01;
+        public readonly VoidSquashStage SquashStage;
+        public readonly float SquashStageProgress01;
+        public readonly bool EscapeCountdownActive;
+        public readonly float EscapeTimeRemaining;
+        public readonly float EscapeDuration;
+        public readonly int MadnessStacks;
+        public readonly int MadnessMaxStacks;
+        public readonly int MadnessTier1Threshold;
+        public readonly int MadnessTier2Threshold;
 
         public VoidTrialViewState(
             bool active,
@@ -1411,7 +1596,57 @@ namespace Fbt.Core
             float duration,
             int furthestWaypointIndex,
             int waypointCount,
-            int toggleSlotIndex)
+            int toggleSlotIndex,
+            int phantomsHitCount = 0,
+            int shardsCollectedThisTrial = 0,
+            int totalMemoryShards = 0,
+            int shardCount = 0,
+            bool keyCollected = false,
+            Vector2 keyPosition = default,
+            float keyElevationY = 0f,
+            int keyWaypointIndex = -1,
+            float exitLockedNoticeRemaining = 0f,
+            float visionRadius = 1200f,
+            float maxVisionRadius = 1200f,
+            float visionFraction01 = 1f,
+            float eyesCooldownRemaining = 0f,
+            float eyesCooldownTotal = 5f,
+            VoidStrashilkaPhase strashilkaPhase = VoidStrashilkaPhase.Inactive,
+            Vector2 strashilkaPosition = default,
+            Vector2 strashilkaFacing = default,
+            float strashilkaElapsed = 0f,
+            float strashilkaStareProgress01 = 0f,
+            bool isCrouching = false,
+            bool isSprinting = false,
+            float sprintStamina01 = 1f,
+            float exitUnlockProgress01 = 0f,
+            bool sanctuaryActive = false,
+            Vector2 sanctuaryPosition = default,
+            float sanctuaryElevationY = 0f,
+            int slammedTrapDoorIndex = -1,
+            float slammedTrapRemaining = 0f,
+            ushort warpSeq = 0,
+            Vector2 warpExitFacing = default,
+            int sequenceDoorCount = 0,
+            int sequenceTraversedCount = 0,
+            int sequenceLockedCount = 0,
+            sbyte lastTraversedSequenceStep = -1,
+            bool squashActive = false,
+            Vector2 squashPosition = default,
+            Vector2 squashFacing = default,
+            float squashElevationY = 0f,
+            float squashHop01 = 0f,
+            float squashAnticipation01 = 0f,
+            float squashSlamPulse01 = 0f,
+            VoidSquashStage squashStage = VoidSquashStage.Stalking,
+            float squashStageProgress01 = 0f,
+            bool escapeCountdownActive = false,
+            float escapeTimeRemaining = 0f,
+            float escapeDuration = 0f,
+            int madnessStacks = 0,
+            int madnessMaxStacks = 0,
+            int madnessTier1Threshold = 0,
+            int madnessTier2Threshold = 0)
         {
             Active = active;
             RevealTrail = revealTrail;
@@ -1426,12 +1661,215 @@ namespace Fbt.Core
             FurthestWaypointIndex = furthestWaypointIndex;
             WaypointCount = waypointCount;
             ToggleSlotIndex = toggleSlotIndex;
+            PhantomsHitCount = phantomsHitCount;
+            ShardsCollectedThisTrial = shardsCollectedThisTrial;
+            TotalMemoryShards = totalMemoryShards;
+            ShardCount = shardCount;
+            KeyCollected = keyCollected;
+            KeyPosition = keyPosition;
+            KeyElevationY = keyElevationY;
+            KeyWaypointIndex = keyWaypointIndex;
+            ExitLockedNoticeRemaining = exitLockedNoticeRemaining;
+            VisionRadius = visionRadius;
+            MaxVisionRadius = maxVisionRadius;
+            VisionFraction01 = visionFraction01;
+            EyesCooldownRemaining = eyesCooldownRemaining;
+            EyesCooldownTotal = eyesCooldownTotal;
+            StrashilkaPhase = strashilkaPhase;
+            StrashilkaPosition = strashilkaPosition;
+            StrashilkaFacing = strashilkaFacing;
+            StrashilkaElapsed = strashilkaElapsed;
+            StrashilkaStareProgress01 = strashilkaStareProgress01;
+            IsCrouching = isCrouching;
+            IsSprinting = isSprinting;
+            SprintStamina01 = sprintStamina01;
+            ExitUnlockProgress01 = exitUnlockProgress01;
+            SanctuaryActive = sanctuaryActive;
+            SanctuaryPosition = sanctuaryPosition;
+            SanctuaryElevationY = sanctuaryElevationY;
+            SlammedTrapDoorIndex = slammedTrapDoorIndex;
+            SlammedTrapRemaining = slammedTrapRemaining;
+            WarpSeq = warpSeq;
+            WarpExitFacing = warpExitFacing;
+            SequenceDoorCount = sequenceDoorCount;
+            SequenceTraversedCount = sequenceTraversedCount;
+            SequenceLockedCount = sequenceLockedCount;
+            LastTraversedSequenceStep = lastTraversedSequenceStep;
+            SquashActive = squashActive;
+            SquashPosition = squashPosition;
+            SquashFacing = squashFacing;
+            SquashElevationY = squashElevationY;
+            SquashHop01 = squashHop01;
+            SquashAnticipation01 = squashAnticipation01;
+            SquashSlamPulse01 = squashSlamPulse01;
+            SquashStage = squashStage;
+            SquashStageProgress01 = squashStageProgress01;
+            EscapeCountdownActive = escapeCountdownActive;
+            EscapeTimeRemaining = escapeTimeRemaining;
+            EscapeDuration = escapeDuration;
+            MadnessStacks = madnessStacks;
+            MadnessMaxStacks = madnessMaxStacks;
+            MadnessTier1Threshold = madnessTier1Threshold;
+            MadnessTier2Threshold = madnessTier2Threshold;
+        }
+    }
+
+    /// <summary>Hero-agnostic view snapshot of a cursed decoy crimson shard trap inside a Void Mansion.</summary>
+    public readonly struct VoidDecoyShardViewState
+    {
+        public readonly Vector2 Position;
+        public readonly float ElevationY;
+        public readonly bool Triggered;
+
+        public VoidDecoyShardViewState(Vector2 position, float elevationY, bool triggered)
+        {
+            Position = position;
+            ElevationY = elevationY;
+            Triggered = triggered;
+        }
+    }
+
+    /// <summary>Hero-agnostic view snapshot of a single door in a generated Void Mansion transition sequence.</summary>
+    public readonly struct VoidSequenceDoorViewState
+    {
+        public readonly byte StepIndex;
+        public readonly byte DoorIndex;
+        public readonly byte DestDoorIndex;
+        public readonly sbyte DestExitSign;
+        public readonly sbyte RequiredStep;
+        public readonly bool Traversed;
+        public readonly bool IsUnlocked;
+        public readonly byte DestRoomId;
+
+        public VoidSequenceDoorViewState(
+            byte stepIndex,
+            byte doorIndex,
+            byte destDoorIndex,
+            sbyte destExitSign,
+            sbyte requiredStep,
+            bool traversed,
+            bool isUnlocked,
+            byte destRoomId)
+        {
+            StepIndex = stepIndex;
+            DoorIndex = doorIndex;
+            DestDoorIndex = destDoorIndex;
+            DestExitSign = destExitSign;
+            RequiredStep = requiredStep;
+            Traversed = traversed;
+            IsUnlocked = isUnlocked;
+            DestRoomId = destRoomId;
+        }
+    }
+
+    /// <summary>Hero-agnostic view snapshot of a solitary walking spectral Nanaya apparition inside a Void Trial.</summary>
+    public readonly struct VoidPhantomViewState
+    {
+        public readonly bool Active;
+        public readonly Vector2 Position;
+        public readonly Vector2 Facing;
+        public readonly float Speed;
+        public readonly float AnimPhase;
+        public readonly float Age;
+        public readonly float Duration;
+
+        public VoidPhantomViewState(
+            bool active,
+            Vector2 position,
+            Vector2 facing,
+            float speed,
+            float animPhase,
+            float age = 0f,
+            float duration = 4.0f)
+        {
+            Active = active;
+            Position = position;
+            Facing = facing;
+            Speed = speed;
+            AnimPhase = animPhase;
+            Age = age;
+            Duration = duration;
+        }
+    }
+
+    /// <summary>Hero-agnostic view snapshot of a fake doorway illusion placed inside a Void Mansion.</summary>
+    public readonly struct VoidFakeDoorViewState
+    {
+        public readonly Vector2 Position;
+        public readonly float ElevationY;
+        /// <summary>Unity world Y rotation in degrees where local +Z points inward into the room.</summary>
+        public readonly float FacingYawDeg;
+        public readonly bool Triggered;
+
+        public VoidFakeDoorViewState(Vector2 position, float elevationY, float facingYawDeg, bool triggered)
+        {
+            Position = position;
+            ElevationY = elevationY;
+            FacingYawDeg = facingYawDeg;
+            Triggered = triggered;
+        }
+    }
+
+    /// <summary>Hero-agnostic view snapshot of a collectible memory shard inside a Void Mansion.</summary>
+    public readonly struct VoidShardViewState
+    {
+        public readonly Vector2 Position;
+        public readonly float ElevationY;
+        public readonly bool Collected;
+
+        public VoidShardViewState(Vector2 position, float elevationY, bool collected)
+        {
+            Position = position;
+            ElevationY = elevationY;
+            Collected = collected;
+        }
+    }
+
+    /// <summary>What objective a guiding benevolent echo clone in a Void Trial is running toward.</summary>
+    public enum VoidGuideTargetKind : byte
+    {
+        Shard = 0,
+        Key = 1,
+        Exit = 2,
+    }
+
+    /// <summary>Hero-agnostic view snapshot of a benevolent guiding Tohno echo clone running toward a Shard, Key, or Exit.</summary>
+    public readonly struct VoidGuideEchoViewState
+    {
+        public readonly bool Active;
+        public readonly Vector2 Position;
+        public readonly Vector2 Facing;
+        public readonly float Speed;
+        public readonly float AnimPhase;
+        public readonly float Age;
+        public readonly float Duration;
+        public readonly VoidGuideTargetKind TargetKind;
+
+        public VoidGuideEchoViewState(
+            bool active,
+            Vector2 position,
+            Vector2 facing,
+            float speed,
+            float animPhase,
+            float age,
+            float duration,
+            VoidGuideTargetKind targetKind)
+        {
+            Active = active;
+            Position = position;
+            Facing = facing;
+            Speed = speed;
+            AnimPhase = animPhase;
+            Age = age;
+            Duration = duration;
+            TargetKind = targetKind;
         }
     }
 
     /// <summary>
-    /// Role interface for heroes with a personal Round 8 black-void trial that isolates them in <see cref="MapNavGrid.ZoneVoid"/>
-    /// while permitting movement and a specific sight-reveal ability (bypassing Duel pre-fight/combo blocks).
+    /// Role interface for heroes with a personal Round 8 black-void trial that isolates them in <see cref="MapNavGrid.ZoneMansion"/> / <see cref="MapNavGrid.ZoneVoid"/>
+    /// while permitting movement and a specific sight-reveal ability (bypassing Duel pre-fight/combo blocks),
+    /// and optionally drives the Round 10 Mansion Event proc chance.
     /// </summary>
     public interface IVoidTrialAbility
     {
@@ -1439,6 +1877,88 @@ namespace Fbt.Core
         bool AllowsAbilityDuringVoidTrial(Unit caster, Ability ability);
         bool TryGetVoidTrialState(Unit caster, out VoidTrialViewState state);
         int CopyVoidTrailPoints(Unit caster, Span<Vector2> buffer);
+        int CopyVoidPhantoms(Unit caster, Span<VoidPhantomViewState> buffer);
+        int CopyVoidGuideEchoes(Unit caster, Span<VoidGuideEchoViewState> buffer);
+        int CopyVoidFakeDoors(Unit caster, Span<VoidFakeDoorViewState> buffer);
+        int CopyVoidShards(Unit caster, Span<VoidShardViewState> buffer);
+        int CopyVoidDecoyShards(Unit caster, Span<VoidDecoyShardViewState> buffer) => 0;
+        int CopyVoidSequenceDoors(Unit caster, Span<VoidSequenceDoorViewState> buffer) => 0;
         bool TryEnterRound8Event(Simulation sim, Unit caster);
+        void OnRound8DuelFinished(Simulation sim, Unit caster, float escapeSeconds) { }
+        bool TryGetVoidEscapeRemaining(Unit caster, out float remaining) { remaining = 0f; return false; }
+        void ExitVoidTrialImmediate(Simulation sim, Unit caster) { }
+        bool TryGetRound10MansionEventChance(Simulation sim, Unit caster, out float chancePercent);
+        bool HasMansionFullVision(Unit caster) => false;
+        bool IsMansionEyesExhausted(Unit caster) => false;
+        void GetMansionFinaleDurations(out float defeatDuration, out float victoryDuration) { defeatDuration = 9.85f; victoryDuration = 12.05f; }
+        void PrepareForForcedMansionEvent(Simulation sim, Unit caster) { }
+        void OnMansionEventStarted(Simulation sim, Unit caster, bool isTriggerUnit) { }
+        void OnMansionEventEnded(Simulation sim, Unit caster, int winnerTeam, bool isTriggerUnit) { }
+    }
+
+    /// <summary>
+    /// Role interface for abilities that can shatter an enemy target's active HP barrier on hit
+    /// before incoming HP damage resolves (authority only).
+    /// </summary>
+    public interface IBarrierBreakerAbility
+    {
+        bool TryBreakTargetBarrier(Simulation sim, Unit owner, Unit hpTarget, Unit source, bool isDamageOverTime, Vector2? attackTravel);
+    }
+
+    /// <summary>
+    /// Role interface for abilities that intercept and nullify enemy healing/regeneration
+    /// (for example, converting attempted heals into deferred wounds while under an active vision effect).
+    /// </summary>
+    public interface IEnemyHealInterceptorAbility
+    {
+        bool TryInterceptEnemyHeal(Simulation sim, Unit owner, Unit target, float effectiveAmount);
+    }
+
+    /// <summary>Hero-agnostic snapshot of a single sliced-building corridor perceived by its owner.</summary>
+    public readonly struct BuildingRiftViewEntry
+    {
+        public readonly int Id;
+        public readonly int BuildingId;
+        public readonly byte Style;
+        public readonly Vector2 EntryA;
+        public readonly Vector2 ExitB;
+        public readonly Vector2 CutOrigin;
+        public readonly Vector2 CutDir;
+        public readonly float HalfWidth;
+        public readonly float Duration;
+        public readonly float Age;
+
+        public float Remaining => MathF.Max(0f, Duration - Age);
+
+        public BuildingRiftViewEntry(
+            int id,
+            int buildingId,
+            byte style,
+            Vector2 entryA,
+            Vector2 exitB,
+            Vector2 cutOrigin,
+            Vector2 cutDir,
+            float halfWidth,
+            float duration,
+            float age)
+        {
+            Id = id;
+            BuildingId = buildingId;
+            Style = style;
+            EntryA = entryA;
+            ExitB = exitB;
+            CutOrigin = cutOrigin;
+            CutDir = cutDir;
+            HalfWidth = halfWidth;
+            Duration = duration;
+            Age = age;
+        }
+    }
+
+    /// <summary>Role interface for abilities that reveal private sliced-building rifts to their owner.</summary>
+    public interface IBuildingRiftAbility
+    {
+        bool AreBuildingRiftsVisibleToOwner(Unit owner);
+        int CopyBuildingRifts(Unit owner, Span<BuildingRiftViewEntry> buffer);
     }
 }

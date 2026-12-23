@@ -32,6 +32,9 @@ namespace Fbt.View
             public int LastOwnTeam = -1;
             public int LastOwnUnitId = -1;
             public bool LastFogged;
+            public bool LastHideOutOfSightAllies;
+            public bool ShroudAlly;
+            public bool ShownShroudAlly;
             public int ShownTeamPalette = -1;
             public int ShownPaletteVersion = -1;
             public HudVisualStyle ShownUiStyle = (HudVisualStyle)255;
@@ -222,17 +225,11 @@ namespace Fbt.View
                     card.ShownLoadout = null;
                     card.ShownArt = null;
                     card.LastVisTick = -1;
+                    card.LastHideOutOfSightAllies = false;
+                    card.ShroudAlly = false;
                     card.LastVisibleHp = 1f;
                 }
                 HudChrome.SetDisplay(card.Root, DisplayStyle.Flex);
-                bool canPickBounty = ownPickOpen && own != null && ownBounty.CanPickBountyTarget(world, own, predicted);
-                bool canCastBook = topBarBook != null && lastSenderHero != null
-                    && topBarBook.CanCastViaTopBarOn(world, lastSenderHero, predicted);
-                card.CanPickBounty = canPickBounty;
-                card.CanCastTopBarBook = canCastBook;
-                bool canRightClickGold = lastSenderHero != null && unit.Team == lastSenderHero.Team && unit.Id != lastSenderHero.Id;
-                var nextPick = (canSelect || playerInput != null || canPickBounty || canCastBook || canRightClickGold) ? PickingMode.Position : PickingMode.Ignore;
-                if (card.Root.pickingMode != nextPick) card.Root.pickingMode = nextPick;
 
                 bool isLeftSide = unit.Team == leftTeam;
                 bool isFriendly = own == null || unit.Team == ownTeam;
@@ -242,15 +239,10 @@ namespace Fbt.View
                 if (isLeftSide && !dead) allyAliveCount++;
                 else if (!isLeftSide && !dead) enemyAliveCount++;
 
-                if (card.Root.parent == null || card.InAllies != isLeftSide)
-                {
-                    card.InAllies = isLeftSide;
-                    (isLeftSide ? alliesContainer : enemiesContainer).Add(card.Root);
-                }
-
                 bool disconnected = !dead && net != null && net.IsUnitDisconnected(unit.Id);
+                bool hideOutOfSightAllies = own != null && drawnSim.HidesOutOfSightAllies(own);
                 bool fogged = false;
-                if (!isFriendly && !dead)
+                if ((!isFriendly || (hideOutOfSightAllies && !isOwn)) && !dead)
                 {
                     if (unit.IsHiddenFromMap)
                     {
@@ -258,7 +250,10 @@ namespace Fbt.View
                     }
                     else if (own != null)
                     {
-                        if (drawnSim.Tick == card.LastVisTick && card.LastOwnTeam == own.Team && card.LastOwnUnitId == own.Id)
+                        if (drawnSim.Tick == card.LastVisTick
+                            && card.LastOwnTeam == own.Team
+                            && card.LastOwnUnitId == own.Id
+                            && card.LastHideOutOfSightAllies == hideOutOfSightAllies)
                         {
                             fogged = card.LastFogged;
                         }
@@ -268,9 +263,27 @@ namespace Fbt.View
                             card.LastVisTick = drawnSim.Tick;
                             card.LastOwnTeam = own.Team;
                             card.LastOwnUnitId = own.Id;
+                            card.LastHideOutOfSightAllies = hideOutOfSightAllies;
                             card.LastFogged = fogged;
                         }
                     }
+                }
+                bool shroudAlly = isFriendly && !isOwn && hideOutOfSightAllies && fogged && !dead;
+                card.ShroudAlly = shroudAlly;
+
+                bool canPickBounty = ownPickOpen && own != null && ownBounty.CanPickBountyTarget(world, own, predicted);
+                bool canCastBook = topBarBook != null && lastSenderHero != null
+                    && topBarBook.CanCastViaTopBarOn(world, lastSenderHero, predicted);
+                card.CanPickBounty = canPickBounty;
+                card.CanCastTopBarBook = canCastBook;
+                bool canRightClickGold = lastSenderHero != null && unit.Team == lastSenderHero.Team && unit.Id != lastSenderHero.Id && !shroudAlly;
+                var nextPick = (canSelect || playerInput != null || canPickBounty || canCastBook || canRightClickGold) ? PickingMode.Position : PickingMode.Ignore;
+                if (card.Root.pickingMode != nextPick) card.Root.pickingMode = nextPick;
+
+                if (card.Root.parent == null || card.InAllies != isLeftSide)
+                {
+                    card.InAllies = isLeftSide;
+                    (isLeftSide ? alliesContainer : enemiesContainer).Add(card.Root);
                 }
 
                 bool loadoutChanged = card.ShownLoadout != unit.Loadout;
@@ -278,7 +291,7 @@ namespace Fbt.View
                 var desiredArt = (!fogged || loadoutChanged)
                     ? (vis.TopBannerTexture != null ? vis.TopBannerTexture : vis.PortraitTexture)
                     : card.ShownArt;
-                if (loadoutChanged || card.ShownArt != desiredArt || card.ShownDisconnected != disconnected || card.ShownTopBarBookTip != canCastBook)
+                if (loadoutChanged || card.ShownArt != desiredArt || card.ShownDisconnected != disconnected || card.ShownTopBarBookTip != canCastBook || card.ShownShroudAlly != shroudAlly)
                 {
                     if (loadoutChanged || card.ShownArt != desiredArt)
                     {
@@ -288,6 +301,7 @@ namespace Fbt.View
                         HudChrome.SetDisplay(card.Fallback, desiredArt == null);
                     }
                     card.ShownTopBarBookTip = canCastBook;
+                    card.ShownShroudAlly = shroudAlly;
                     string baseTip = disconnected ? $"{vis.Name} · ОТКЛЮЧЁН" : vis.Name;
                     card.Root.tooltip = canRightClickGold && canCastBook
                         ? $"{baseTip} · D по портрету / ЛКМ с D: вписать правило · ПКМ: передать золото"
@@ -339,9 +353,10 @@ namespace Fbt.View
 
                 var hpSettings = GameSettings.Current;
                 bool hideEnemyHp = !isFriendly && !dead && unit.HidesHealthFromEnemies;
+                bool shroudHp = hideEnemyHp || shroudAlly;
                 bool isSpectatorAlly = own == null && HudChrome.SpectatorTeam >= 0 && isLeftSide;
                 var hpTeam = (isOwn || isSpectatorAlly) ? HealthBarTeam.Own : isLeftSide ? HealthBarTeam.Ally : HealthBarTeam.Enemy;
-                int hpPaletteKey = ((int)hpTeam << 2) | (fogged ? 2 : 0) | (hideEnemyHp ? 1 : 0);
+                int hpPaletteKey = ((int)hpTeam << 3) | (shroudAlly ? 4 : 0) | (fogged ? 2 : 0) | (hideEnemyHp ? 1 : 0);
                 var activeUiStyle = HudStyleEngine.ActiveStyle;
                 if (card.ShownTeamPalette != hpPaletteKey
                     || card.ShownPaletteVersion != hpSettings.HealthBarPaletteVersion
@@ -353,6 +368,10 @@ namespace Fbt.View
                     if (hideEnemyHp)
                     {
                         card.HpFill.style.backgroundColor = new Color(0.08f, 0.09f, 0.12f, 1f);
+                    }
+                    else if (shroudAlly)
+                    {
+                        card.HpFill.style.backgroundColor = new Color(0.11f, 0.12f, 0.16f, 1f);
                     }
                     else
                     {
@@ -372,12 +391,12 @@ namespace Fbt.View
                 }
 
                 float hpFrac = dead ? 0f
-                    : hideEnemyHp ? 1f
+                    : shroudHp ? 1f
                     : fogged ? card.LastVisibleHp
                     : unit.MaxHealth > 0f ? Mathf.Clamp01(unit.Health / unit.MaxHealth) : 0f;
-                if (!fogged && !dead && !hideEnemyHp) card.LastVisibleHp = hpFrac;
+                if (!fogged && !dead && !shroudHp) card.LastVisibleHp = hpFrac;
                 // Change only the displayed fraction, never the fog cache.
-                if (!dead && !hideEnemyHp)
+                if (!dead && !shroudHp)
                     hpFrac = HudPerception.HealthFraction(drawnSim, own, unit) ?? hpFrac;
 
                 if (Mathf.Abs(hpFrac - card.ShownHp) > 0.001f)
@@ -388,7 +407,7 @@ namespace Fbt.View
 
                 if (card.GoldLabel != null)
                 {
-                    if (isFriendly || (seeEnemyGold && !bountyMarked))
+                    if ((isFriendly && !shroudAlly) || (seeEnemyGold && !bountyMarked))
                     {
                         if (card.ShownBountyGold)
                         {
@@ -403,7 +422,7 @@ namespace Fbt.View
                             card.GoldLabel.text = unit.Gold.ToString();
                         }
                     }
-                    else if (bountyMarked && bountyGold > 0)
+                    else if (!shroudAlly && bountyMarked && bountyGold > 0)
                     {
                         if (!card.ShownBountyGold)
                         {
@@ -432,7 +451,7 @@ namespace Fbt.View
                     HudChrome.SetDisplay(card.Overlay, overlay.Length > 0);
                 }
 
-                UpdateUltPip(card, drawnSim, own, unit, showUlt: isFriendly || (inspectEnemies && !dead && !fogged));
+                UpdateUltPip(card, drawnSim, own, unit, showUlt: (isFriendly && !shroudAlly) || (inspectEnemies && !dead && !fogged));
             }
 
             for (int i = heroCardIdx; i < cards.Count; i++)
@@ -442,6 +461,7 @@ namespace Fbt.View
                 card.UnitId = -1;
                 card.CanPickBounty = false;
                 card.CanCastTopBarBook = false;
+                card.ShroudAlly = false;
                 HudChrome.SetDisplay(card.Root, DisplayStyle.None);
             }
 
@@ -489,13 +509,32 @@ namespace Fbt.View
             }
 
             Ability combo = null;
-            for (int i = 0; i < unit.Abilities.Count; i++)
+            var slots = Loadouts.Slots(unit.Loadout);
+            if (slots.Count > 0)
             {
-                var ab = sim != null ? sim.ActiveForm(unit, i) : unit.Abilities[i];
-                if (ab != null && ab.IsComboFor(unit))
+                for (int s = 0; s < slots.Count; s++)
                 {
-                    combo = ab;
-                    break;
+                    int idx = slots[s];
+                    if (idx < 0 || idx >= unit.Abilities.Count) continue;
+                    if (sim != null && !sim.IsSlotVisible(unit, idx)) continue;
+                    var ab = sim != null ? sim.ActiveForm(unit, idx) : unit.Abilities[idx];
+                    if (ab != null && ab.IsComboFor(unit))
+                    {
+                        combo = ab;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < unit.Abilities.Count; i++)
+                {
+                    var ab = sim != null ? sim.ActiveForm(unit, i) : unit.Abilities[i];
+                    if (ab != null && ab.IsComboFor(unit))
+                    {
+                        combo = ab;
+                        break;
+                    }
                 }
             }
 
@@ -517,7 +556,7 @@ namespace Fbt.View
             else if (comboProtectedByCombo || unit.Casting == combo || (sim != null && combo.ActiveWindowFraction(sim, unit, out _) >= 0f))
                 state = 3;
             else if (HudPerception.Cooldown(sim, own, unit, combo, combo.EffectiveCooldown(unit)) <= 0f
-                && (sim == null || (!combo.IsExhausted(sim, unit) && !combo.IsLocked(sim, unit) && combo.IsOpen(sim, unit))))
+                && (sim == null || (!sim.IsAbilityBlockedInDuel(unit, combo) && !combo.IsExhausted(sim, unit) && !combo.IsLocked(sim, unit) && combo.IsOpen(sim, unit))))
                 state = 2;
             else
                 state = 1;
@@ -612,7 +651,7 @@ namespace Fbt.View
             {
                 if (e.button == 1)
                 {
-                    if (lastWorld != null && lastSenderHero != null && card.UnitId != lastSenderHero.Id
+                    if (!card.ShroudAlly && lastWorld != null && lastSenderHero != null && card.UnitId != lastSenderHero.Id
                         && lastWorld.GetUnit(card.UnitId) is Unit ally && ally.Kind == UnitKind.Hero && ally.Team == lastSenderHero.Team
                         && !(lastWorld.Rounds.Enabled && lastWorld.Rounds.MatchEnded))
                     {
@@ -748,7 +787,8 @@ namespace Fbt.View
             if (goldPopoverUnitId < 0) return;
             if (world == null || lastSenderHero == null || (world.Rounds.Enabled && world.Rounds.MatchEnded)
                 || !(world.GetUnit(goldPopoverUnitId) is Unit ally)
-                || ally.Kind != UnitKind.Hero || ally.Team != lastSenderHero.Team || ally.Id == lastSenderHero.Id)
+                || ally.Kind != UnitKind.Hero || ally.Team != lastSenderHero.Team || ally.Id == lastSenderHero.Id
+                || (world.HidesOutOfSightAllies(lastSenderHero) && !world.IsVisibleTo(ally, lastSenderHero)))
             {
                 ClosePopover();
                 return;

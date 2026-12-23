@@ -510,6 +510,19 @@ namespace Fbt.Core
             return pt.X < min.X || pt.X > max.X || pt.Y < min.Y || pt.Y > max.Y;
         }
 
+        Vector2 StepHorizontalMove(Simulation sim, Unit caster, Vector2 from, Vector2 desired, out bool hitMansionWall)
+        {
+            hitMansionWall = false;
+            Vector2 next = ClampInsideZone(sim, from, desired);
+            if (sim != null && sim.AreDashesBlockedByBuildings(caster) && sim.Nav != null && sim.Nav.IsLoaded
+                && !sim.Nav.TraceDashSegment(from, next, out var wallSafe))
+            {
+                hitMansionWall = true;
+                return wallSafe;
+            }
+            return next;
+        }
+
         Vector2 ClampInsideZone(Simulation sim, Vector2 from, Vector2 desired)
         {
             if (sim?.Nav == null || !sim.Nav.IsLoaded) return desired;
@@ -1028,7 +1041,8 @@ namespace Fbt.Core
             const float fallGravity = 2600f;
             VelXY *= MathF.Exp(-3.4f * dt);
             VelZ = MathF.Max(-2800f, VelZ - fallGravity * dt);
-            Vector2 nextPos = ClampInsideZone(sim, caster.Position, caster.Position + VelXY * dt);
+            Vector2 nextPos = StepHorizontalMove(sim, caster, caster.Position, caster.Position + VelXY * dt, out bool stunWall);
+            if (stunWall) VelXY = Vector2.Zero;
             caster.Position = nextPos;
             float gZ = GroundAt(sim, nextPos);
             CurZ += VelZ * dt;

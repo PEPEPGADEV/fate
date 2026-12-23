@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-21.
+Snapshot of the project; history is in git. Last update: 2026-12-23.
 
 ## Where we are
 
@@ -30,16 +30,16 @@ Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `I
 (`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`),
 Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-21)
+## Last session (2026-12-23)
 
-- **Yoshikage Kira (sandbox-only) & Pepsiman Race (`0.6.18`)** (`Loadouts.cs`, `KiraR.cs`, `KiraT.cs`, `KiraD.cs`, `KiraF.cs`, `KiraCombo.cs`, `KiraBtdCinematicView.cs`, `KiraFView.cs`, `TalentVisuals.Kira.cs`, `PepsimanRaceState.cs`, `PatchNotesPanel.cs`, `KiraTests.cs`, `KiraFTests.cs`):
-  gated `Loadouts.Kira` via `Loadouts.IsSandboxOnly`; full Q/W/E/D/F/R/T/G kit (`Loadouts.KiraStand`, `Loadouts.SheerHeartAttack`, 3-blast manual `KiraT`, 10-hit `KiraR`, 4.60 s `KiraCombo` cosmic rewind cinematic, 14-part `RasterEmblemCompositor` emblem, ASBR audio); Pepsiman `+200` MS, drop on `200` dmg / `3` s, throw `500` / `2` s CD, R13–15 zone fix.
-- **Tohno Shiki / Nanaya release & HUD cleanup** (`Loadouts.cs`, `TohnoShikiD.cs`, `AbilityVisuals.TohnoShiki.cs`, `HudModifiers.cs`, `PatchNotesPanel.cs`, `TohnoSchizophreniaTests.cs`):
-  promoted `Loadouts.TohnoShiki` to `Loadouts.PlayableHeroes` (no personal relic), disabled live Round 8 Void Trial & hid F10 schizophrenia/Void section, moved True Tohno passive into D Eyes tooltip, removed post-evolution HUD buffs, set `Hud/nanaya_d` on Pure Nanaya D.
-- **Tohno Shiki / Nanaya VFX, tooltips, talents & awakening** (`TohnoShikiRView.cs`, `DescriptionBlocks.cs`, `TohnoShikiTalents.cs`, `PureNanayaAwakeningView.cs`, `NanayaKillVideoOverlay.cs`, `TohnoShikiTests.cs`):
-  extracted `TohnoShikiRView` (`UnitViews.SpawnWc3ChestEffect`), `432 px` tooltip with `DescriptionBlocks.Builder.Section` / `DescriptionBlocks.Builder.RecastPoints`, 6-node Glasses/Knife tree (`TalentCatalog.TohnoShikiTree`), True Sight + `+25`/round vision restore, `Modifier.HealCeilingReduction`, `TohnoShikiE` run-up dash, `Q→E2`/`W→Q2` follow-ups, kill MP4, and `jo_fbt` QY_G awakening visual.
-- **Valencina rework, Rohan D & Lei Heng HP (`0.6.18`)** (`ValencinaD.cs`, `ValencinaG.cs`, `RohanStand.cs`, `RohanTalents.cs`, `lei_heng.kv.txt`, `PatchNotesPanel.cs`):
-  Valencina `kazakh-drift` rework; Rohan base top-bar D, `150` u snap (`RohanStandController.ForgivingTargetRadius`), `RohanTalents.DamageER` INT scaling; Lei Heng HP `2200 → 2000`.
+- **Tohno Schizophrenia tuning & Mansion Event disable** (`TohnoShikiD.cs`, `TohnoSchizophrenia.cs`, `TohnoSchizophreniaPlacement.cs`, `Squash.cs`, `SimulationOrders.cs`, `TohnoSchizophreniaView.cs`, `LocalIllusionOverlay.cs`, `HudModifiers.cs`, `tohno_shiki_abilities.kv.txt`, `DuelEventTests.cs`, `TohnoSchizophreniaTests.cs`):
+  Round 10 sets `TohnoShikiD.MansionEventReached`, disabling personal Schizophrenia visions/HUD/ticks; Fuyuki Big Bob spawns farther (`2800–4200 u`) and moves 35% slower (`0.65×` hop range), vision CD base is `40 s`, `TohnoSchizoKind.MirrorControls` inverts casts/aims/items, `+5 s` CD bonus is 1/round, Chairs cap `+5`, FakeGank bait `+3`.
+- **Tohno Mansion Event fluid inferno** (`MansionCinemaFireBatch.cs`, `MansionCinemaFire.shader`, `TohnoMansionFireView.cs`, `TohnoMansionMovieFireRig.cs`, `TohnoMansionEventView.cs`, `TohnoMansionVisualAssets.cs`, `MysticEyes.shader`):
+  unified Event fire onto the Movie 1/2 Valve FumeFX fluid pipeline (6 batched layers, `_UseFow` True FoW gating, 4 firelights, glowing windows/chandelier/plaster, crisp fire grading), removing old procedural fire cards/cylinders & bokeh particles.
+- **Tohno Mansion ally fog heartbeat echo** (`TohnoMansionEventState.cs`, `SimulationMatch.TohnoMansion.cs`, `TohnoMansionHeartbeatView.cs`, `MansionHeartbeatEcho.shader`, `HoverOutlineRenderFeature.MysticEyes.cs`, `TohnoMansionEventView.cs`, `EventEncyclopediaCatalog.cs`, `PatchNotesPanel.cs`, `DuelEventTests.cs`):
+  periodic enemy-only frozen FoW heartbeat echoes (`MansionHeartbeatPingSlot`, `2.60 s`, `QY-T2` spatial lub-dub, twin crimson wavefronts + Death-Line wake, self-occluded silhouette).
+- **Fuyuki building rift & sight-blocker fix** (`FuyukiNavBaker.cs`, `FuyukiNavBaker.Grid.cs`, `MapNavGrid.Buildings.cs`, `fuyuki.nav.bytes`, `TohnoShikiTests.cs`):
+  merged eye-level wall strips (`120..180 u`) per mesh for `MapNavGrid.NavSightBlocked` and filled enclosed building interiors.
 
 ## Not committed
 

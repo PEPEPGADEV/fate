@@ -369,10 +369,7 @@ namespace Fbt.Core
                 if (upgraded && (!isCombo || refreshCombo)) refreshed += a.ResetRoundUsageCooldown();
                 if (!refreshCombo && isCombo) continue;
                 if (a.CooldownRemaining > 0f)
-                {
-                    refreshed += a.CooldownRemaining;
-                    a.CooldownRemaining = 0f;
-                }
+                    refreshed += a.RefreshAbilityCooldown(hero);
                 if (a is IChargeAbility charged)
                     refreshed += charged.RefillCharges(hero);
             }

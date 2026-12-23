@@ -12,8 +12,8 @@ namespace Fbt.Core
     /// </summary>
     public static class TohnoShikiTalents
     {
-        public const int DeathFissure = 0;      // Yellow 1 (Tohno: F — SatsujinkiF)
-        public const int MysticEyesMastery = 1; // Yellow 2 (Tohno: D upgraded Eyes + W stun)
+        public const int DeathFissure = 0;      // Yellow 1 (Tohno: D in TrueTohno, F in Satsujinki Tohno stance — SatsujinkiF)
+        public const int MysticEyesMastery = 1; // Yellow 2 (Tohno: F upgraded Eyes)
         public const int NanayaFollowUps = 2;   // Yellow 3 (Nanaya: post-W Q2 & E2)
         public const int NanayaSensa = 3;       // Yellow 4 (Nanaya: F — NanayaF wall parkour)
         public const int TrueTohnoForm = 4;     // Red 1 (True Tohno capstone)
@@ -22,12 +22,16 @@ namespace Fbt.Core
         public const int TreeVariantDual = 0;
         public const int TreeVariantTrueTohno = 1;
         public const int TreeVariantPureNanaya = 2;
+        public const int TreeVariantSatsujinki = 3;
 
         public const ushort TrueTohnoMask =
             (1 << DeathFissure) | (1 << MysticEyesMastery) | (1 << TrueTohnoForm);
 
         public const ushort PureNanayaMask =
             (1 << NanayaFollowUps) | (1 << NanayaSensa) | (1 << PureNanayaForm);
+
+        public const ushort SatsujinkiMask =
+            TrueTohnoMask | (1 << NanayaFollowUps) | (1 << PureNanayaForm);
 
         public static bool IsTohnoNode(int nodeIndex) =>
             nodeIndex == DeathFissure || nodeIndex == MysticEyesMastery || nodeIndex == TrueTohnoForm;
@@ -39,6 +43,7 @@ namespace Fbt.Core
         {
             TohnoEvolution.TrueTohno => TrueTohnoMask,
             TohnoEvolution.PureNanaya => PureNanayaMask,
+            TohnoEvolution.Satsujinki => SatsujinkiMask,
             _ => 0,
         };
 
@@ -50,6 +55,7 @@ namespace Fbt.Core
             {
                 TohnoEvolution.TrueTohno => TreeVariantTrueTohno,
                 TohnoEvolution.PureNanaya => TreeVariantPureNanaya,
+                TohnoEvolution.Satsujinki => TreeVariantSatsujinki,
                 _ => TreeVariantDual,
             };
         }
@@ -86,11 +92,13 @@ namespace Fbt.Core
         }
 
         public static string AutoUnlockRequirement(int nodeIndex) =>
-            IsTohnoNode(nodeIndex)
-                ? "Открывается автоматически при эволюции в Истинного Тоно"
-                : IsNanayaNode(nodeIndex)
-                    ? "Открывается автоматически при эволюции в Чистого Нанаю"
-                    : "Открывается автоматически при эволюции";
+            nodeIndex == NanayaSensa
+                ? "Открывается автоматически при эволюции в Чистого Нанаю"
+                : IsTohnoNode(nodeIndex)
+                    ? "Открывается автоматически при эволюции в Истинного Тоно или Сацудзинки"
+                    : IsNanayaNode(nodeIndex)
+                        ? "Открывается автоматически при эволюции в Чистого Нанаю или Сацудзинки"
+                        : "Открывается автоматически при эволюции";
 
         internal static void SyncEvolutionTalents(Unit hero, TohnoEvolution evolution)
         {

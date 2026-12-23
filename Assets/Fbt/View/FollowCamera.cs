@@ -22,18 +22,23 @@ namespace Fbt.View
         bool hasSmoothedFocus;
         Quaternion normalRotation, baseRotation, cinematicRotation;
         float normalFov = 60f;
+        float normalNearClip = 0.3f;
         float normalFarClip = 1000f;
         CameraClearFlags normalClearFlags = CameraClearFlags.Skybox;
         Color normalBgColor = Color.black;
+        bool normalOcclusionCulling = true;
         bool normalFogEnabled;
         bool sideBackdropActive;
+        bool blackBackdropHidesWorld;
+        bool sideZoneBackdropActive;
         internal static bool BlackBackdropActive { get; private set; }
         internal float NormalFov => normalFov;
         Vector3 cinematicPosition;
-        bool wasCinematic, wasVespaSide, wasFirstPerson;
+        bool wasCinematic, wasVespaSide, wasFirstPerson, wasVoidBlack;
         float sideExitRevealZoom, sideExitRevealFov;
         bool sideSnapOnExit;
         float fpYaw, fpPitch;
+        ushort lastFpWarpSeq;
         Vector3 fpEntryPos;
         Quaternion fpEntryRot;
 
@@ -53,6 +58,10 @@ namespace Fbt.View
         float disorientTargetYaw;
         bool disorientWasUnwinding;
         float disorientUnwindStartYaw;
+        float illusionOrbitYawDeg;
+        bool wasMansionFlashback;
+        bool wasSilhouettePull;
+        bool wasForcedHeroLock;
 
         Vector3 focusPosition;
         internal Vector3 FocusPosition => focusPosition;
@@ -119,9 +128,11 @@ namespace Fbt.View
             if (cam != null)
             {
                 normalFov = cam.fieldOfView;
+                normalNearClip = cam.nearClipPlane;
                 normalFarClip = cam.farClipPlane;
                 normalClearFlags = cam.clearFlags;
                 normalBgColor = cam.backgroundColor;
+                normalOcclusionCulling = cam.useOcclusionCulling;
             }
             baseRotation = normalRotation;
             smoothedZoom = DistancePercent / 100f;
@@ -138,20 +149,24 @@ namespace Fbt.View
                 Cursor.lockState = CursorLockMode.None;
             if (!Cursor.visible) Cursor.visible = true;
             wasFirstPerson = false;
+            if (cam != null) cam.nearClipPlane = normalNearClip;
             RestoreSideBackdrop();
         }
 
-        void SetSideBlackBackdrop(bool active)
+        void SetSideBlackBackdrop(bool active, bool hideWorldBackdrop = true)
         {
-            if (active == BlackBackdropActive) return;
+            bool effectiveHide = active && hideWorldBackdrop;
+            if (active == BlackBackdropActive && effectiveHide == blackBackdropHidesWorld) return;
+            bool wasActive = BlackBackdropActive;
             BlackBackdropActive = active;
-            MapWorld.Current?.SetBackdropHidden(active);
-            if (active)
+            blackBackdropHidesWorld = effectiveHide;
+            MapWorld.Current?.SetBackdropHidden(effectiveHide);
+            if (active && !wasActive)
             {
                 normalFogEnabled = RenderSettings.fog;
                 RenderSettings.fog = false;
             }
-            else
+            else if (!active && wasActive)
             {
                 RenderSettings.fog = normalFogEnabled;
             }
@@ -168,6 +183,7 @@ namespace Fbt.View
                 cam.farClipPlane = normalFarClip;
                 cam.clearFlags = normalClearFlags;
                 cam.backgroundColor = normalBgColor;
+                cam.useOcclusionCulling = normalOcclusionCulling;
             }
             if (wasBlack)
                 MapSky.Current?.ReapplyBackdropToCamera();
@@ -232,8 +248,13 @@ namespace Fbt.View
                 return;
             }
             if (units == null) return;
-            if (!units.ActiveFirstPersonCamera.Active && cam != null && cam.fieldOfView != normalFov)
-                cam.fieldOfView = Mathf.MoveTowards(cam.fieldOfView, normalFov, 140f * Time.unscaledDeltaTime);
+            if (!units.ActiveFirstPersonCamera.Active && cam != null)
+            {
+                if (cam.fieldOfView != normalFov)
+                    cam.fieldOfView = Mathf.MoveTowards(cam.fieldOfView, normalFov, 140f * Time.unscaledDeltaTime);
+                if (cam.nearClipPlane != normalNearClip)
+                    cam.nearClipPlane = normalNearClip;
+            }
 
             var settings = GameSettings.Current;
             var mouse = Mouse.current;
@@ -242,12 +263,14 @@ namespace Fbt.View
             bool uiBlocking = hud != null && (hud.LobbyBlocking || hud.SuppressCombatInput);
 
             var own = units.Own;
-            var duelistFocus = units.DuelistFocusTransform;
+            bool forcedHeroLock = own != null && units.OwnLocksCameraOnHero;
+            var duelistFocus = forcedHeroLock ? null : units.DuelistFocusTransform;
             var focusTarget = duelistFocus ?? own;
             bool hasWorld = units.HasWorld;
             if (own == null && !hasWorld)
             {
                 hasInitializedFocus = false;
+                wasForcedHeroLock = false;
                 lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
                 lastOwnSnowSlot = -1;
                 lastOwnUnitId = -1;
@@ -257,7 +280,7 @@ namespace Fbt.View
             bool centerHeld = false;
             bool localConsumedWheel = false;
 
-            if (!uiBlocking && !units.ActiveFirstPersonCamera.Active && !units.ActiveSideCamera.Active)
+            if (!uiBlocking && !units.ActiveFirstPersonCamera.Active && !units.ActiveSideCamera.Active && !forcedHeroLock)
             {
                 var toggleBind = settings.GetActionBind(ActionBinding.CameraToggle);
                 if (toggleBind.WasPressedThisFrame(kb, mouse))
@@ -291,7 +314,19 @@ namespace Fbt.View
                     else initFwd.Normalize();
                     fpYaw = Mathf.Atan2(initFwd.x, initFwd.z) * Mathf.Rad2Deg;
                     fpPitch = 0f;
+                    lastFpWarpSeq = fp.WarpSeq;
                     wasFirstPerson = true;
+                }
+                else if (fp.WarpSeq != lastFpWarpSeq)
+                {
+                    lastFpWarpSeq = fp.WarpSeq;
+                    var warpFwd = fp.WarpForward;
+                    warpFwd.y = 0f;
+                    if (warpFwd.sqrMagnitude > 1e-5f)
+                    {
+                        warpFwd.Normalize();
+                        fpYaw = Mathf.Atan2(warpFwd.x, warpFwd.z) * Mathf.Rad2Deg;
+                    }
                 }
 
                 bool freeCursor = fp.IsFreeMode && hud != null && hud.FreeCursorActive;
@@ -329,7 +364,10 @@ namespace Fbt.View
                 basePosition = Vector3.Lerp(fpEntryPos, fp.EyePosition, b);
                 baseRotation = Quaternion.Slerp(fpEntryRot, visualRot, b);
                 if (cam != null)
+                {
                     cam.fieldOfView = Mathf.Lerp(normalFov, fp.TargetFov > 1f ? fp.TargetFov : 62f, b);
+                    cam.nearClipPlane = Mathf.Min(normalNearClip, 0.14f);
+                }
 
                 float fpShakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;
                 if (shakeRemaining > 0f && fpShakeDt > 0f)
@@ -350,30 +388,55 @@ namespace Fbt.View
                 panDrag = false;
                 wasCinematic = false;
                 wasVespaSide = false;
-                RestoreSideBackdrop();
+                bool fpVoidBlack = units.VoidBlackBackdropActive;
+                if (fpVoidBlack)
+                {
+                    wasVoidBlack = true;
+                    if (cam != null)
+                    {
+                        if (!sideBackdropActive)
+                        {
+                            normalClearFlags = cam.clearFlags;
+                            normalBgColor = cam.backgroundColor;
+                            sideBackdropActive = true;
+                        }
+                        cam.clearFlags = CameraClearFlags.SolidColor;
+                        cam.backgroundColor = Color.black;
+                        SetSideBlackBackdrop(true, hideWorldBackdrop: !units.VoidMansionModeActive);
+                    }
+                }
+                else
+                {
+                    wasVoidBlack = false;
+                    RestoreSideBackdrop();
+                }
                 hasSmoothedFocus = false;
                 if (own != null) focusPosition = own.position;
                 if (MapWorld.Current != null)
-                    MapWorld.Current.UpdateView(finalPos, finalPos + FirstPersonForward * 10f, hasHero: false, fpDt);
+                {
+                    Vector3 watchedWorld = units.VoidMansionModeActive ? finalPos : finalPos + FirstPersonForward * 10f;
+                    MapWorld.Current.UpdateView(finalPos, watchedWorld, hasHero: false, fpDt);
+                }
                 return;
             }
             if (wasFirstPerson)
             {
                 wasFirstPerson = false;
                 FirstPersonMouseDelta = Vector2.zero;
+                if (cam != null) cam.nearClipPlane = normalNearClip;
                 if (Cursor.lockState == CursorLockMode.Locked) Cursor.lockState = CursorLockMode.None;
                 if (!Cursor.visible) Cursor.visible = true;
                 if (own != null) focusPosition = own.position;
                 hasSmoothedFocus = false;
             }
 
-            var desiredLock = ShouldConfineCursor(Application.isFocused, uiBlocking, own != null || hasWorld, settings.CameraLock && own != null, settings.EdgePan)
+            var desiredLock = ShouldConfineCursor(Application.isFocused, uiBlocking, own != null || hasWorld, (settings.CameraLock || forcedHeroLock) && own != null, settings.EdgePan)
                 ? CursorLockMode.Confined
                 : CursorLockMode.None;
             if (Cursor.lockState != desiredLock) Cursor.lockState = desiredLock;
             if (!Cursor.visible) Cursor.visible = true;
 
-            if (settings.WheelCameraZoom && combo?.Active != true && !units.ActiveSideCamera.Active && !localConsumedWheel
+            if (settings.WheelCameraZoom && !forcedHeroLock && combo?.Active != true && !units.ActiveSideCamera.Active && !localConsumedWheel
                 && !(playerInput != null && playerInput.ConsumedWheelThisFrame) && !(hud != null && hud.ConsumedWheelThisFrame) && mouse != null)
             {
                 // The scroll unit differs by platform and Input System version (1 or 120 per notch): count a sign per frame.
@@ -382,9 +445,16 @@ namespace Fbt.View
                     DistancePercent = Mathf.RoundToInt(DistancePercent * Mathf.Pow(1f - ZoomPerNotch, Mathf.Sign(scroll)));
             }
 
-            bool follow = focusTarget != null && (settings.CameraLock || centerHeld || combo?.Active == true || units.ActiveSideCamera.Active || units.RouteCamera.HasValue);
+            bool follow = focusTarget != null && (settings.CameraLock || forcedHeroLock || centerHeld || combo?.Active == true || units.ActiveSideCamera.Active || units.RouteCamera.HasValue);
 
             bool snapInitial = false;
+            if (forcedHeroLock && !wasForcedHeroLock)
+            {
+                focusPosition = own.position;
+                hasInitializedFocus = true;
+                snapInitial = true;
+            }
+            wasForcedHeroLock = forcedHeroLock;
             if (focusTarget != null && !hasInitializedFocus)
             {
                 focusPosition = focusTarget.position;
@@ -479,43 +549,110 @@ namespace Fbt.View
 
             float camDt = Time.unscaledDeltaTime;
             UpdateDisorientYaw(VfxPlayer.Paused ? 0f : camDt);
-            Quaternion disorientRoll = Mathf.Abs(disorientYaw) > 0.001f
-                ? Quaternion.AngleAxis(disorientYaw, Vector3.forward)
+            Quaternion orbitYaw = Mathf.Abs(illusionOrbitYawDeg) > 0.001f
+                ? Quaternion.AngleAxis(illusionOrbitYawDeg, Vector3.up)
                 : Quaternion.identity;
-            Quaternion panRot = baseRotation * disorientRoll;
+            float anemiaVal = units != null ? Mathf.Clamp01(units.IllusionCameraFocus.AnemiaIntensity01) : 0f;
+            float anemiaRollDeg = anemiaVal > 0.01f
+                ? Mathf.Sin(Time.unscaledTime * 1.65f) * (2.35f * anemiaVal)
+                : 0f;
+            float madDerealVal = units != null && !units.IllusionCameraFocus.SnapAtmosphere
+                ? Mathf.Clamp01(units.IllusionCameraFocus.WorldDerealization01)
+                : 0f;
+            float madTilt01 = anemiaVal <= 0.05f && madDerealVal > 0.56f
+                ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((madDerealVal - 0.56f) / 0.44f))
+                : 0f;
+            float madRollDeg = madTilt01 > 0.001f
+                ? Mathf.Sin(Time.unscaledTime * 0.38f) * (1.15f * madTilt01)
+                : 0f;
+            float totalRollDeg = disorientYaw + anemiaRollDeg + madRollDeg;
+            Quaternion disorientRoll = Mathf.Abs(totalRollDeg) > 0.001f
+                ? Quaternion.AngleAxis(totalRollDeg, Vector3.forward)
+                : Quaternion.identity;
+            Quaternion panRot = orbitYaw * baseRotation * disorientRoll;
             Vector3 panRight = FlattenPanAxis(panRot * Vector3.right, Vector3.right);
             Vector3 panForward = FlattenPanAxis(panRot * Vector3.up, Vector3.forward);
 
-            if (!uiBlocking && !follow && mouse != null && !IsMiddleMouseBound(settings))
+            bool mansionFlash = units != null && units.IllusionCameraFocus.MansionFlashbackActive;
+            bool silhouettePull = !mansionFlash && units != null && units.IllusionCameraFocus.PullActive;
+            if (mansionFlash)
             {
-                if (mouse.middleButton.wasPressedThisFrame && (hud == null || !hud.BlocksWorldInput(mouse.position.ReadValue())))
-                    panDrag = true;
-                if (!mouse.middleButton.isPressed)
-                    panDrag = false;
-                if (panDrag)
+                if (!wasMansionFlashback)
                 {
-                    var delta = mouse.delta.ReadValue();
-                    if (delta.sqrMagnitude > 0.0001f)
-                    {
-                        float dragScale = (DistancePercent / 100f) * 0.025f;
-                        focusPosition -= (panRight * delta.x + panForward * delta.y) * dragScale;
-                    }
+                    wasMansionFlashback = true;
+                    snapInitial = true;
                 }
-            }
-            else
-            {
+                MapWorld.Current?.ShowZone(MapWorld.MansionZone);
+                focusPosition = units.IllusionCameraFocus.MansionWorldPos;
                 panDrag = false;
             }
-
-            if (focusTarget != null && follow)
+            else if (wasMansionFlashback)
             {
-                focusPosition = units.RouteCamera ?? focusTarget.position;
+                wasMansionFlashback = false;
+                if (own != null)
+                {
+                    MapWorld.Current?.ShowZoneForWorld(own.position);
+                    focusPosition = focusTarget != null ? focusTarget.position : own.position;
+                    snapInitial = true;
+                }
             }
-            else if (!uiBlocking && (own != null || hasWorld))
+
+            bool effectiveFollow = follow && !silhouettePull;
+            if (!mansionFlash)
             {
-                var pan = ReadPanInput(kb, mouse, settings, hud);
-                if (pan.sqrMagnitude > 0f)
-                    focusPosition += (panRight * pan.x + panForward * pan.z) * (settings.FreeCameraSpeed * WorldScale.MetersPerUnit * camDt);
+                if (!uiBlocking && !effectiveFollow && mouse != null && !IsMiddleMouseBound(settings))
+                {
+                    if (mouse.middleButton.wasPressedThisFrame && (hud == null || !hud.BlocksWorldInput(mouse.position.ReadValue())))
+                        panDrag = true;
+                    if (!mouse.middleButton.isPressed)
+                        panDrag = false;
+                    if (panDrag)
+                    {
+                        var delta = mouse.delta.ReadValue();
+                        if (delta.sqrMagnitude > 0.0001f)
+                        {
+                            float dragScale = (DistancePercent / 100f) * 0.025f;
+                            focusPosition -= (panRight * delta.x + panForward * delta.y) * dragScale;
+                        }
+                    }
+                }
+                else
+                {
+                    panDrag = false;
+                }
+
+                if (focusTarget != null && effectiveFollow)
+                {
+                    focusPosition = units.RouteCamera ?? focusTarget.position;
+                }
+                else if (!uiBlocking && (own != null || hasWorld))
+                {
+                    var pan = ReadPanInput(kb, mouse, settings, hud);
+                    if (pan.sqrMagnitude > 0f)
+                        focusPosition += (panRight * pan.x + panForward * pan.z) * (settings.FreeCameraSpeed * WorldScale.MetersPerUnit * camDt);
+                }
+
+                if (silhouettePull && !VfxPlayer.Paused)
+                {
+                    Vector3 pullTarget = units.TryFindNearestVisibleHeroSilhouetteWorldPos(focusPosition, out var liveSil)
+                        ? liveSil
+                        : units.IllusionCameraFocus.PullTargetPos;
+                    Vector3 toSil = pullTarget - focusPosition;
+                    toSil.y = 0f;
+                    float dist = toSil.magnitude;
+                    if (dist > 0.35f)
+                    {
+                        float pullSpeed = Mathf.Lerp(4.2f, 8.2f, Mathf.Clamp01(units.IllusionCameraFocus.PullStrength01));
+                        focusPosition += (toSil / dist) * Mathf.Min(dist, pullSpeed * camDt);
+                    }
+                    wasSilhouettePull = true;
+                }
+                else if (wasSilhouettePull)
+                {
+                    wasSilhouettePull = false;
+                    if (follow && focusTarget != null)
+                        focusPosition = focusTarget.position;
+                }
             }
 
             if (units.ActiveSideCamera.Active)
@@ -555,7 +692,8 @@ namespace Fbt.View
                     cam.fieldOfView = snapNow
                         ? desiredFov
                         : Mathf.Lerp(cam.fieldOfView, desiredFov, fovAlpha);
-                    if (sc.BlackBackdrop || sc.FarClipPlane > 0.5f)
+                    bool hasZoneBackdrop = !string.IsNullOrEmpty(sc.BackdropZone);
+                    if (sc.BlackBackdrop || sc.FarClipPlane > 0.5f || hasZoneBackdrop)
                     {
                         if (!sideBackdropActive)
                         {
@@ -563,16 +701,21 @@ namespace Fbt.View
                             normalBgColor = cam.backgroundColor;
                             sideBackdropActive = true;
                         }
-                        if (sc.BlackBackdrop)
+                        if (sc.BlackBackdrop || hasZoneBackdrop)
                         {
                             cam.clearFlags = CameraClearFlags.SolidColor;
-                            cam.backgroundColor = Color.black;
-                            SetSideBlackBackdrop(true);
+                            cam.backgroundColor = hasZoneBackdrop
+                                ? new Color(0.012f, 0.018f, 0.044f, 1f)
+                                : Color.black;
+                            cam.useOcclusionCulling = hasZoneBackdrop ? false : normalOcclusionCulling;
+                            SetSideBlackBackdrop(true, hideWorldBackdrop: !hasZoneBackdrop);
+                            sideZoneBackdropActive = hasZoneBackdrop;
                         }
                         else
                         {
                             bool wasBlack = BlackBackdropActive;
                             SetSideBlackBackdrop(false);
+                            sideZoneBackdropActive = false;
                             cam.clearFlags = normalClearFlags;
                             cam.backgroundColor = normalBgColor;
                             if (wasBlack)
@@ -582,6 +725,7 @@ namespace Fbt.View
                     }
                     else if (sideBackdropActive)
                     {
+                        sideZoneBackdropActive = false;
                         RestoreSideBackdrop();
                     }
                 }
@@ -606,8 +750,18 @@ namespace Fbt.View
                 velocity = Vector3.zero;
                 wasCinematic = false;
                 if (own != null) focusPosition = own.position;
-                if (MapWorld.Current != null && !BlackBackdropActive)
-                    MapWorld.Current.UpdateView(transform.position, sc.LookTarget, own != null, sideDt);
+                if (MapWorld.Current != null)
+                {
+                    if (!string.IsNullOrEmpty(sc.BackdropZone))
+                    {
+                        MapWorld.Current.ShowZone(sc.BackdropZone);
+                        MapWorld.Current.UpdateView(transform.position, sc.LookTarget, hasHero: false, sideDt);
+                    }
+                    else if (!BlackBackdropActive)
+                    {
+                        MapWorld.Current.UpdateView(transform.position, sc.LookTarget, own != null, sideDt);
+                    }
+                }
                 return;
             }
             bool justExitedSideReveal = false;
@@ -615,6 +769,12 @@ namespace Fbt.View
             bool voidBlack = units != null && units.VoidBlackBackdropActive;
             if (voidBlack)
             {
+                if (!wasVoidBlack && own != null)
+                {
+                    focusPosition = own.position;
+                    snapInitial = true;
+                }
+                wasVoidBlack = true;
                 wasVespaSide = false;
                 sideSnapOnExit = false;
                 if (cam != null)
@@ -627,14 +787,28 @@ namespace Fbt.View
                     }
                     cam.clearFlags = CameraClearFlags.SolidColor;
                     cam.backgroundColor = Color.black;
-                    SetSideBlackBackdrop(true);
+                    SetSideBlackBackdrop(true, hideWorldBackdrop: !units.VoidMansionModeActive);
                 }
             }
             else if (wasVespaSide || sideBackdropActive || BlackBackdropActive)
             {
+                if (wasVoidBlack && own != null)
+                {
+                    focusPosition = own.position;
+                    snapInitial = true;
+                }
+                wasVoidBlack = false;
                 bool exitedSide = wasVespaSide;
+                bool exitedZoneBackdrop = sideZoneBackdropActive;
                 wasVespaSide = false;
+                sideZoneBackdropActive = false;
                 RestoreSideBackdrop();
+                if (exitedZoneBackdrop && own != null)
+                {
+                    MapWorld.Current?.ShowZoneForWorld(own.position);
+                    focusPosition = focusTarget != null ? focusTarget.position : own.position;
+                    snapInitial = true;
+                }
                 if (exitedSide && sideSnapOnExit)
                 {
                     baseRotation = normalRotation;
@@ -730,20 +904,25 @@ namespace Fbt.View
             baseRotation = smooth > 0.0001f
                 ? Quaternion.Slerp(baseRotation, normalRotation, rotRate)
                 : normalRotation;
-            transform.rotation = baseRotation * disorientRoll;
+            transform.rotation = orbitYaw * baseRotation * disorientRoll;
             float targetFov = normalFov;
-            if (units != null && units.IllusionCameraFocus.HeartbeatIntensity > 0.02f)
+            if (units != null && !units.IllusionCameraFocus.SnapAtmosphere && units.IllusionCameraFocus.HeartbeatIntensity > 0.02f)
             {
                 float hb = units.IllusionCameraFocus.HeartbeatIntensity;
                 float beatRate = Mathf.Lerp(5.5f, 10.5f, hb);
                 float thump = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * beatRate), 4f);
                 targetFov = normalFov - 1.6f * hb * thump;
             }
+            if (anemiaVal > 0.01f)
+            {
+                float swayFov = Mathf.Sin(Time.unscaledTime * 2.1f) * 1.85f + 0.9f;
+                targetFov += swayFov * anemiaVal;
+            }
             if (cam != null && Mathf.Abs(cam.fieldOfView - targetFov) > 0.02f)
                 cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, targetFov, 1f - Mathf.Exp(-8.5f * camDt));
             if (MapWorld.Current != null)
             {
-                if (follow || snapInitial || justExitedSideReveal)
+                if (!mansionFlash && (follow || snapInitial || justExitedSideReveal))
                     MapWorld.Current.ShowZoneForWorld(focusPosition);
                 focusPosition = MapWorld.Current.ClampFocus(focusPosition);
             }
@@ -760,28 +939,28 @@ namespace Fbt.View
                 focusPosition.x = Mathf.Clamp(focusPosition.x, -maxBounds, maxBounds);
                 focusPosition.z = Mathf.Clamp(focusPosition.z, -maxBounds, maxBounds);
             }
-            focusPosition.y = WorldScale.GroundY(focusPosition.x, focusPosition.z);
+            focusPosition.y = mansionFlash ? units.IllusionCameraFocus.MansionGroundY : WorldScale.GroundY(focusPosition.x, focusPosition.z);
 
             float targetFlightZoom = units.FlightZoomBoost;
             float zoomBreathRate = targetFlightZoom > flightZoom ? 4.5f : 3.0f;
             flightZoom = Mathf.Lerp(flightZoom, targetFlightZoom, 1f - Mathf.Exp(-zoomBreathRate * camDt));
             if (Mathf.Abs(flightZoom) < 0.0005f && targetFlightZoom == 0f) flightZoom = 0f;
 
-            Vector3 targetLead = follow && !units.RouteCamera.HasValue ? units.FlightLookAhead : Vector3.zero;
+            Vector3 targetLead = !mansionFlash && effectiveFollow && !units.RouteCamera.HasValue ? units.FlightLookAhead : Vector3.zero;
             flightLead = Vector3.Lerp(flightLead, targetLead, 1f - Mathf.Exp(-4.8f * camDt));
             if (flightLead.sqrMagnitude < 1e-5f && targetLead == Vector3.zero) flightLead = Vector3.zero;
 
-            Vector3 renderFocus = MapWorld.Current != null ? MapWorld.Current.SoftenFocus(focusPosition) : focusPosition;
+            Vector3 renderFocus = !mansionFlash && MapWorld.Current != null ? MapWorld.Current.SoftenFocus(focusPosition) : focusPosition;
             renderFocus += flightLead;
             float targetZoom = DistancePercent / 100f + flightZoom;
-            if (units != null && units.IllusionCameraFocus.Active)
+            if (!mansionFlash && units != null && units.IllusionCameraFocus.Active)
             {
                 var icf = units.IllusionCameraFocus;
                 float w = Mathf.Clamp01(icf.Weight);
                 renderFocus = Vector3.Lerp(renderFocus, icf.Position, w * 0.68f);
                 targetZoom *= Mathf.Lerp(1f, icf.ZoomScale, w);
             }
-            renderFocus.y = WorldScale.GroundY(renderFocus.x, renderFocus.z);
+            renderFocus.y = mansionFlash ? focusPosition.y : WorldScale.GroundY(renderFocus.x, renderFocus.z);
             if (justExitedSideReveal)
             {
                 smoothedFocus = renderFocus;
@@ -811,7 +990,7 @@ namespace Fbt.View
                 float zoomSmooth = Mathf.Abs(smoothedZoom - targetZoom) > 0.15f ? Mathf.Max(smooth, 0.22f) : smooth;
                 smoothedZoom = Mathf.SmoothDamp(smoothedZoom, targetZoom, ref zoomVelocity, zoomSmooth, Mathf.Infinity, camDt);
             }
-            basePosition = smoothedFocus + offset * smoothedZoom;
+            basePosition = smoothedFocus + (orbitYaw * offset) * smoothedZoom;
             float shakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;
             if (shakeRemaining > 0f && shakeDt > 0f)
             {
@@ -825,8 +1004,8 @@ namespace Fbt.View
             }
             bool allowShake = settings.CameraShake && shakeRemaining > 0f;
             transform.position = allowShake ? basePosition + shakeOffset : basePosition;
-            if (MapWorld.Current != null && !BlackBackdropActive)
-                MapWorld.Current.UpdateView(transform.position, own != null && follow ? own.position : renderFocus, own != null, camDt);
+            if (MapWorld.Current != null && (!BlackBackdropActive || (units != null && units.VoidMansionModeActive)))
+                MapWorld.Current.UpdateView(transform.position, own != null && effectiveFollow && !mansionFlash ? own.position : renderFocus, own != null, camDt);
         }
 
         void UpdateDisorientYaw(float dt)
@@ -839,6 +1018,17 @@ namespace Fbt.View
                 disorientTargetYaw = 0f;
                 disorientWasUnwinding = false;
                 disorientUnwindStartYaw = 0f;
+                illusionOrbitYawDeg = 0f;
+            }
+
+            float targetIllusionOrbit = units != null ? units.IllusionCameraFocus.CameraOrbitYawDegrees : 0f;
+            if (Mathf.Abs(targetIllusionOrbit - illusionOrbitYawDeg) > 90f && dt > 0f && Mathf.Abs(illusionOrbitYawDeg) < 1f)
+                Shake(0.55f, 0.14f);
+            if (dt > 0f)
+            {
+                illusionOrbitYawDeg = Mathf.Lerp(illusionOrbitYawDeg, targetIllusionOrbit, 1f - Mathf.Exp(-7.5f * dt));
+                if (Mathf.Abs(targetIllusionOrbit) < 0.01f && Mathf.Abs(illusionOrbitYawDeg) < 0.1f)
+                    illusionOrbitYawDeg = 0f;
             }
 
             var dc = units != null ? units.DisorientCamera : default;

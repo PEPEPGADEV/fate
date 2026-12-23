@@ -11,6 +11,7 @@ namespace Fbt.Core
         Selection = 1,
         Intro = 2,
         Fighting = 3,
+        VoidEscapeHold = 4,
     }
 
     public enum DuelMerchantOffer : byte
@@ -46,8 +47,9 @@ namespace Fbt.Core
 
         public const float SelectionDuration = 45f;
         public const float IntroDuration = 5f;
+        public const float VoidEscapeHoldDuration = 30f;
         public const float ZoneActivationDelay = 10f;
-        public const float ZoneRadius = 700f;
+        public const float ZoneRadius = 1400f;
         public const float SealRadius = 240f;
         public const float AllyMasterLockoutDuration = 1f;
         public const float ArenaSpawnOffset = 3260f;
@@ -117,11 +119,18 @@ namespace Fbt.Core
         public bool IsIntro => Phase == DuelPhase.Intro;
         public bool IsPreFight => Phase == DuelPhase.Selection || Phase == DuelPhase.Intro;
         public bool IsFighting => Phase == DuelPhase.Fighting;
+        public bool IsVoidEscapeHold => Phase == DuelPhase.VoidEscapeHold;
 
         /// <summary>Remaining seconds in the 45 s waiting-room champion selection phase.</summary>
         public float SelectionRemaining { get; internal set; }
         /// <summary>Remaining seconds in the 5 s pre-duel arena intro staging phase.</summary>
         public float IntroRemaining { get; internal set; }
+        /// <summary>Locked winner team (0/1) while waiting up to 30 s for a hero in Round 8 Void Trial to escape.</summary>
+        public sbyte PendingVoidHoldWinner { get; internal set; } = -1;
+        /// <summary>Locked round-end reason while waiting for a hero in Round 8 Void Trial to escape.</summary>
+        public RoundEndReason PendingVoidHoldReason { get; internal set; }
+        /// <summary>Remaining seconds on the post-duel Void Trial escape window (for waiting players' HUD).</summary>
+        public float VoidHoldRemaining { get; internal set; }
 
         /// <summary>Unit ID of the Team 0 hero currently standing closest to Team 0's entry seal (-1 if none).</summary>
         public int Candidate0Id { get; internal set; } = -1;
@@ -180,7 +189,7 @@ namespace Fbt.Core
 
         /// <summary>Normal capture-zone activation delay saved before Duel overrides it to 10 s.</summary>
         internal float SavedNormalZoneActivationDuration = -1f;
-        /// <summary>Normal capture-zone radius saved before Duel overrides it to 700 u.</summary>
+        /// <summary>Normal capture-zone radius saved before Duel overrides it to 1400 u.</summary>
         internal float SavedNormalZoneRadius = -1f;
 
         readonly List<DuelBetEntry> bets = new List<DuelBetEntry>(12);
@@ -329,6 +338,9 @@ namespace Fbt.Core
             Phase = DuelPhase.Selection;
             SelectionRemaining = Math.Max(0f, duration);
             IntroRemaining = 0f;
+            PendingVoidHoldWinner = -1;
+            PendingVoidHoldReason = RoundEndReason.None;
+            VoidHoldRemaining = 0f;
             Candidate0Id = -1;
             Candidate1Id = -1;
             Duelist0Id = -1;
@@ -355,10 +367,25 @@ namespace Fbt.Core
             Phase = DuelPhase.Fighting;
             SelectionRemaining = 0f;
             IntroRemaining = 0f;
+            PendingVoidHoldWinner = -1;
+            PendingVoidHoldReason = RoundEndReason.None;
+            VoidHoldRemaining = 0f;
             Candidate0Id = -1;
             Candidate1Id = -1;
             Duelist0Id = duelist0Id;
             Duelist1Id = duelist1Id;
+        }
+
+        internal void BeginVoidEscapeHold(int winnerTeam, RoundEndReason reason, float holdDuration)
+        {
+            Phase = DuelPhase.VoidEscapeHold;
+            SelectionRemaining = 0f;
+            IntroRemaining = 0f;
+            PendingVoidHoldWinner = winnerTeam == 0 || winnerTeam == 1 ? (sbyte)winnerTeam : (sbyte)-1;
+            PendingVoidHoldReason = reason;
+            VoidHoldRemaining = MathF.Max(0f, holdDuration);
+            SquashRainRemaining0 = 0f;
+            SquashRainRemaining1 = 0f;
         }
 
         internal void EndActive(int winnerDuelistId, bool recordResult)
@@ -366,6 +393,9 @@ namespace Fbt.Core
             Phase = DuelPhase.Inactive;
             SelectionRemaining = 0f;
             IntroRemaining = 0f;
+            PendingVoidHoldWinner = -1;
+            PendingVoidHoldReason = RoundEndReason.None;
+            VoidHoldRemaining = 0f;
             Candidate0Id = -1;
             Candidate1Id = -1;
             Duelist0Id = -1;
@@ -432,6 +462,12 @@ namespace Fbt.Core
             w.Write(ResultSeq);
             w.Write(SavedNormalZoneActivationDuration);
             w.Write(SavedNormalZoneRadius);
+            if (Phase == DuelPhase.VoidEscapeHold)
+            {
+                w.Write(PendingVoidHoldWinner);
+                w.Write((byte)PendingVoidHoldReason);
+                w.Write(VoidHoldRemaining);
+            }
         }
 
         internal void Read(BinaryReader r)
@@ -454,7 +490,7 @@ namespace Fbt.Core
             uint rainRng = r.ReadUInt32();
             byte betCount = r.ReadByte();
 
-            if (phaseByte > (byte)DuelPhase.Fighting
+            if (phaseByte > (byte)DuelPhase.VoidEscapeHold
                 || !(selRem >= 0f && selRem <= 300f) || float.IsNaN(selRem)
                 || !(introRem >= 0f && introRem <= 30f) || float.IsNaN(introRem)
                 || cand0 < -1 || cand1 < -1 || duel0 < -1 || duel1 < -1
@@ -487,9 +523,27 @@ namespace Fbt.Core
                 || float.IsNaN(savedRad) || (savedRad >= 0f && savedRad > 20000f))
                 throw new InvalidDataException("Bad duel state tail.");
 
+            sbyte pendWin = -1;
+            var pendReason = RoundEndReason.None;
+            float voidHoldRem = 0f;
+            if (phaseByte == (byte)DuelPhase.VoidEscapeHold)
+            {
+                pendWin = r.ReadSByte();
+                byte pendReasonByte = r.ReadByte();
+                voidHoldRem = r.ReadSingle();
+                if (pendWin < -1 || pendWin > 1
+                    || pendReasonByte > (byte)RoundEndReason.PepsimanDraw
+                    || !float.IsFinite(voidHoldRem) || voidHoldRem < 0f || voidHoldRem > 120f)
+                    throw new InvalidDataException("Bad duel void-escape hold state.");
+                pendReason = (RoundEndReason)pendReasonByte;
+            }
+
             Phase = (DuelPhase)phaseByte;
             SelectionRemaining = selRem;
             IntroRemaining = introRem;
+            PendingVoidHoldWinner = pendWin;
+            PendingVoidHoldReason = pendReason;
+            VoidHoldRemaining = voidHoldRem;
             Candidate0Id = cand0;
             Candidate1Id = cand1;
             Duelist0Id = duel0;

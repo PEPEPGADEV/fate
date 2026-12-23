@@ -344,9 +344,12 @@ namespace Fbt.View
 
         // --- Space & anchor mapping ---
 
+        static bool IsDualTohnoVariant(int variant) =>
+            variant == TohnoShikiTalents.TreeVariantDual || variant == TohnoShikiTalents.TreeVariantSatsujinki;
+
         static EmblemSpace TohnoShikiSpace(float stageW, float stageH, int variant)
         {
-            float scaleH = variant == TohnoShikiTalents.TreeVariantDual ? 0.90f : 0.92f;
+            float scaleH = IsDualTohnoVariant(variant) ? 0.90f : 0.92f;
             float unit = Mathf.Min(stageH * scaleH, (stageW * 0.94f) / TnAspect);
             return new EmblemSpace(stageW, stageH, unit * TnAspect, unit, 0.50f, 412f);
         }
@@ -449,7 +452,7 @@ namespace Fbt.View
             bool showGlasses = variant != TohnoShikiTalents.TreeVariantPureNanaya;
             bool showKnife = variant != TohnoShikiTalents.TreeVariantTrueTohno;
 
-            if (variant == TohnoShikiTalents.TreeVariantDual)
+            if (IsDualTohnoVariant(variant))
                 DrawTnDualDivider(p, space);
 
             if (showGlasses)
@@ -825,7 +828,7 @@ namespace Fbt.View
             Painter2D p, in EmblemSpace space, IReadOnlyList<TalentNodeDef> tree,
             EmblemPartState[] states, int variant)
         {
-            float scaleNorm = space.ScaleNorm * (variant == TohnoShikiTalents.TreeVariantDual ? 1.04f : 1.18f);
+            float scaleNorm = space.ScaleNorm * (IsDualTohnoVariant(variant) ? 1.04f : 1.18f);
             p.lineJoin = LineJoin.Miter;
             for (int i = 0; i < tree.Count; i++)
             {

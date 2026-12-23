@@ -55,7 +55,7 @@ namespace Fbt.Core
         }
 
         public int RawCombatLevel(Unit caster) =>
-            TohnoShikiD.IsTrueTohno(caster) && TohnoShikiCombo.IsActive(caster) ? CombatLevel + 1 : CombatLevel;
+            TohnoShikiD.HasTrueTohnoPowers(caster) && TohnoShikiCombo.IsActive(caster) ? CombatLevel + 1 : CombatLevel;
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, RawCombatLevel(caster));
@@ -99,6 +99,11 @@ namespace Fbt.Core
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
             sim.EstimateHitDamage(caster, target, RawDamage(caster), magical: true);
 
+        protected internal override void OnDashStep(Simulation sim, Unit caster, DashState dash, Vector2 fromPos, Vector2 toPos)
+        {
+            TohnoShikiD.NotifyFakeGankDashStep(sim, caster, dash, fromPos, toPos);
+        }
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             ApplyStrikeHit(sim, caster, target, Simulation.SafeForward(caster));
@@ -108,6 +113,9 @@ namespace Fbt.Core
         {
             if (!(reason == DashEnd.Completed || reason == DashEnd.Hit) || !caster.IsAlive || caster.IsStunned)
                 return;
+
+            if (reason == DashEnd.Hit && dash != null)
+                TohnoShikiD.NotifyFakeGankDashStep(sim, caster, dash, dash.From, caster.Position);
 
             var forward = Simulation.SafeForward(caster);
             float minDot = MathF.Cos(StrikeAngle * MathF.PI / 360f);
@@ -139,6 +147,9 @@ namespace Fbt.Core
 
                 ApplyStrikeHit(sim, caster, u, forward);
             }
+
+            if (caster.IsAlive && !caster.IsStunned)
+                TohnoShikiD.NotifyFakeGankConeHit(sim, caster, caster.Position, forward, StrikeRadius, StrikeAngle);
 
             if (PostAttackLock > 0f)
                 caster.LockRemaining = Math.Max(caster.LockRemaining, PostAttackLock);

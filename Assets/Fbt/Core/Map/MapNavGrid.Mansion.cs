@@ -113,11 +113,83 @@ namespace Fbt.Core
             new MansionDoorDef(1888f, 3296f, 320f, MansionGroundHeight, axisIsX: true),
         };
 
-        // Default Grand Foyer spawn (facing North toward the grand staircase) & competitive wing team spawns.
-        public static Vector2 MansionFoyerSpawn => new Vector2(MansionCenter.X, MansionCenter.Y - 1024f);
+        /// <summary>19 logical zones of the 2-story Tohno Mansion (shared by door-sequence graph and F10 map).</summary>
+        public const int MansionRoomCount = 19;
+
+        public static readonly string[] MansionRoomNames =
+        {
+            "Фойе",                // 0
+            "Южный двор",          // 1
+            "Бальный зал",         // 2
+            "Кухня",               // 3
+            "Татами",              // 4
+            "Зап. гостиная",       // 5
+            "Оранжерея",           // 6
+            "Столовая",            // 7
+            "Библиотека",          // 8
+            "СЗ коридор 1Э",       // 9
+            "СВ коридор 1Э",       // 10
+            "Галерея 2Э",          // 11
+            "СЗ вестибюль 2Э",     // 12
+            "СВ вестибюль 2Э",     // 13
+            "Салон Акихи 2Э",      // 14
+            "Кабинет Акихи 2Э",    // 15
+            "Гостевая 2Э",         // 16
+            "Спальня Сики 2Э",     // 17
+            "Розовый сад",         // 18
+        };
+
+        /// <summary>Exact (NegAxisRoom, PosAxisRoom) logical zones on the -axis and +axis sides of each of the 24 <see cref="MansionDoors"/>.</summary>
+        public static readonly (byte NegRoom, byte PosRoom)[] MansionDoorSideRooms =
+        {
+            (1, 0),   // 0: South Forecourt (-Y) <-> Foyer (+Y)
+            (2, 1),   // 1: SW Ballroom (-X) <-> South Forecourt (+X)
+            (1, 3),   // 2: South Forecourt (-X) <-> SE Servants (+X)
+            (2, 5),   // 3: SW Ballroom (-Y) <-> West Parlor (+Y)
+            (2, 6),   // 4: SW Ballroom (-Y) <-> West Conservatory (+Y)
+            (3, 7),   // 5: SE Servants (-Y) <-> East Dining (+Y)
+            (4, 8),   // 6: SE Tatami (-Y) <-> East Library (+Y)
+            (3, 4),   // 7: SE Servants (-X) <-> SE Tatami (+X)
+            (6, 5),   // 8: West Conservatory (-X) <-> West Parlor (+X) (south)
+            (6, 5),   // 9: West Conservatory (-X) <-> West Parlor (+X) (north)
+            (7, 8),   // 10: East Dining (-X) <-> East Library (+X) (south)
+            (7, 8),   // 11: East Dining (-X) <-> East Library (+X) (north)
+            (5, 9),   // 12: West Parlor (-Y) <-> NW 1F Hall (+Y)
+            (6, 9),   // 13: West Conservatory (-Y) <-> NW 1F Hall (+Y)
+            (7, 10),  // 14: East Dining (-Y) <-> NE 1F Hall (+Y)
+            (8, 10),  // 15: East Library (-Y) <-> NE 1F Hall (+Y)
+            (12, 11), // 16: 2F NW Vestibule (-X) <-> 2F North Landing (+X)
+            (11, 13), // 17: 2F North Landing (-X) <-> 2F NE Vestibule (+X)
+            (14, 12), // 18: 2F Akiha Salon (-X) <-> 2F NW Vestibule (+X)
+            (13, 16), // 19: 2F NE Vestibule (-X) <-> 2F Guest Suite (+X)
+            (15, 14), // 20: 2F Akiha Study (-X) <-> 2F Akiha Salon (+X)
+            (16, 17), // 21: 2F Guest Suite (-X) <-> 2F Shiki Bedroom (+X)
+            (12, 18), // 22: NW Garden Terrace/Vestibule (-X) <-> North Rose Garden (+X)
+            (18, 13), // 23: North Rose Garden (-X) <-> NE Garden Terrace/Vestibule (+X)
+        };
+
+        public static string GetMansionRoomName(int roomId) =>
+            roomId >= 0 && roomId < MansionRoomNames.Length ? MansionRoomNames[roomId] : "Комната";
+
+        public static byte GetMansionDoorSideRoom(int doorIndex, sbyte exitSign)
+        {
+            if (doorIndex < 0 || doorIndex >= MansionDoorSideRooms.Length) return 0;
+            var pair = MansionDoorSideRooms[doorIndex];
+            return exitSign >= 0 ? pair.PosRoom : pair.NegRoom;
+        }
+
+        public static string GetMansionDoorLabel(int doorIndex)
+        {
+            if (doorIndex < 0 || doorIndex >= MansionDoorSideRooms.Length) return $"Дверь #{doorIndex + 1}";
+            var pair = MansionDoorSideRooms[doorIndex];
+            return $"{GetMansionRoomName(pair.NegRoom)} / {GetMansionRoomName(pair.PosRoom)}";
+        }
+
+        // Default Grand Foyer spawn (facing North right in the iconic Ref 2 framing of the grand staircase & chandelier!).
+        public static Vector2 MansionFoyerSpawn => new Vector2(MansionCenter.X, MansionCenter.Y - 448f);
         public static Vector2 MansionTeamSpawn(int team) => new Vector2(
             MansionCenter.X + (team == 1 ? 640f : -640f),
-            MansionCenter.Y - 1024f);
+            MansionCenter.Y - 448f);
 
         internal MapNavGrid mansionSubGrid;
         public MapNavGrid MansionSubGrid => mansionSubGrid;
@@ -137,7 +209,11 @@ namespace Fbt.Core
             return false;
         }
 
-        static bool IsInsideAnyMansionDoor(float lx, float ly)
+        int[][] mansionDoorCells;
+        byte[] mansionDoorSightScratch;
+        uint lastMansionBlockedDoorMask;
+
+        static int FindMansionDoorIndex(float lx, float ly)
         {
             for (int i = 0; i < MansionDoors.Length; i++)
             {
@@ -146,15 +222,50 @@ namespace Fbt.Core
                 if (d.AxisIsX)
                 {
                     if (MathF.Abs(lx - d.LocalX) <= 34f && MathF.Abs(ly - d.LocalY) < half)
-                        return true;
+                        return i;
                 }
                 else
                 {
                     if (MathF.Abs(ly - d.LocalY) <= 34f && MathF.Abs(lx - d.LocalX) < half)
-                        return true;
+                        return i;
                 }
             }
-            return false;
+            return -1;
+        }
+
+        static bool IsInsideAnyMansionDoor(float lx, float ly) => FindMansionDoorIndex(lx, ly) >= 0;
+
+        internal byte[] ResolveSightFlags(uint blockedDoorMask)
+        {
+            if (blockedDoorMask == 0u || mansionDoorCells == null)
+                return flags;
+            if (mansionDoorSightScratch == null || mansionDoorSightScratch.Length != flags.Length)
+            {
+                mansionDoorSightScratch = new byte[flags.Length];
+                Array.Copy(flags, mansionDoorSightScratch, flags.Length);
+                lastMansionBlockedDoorMask = 0u;
+            }
+            uint changed = blockedDoorMask ^ lastMansionBlockedDoorMask;
+            if (changed != 0u)
+            {
+                int count = mansionDoorCells.Length;
+                for (int d = 0; d < count; d++)
+                {
+                    uint bit = 1u << d;
+                    if ((changed & bit) == 0u) continue;
+                    bool block = (blockedDoorMask & bit) != 0u;
+                    var cells = mansionDoorCells[d];
+                    if (cells == null) continue;
+                    for (int k = 0; k < cells.Length; k++)
+                    {
+                        int idx = cells[k];
+                        if (block) mansionDoorSightScratch[idx] |= NavSightBlocked;
+                        else mansionDoorSightScratch[idx] = flags[idx];
+                    }
+                }
+                lastMansionBlockedDoorMask = blockedDoorMask;
+            }
+            return mansionDoorSightScratch;
         }
 
         /// <summary>
@@ -318,7 +429,12 @@ namespace Fbt.Core
                     return true;
                 }
 
-                // Right-bay alcove sofa & table nook (iconic Image 3 corner).
+                // Left-bay marble console table & Right-bay alcove sofa/table nook (symmetric Ref 3 ground bays!).
+                if (lx <= -1088f && ly >= 768f && ly < MansionBayNorthY)
+                {
+                    cellFlags = 0;
+                    return true;
+                }
                 if (lx >= 960f && ly >= 640f && ly < MansionBayNorthY)
                 {
                     cellFlags = 0;
@@ -363,7 +479,41 @@ namespace Fbt.Core
             // 4. INTERIOR LANDMARK FURNITURE & TACTICAL COVER (WIDE AISLES EVERYWHERE)
             // =====================================================================
 
-            // North Rear Rose Garden central marble fountain (lx ∈ [-320, +320], ly ∈ [+2496, +3136], circular).
+            // South Forecourt architectural obstacles: paired portico columns, curved stone parapets, carriage lamps & corner trees/hedges.
+            if (ax < MansionBalconyOuterX && ly < MansionFoyerSouthY - 64f)
+            {
+                // Paired classical marble portico columns (|lx| ∈ [230, 370], ly ∈ [-2450, -2368]).
+                if (ax >= 230f && ax < 370f && ly >= -2450f && ly < -2368f)
+                {
+                    cellFlags = 0;
+                    return true;
+                }
+                // Curved stone carriage parapets sweeping out from portico columns (|lx| ∈ [370, 896]).
+                if (ax >= 370f && ax < 896f)
+                {
+                    float u = (ax - 382f) / (885f - 382f);
+                    float rampY = -(2375f + (2192f - 2375f) * (1f - (1f - u) * (1f - u)));
+                    if (MathF.Abs(ly - rampY) <= 40f)
+                    {
+                        cellFlags = 0;
+                        return true;
+                    }
+                }
+                // Estate corner carriage streetlamps (|lx| = 1260, ly = -2420).
+                if (MathF.Abs(ax - 1260f) <= 36f && MathF.Abs(ly + 2420f) <= 36f)
+                {
+                    cellFlags = 0;
+                    return true;
+                }
+                // Far South Forecourt manicured rose planters & corner estate shade trees (|lx| >= 576, ly < -3712).
+                if (ax >= 576f && ax < 1536f && ly < -3712f)
+                {
+                    cellFlags = ax >= 1344f ? NavSightBlocked : (byte)0;
+                    return true;
+                }
+            }
+
+            // North Rear Rose Garden: central circular marble fountain, rose parterre beds, marble benches & corner cypress trees!
             if (ax < MansionGardenHalfW && ly >= MansionNorthLandingTopY + 64f)
             {
                 float fx = lx;
@@ -373,30 +523,54 @@ namespace Fbt.Core
                     cellFlags = 0; // Low ornate fountain basin: walkable around, preserves sight across the rose garden!
                     return true;
                 }
+                // Symmetrical marble-curbed blooming rose parterre beds (|lx| ∈ [832, 1584], ly ∈ [2336, 2752]).
+                if (ax >= 832f && ax < 1584f && ly >= 2336f && ly < 2752f)
+                {
+                    cellFlags = 0;
+                    return true;
+                }
+                // North perimeter rose hedges & NW/NE estate cypress trees (|lx| >= 832, ly >= 3648).
+                if (ax >= 832f && ax < 1728f && ly >= 3648f && ly < 3840f)
+                {
+                    cellFlags = ax >= 1536f ? NavSightBlocked : (byte)0;
+                    return true;
+                }
+                // Marble garden benches flanking the fountain plaza (|lx| ∈ [576, 704], ly ∈ [2688, 2944]).
+                if (ax >= 576f && ax < 704f && ly >= 2688f && ly < 2944f)
+                {
+                    cellFlags = 0;
+                    return true;
+                }
                 cellFlags = NavWalkable;
                 return true;
             }
 
-            // West Parlor fireplace hearth (against lx = -3904 wall) & central Victorian tea table.
+            // West Parlor fireplace hearth (against lx = -3904 wall) & central Victorian salon tea table + seating circle.
             if (lx <= -3712f && lx > -3904f && ly >= -576f && ly < -192f)
             {
                 cellFlags = NavSightBlocked;
                 return true;
             }
-            if (lx >= -2944f && lx < -2688f && ly >= -512f && ly < -256f)
+            if (lx >= -2944f && lx < -2560f && ly >= -640f && ly < -128f)
             {
                 cellFlags = 0;
                 return true;
             }
 
-            // West Conservatory central botanical palm planter island.
+            // West Conservatory central botanical palm planter island & 4 corner wrought-iron bistro sets.
             if (lx >= -4992f && lx < -4672f && ly >= -576f && ly < -192f)
             {
                 cellFlags = 0;
                 return true;
             }
+            if (((lx >= -5440f && lx < -5248f) || (lx >= -4416f && lx < -4224f))
+                && ((ly >= 320f && ly < 512f) || (ly >= -1216f && ly < -1024f)))
+            {
+                cellFlags = 0;
+                return true;
+            }
 
-            // SW Ballroom concert piano dais (west end) & 2 decorative ballroom colonnade pillars.
+            // SW Ballroom concert piano dais (west end), 2 decorative colonnade pillars & south draped buffet table.
             if (lx <= -5120f && ly >= -3008f && ly < -2560f)
             {
                 cellFlags = 0;
@@ -407,6 +581,11 @@ namespace Fbt.Core
                 cellFlags = NavSightBlocked;
                 return true;
             }
+            if (lx >= -3904f && lx < -3328f && ly < -3712f)
+            {
+                cellFlags = 0;
+                return true;
+            }
 
             // East Grand Dining Hall monumental banquet table (2.56 × 8.96 m, leaving > 6 m aisles all around!).
             if (lx >= 2688f && lx < 2944f && ly >= -832f && ly < 64f)
@@ -415,29 +594,50 @@ namespace Fbt.Core
                 return true;
             }
 
-            // East Great Library tactical freestanding tall bookshelf stacks (sight-blocking cover with wide 3.8 m aisles!).
+            // East Great Library tactical freestanding tall bookshelf stacks (sight-blocking cover) & scholar reading tables (East & West bays!).
             if (lx >= 4672f && lx < 4992f && ((ly >= -1088f && ly < -512f) || (ly >= -64f && ly < 448f)))
             {
                 cellFlags = NavSightBlocked;
                 return true;
             }
+            if (((lx >= 5248f && lx < 5504f) || (lx >= 4160f && lx < 4416f))
+                && ((ly >= -960f && ly < -640f) || (ly >= 64f && ly < 384f)))
+            {
+                cellFlags = 0;
+                return true;
+            }
 
-            // SE Servants' Kitchen central island counter.
+            // SE Servants' Kitchen central island counter & servants' dining table.
             if (lx >= 2496f && lx < 2880f && ly >= -2944f && ly < -2624f)
             {
                 cellFlags = 0;
                 return true;
             }
-
-            // SE Kohaku's Tatami Tea Room low chabudai tea table.
-            if (lx >= 4608f && lx < 4864f && ly >= -2944f && ly < -2688f)
+            if (lx >= 3008f && lx < 3392f && ly >= -3456f && ly < -3200f)
             {
                 cellFlags = 0;
                 return true;
             }
 
-            // NW Akiha's Salon tea table & Akiha's Study grand desk.
-            if (lx >= -3328f && lx < -3072f && ly >= 2688f && ly < 2944f)
+            // SE Kohaku's Tatami Tea Room: low chabudai tea table, fuzukue calligraphy desk & 2 tall sight-blocking shoji privacy screens!
+            if (lx >= 4608f && lx < 4864f && ly >= -2944f && ly < -2688f)
+            {
+                cellFlags = 0;
+                return true;
+            }
+            if (lx >= 4608f && lx < 4864f && ly >= -3584f && ly < -3456f)
+            {
+                cellFlags = 0;
+                return true;
+            }
+            if (IsInsideShojiScreen(lx, ly, 4080f, -2060f, 28f, 172f) || IsInsideShojiScreen(lx, ly, 4080f, -3540f, -28f, 172f))
+            {
+                cellFlags = NavSightBlocked;
+                return true;
+            }
+
+            // NW Akiha's Salon tea seating circle & Akiha's Study grand desk + south reading table.
+            if (lx >= -3456f && lx < -2944f && ly >= 2688f && ly < 3072f)
             {
                 cellFlags = 0;
                 return true;
@@ -447,8 +647,23 @@ namespace Fbt.Core
                 cellFlags = 0;
                 return true;
             }
+            if (lx >= -4928f && lx < -4672f && ly >= 1920f && ly < 2048f)
+            {
+                cellFlags = 0;
+                return true;
+            }
 
-            // NE Shiki's Bedroom canopy bed (against north-east wall).
+            // NE Hisui / East Guest Suite seating circle & Shiki's Bedroom canopy bed + reading table.
+            if (lx >= 2944f && lx < 3456f && ly >= 2688f && ly < 3072f)
+            {
+                cellFlags = 0;
+                return true;
+            }
+            if (lx >= 4416f && lx < 4800f && ly >= 2944f && ly < 3328f)
+            {
+                cellFlags = 0;
+                return true;
+            }
             if (lx >= 5184f && ly >= 2880f && ly < 3328f)
             {
                 cellFlags = 0;
@@ -458,6 +673,18 @@ namespace Fbt.Core
             cellFlags = NavWalkable;
             return true;
         }
+
+        static bool IsInsideShojiScreen(float lx, float ly, float cx, float cy, float yawDeg, float halfLen)
+        {
+            float rad = yawDeg * (MathF.PI / 180f);
+            float c = MathF.Cos(rad), s = MathF.Sin(rad);
+            float dx = lx - cx, dy = ly - cy;
+            float along = dx * c - dy * s;
+            float perp = dx * s + dy * c;
+            return MathF.Abs(along) <= halfLen && MathF.Abs(perp) <= 40f;
+        }
+
+        public static bool IsInsideAnyMansionDoorPublic(float lx, float ly) => IsInsideAnyMansionDoor(lx, ly);
 
         /// <summary>
         /// Continuous height evaluation (Source units) for the 115.20 × 79.36 m Tohno Mansion.
@@ -530,6 +757,7 @@ namespace Fbt.Core
             var zones = new byte[navW * navH];
             var hgrid = new float[hw * hh];
 
+            var doorCellLists = new System.Collections.Generic.List<int>[MansionDoors.Length];
             for (int r = 0; r < navH; r++)
             {
                 float cy = oy + (r + 0.5f) * cell;
@@ -540,6 +768,12 @@ namespace Fbt.Core
                     if (!TrySampleMansionNavCell(cx, cy, out byte cf)) continue;
                     zones[rowOff + c] = ZoneMansion;
                     flags[rowOff + c] = cf;
+                    int doorIdx = FindMansionDoorIndex(cx - MansionCenter.X, cy - MansionCenter.Y);
+                    if (doorIdx >= 0)
+                    {
+                        doorCellLists[doorIdx] ??= new System.Collections.Generic.List<int>(8);
+                        doorCellLists[doorIdx].Add(rowOff + c);
+                    }
                 }
             }
 
@@ -554,7 +788,12 @@ namespace Fbt.Core
                 }
             }
 
-            return Create(navW, navH, cell, ox, oy, hw, hh, hcell, flags, zones, hgrid);
+            var grid = Create(navW, navH, cell, ox, oy, hw, hh, hcell, flags, zones, hgrid);
+            var doorCells = new int[MansionDoors.Length][];
+            for (int d = 0; d < MansionDoors.Length; d++)
+                doorCells[d] = doorCellLists[d] != null ? doorCellLists[d].ToArray() : Array.Empty<int>();
+            grid.mansionDoorCells = doorCells;
+            return grid;
         }
 
         // Attaches the dedicated 115.20 × 79.36 m Tohno Mansion sub-grid whenever a Fuyuki map nav grid is loaded.

@@ -113,6 +113,8 @@ namespace Fbt.View
         bool lastNightLightsDisabled;
         bool lastDuelCavernSky;
         bool lastMansionSky;
+        bool lastVoidMansionSky;
+        bool lastAbandonedMansionSky;
         int shownDefeatSec = -1, shownDefeatTeam = -1, shownOvertimePct = -1, shownOvertimeGraceTenths = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
         string shownDuelBannerText;
         int shownDuelBannerKind; // 0 = none, 1 = selection, 2 = fight intrusion, 3 = result
@@ -124,7 +126,10 @@ namespace Fbt.View
         byte seenDuelResultSeq;
         float duelResultBannerUntil;
         string duelResultBannerText;
-        bool shownNoTimeLimit, shownOvertimeActive, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud, shownCinematicHideHud, shownFpModeHud;
+        bool shownNoTimeLimit, shownOvertimeActive, shownClockGlitch, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud, shownCinematicHideHud, shownFpModeHud;
+        int shownMansionFireMeters = -1, shownGoalKind = -1, shownGoalColorMode = -1;
+        long shownMansionGoalSec = -1;
+        bool shownPhaseFireStyle, shownGoalWrap;
         float shownDockLeft = float.NaN, shownDockWidth = float.NaN, shownDockHudWidth = float.NaN, shownDockMinLeft = float.NaN;
         bool dockLayoutDirty = true;
         int lastDockScreenW, lastDockScreenH, lastDockStyleKey;
@@ -140,12 +145,13 @@ namespace Fbt.View
             public bool IsFinal;
             public bool IsPreview;
         }
-        readonly List<System.Numerics.Vector4> elevatedRouteNodes = new List<System.Numerics.Vector4>(8);
+        // UnityEngine.Vector4 avoids Mono x64 JIT ABI corruption when passing System.Numerics.Vector4 by value on the stack.
+        readonly List<Vector4> elevatedRouteNodes = new List<Vector4>(8);
         readonly List<ElevatedStrikeLock> elevatedStrikeLocks = new List<ElevatedStrikeLock>(8);
-        readonly System.Numerics.Vector4[] elevatedSegFromScratch = new System.Numerics.Vector4[8];
-        readonly System.Numerics.Vector4[] elevatedSegToScratch = new System.Numerics.Vector4[8];
+        readonly Vector4[] elevatedSegFromScratch = new Vector4[8];
+        readonly Vector4[] elevatedSegToScratch = new Vector4[8];
         bool hasElevatedPreview;
-        System.Numerics.Vector4 elevatedPreviewTarget;
+        Vector4 elevatedPreviewTarget;
         Color elevatedPreviewColor;
 
         internal struct BuildingHighlight
@@ -820,14 +826,17 @@ namespace Fbt.View
         internal void ShowElevatedRoute(
             System.ReadOnlySpan<System.Numerics.Vector4> committedNodes,
             bool hasPreview = false,
-            System.Numerics.Vector4 previewTarget = default,
+            Vector4 previewTarget = default,
             Color previewColor = default,
             System.ReadOnlySpan<ElevatedStrikeLock> strikeLocks = default)
         {
             elevatedRouteNodes.Clear();
             elevatedStrikeLocks.Clear();
             for (int i = 0; i < committedNodes.Length; i++)
-                elevatedRouteNodes.Add(committedNodes[i]);
+            {
+                var n = committedNodes[i];
+                elevatedRouteNodes.Add(new Vector4(n.X, n.Y, n.Z, n.W));
+            }
             for (int i = 0; i < strikeLocks.Length; i++)
                 elevatedStrikeLocks.Add(strikeLocks[i]);
             hasElevatedPreview = hasPreview && committedNodes.Length > 0;
@@ -947,12 +956,16 @@ namespace Fbt.View
             return false;
         }
 
-        internal void SendQuickMapPing(MapPingKind kind, System.Numerics.Vector2 simPos, int targetUnitId = -1) =>
+        internal void SendQuickMapPing(MapPingKind kind, System.Numerics.Vector2 simPos, int targetUnitId = -1)
+        {
+            if (net?.Client?.World?.Rounds.TohnoMansionEvent.Active == true) return;
             pingController?.SendQuickPing(kind, simPos, targetUnitId);
+        }
 
         internal void BeginMapPingMouseGesture(Vector2 screenPos, System.Numerics.Vector2 simPos, int targetUnitId = -1)
         {
             if (pingController == null || root?.panel == null) return;
+            if (net?.Client?.World?.Rounds.TohnoMansionEvent.Active == true) return;
             var panelPos = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(screenPos.x, Screen.height - screenPos.y));
             pingController.BeginMouseGesture(panelPos, simPos, targetUnitId);
         }
@@ -960,6 +973,7 @@ namespace Fbt.View
         internal void BeginMapPingKeyGesture(InputBind bind, Vector2 screenPos, System.Numerics.Vector2 simPos, int targetUnitId = -1)
         {
             if (pingController == null || root?.panel == null) return;
+            if (net?.Client?.World?.Rounds.TohnoMansionEvent.Active == true) return;
             var panelPos = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(screenPos.x, Screen.height - screenPos.y));
             pingController.BeginKeyGesture(bind, panelPos, simPos, targetUnitId);
         }
@@ -1109,9 +1123,17 @@ namespace Fbt.View
             || menu?.IsOpen == true
             || scoreboard?.IsOpen == true
             || deathRecap?.IsOpen == true;
-        internal bool FreeCursorActive =>
-            HasOpenHudPopover
-            || GameSettings.Current.GetFirstPersonBind(FirstPersonBinding.FreeCursor).IsHeldRaw(Keyboard.current, Mouse.current);
+        internal bool FreeCursorActive
+        {
+            get
+            {
+                if (HasOpenHudPopover) return true;
+                var world = net?.Client?.World;
+                var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
+                if (world != null && own != null && world.IsInVoidTrial(own)) return false;
+                return GameSettings.Current.GetFirstPersonBind(FirstPersonBinding.FreeCursor).IsHeldRaw(Keyboard.current, Mouse.current);
+            }
+        }
 
         void Update()
         {
@@ -1171,9 +1193,12 @@ namespace Fbt.View
             var remote = net.Client?.RemoteWorld;
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
             realMatchEnded = world != null && world.Rounds.Enabled && world.Rounds.MatchEnded;
+            bool ownInVoidTrial = world != null && own != null && world.IsInVoidTrial(own);
+            bool ownInMansionEvent = world != null && world.Rounds.TohnoMansionEvent.Active;
             bool minimalHud = world != null && own != null && world.HidesHud(own);
             bool sideCamHideHud = views != null && views.SideCamera.Active && views.SideCamera.HideHud;
-            bool hideHudChrome = minimalHud || sideCamHideHud;
+            bool ownHeroHideAllHud = views != null && views.OwnHidesAllHud;
+            bool hideHudChrome = minimalHud || sideCamHideHud || ownInVoidTrial || ownHeroHideAllHud;
             if (hideHudChrome) CloseTransientModals(closeBriefingPreview: true);
             bool allowSandboxDrawer = net.CanPreview;
             if (!allowSandboxDrawer && menu.IsOpen) menu.Show(false);
@@ -1182,7 +1207,7 @@ namespace Fbt.View
             if (lobbyOpen) CloseTransientModals(except: talentTree?.IsPreviewMode == true ? talentTree : null, closeBriefingPreview: true);
             victoryShown = !lobbyOpen && world != null && (realMatchEnded || (net.CanPreview && net.PreviewPodium));
             bool prevCinematicHideHud = shownCinematicHideHud;
-            bool cinematicHideHud = !lobbyOpen && !victoryShown && sideCamHideHud;
+            bool cinematicHideHud = !lobbyOpen && !victoryShown && (sideCamHideHud || ownInVoidTrial || ownHeroHideAllHud);
             shownCinematicHideHud = cinematicHideHud;
             if (cinematicHideHud)
             {
@@ -1200,7 +1225,7 @@ namespace Fbt.View
             bool briefingActive = !lobbyOpen && world != null && world.IsEventBriefingPaused;
             if (briefingActive) CloseTransientModals(closeBriefingPreview: false);
             ApplyMinimalHud(hideHudChrome || victoryShown);
-            pingController?.UpdateInput(SuppressCombatInput ? null : kb, mouse, blocked: LobbyBlocking || SuppressCombatInput || hideHudChrome);
+            pingController?.UpdateInput(SuppressCombatInput ? null : kb, mouse, blocked: LobbyBlocking || SuppressCombatInput || hideHudChrome || ownInMansionEvent);
             if (GameAudioManager.Instance != null) GameAudioManager.Instance.SetMatchActive(net.Client != null);
 
             int connState = net.IsSoloSandbox ? 4
@@ -1276,7 +1301,9 @@ namespace Fbt.View
                 if (cand != null)
                 {
                     inspected = cand;
-                    inspectedVisible = own == null || cand.Team == own.Team || inspectedSim.IsVisibleTo(cand, own);
+                    bool hideInspectedAlly = own != null && cand.Team == own.Team && cand.Id != own.Id
+                        && cand.Id != inspectedSim.GetMaster(own)?.Id && inspectedSim.HidesOutOfSightAllies(own);
+                    inspectedVisible = own == null || (cand.Team == own.Team && !hideInspectedAlly) || inspectedSim.IsVisibleTo(cand, own);
                 }
             }
             bool inspecting = inspected != null;
@@ -1314,7 +1341,7 @@ namespace Fbt.View
             podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
             pepsimanOverlay?.Update(world, own, suppressHud: LobbyBlocking || hideHudChrome || victoryShown);
             qteTrialOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown);
-            localIllusionOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown || cinematicHideHud || qteTrialOverlay?.IsActive == true);
+            localIllusionOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown || sideCamHideHud || qteTrialOverlay?.IsActive == true);
             if (qteTrialOverlay?.IsActive == true)
             {
                 if (menu?.IsOpen == true) menu.Show(false);
@@ -1337,8 +1364,8 @@ namespace Fbt.View
                 topBar?.Update(world, remote, own, commandHero);
             else
                 topBar?.ClosePopover();
-            bool hideMinimapForVoid = world != null && own != null && world.IsInVoidTrial(own);
-            minimap?.Update(world, remote, own, visible: !LobbyBlocking && !hideHudChrome && !hideMinimapForVoid);
+            bool illusionHideMinimap = views != null && views.IllusionCameraFocus.HideMinimap;
+            minimap?.Update(world, remote, own, visible: !LobbyBlocking && !hideHudChrome && !ownInVoidTrial && !illusionHideMinimap && !ownInMansionEvent);
             hero.Update(inspecting ? inspectedSim : world, own, inspecting ? inspected : controlled,
                 suppressTooltip: LobbyBlocking || cinematicHideHud, inspecting: inspecting, inspectedVisible: inspectedVisible,
                 canCommandInspected: canCommandInspected);
@@ -1363,10 +1390,11 @@ namespace Fbt.View
             if (scoreboard != null)
             {
                 scoreboard.SetMinimalHud(hideHudChrome);
-                scoreboard.SetSuppressWorldChrome(victoryShown);
+                scoreboard.SetSuppressWorldChrome(victoryShown || ownInVoidTrial || ownHeroHideAllHud);
                 scoreboard.SetDrawerOpen(menu?.IsOpen == true);
                 scoreboard.SetFirstPersonHud(fpModeHud);
-                scoreboard.Update(world, remote, own, SuppressCombatInput ? null : kb, SuppressCombatInput ? null : mouse, lobbyOpen, out bool sbWheel, commandHero);
+                bool blockScoreboardInput = SuppressCombatInput || ownInVoidTrial || ownHeroHideAllHud;
+                scoreboard.Update(world, remote, own, blockScoreboardInput ? null : kb, blockScoreboardInput ? null : mouse, lobbyOpen || ownInVoidTrial || ownHeroHideAllHud, out bool sbWheel, commandHero);
                 if (sbWheel) ConsumedWheelThisFrame = true;
             }
             deathRecap?.Update(
@@ -1468,21 +1496,35 @@ namespace Fbt.View
                 : (roundsEnabled && world.Rounds.Duel.IsActive);
             bool mansionSky = MapWorld.Current != null
                 && string.Equals(MapWorld.Current.ShownZone, MapWorld.MansionZone, System.StringComparison.Ordinal);
+            bool voidMansionSky = mansionSky && views != null && views.VoidMansionModeActive;
+            bool abandonedMansionSky = mansionSky && !voidMansionSky && world != null && world.Rounds.TohnoMansionEvent.Active;
             bool roundChanged = roundsEnabled && roundNumber > 0 && roundNumber != lastSkyRound;
-            if (forcedNight != lastForcedNight || nightLightsDisabled != lastNightLightsDisabled || duelCavernSky != lastDuelCavernSky || mansionSky != lastMansionSky || roundChanged)
+            if (forcedNight != lastForcedNight || nightLightsDisabled != lastNightLightsDisabled || duelCavernSky != lastDuelCavernSky || mansionSky != lastMansionSky || voidMansionSky != lastVoidMansionSky || abandonedMansionSky != lastAbandonedMansionSky || roundChanged)
             {
-                bool lightsOnlyChange = forcedNight == lastForcedNight && duelCavernSky == lastDuelCavernSky && mansionSky == lastMansionSky && !roundChanged && nightLightsDisabled != lastNightLightsDisabled;
+                bool lightsOnlyChange = forcedNight == lastForcedNight && duelCavernSky == lastDuelCavernSky && mansionSky == lastMansionSky && voidMansionSky == lastVoidMansionSky && abandonedMansionSky == lastAbandonedMansionSky && !roundChanged && nightLightsDisabled != lastNightLightsDisabled;
                 lastForcedNight = forcedNight;
                 lastNightLightsDisabled = nightLightsDisabled;
                 lastDuelCavernSky = duelCavernSky;
                 lastMansionSky = mansionSky;
+                lastVoidMansionSky = voidMansionSky;
+                lastAbandonedMansionSky = abandonedMansionSky;
                 if (roundNumber > 0) lastSkyRound = roundNumber;
                 if (mapSky == null) mapSky = FindFirstObjectByType<MapSky>();
                 if (mapSky != null)
                 {
                     float lampScale = nightLightsDisabled ? 0f : (forcedNight ? 0.28f : 1f);
                     float lampFade = nightLightsDisabled ? 0.25f : 1.5f;
-                    if (mansionSky)
+                    if (voidMansionSky)
+                    {
+                        mapSky.SetNightLampScale(0f, 0f);
+                        mapSky.Apply("void_mansion", 0f);
+                    }
+                    else if (abandonedMansionSky)
+                    {
+                        mapSky.SetNightLampScale(0f, 0f);
+                        mapSky.Apply("abandoned_mansion", 0f);
+                    }
+                    else if (mansionSky)
                     {
                         mapSky.SetNightLampScale(0f, 0.35f);
                         mapSky.Apply("mansion", 0.45f);
@@ -1539,11 +1581,32 @@ namespace Fbt.View
                 shownOvertimeActive = false;
                 shownOvertimePct = -1;
                 shownOvertimeGraceTenths = -1;
+                shownMansionFireMeters = -1;
+                shownGoalKind = -1;
+                shownMansionGoalSec = -1;
+                if (shownPhaseFireStyle && phaseLabel != null)
+                {
+                    shownPhaseFireStyle = false;
+                    phaseLabel.style.color = StyleKeyword.Null;
+                }
+                if (shownGoalColorMode != 0 && goalLabel != null)
+                {
+                    shownGoalColorMode = 0;
+                    goalLabel.style.color = StyleKeyword.Null;
+                }
+                if (shownGoalWrap && goalLabel != null)
+                {
+                    shownGoalWrap = false;
+                    goalLabel.style.whiteSpace = StyleKeyword.Null;
+                }
                 return;
             }
 
             var rounds = world.Rounds;
             var duel = rounds.Duel;
+            var mansion = rounds.TohnoMansionEvent;
+            bool mansionActive = mansion.Active;
+            bool mansionFire = mansionActive && mansion.FireActive && !rounds.InBuyPhase;
             int ownTeam = own != null ? own.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
 
             if (duel.ResultSeq != seenDuelResultSeq)
@@ -1566,8 +1629,10 @@ namespace Fbt.View
                 : rounds.MatchEnded ? 2
                 : duel.IsSelection ? 5
                 : duel.IsIntro ? 8
+                : duel.IsVoidEscapeHold ? 12
                 : duel.IsFighting ? (rounds.OvertimeActive ? 7 : 6)
                 : rounds.InBuyPhase ? 1
+                : mansionActive ? (mansion.FireActive ? 11 : 10)
                 : rounds.OvertimeActive ? 4 : 0;
             if (rounds.RoundNumber != shownRoundNumber || phaseKind != shownPhaseKind || !shownMatchMode)
             {
@@ -1582,39 +1647,150 @@ namespace Fbt.View
                         : phaseKind == 2 ? "КОНЕЦ МАТЧА"
                         : phaseKind == 5 ? "ДУЭЛЬ · ВЫБОР"
                         : phaseKind == 8 ? "ДУЭЛЬ · СТАРТ"
+                        : phaseKind == 12 ? "ДУЭЛЬ · ПУСТОТА"
                         : phaseKind == 6 ? "ДУЭЛЬ 1×1"
                         : phaseKind == 7 ? "ДУЭЛЬ · ОВЕРТАЙМ"
                         : phaseKind == 1 ? "ЗАКУПКА"
+                        : phaseKind == 10 ? "ПОМЕСТЬЕ ТОНО · ТУМАН"
+                        : phaseKind == 11 ? "ПОМЕСТЬЕ В ОГНЕ"
                         : phaseKind == 4 ? "ОВЕРТАЙМ"
                         : "БОЙ";
                 }
-                if (goalLabel != null)
-                {
-                    goalLabel.text = duel.IsActive
-                        ? "+1 жёлтый талант"
-                        : $"победа — {RoundState.RoundWinTarget} очков";
-                    HudChrome.SetDisplay(goalLabel, DisplayStyle.Flex);
-                }
             }
 
-            bool inOvertime = !rounds.InBuyPhase && !duel.IsIntro && !rounds.NoTimeLimit && rounds.OvertimeActive;
+            bool phaseFireStyle = phaseKind == 11;
+            if (phaseFireStyle != shownPhaseFireStyle && phaseLabel != null)
+            {
+                shownPhaseFireStyle = phaseFireStyle;
+                phaseLabel.style.color = phaseFireStyle
+                    ? new StyleColor(new Color(1f, 0.44f, 0.34f, 1f))
+                    : StyleKeyword.Null;
+            }
+
+            if (goalLabel != null)
+            {
+                if (mansionActive != shownGoalWrap)
+                {
+                    shownGoalWrap = mansionActive;
+                    goalLabel.style.whiteSpace = mansionActive ? new StyleEnum<WhiteSpace>(WhiteSpace.Normal) : StyleKeyword.Null;
+                }
+
+                int goalKind;
+                int goalColorMode = 0;
+                long fireRemSec = -1;
+                if (mansionActive)
+                {
+                    if (rounds.InBuyPhase)
+                    {
+                        goalKind = 2;
+                    }
+                    else if (!mansion.FireActive)
+                    {
+                        fireRemSec = Mathf.CeilToInt(Mathf.Max(0f, rounds.Remaining));
+                        if (fireRemSec <= 15)
+                        {
+                            goalKind = 7;
+                            goalColorMode = 3;
+                        }
+                        else
+                        {
+                            goalKind = 1;
+                        }
+                    }
+                    else if (own != null && own.IsAlive)
+                    {
+                        float distSq = System.Numerics.Vector2.DistanceSquared(own.Position, mansion.SafeZoneCenter);
+                        bool outside = mansion.SafeZoneRadius <= 1f || distSq > mansion.SafeZoneRadius * mansion.SafeZoneRadius;
+                        if (outside)
+                        {
+                            goalKind = 3;
+                            goalColorMode = 1;
+                        }
+                        else if (distSq <= TohnoMansionEventState.FireMinRadius * TohnoMansionEventState.FireMinRadius)
+                        {
+                            goalKind = 4;
+                            goalColorMode = 2;
+                        }
+                        else
+                        {
+                            goalKind = 5;
+                            goalColorMode = 3;
+                        }
+                    }
+                    else
+                    {
+                        goalKind = 5;
+                        goalColorMode = 3;
+                    }
+                }
+                else
+                {
+                    goalKind = duel.IsVoidEscapeHold ? 8 : (duel.IsActive ? 6 : 0);
+                }
+
+                if (goalKind != shownGoalKind || ((goalKind == 1 || goalKind == 7) && fireRemSec != shownMansionGoalSec))
+                {
+                    shownGoalKind = goalKind;
+                    shownMansionGoalSec = fireRemSec;
+                    goalLabel.text = goalKind == 1 ? $"ПОЖАР ЧЕРЕЗ {fireRemSec / 60:00}:{fireRemSec % 60:00}"
+                        : goalKind == 7 ? $"ОСОБНЯК ГОРИТ · {fireRemSec / 60:00}:{fireRemSec % 60:00}"
+                        : goalKind == 2 ? "Поместье Тоно · без круга захвата"
+                        : goalKind == 3 ? "ВНЕ БЕЗОПАСНОГО КРУГА — ГОРЕНИЕ!"
+                        : goalKind == 4 ? "В БЕЗОПАСНОМ КРУГЕ"
+                        : goalKind == 5 ? "СЛЕДУЙ ПО СТРЕЛКЕ К БЕЗОПАСНОМУ КРУГУ"
+                        : goalKind == 8 ? "Ожидание выхода из Пустоты"
+                        : goalKind == 6 ? "+1 жёлтый талант"
+                        : $"победа — {RoundState.RoundWinTarget} очков";
+                }
+                if (goalColorMode != shownGoalColorMode)
+                {
+                    shownGoalColorMode = goalColorMode;
+                    goalLabel.style.color = goalColorMode == 1 ? new StyleColor(new Color(1f, 0.36f, 0.32f, 1f))
+                        : goalColorMode == 2 ? new StyleColor(new Color(0.68f, 0.94f, 0.76f, 1f))
+                        : goalColorMode == 3 ? new StyleColor(new Color(1f, 0.80f, 0.46f, 1f))
+                        : StyleKeyword.Null;
+                }
+                HudChrome.SetDisplay(goalLabel, DisplayStyle.Flex);
+            }
+
+            bool inOvertime = !rounds.InBuyPhase && !duel.IsIntro && !duel.IsVoidEscapeHold && !rounds.NoTimeLimit && !mansionActive && rounds.OvertimeActive;
             long remSec = duel.IsSelection
                 ? Mathf.CeilToInt(Mathf.Max(0f, duel.SelectionRemaining))
                 : duel.IsIntro
                     ? Mathf.CeilToInt(Mathf.Max(0f, duel.IntroRemaining))
+                : duel.IsVoidEscapeHold
+                    ? Mathf.CeilToInt(Mathf.Max(0f, duel.VoidHoldRemaining))
                 : rounds.InBuyPhase
                     ? Mathf.CeilToInt(Mathf.Max(0f, rounds.BuyTimeRemaining))
                     : rounds.NoTimeLimit ? -2
                     : inOvertime ? Mathf.FloorToInt(Mathf.Max(0f, rounds.OvertimeElapsed))
                     : Mathf.CeilToInt(Mathf.Max(0f, rounds.Remaining));
-            if (remSec != shownSeconds || rounds.NoTimeLimit != shownNoTimeLimit || inOvertime != shownOvertimeActive)
+            bool clockGlitch = LocalIllusionOverlay.IsClockGlitchActive;
+            if (mansionFire)
             {
-                shownSeconds = remSec;
-                shownNoTimeLimit = rounds.NoTimeLimit;
-                shownOvertimeActive = inOvertime;
-                clock.text = !rounds.InBuyPhase && !duel.IsSelection && !duel.IsIntro && rounds.NoTimeLimit ? "∞"
-                    : inOvertime ? $"+{remSec / 60}:{remSec % 60:00}"
-                    : $"{remSec / 60}:{remSec % 60:00}";
+                int safeMeters = Mathf.CeilToInt(Mathf.Max(0f, mansion.SafeZoneRadius * 0.01f));
+                if (safeMeters != shownMansionFireMeters || clockGlitch != shownClockGlitch)
+                {
+                    shownMansionFireMeters = safeMeters;
+                    shownSeconds = -999;
+                    shownClockGlitch = clockGlitch;
+                    clock.text = clockGlitch ? "17:17" : $"{safeMeters} м";
+                }
+            }
+            else
+            {
+                if (shownMansionFireMeters != -1) shownMansionFireMeters = -1;
+                if (remSec != shownSeconds || rounds.NoTimeLimit != shownNoTimeLimit || inOvertime != shownOvertimeActive || clockGlitch != shownClockGlitch)
+                {
+                    shownSeconds = remSec;
+                    shownNoTimeLimit = rounds.NoTimeLimit;
+                    shownOvertimeActive = inOvertime;
+                    shownClockGlitch = clockGlitch;
+                    clock.text = clockGlitch ? "17:17"
+                        : !rounds.InBuyPhase && !duel.IsSelection && !duel.IsIntro && !duel.IsVoidEscapeHold && rounds.NoTimeLimit ? "∞"
+                        : inOvertime ? $"+{remSec / 60}:{remSec % 60:00}"
+                        : $"{remSec / 60}:{remSec % 60:00}";
+                }
             }
 
             UpdateRoundZoneBar(rounds, ownTeam);
@@ -1851,7 +2027,7 @@ namespace Fbt.View
                 bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: inLobby || victoryShown || shownCinematicHideHud);
                 firstPersonOverlay?.RefreshTargetLockProjection(world, views);
                 ProjectWorldOverlays(world, remote, own);
-                pingController?.UpdateAndProject(mainCam, world, remote, own, hideWorld: LobbyBlocking || victoryShown || shownMinimalHud || shownCinematicHideHud);
+                pingController?.UpdateAndProject(mainCam, world, remote, own, hideWorld: LobbyBlocking || victoryShown || shownMinimalHud || shownCinematicHideHud || (world != null && world.Rounds.TohnoMansionEvent.Active));
                 UpdateScreenFlash();
                 cutInOverlay?.Update(inLobby || victoryShown);
                 UpdateMemeFlash();

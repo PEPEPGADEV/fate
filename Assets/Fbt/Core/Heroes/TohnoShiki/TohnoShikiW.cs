@@ -47,7 +47,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 1f))),
                 CastTime = Math.Max(0.02f, Kv1.Float(values, "custom_cast_time", 0.06f)),
-                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 12.0f)),
+                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 10.0f)),
                 FlurryDuration = Math.Max(0.05f, Kv1.Float(values, "flurry_duration", 0.72f)),
                 SlashCount = Math.Clamp((int)MathF.Round(Kv1.Float(values, "slash_count", 7f)), 1, 50),
                 FirstSlashDelay = Math.Max(0f, Kv1.Float(values, "first_slash_delay", 0.02f)),
@@ -122,7 +122,11 @@ namespace Fbt.Core
             {
                 var desired = caster.Position + dir * (ForwardStepSpeed * dt);
                 if (sim.Nav != null && sim.Nav.IsLoaded)
-                    caster.Position = sim.Nav.TraceSegment(caster.Position, desired, out var safe) ? desired : safe;
+                {
+                    caster.Position = (sim.IsPointInTerrainBypass(caster, desired) || sim.Nav.TraceSegment(caster.Position, desired, out var safe))
+                        ? desired
+                        : safe;
+                }
                 else
                     caster.Position = sim.ClampBlink(caster.Position, desired);
             }
@@ -134,10 +138,10 @@ namespace Fbt.Core
             {
                 SlashesDone++;
                 NextSlashAt += SlashInterval;
+                if (SlashesDone == 1 && TohnoShikiD.IsSatsujinki(caster) && TohnoShikiCombo.IsActive(caster))
+                    TohnoShikiCombo.Of(caster)?.TrySliceBuilding(sim, caster, caster.Position + dir * MathF.Min(150f, HitForwardOffset + 40f), dir);
                 bool isFinal = SlashesDone >= SlashCount;
-                float stunDur = TohnoShikiD.IsTrueTohno(caster)
-                    ? (isFinal ? FinalStunDuration : HitStunDuration)
-                    : 0f;
+                float stunDur = isFinal ? FinalStunDuration : HitStunDuration;
                 var center = caster.Position + dir * HitForwardOffset;
 
                 var units = sim.Units;
@@ -174,6 +178,7 @@ namespace Fbt.Core
                     }
                 }
 
+                TohnoShikiD.NotifyFakeGankCircleHit(sim, caster, center, HitRadius);
                 EmitCue(sim, caster, isFinal ? CueFinalSlash : CueSlash, center);
             }
 

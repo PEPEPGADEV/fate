@@ -1210,17 +1210,6 @@ namespace Fbt.Core
             }
         }
 
-        /// <summary>Maximum health incoming heals may restore this unit up to (<see cref="MaxHealth"/> reduced by active heal-ceiling debuffs).</summary>
-        public float MaxHealableHealth
-        {
-            get
-            {
-                float reduction = 0f;
-                for (int i = 0; i < modifiers.Count; i++) reduction += modifiers[i].HealCeilingReduction;
-                return reduction > 0f ? Math.Max(0f, MaxHealth - reduction) : MaxHealth;
-            }
-        }
-
         internal float AbsorbBarrierDamage(float amount, Unit source = null, bool isDamageOverTime = false, Vector2? attackTravel = null, Simulation sim = null)
         {
             if (!(amount > 0f)) return 0f;

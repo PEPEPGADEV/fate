@@ -101,6 +101,19 @@ namespace Fbt.Core
                 Rounds.ZoneActivationRemaining = 0f;
                 return true;
             }
+            if (Rounds.Duel.IsVoidEscapeHold)
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!IsRoundHero(u)) continue;
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        if (u.abilities[a] is IVoidTrialAbility vt && vt.IsVoidTrialActive(u))
+                            vt.ExitVoidTrialImmediate(this, u);
+                }
+                EndRound(Rounds.Duel.PendingVoidHoldWinner, Rounds.Duel.PendingVoidHoldReason);
+                return true;
+            }
             return false;
         }
 
@@ -270,6 +283,7 @@ namespace Fbt.Core
             Rounds.ZoneProgress0 = 0f;
             Rounds.ZoneProgress1 = 0f;
             Rounds.ZoneContested = false;
+            Rounds.ZoneCaptureSuspended = false;
             Rounds.OvertimeActive = false;
             Rounds.OvertimeElapsed = 0f;
             Rounds.OvertimeGraceRemaining = 0f;
@@ -349,6 +363,85 @@ namespace Fbt.Core
             if (Rounds.Duel.IsSelection) UpdateDuelSealCandidates();
         }
 
+        bool AnyAliveHeroInVoidTrial()
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (IsRoundHero(u) && u.IsAlive && IsInVoidTrial(u))
+                    return true;
+            }
+            return false;
+        }
+
+        void BeginDuelVoidEscapeHold(int winner, RoundEndReason reason)
+        {
+            projectiles.Clear();
+            ClearPendingClashOutcomes();
+            Rounds.DefeatRemaining0 = -1f;
+            Rounds.DefeatRemaining1 = -1f;
+            Rounds.ZoneContested = false;
+            Rounds.ZoneCaptureSuspended = false;
+            Rounds.HasCaptureZone = false;
+            Rounds.OvertimeActive = false;
+            Rounds.OvertimeElapsed = 0f;
+            Rounds.OvertimeGraceRemaining = 0f;
+
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == UnitKind.Master)
+                {
+                    if (u.Casting != null) CancelCast(u, startCooldown: false);
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        u.abilities[a].OnRoundReturn(this, u);
+                    if (u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand)
+                        MasterCore.ReturnToHolding(this, u);
+                    continue;
+                }
+                if (!IsRoundHero(u) || IsInVoidTrial(u)) continue;
+                ForceEndHeroCombos(u);
+                CancelHeroActiveState(u, cancelCastWithCooldown: false);
+                u.MoveTarget = null;
+                u.moveWaypoints.Clear();
+                u.ClearBufferedOrders();
+            }
+
+            Rounds.Duel.BeginVoidEscapeHold(winner, reason, DuelState.VoidEscapeHoldDuration);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u) || !u.IsAlive) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a] is IVoidTrialAbility vt && vt.IsVoidTrialActive(u))
+                        vt.OnRound8DuelFinished(this, u, DuelState.VoidEscapeHoldDuration);
+            }
+            SyncTimeScales();
+        }
+
+        void StepDuelVoidEscapeHold(float globalDt)
+        {
+            _ = globalDt;
+            bool anyInVoid = false;
+            float maxRem = 0f;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u) || !u.IsAlive) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    if (u.abilities[a] is IVoidTrialAbility vt && vt.TryGetVoidEscapeRemaining(u, out float rem))
+                    {
+                        anyInVoid = true;
+                        if (rem > maxRem) maxRem = rem;
+                    }
+                }
+            }
+            Rounds.Duel.VoidHoldRemaining = maxRem;
+            if (!anyInVoid)
+                EndRound(Rounds.Duel.PendingVoidHoldWinner, Rounds.Duel.PendingVoidHoldReason);
+        }
+
         void BeginDuelIntro()
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.Active) return;
@@ -365,6 +458,7 @@ namespace Fbt.Core
             Rounds.ZoneProgress0 = 0f;
             Rounds.ZoneProgress1 = 0f;
             Rounds.ZoneContested = false;
+            Rounds.ZoneCaptureSuspended = false;
             Rounds.Team0HadDeath = false;
             Rounds.Team1HadDeath = false;
             Rounds.DefeatRemaining0 = -1f;
@@ -376,15 +470,16 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.Kind == UnitKind.Master)
-                {
-                    if (u.Casting != null) CancelCast(u, startCooldown: false);
-                    for (int a = 0; a < u.abilities.Count; a++)
-                        u.abilities[a].CancelActive(this, u);
-                    if (u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand)
-                        MasterCore.ReturnToHolding(this, u);
-                    continue;
-                }
+                if (u.Kind != UnitKind.Master) continue;
+                if (u.Casting != null) CancelCast(u, startCooldown: false);
+                for (int a = 0; a < u.abilities.Count; a++)
+                    u.abilities[a].OnRoundReturn(this, u);
+                if (u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand)
+                    MasterCore.ReturnToHolding(this, u);
+            }
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
                 if (!IsRoundHero(u) || IsInVoidTrial(u)) continue;
                 CancelHeroActiveState(u, cancelCastWithCooldown: false);
                 u.MoveTarget = null;
@@ -522,6 +617,7 @@ namespace Fbt.Core
             Rounds.ZoneProgress0 = 0f;
             Rounds.ZoneProgress1 = 0f;
             Rounds.ZoneContested = false;
+            Rounds.ZoneCaptureSuspended = false;
             Rounds.Team0HadDeath = false;
             Rounds.Team1HadDeath = false;
             Rounds.DefeatRemaining0 = -1f;
@@ -881,7 +977,7 @@ namespace Fbt.Core
         {
             if (!Rounds.Duel.IsActive) return;
 
-            bool wasFighting = Rounds.Duel.IsFighting;
+            bool wasFighting = Rounds.Duel.IsFighting || Rounds.Duel.IsVoidEscapeHold;
             int winnerDuelistId = wasFighting && (winner == 0 || winner == 1)
                 ? Rounds.Duel.DuelistOf(winner)
                 : -1;

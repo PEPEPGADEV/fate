@@ -620,6 +620,12 @@ namespace Fbt.View
                 case Loadouts.TohnoShiki:
                     HoverOutlineRenderFeature.PrewarmMysticEyesLut();
                     _ = Resources.Load<Shader>("MysticEyes");
+                    _ = Resources.Load<Shader>("MansionHeartbeatEcho");
+                    _ = Resources.Load<Shader>("MansionCinemaFire");
+                    _ = Resources.Load<Shader>("TrueTohnoTVfx");
+                    _ = Resources.Load<Shader>("HeroMotionSmear");
+                    _ = Resources.Load<Shader>("BuildingDeathRiftCap");
+                    _ = Resources.Load<Shader>("BuildingDeathRiftFx");
                     PureNanayaAwakeningView.PrewarmMasks();
                     EnsureTohnoPrecacheWarmupMaterials();
                     EnqueueMaterials(tohnoQteFloorWarmupMat, tohnoQteMoonWarmupMat);

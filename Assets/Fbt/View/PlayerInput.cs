@@ -47,6 +47,7 @@ namespace Fbt.View
         int remoteCastGraceCastSeq;
         bool remoteCastGraceHadCast;
         int lastInputSampleFrame = -1;
+        int lastSilhouetteCamState = -1;
 
         const float HeldMovePulseInterval = 0.18f;
 
@@ -413,8 +414,15 @@ namespace Fbt.View
                 else if (curDuelPhase == DuelPhase.Fighting && own != null && world != null && world.IsBenchedInDuel(own) && !world.IsInVoidTrial(own) && master != null)
                     SetControllingMaster(true);
             }
+            bool ownInVoidTrialNow = own != null && world != null && world.IsInVoidTrial(own);
+            if (ownInVoidTrialNow && (controllingMaster || inspectedUnitId >= 0))
+            {
+                controllingMaster = false;
+                inspectedUnitId = -1;
+                ClearAimAndHoverState();
+            }
             bool deferSwitchToHero = false;
-            if (own != null && !(hudAlive && hud.LobbyBlocking) && !(hudAlive && hud.SuppressCombatInput))
+            if (own != null && !ownInVoidTrialNow && !(hudAlive && hud.LobbyBlocking) && !(hudAlive && hud.SuppressCombatInput))
             {
                 var selectHeroBind = settings.GetActionBind(ActionBinding.SelectHero);
                 if (settings.IsBindPressed(selectHeroBind, keyboard, mouse))
@@ -483,7 +491,7 @@ namespace Fbt.View
                 : commandHero;
             bool ownInVoidTrial = controlled != null && world != null && world.IsInVoidTrial(controlled);
             if (controlled == null || !controlled.IsAlive || StunBreaksAim(world, controlled)
-                || (!ownInVoidTrial && world != null && world.Rounds.Duel.IsPreFight)
+                || (!ownInVoidTrial && world != null && (world.Rounds.Duel.IsPreFight || world.IsCombatFrozenByRoundEvent))
                 || (forMaster && (masterAnchorHero == null || !masterAnchorHero.IsAlive || controlled.MasterState == MasterState.Downed)))
             {
                 attackArmed = false;
@@ -502,7 +510,7 @@ namespace Fbt.View
                     ? (world.GetMasterTargetHero(relCaster) ?? commandHero)
                     : commandHero;
                 if (relCaster == null || !relCaster.IsAlive || StunBreaksAim(world, relCaster)
-                    || (world != null && world.Rounds.Duel.IsPreFight)
+                    || (world != null && (world.Rounds.Duel.IsPreFight || world.IsCombatFrozenByRoundEvent))
                     || (releaseAimForMaster && (relAnchorHero == null || !relAnchorHero.IsAlive || relCaster.MasterState == MasterState.Downed)))
                 {
                     releaseAimSlot = -1;
@@ -546,7 +554,7 @@ namespace Fbt.View
                 return;
             }
 
-            if (combatActive && Application.isFocused && TryFindActiveFieldQte(commandHero, out var fieldQteState))
+            if (combatActive && Application.isFocused && TryFindActiveFieldQte(world, commandHero, out var fieldQteState))
             {
                 if (fieldQteState.FieldQteBlocksSkillKeys)
                 {
@@ -565,8 +573,39 @@ namespace Fbt.View
                 }
             }
 
+            if (combatActive && !forMaster && !CanCommandInspected && views != null && views.IllusionCameraFocus.PullActive && followCam != null)
+            {
+                var camSim = WorldScale.ToSim(followCam.FocusPosition);
+                float minDistSq = float.PositiveInfinity;
+                bool anyHero = false;
+                for (int i = 0; i < world.Units.Count; i++)
+                {
+                    var u = world.Units[i];
+                    if (u == null || !u.IsAlive || u == commandHero || u.Kind != UnitKind.Hero || u.IsHiddenFromMap) continue;
+                    if (u.Team != commandHero.Team && !world.IsVisibleTo(u, commandHero)) continue;
+                    float dSq = System.Numerics.Vector2.DistanceSquared(camSim, u.Position);
+                    if (dSq < minDistSq) minDistSq = dSq;
+                    anyHero = true;
+                }
+                if (!anyHero)
+                    minDistSq = System.Numerics.Vector2.DistanceSquared(camSim, WorldScale.ToSim(views.IllusionCameraFocus.PullTargetPos));
+                float safeDist = views.IllusionCameraFocus.SilhouetteSafeDist > 100f
+                    ? views.IllusionCameraFocus.SilhouetteSafeDist
+                    : 1350f;
+                int desired = minDistSq >= safeDist * safeDist ? 1 : 0;
+                if (desired != lastSilhouetteCamState)
+                {
+                    lastSilhouetteCamState = desired;
+                    QueueCommandOrder(Order.QteInput(desired == 1 ? QteKey.CameraLookAway : QteKey.CameraLookAt));
+                }
+            }
+            else
+            {
+                lastSilhouetteCamState = -1;
+            }
+
             if (combatActive && !forMaster && Application.isFocused && mouse != null
-                && TryFindLocalIllusionState(commandHero, out var cursorIllusion) && cursorIllusion.CursorPullActive)
+                && TryFindLocalIllusionState(world, commandHero, out var cursorIllusion) && cursorIllusion.CursorPullActive)
             {
                 mousePos = ApplyIllusionCursorPull(mouse, mousePos, cursorIllusion);
             }
@@ -611,6 +650,14 @@ namespace Fbt.View
                     if (stopPressed || rmbPressed || comboRePress)
                         QueueCommandOrder(Order.Stop());
                 }
+                return;
+            }
+
+            if (combatActive && !CanCommandInspected && TryFindVoidTrial(commandHero, out var voidTrialState))
+            {
+                if (forMaster)
+                    SetControllingMaster(false);
+                HandleVoidFirstPersonInput(world, commandHero, slots, settings, keyboard, mouse, in voidTrialState);
                 return;
             }
 
@@ -860,6 +907,13 @@ namespace Fbt.View
                     if (HasDirectSlotInterceptModifier(controlled, i))
                     { TryCancelArmedOrder(); QueueCommandOrder(Order.Cast(index, selfCast ? controlled.Position : castPoint).WithMaster(forMaster)); continue; }
                     if (!world.IsSlotVisible(controlled, index)) continue;
+                    if (!forMaster && TryFindLocalIllusionState(world, controlled, out var skillLockIll) && skillLockIll.ForbidSkillPressActive)
+                    {
+                        TryCancelArmedOrder();
+                        NotifyRejected(i, "НЕ НАЖИМАЙ!");
+                        QueueCommandOrder(Order.Cast(index, selfCast ? controlled.Position : castPoint));
+                        continue;
+                    }
 
                     var active = world.ActiveForm(controlled, index);
                     if (active.IsPassiveFor(controlled)) continue;
@@ -1035,8 +1089,9 @@ namespace Fbt.View
             if (steeringCast)
                 QueueCommandOrder(Order.Aim(point).WithMaster(forMaster), continuous: true);
 
-            // Dedicated Ping keybind (works over world or minimap, even while dead or paused).
-            if (world != null && own != null && hudAlive && !hud.LobbyBlocking && !hud.SuppressCombatInput && !hud.IsPingGestureActive)
+            // Dedicated Ping keybind (works over world or minimap, even while dead or paused; suppressed during Round 10 Mansion Event).
+            if (world != null && own != null && hudAlive && !hud.LobbyBlocking && !hud.SuppressCombatInput && !hud.IsPingGestureActive
+                && !world.Rounds.TohnoMansionEvent.Active)
             {
                 var pingBind = settings.GetActionBind(ActionBinding.Ping);
                 if (!pingBind.IsEmpty && settings.IsBindPressed(pingBind, keyboard, mouse))
@@ -1060,9 +1115,9 @@ namespace Fbt.View
 
             if (!worldInput || mouse == null) return;
 
-            // Alt+LMB (quick/wheel ping) and Ctrl+Alt+LMB (instant Danger ping), works even while dead or paused.
+            // Alt+LMB (quick/wheel ping) and Ctrl+Alt+LMB (instant Danger ping), works even while dead or paused (suppressed during Round 10 Mansion Event).
             if (mouse.leftButton.wasPressedThisFrame && world != null && own != null && hudAlive
-                && !hud.LobbyBlocking && !hud.SuppressCombatInput
+                && !hud.LobbyBlocking && !hud.SuppressCombatInput && !world.Rounds.TohnoMansionEvent.Active
                 && keyboard != null && (keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed))
             {
                 bool ctrlHeld = keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed;
@@ -1306,17 +1361,12 @@ namespace Fbt.View
             return QteKey.None;
         }
 
-        static bool TryFindLocalIllusionState(Unit unit, out LocalIllusionState state)
+        static bool TryFindLocalIllusionState(Simulation world, Unit unit, out LocalIllusionState state)
         {
-            if (unit != null && unit.IsAlive)
-            {
-                var abs = unit.Abilities;
-                for (int i = 0; i < abs.Count; i++)
-                {
-                    if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(unit, out state) && state.Active)
-                        return true;
-                }
-            }
+            if (world != null && unit != null && unit.IsAlive
+                && world.TryGetLocalIllusionState(unit, out state)
+                && state.Active)
+                return true;
             state = default;
             return false;
         }
@@ -1353,9 +1403,9 @@ namespace Fbt.View
             return next;
         }
 
-        static bool TryFindActiveFieldQte(Unit unit, out LocalIllusionState state)
+        static bool TryFindActiveFieldQte(Simulation world, Unit unit, out LocalIllusionState state)
         {
-            if (TryFindLocalIllusionState(unit, out state)
+            if (TryFindLocalIllusionState(world, unit, out state)
                 && state.FieldQteActive && state.FieldQteExpectedKey != QteKey.None)
                 return true;
             state = default;
@@ -1472,10 +1522,23 @@ namespace Fbt.View
             var commandHero = ResolveCommandHero(world);
             if (world == null || commandHero == null || slot < 0 || slot >= ItemCatalog.MainSlotCount) return;
             var item = commandHero.Inventory[slot];
-            if (item.IsEmpty || !ItemCatalog.IsActive(item.Id)) return;
+            if (item.IsEmpty) return;
+            if (TryFindLocalIllusionState(world, commandHero, out var itemLockIll) && itemLockIll.ForbidSkillPressActive)
+            {
+                TryCancelArmedOrder();
+                NotifyRejected(-1, "НЕ НАЖИМАЙ!");
+                QueueCommandOrder(Order.UseItem(slot, selfCast ? commandHero.Position : point));
+                return;
+            }
+            if (!ItemCatalog.IsActive(item.Id)) return;
             if (!commandHero.IsAlive) { NotifyRejected(-1, "ГЕРОЙ ПОГИБ"); return; }
             if (world.Rounds.Duel.IsPreFight) { NotifyRejected(-1, "ДО НАЧАЛА ДУЭЛИ"); return; }
-            if (world.IsItemLockedInDuel(commandHero, item)) { NotifyRejected(-1, "ОТКЛЮЧЁН В ДУЭЛИ"); return; }
+            if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(-1, world.Rounds.Duel.IsVoidEscapeHold ? "ОЖИДАНИЕ ВЫХОДА ИЗ ПУСТОТЫ" : "ФИНАЛ РАУНДА"); return; }
+            if (world.IsItemLockedInDuel(commandHero, item))
+            {
+                NotifyRejected(-1, world.Rounds.TohnoMansionEvent.Active ? "МАСТЕРА ЗАБЛОКИРОВАНЫ" : "ОТКЛЮЧЁН В ДУЭЛИ");
+                return;
+            }
             if (item.Id == ItemId.DuelTagIn)
             {
                 if (!world.Rounds.Duel.IsFighting || !world.IsBenchedInDuel(commandHero))
@@ -1586,8 +1649,16 @@ namespace Fbt.View
         {
             if (world == null || commandHero == null || slot < 0 || slot >= ItemCatalog.MainSlotCount) return;
             var item = commandHero.Inventory[slot];
+            if (item.IsEmpty) return;
+            if (TryFindLocalIllusionState(world, commandHero, out var itemLockIll) && itemLockIll.ForbidSkillPressActive)
+            {
+                TryCancelArmedOrder();
+                NotifyRejected(-1, "НЕ НАЖИМАЙ!");
+                QueueCommandOrder(Order.UseItem(slot, point));
+                return;
+            }
             float inputLead = RemoteInputLeadSeconds();
-            if (item.IsEmpty || !ItemCatalog.IsActive(item.Id)
+            if (!ItemCatalog.IsActive(item.Id)
                 || (!item.IsReady && (inputLead <= 0f || item.CooldownRemaining > inputLead))) return;
             var targetKind = ItemCatalog.TargetKindOf(item.Id);
             if (targetKind == ItemTargetKind.UnitEnemy)
@@ -1674,6 +1745,13 @@ namespace Fbt.View
             if (HasDirectSlotInterceptModifier(controlled, slot))
             { TryCancelArmedOrder(); QueueCommandOrder(Order.Cast(index, HasGroundCursor ? GroundCursor : controlled.Position).WithMaster(forMaster)); return; }
             if (!world.IsSlotVisible(controlled, index)) return;
+            if (!forMaster && TryFindLocalIllusionState(world, controlled, out var clickLockIll) && clickLockIll.ForbidSkillPressActive)
+            {
+                TryCancelArmedOrder();
+                NotifyRejected(slot, "НЕ НАЖИМАЙ!");
+                QueueCommandOrder(Order.Cast(index, HasGroundCursor ? GroundCursor : controlled.Position));
+                return;
+            }
             var active = world.ActiveForm(controlled, index);
             var settings = GameSettings.Current;
             bool selfCast = settings.IsSelfCastHeld(Keyboard.current, Mouse.current);
@@ -1784,6 +1862,13 @@ namespace Fbt.View
             if (slot < 0 || slot >= slots.Count || slots[slot] < 0) return false;
             int index = slots[slot];
             if (!world.IsSlotVisible(caster, index)) return false;
+            if (!forMaster && TryFindLocalIllusionState(world, caster, out var castLockIll) && castLockIll.ForbidSkillPressActive)
+            {
+                TryCancelArmedOrder();
+                NotifyRejected(slot, "НЕ НАЖИМАЙ!");
+                QueueCommandOrder(Order.Cast(index, point));
+                return false;
+            }
 
             var active = world.ActiveForm(caster, index);
             if (active.IsPassiveFor(caster) || TryOpenCommandBook(world, commandHero, caster, active)

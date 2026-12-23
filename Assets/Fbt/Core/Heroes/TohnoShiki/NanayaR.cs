@@ -16,7 +16,7 @@ namespace Fbt.Core
     /// winds up for 0.36 s and throws a fast LVL 1 knife forward while locked in place.
     /// On hitting an enemy, deals initial magical damage and stuns them for 1.50 s, flashes directly
     /// in front of the target for a 0.94 s dramatic hold, then delivers a decisive LVL 2 pure neck-cut
-    /// strike (AGI-scaled + 25% of the target's missing HP) and steps back 165 u with a brief 0.14 s recovery lock.
+    /// strike (AGI-scaled + 16% of the target's missing HP) and steps back 165 u with a brief 0.14 s recovery lock.
     /// </summary>
     public sealed class NanayaR : Ability
     {
@@ -37,14 +37,14 @@ namespace Fbt.Core
         public float KnifeMaxDuration { get; private set; } = 1.00f;
         public float KnifeRadius { get; private set; } = 100f;
         public float KnifeCollisionRadius { get; private set; } = 75f;
-        public float KnifeDamageMult { get; private set; } = 1.00f;
+        public float KnifeDamageMult { get; private set; } = 0.65f;
         public float KnifeStunDuration { get; private set; } = 1.50f;
         public float TeleportFrontDistance { get; private set; } = 46f;
         public float HoldHeightOffset { get; private set; } = 0f;
         public float HoldDuration { get; private set; } = 0.94f;
         public float HoldMaxBreakDistance { get; private set; } = 320f;
-        public float FinisherDamageMult { get; private set; } = 3.60f;
-        public float FinisherMissingHpPercent { get; private set; } = 25f;
+        public float FinisherDamageMult { get; private set; } = 2.35f;
+        public float FinisherMissingHpPercent { get; private set; } = 16f;
         public float FinisherStunDuration { get; private set; } = 0.40f;
         public float FinisherBackDistance { get; private set; } = 165f;
         public float PostFinisherLock { get; private set; } = 0.14f;
@@ -67,7 +67,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 2f))),
                 CastTime = Math.Max(0.02f, Kv1.Float(values, "custom_cast_time", 0.36f)),
-                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 30.0f)),
+                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 20.0f)),
                 KnifeLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(values, "knife_level", 1f))),
                 KnifeForwardOffset = Math.Max(0f, Kv1.Float(values, "knife_forward_offset", 65f)),
                 KnifeRange = Math.Max(100f, Kv1.Float(values, "knife_range", 1000f)),
@@ -77,14 +77,14 @@ namespace Fbt.Core
                 KnifeMaxDuration = Math.Max(0.10f, Kv1.Float(values, "knife_max_duration", 1.00f)),
                 KnifeRadius = Math.Max(15f, Kv1.Float(values, "knife_radius", 100f)),
                 KnifeCollisionRadius = Math.Max(15f, Kv1.Float(values, "knife_collision_radius", 75f)),
-                KnifeDamageMult = Math.Max(0f, Kv1.Float(values, "knife_damage_mult", 1.00f)),
+                KnifeDamageMult = Math.Max(0f, Kv1.Float(values, "knife_damage_mult", 0.65f)),
                 KnifeStunDuration = Math.Max(0f, Kv1.Float(values, "knife_stun_duration", 1.50f)),
                 TeleportFrontDistance = Math.Max(20f, Kv1.Float(values, "teleport_front_distance", 46f)),
                 HoldHeightOffset = Math.Max(0f, Kv1.Float(values, "hold_height_offset", 0f)),
                 HoldDuration = Math.Max(0.05f, Kv1.Float(values, "hold_duration", 0.94f)),
                 HoldMaxBreakDistance = Math.Max(80f, Kv1.Float(values, "hold_max_break_distance", 320f)),
-                FinisherDamageMult = Math.Max(0f, Kv1.Float(values, "finisher_damage_mult", 3.60f)),
-                FinisherMissingHpPercent = Math.Max(0f, Kv1.Float(values, "finisher_missing_hp_percent", 25f)),
+                FinisherDamageMult = Math.Max(0f, Kv1.Float(values, "finisher_damage_mult", 2.35f)),
+                FinisherMissingHpPercent = Math.Max(0f, Kv1.Float(values, "finisher_missing_hp_percent", 16f)),
                 FinisherStunDuration = Math.Max(0f, Kv1.Float(values, "finisher_stun_duration", 0.40f)),
                 FinisherBackDistance = Math.Max(40f, Kv1.Float(values, "finisher_back_distance", 165f)),
                 PostFinisherLock = Math.Max(0f, Kv1.Float(values, "post_finisher_lock", 0.14f)),
@@ -178,6 +178,11 @@ namespace Fbt.Core
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target) =>
             sim.EstimateHitDamage(source, target, RawKnifeDamage(source), magical: true);
 
+        protected internal override void OnProjectileStep(Simulation sim, Unit source, Projectile projectile, Vector2 fromPos, Vector2 toPos)
+        {
+            TohnoShikiD.NotifyFakeGankProjectileStep(sim, source, projectile, fromPos, toPos);
+        }
+
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
             if (source == null || target == null || !target.IsAlive)
@@ -206,6 +211,8 @@ namespace Fbt.Core
             float raw = RawKnifeDamage(source);
             float dealt = sim.ApplyMagicalDamage(source, target, raw, isDirect: false);
             bool countered = raw > 0f && sim.WasHitCountered(source, target, dealt);
+            if (!countered && dealt > 0f)
+                TohnoShikiD.OnTrueTohnoSkillDamage(sim, source, target, this, dealt);
             if (target.IsAlive && KnifeStunDuration > 0f && !countered)
                 sim.ApplyModifier<StunModifier>(target, source, KnifeStunDuration, isDirect: false);
 
@@ -345,7 +352,10 @@ namespace Fbt.Core
                 if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                 {
                     float dealt = sim.ApplyDamage(caster, target, raw, isDirect: true);
-                    if (target.IsAlive && FinisherStunDuration > 0f && (raw <= 0f || !sim.WasHitCountered(caster, target, dealt)))
+                    bool countered = raw > 0f && sim.WasHitCountered(caster, target, dealt);
+                    if (!countered && dealt > 0f)
+                        TohnoShikiD.OnTrueTohnoSkillDamage(sim, caster, target, this, dealt);
+                    if (target.IsAlive && FinisherStunDuration > 0f && !countered)
                         sim.ApplyModifier<StunModifier>(target, caster, FinisherStunDuration, isDirect: true);
                 }
             }

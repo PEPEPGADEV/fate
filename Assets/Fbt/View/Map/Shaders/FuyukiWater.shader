@@ -58,14 +58,22 @@ Shader "Fbt/Map/FuyukiWater"
             half4 Frag(Varyings i) : SV_Target
             {
                 float t = FbtMapTime();
+                float mad = _FbtMadnessParams.x;
+                float eclipse = _FbtMadnessParams.z;
+                float bloodWater = saturate(smoothstep(0.38, 0.88, mad) * 0.80 + eclipse * 0.95);
                 if (_Falling > 0.5)
                 {
                     float run = frac(i.uv.y * 1.8 + t * 1.7 + sin(i.uv.x * 37.7) * 0.2);
                     float strands = 0.5 + 0.5 * sin(i.uv.x * 150.8 + sin(i.uv.y * 4.0 + t) * 1.5);
                     float bright = smoothstep(0.55, 1.0, run) * (0.4 + 0.6 * strands);
                     half3 albedo = lerp(half3(0.7h, 0.88h, 0.92h), half3(1.0h, 1.0h, 1.0h), (half)bright);
-                    half alpha = (half)(0.38 + 0.5 * bright);
                     half3 emission = half3(0.45h, 0.75h, 0.85h) * (half)(_Glow * (0.5 + bright));
+                    if (mad > 0.01 || eclipse > 0.01)
+                    {
+                        albedo = lerp(albedo, lerp(half3(0.28h, 0.30h, 0.35h), half3(0.52h, 0.05h, 0.08h), (half)bloodWater), (half)saturate(mad * 0.85 + eclipse));
+                        emission = lerp(emission, half3(0.38h, 0.02h, 0.05h) * (half)(0.35 + bright * 0.65), (half)bloodWater);
+                    }
+                    half alpha = (half)(0.38 + 0.5 * bright);
                     return FbtLitPBR(i.positionCS, i.positionWS, float3(0, 1, 0), albedo, 0.0h, 0.85h, emission, alpha, i.fogFactor);
                 }
                 else
@@ -80,6 +88,12 @@ Shader "Fbt/Map/FuyukiWater"
                     float sparkle = smoothstep(0.82, 1.0, h * 0.4 + 0.5);
                     half3 albedo = lerp(_Deep.rgb, _Shallow.rgb, (half)(0.35 + 0.25 * h)) + half3(sparkle * 0.25, sparkle * 0.25, sparkle * 0.25);
                     half3 emission = _Shallow.rgb * (half)(_Glow * 0.7);
+                    if (mad > 0.01 || eclipse > 0.01)
+                    {
+                        half3 darkPool = lerp(half3(0.08h, 0.09h, 0.12h), half3(0.28h, 0.025h, 0.045h), (half)bloodWater);
+                        albedo = lerp(albedo, darkPool + half3(sparkle * 0.14h, sparkle * 0.03h, sparkle * 0.04h), (half)saturate(mad * 0.88 + eclipse));
+                        emission = lerp(emission, half3(0.28h, 0.015h, 0.035h), (half)bloodWater);
+                    }
                     return FbtLitPBR(i.positionCS, i.positionWS, nWS, albedo, 0.0h, 0.94h, emission, (half)_Opacity, i.fogFactor);
                 }
             }

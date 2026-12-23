@@ -23,9 +23,12 @@ namespace Fbt.View
         const string MdxSlash1 = AbilityVisual.TrueTohnoSlash1Mdx;
         const string MdxSlash2 = AbilityVisual.TrueTohnoSlash2Mdx;
         const string MdxDeathLine = "war3mapimported/re1.mdx";
+        const string MdxDeathLineRed = AbilityVisual.TohnoSajuDeathLineRedMdx;
         const string MdxStarGlint = AbilityVisual.TrueTohnoStarGlintMdx;
         const string MdxDeathShatter = "war3mapimported/deathanimve.mdx";
         const string MdxBloodMist = "war3mapimported/kuriyamaq.mdx";
+
+        const float SajuCrimsonHueShift = 0.41f; // Rotates WC3 sapphire-blue slash_ref2_e / slash_ref4_e to E048 crimson
 
         const string SfxSlash = "TohnoShiki/YY-F1";
         const string SfxVoiceThisIs = "TohnoShiki/YY-FYY";
@@ -35,6 +38,20 @@ namespace Fbt.View
 
         const string ClipOpener = "sequence_39";
         const string ClipExecute = "spell_two_alternate";
+        const string SajuClipOpener = "spell_zhaiyanzhao";
+        const string SajuClipSlash1 = "attack_2";
+        const string SajuClipSlash2 = "spell_slam_three";
+        const string SajuClipRaise = "1111_37";
+        const string SajuClipPlunge = "2222_38";
+
+        // Measured world-space alignment for Satsujinki's 2222_38@0.28s reverse-grip plunge (Geoset_3 center at
+        // dFwd=-0.041 m, dLeft=-0.355 m, dY=+0.225 m) onto the downed victim's chest center (dFwd=+0.434 m,
+        // dLeft=+0.414 m, dY=+0.215 m), applied cleanly on the 2.30 s Cut 3 white-flash hard cut so zero sliding
+        // occurs and the vertical blade drives dead-center into the victim's chest & shatter burst.
+        internal const float SajuExecuteFwdMeters = 0.475f;
+        internal const float SajuExecuteLeftMeters = 0.769f;
+        const float SajuPlungeImpactFwdMeters = 0.434f;
+        const float SajuPlungeImpactLeftMeters = 0.414f;
 
         static readonly Color FlashRed90 = new Color(1.00f, 0.00f, 0.00f, 0.90f);
         static readonly Color FlashRedClear = new Color(1.00f, 0.00f, 0.00f, 0.00f);
@@ -49,6 +66,7 @@ namespace Fbt.View
         string victimIdleClip;
         string victimHitClip;
         int clonedVictimId = -1;
+        bool clonedIsSaju;
 
         bool active;
         bool ownsScreenFlash;
@@ -155,17 +173,18 @@ namespace Fbt.View
                     owner.HideCinematicChromeFor(combo.VictimId, hideBar: true, hideOutline: true);
             }
 
-            // Spawn & pose caster clone (toono_shiki2.fbx, glasses OFF) and victim clone.
+            // Spawn & pose caster clone (toono_shiki2.fbx glasses OFF, or tohno_saju.fbx blindfold unseal) and victim clone.
+            bool isSaju = TohnoShikiD.IsSatsujinki(unit);
             bool dissolveOnPlunge = (combo.PhaseFlags & TrueTohnoCombo.FlagPlungeExecute) != 0;
-            EnsureClones(owner, combo.VictimId);
-            UpdateCasterClone(casterNow, fwd, total, sceneVisible);
+            EnsureClones(owner, combo.VictimId, isSaju);
+            UpdateCasterClone(casterNow, casterRushed, fwd, left, total, sceneVisible, isSaju);
             UpdateVictimClone(groundVictim, casterRushed, fwd, left, total, stage, combo.StageElapsed, sceneVisible, dissolveOnPlunge);
 
             // Deterministic timeline cues matching war3map.j:60296-60949.
-            TriggerTimelineCues(owner, unit, combo, groundAnchor, groundVictim, casterRushed, fwd, left, total, sceneVisible, isParticipant);
+            TriggerTimelineCues(owner, unit, combo, groundAnchor, groundVictim, casterRushed, fwd, left, total, sceneVisible, isParticipant, isSaju);
 
-            // Queue exact 5-cut WC3 camera for participants.
-            camDirector.QueueCamera(owner, combo, groundAnchor, fwd, isParticipant);
+            // Queue exact 5-cut WC3 camera for participants (mirroring Cuts 3-4 to Satsujinki's left-hand reverse-grip side so face & plunge face lens).
+            camDirector.QueueCamera(owner, combo, groundAnchor, fwd, isParticipant, isSaju);
             return true;
         }
 
@@ -175,12 +194,18 @@ namespace Fbt.View
                 Reset(destroyImmediate: false);
         }
 
-        void EnsureClones(UnitViews owner, int victimId)
+        void EnsureClones(UnitViews owner, int victimId, bool isSaju)
         {
+            if (casterRig != null && clonedIsSaju != isSaju)
+            {
+                casterRig.DestroyRig();
+                casterRig = null;
+            }
             if (casterRig == null)
             {
-                var prefab = owner.ResolveTohnoShikiModel(0);
-                casterRig = TohnoComboCloneRig.Spawn(prefab, "TrueTohnoG_CasterClone", isTohnoCaster: true);
+                clonedIsSaju = isSaju;
+                var prefab = owner.ResolveTohnoShikiModel(isSaju ? 2 : 0);
+                casterRig = TohnoComboCloneRig.Spawn(prefab, "TrueTohnoG_CasterClone", isTohnoCaster: !isSaju);
             }
 
             if (victimId >= 0 && (victimRig == null || clonedVictimId != victimId))
@@ -200,19 +225,74 @@ namespace Fbt.View
             }
         }
 
-        void UpdateCasterClone(Vector3 pos, Vector3 fwd, float total, bool visible)
+        void UpdateCasterClone(Vector3 pos, Vector3 casterRushed, Vector3 fwd, Vector3 left, float total, bool visible, bool isSaju)
         {
             if (casterRig == null || casterRig.Root == null) return;
             if (casterRig.Root.activeSelf != visible) casterRig.Root.SetActive(visible);
             if (!visible) return;
 
-            casterRig.Root.transform.position = pos;
+            Vector3 worldPos = pos;
+            if (isSaju && total >= 2.30f - 1e-4f)
+            {
+                worldPos = casterRushed + fwd * SajuExecuteFwdMeters + left * SajuExecuteLeftMeters;
+                worldPos.y = WorldScale.GroundY(worldPos.x, worldPos.z);
+            }
+
+            casterRig.Root.transform.position = worldPos;
             casterRig.Root.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
 
+            if (!isSaju)
+            {
+                if (total < TrueTohnoCombo.OpenerDuration)
+                    casterRig.Sample(ClipOpener, 0f, forceGlassesOff: true);
+                else
+                    casterRig.Sample(ClipExecute, SampleSpellTwoAlternateTime(total), forceGlassesOff: true);
+                return;
+            }
+
             if (total < TrueTohnoCombo.OpenerDuration)
-                casterRig.Sample(ClipOpener, 0f, forceGlassesOff: true);
+            {
+                // 0.00..1.00 s (war3map.j:60875-60878): exact 1.00x spell_zhaiyanzhao ("Remove Blindfold").
+                // Fingers claw the blindfold off his left eye at clipT = 0.43 s, whipping out into the wide unseal hold
+                // (0.45..1.00 s) without ever reaching the clip's 1.55+ s return-to-idle tail or proccing stand_ready.
+                casterRig.Sample(SajuClipOpener, total, forceGlassesOff: total >= 0.43f);
+            }
+            else if (total < 1.74f - 1e-4f)
+            {
+                // Cut 1 (1.00..1.74 s): Kinetic low floor-skimming leg-cut slash (attack_2 0.16..0.50 s) + 0.32 s Freeze #1.
+                float t1 = total <= 1.42f ? Mathf.Lerp(0.16f, 0.50f, (total - 1.00f) / 0.42f) : 0.50f;
+                casterRig.Sample(SajuClipSlash1, t1, forceGlassesOff: true);
+            }
+            else if (total < 2.30f - 1e-4f)
+            {
+                // Cut 2 (1.74..2.30 s): Explosive reverse cross-slash knockdown (spell_slam_three 0.14..0.45 s) + 0.24 s Freeze #2.
+                float t2 = total <= 1.90f
+                    ? Mathf.Lerp(0.14f, 0.45f, (total - 1.74f) / 0.16f)
+                    : (total <= 2.14f ? 0.45f : Mathf.Lerp(0.45f, 0.62f, (total - 2.14f) / 0.16f));
+                casterRig.Sample(SajuClipSlash2, t2, forceGlassesOff: true);
+            }
+            else if (total < 3.00f - 1e-4f)
+            {
+                // Cut 3 (2.30..3.00 s): Unobstructed Mystic Eyes close-up & overhead reverse-grip knife raise (1111_37 1.46..1.90 s) + 0.40 s Freeze #3.
+                float t3 = total <= 2.60f ? Mathf.Lerp(1.46f, 1.90f, (total - 2.30f) / 0.30f) : 1.90f;
+                casterRig.Sample(SajuClipRaise, t3, forceGlassesOff: true);
+            }
             else
-                casterRig.Sample(ClipExecute, SampleSpellTwoAlternateTime(total), forceGlassesOff: true);
+            {
+                // Cut 4 (3.00..4.20 s): Seamless continuation from 1111_37@1.90s into 2222_38 vertical reverse-grip plunge into the victim's chest.
+                casterRig.Sample(SajuClipPlunge, SampleSaju2222Time(total), forceGlassesOff: true);
+            }
+        }
+
+        /// <summary>
+        /// Seamless continuation from <c>1111_37@1.90s</c> into <c>2222_38</c> (<c>0.00..1.333 s</c>) across <c>3.00..4.20 s</c>:
+        /// downward Point-of-Death plunge (<c>3.00..3.20 s</c>) into deep chest-stab execution kneel (<c>3.20..4.20 s</c>).
+        /// </summary>
+        internal static float SampleSaju2222Time(float totalElapsed)
+        {
+            if (totalElapsed <= 3.00f) return 0f;
+            if (totalElapsed <= 3.20f) return Mathf.Lerp(0.00f, 0.28f, (totalElapsed - 3.00f) / 0.20f);
+            return Mathf.Min(1.30f, 0.28f + (totalElapsed - 3.20f) * 1.00f);
         }
 
         /// <summary>
@@ -302,10 +382,12 @@ namespace Fbt.View
             Vector3 left,
             float total,
             bool sceneVisible,
-            bool isParticipant)
+            bool isParticipant,
+            bool isSaju)
         {
             Quaternion fwdRot = Quaternion.LookRotation(fwd, Vector3.up);
             Quaternion leftRot = Quaternion.LookRotation(left, Vector3.up);
+            string deathLineMdx = isSaju ? MdxDeathLineRed : MdxDeathLine;
 
             // 0.00 s: Opener orgia mode6.mdx at caster origin (0.50 s -> Death, caster modelScale 0.95, L60810).
             if (!cueOpenerFired)
@@ -318,7 +400,7 @@ namespace Fbt.View
                 }
             }
 
-            // 1.20 s: Slash #1 — leg cut (slash_ref2_e at BASE_ANG+90° + re1 at BASE_ANG, Z=135, red flash 0.10 s, YY-F1, L60345-60384).
+            // 1.20 s: Slash #1 — leg cut (slash_ref2_e[_red] at BASE_ANG+90° + re1/re2 at BASE_ANG, Z=135, red flash 0.10 s, YY-F1, L60345-60384).
             // In WC3 e01F decays for 3s so DestroyEffect(AddSpecialEffectTarget) plays out slash_ref2_e (0.50s taper) and re1's re5 burst (0.50s); clear at Cut 2 (1.74s).
             if (!cueSlash1Fired && (total >= 1.20f - 1e-4f || (combo.PhaseFlags & TrueTohnoCombo.FlagSlash1) != 0))
             {
@@ -327,8 +409,12 @@ namespace Fbt.View
                 {
                     Vector3 hitPos = groundVictim + Vector3.up * (135f * Wc3ToMeters);
                     var slash = owner.SpawnTimed(MdxSlash1, unit, -1, null, 0.54f, hitPos, leftRot, destroyImmediate: true);
-                    if (slash != null) slash.Scale = 1.05f;
-                    var line = owner.SpawnTimed(MdxDeathLine, unit, -1, null, 0.54f, hitPos, fwdRot, destroyImmediate: true);
+                    if (slash != null)
+                    {
+                        slash.Scale = 1.05f;
+                        if (isSaju) slash.SetHueShift(SajuCrimsonHueShift);
+                    }
+                    var line = owner.SpawnTimed(deathLineMdx, unit, -1, null, 0.54f, hitPos, fwdRot, destroyImmediate: true);
                     if (line != null) line.Scale = 1.25f;
                     Play2DOrPositional(owner, unit, SfxSlash, hitPos, isParticipant, 0.95f);
                 }
@@ -339,7 +425,7 @@ namespace Fbt.View
                 }
             }
 
-            // 1.84 s: Slash #2 + knockdown (slash_ref4_e at BASE_ANG+90° + re1 at BASE_ANG, Z=135, white flash 0.25 s, YY-F1, L60424-60467).
+            // 1.84 s: Slash #2 + knockdown (slash_ref4_e[_red] at BASE_ANG+90° + re1/re2 at BASE_ANG, Z=135, white flash 0.25 s, YY-F1, L60424-60467).
             // Clear cleanly at Cut 3 (2.30 s, 0.46 s life) so slash_ref4_e tapers smoothly and re1 finishes its re5 slash flash.
             if (!cueSlash2Fired && (total >= 1.84f - 1e-4f || combo.Stage >= TrueTohnoComboStage.Slash2AndKnockdown))
             {
@@ -348,8 +434,12 @@ namespace Fbt.View
                 {
                     Vector3 hitPos = groundVictim + Vector3.up * (135f * Wc3ToMeters);
                     var slash = owner.SpawnTimed(MdxSlash2, unit, -1, null, 0.46f, hitPos, leftRot, destroyImmediate: true);
-                    if (slash != null) slash.Scale = 1.05f;
-                    var line = owner.SpawnTimed(MdxDeathLine, unit, -1, null, 0.46f, hitPos, fwdRot, destroyImmediate: true);
+                    if (slash != null)
+                    {
+                        slash.Scale = 1.05f;
+                        if (isSaju) slash.SetHueShift(SajuCrimsonHueShift);
+                    }
+                    var line = owner.SpawnTimed(deathLineMdx, unit, -1, null, 0.46f, hitPos, fwdRot, destroyImmediate: true);
                     if (line != null) line.Scale = 1.25f;
                     Play2DOrPositional(owner, unit, SfxSlash, hitPos, isParticipant, 0.95f);
                 }
@@ -373,16 +463,18 @@ namespace Fbt.View
                 }
             }
 
-            // 2.60 s: Raised-knife star glint (starcyclenoneshockwave.mdx scale 0.35, life 0.50 s, L60544-60556).
+            // 2.60 s: Raised-knife star glint (starcyclenoneshockwave.mdx scale 0.35, clear cleanly at 3.02 s before Cut 4, L60544-60556).
+            // BaseTohno raises his right-hand knife in spell_two_alternate; Satsujinki raises his left-hand reverse-grip knife (Geoset_3) in 1111_37.
             if (!cueGlintFired && (total >= 2.60f - 1e-4f || (combo.PhaseFlags & TrueTohnoCombo.FlagKnifeGlint) != 0))
             {
                 cueGlintFired = true;
                 if (sceneVisible)
                 {
-                    Vector3 glintPos = casterRig?.RightHandBone != null
-                        ? casterRig.RightHandBone.position + Vector3.up * 0.22f
+                    Transform knifeHand = isSaju ? (casterRig?.LeftHandBone ?? casterRig?.RightHandBone) : casterRig?.RightHandBone;
+                    Vector3 glintPos = knifeHand != null
+                        ? knifeHand.position + (isSaju ? new Vector3(0f, -0.08f, 0f) - left * 0.08f : Vector3.up * 0.22f)
                         : casterRushed + left * (30f * Wc3ToMeters) + fwd * (10f * Wc3ToMeters) + Vector3.up * (287f * Wc3ToMeters);
-                    var star = owner.SpawnTimed(MdxStarGlint, unit, -1, null, 0.50f, glintPos, fwdRot, destroyImmediate: false);
+                    var star = owner.SpawnTimed(MdxStarGlint, unit, -1, null, 0.42f, glintPos, fwdRot, destroyImmediate: true);
                     if (star != null) star.Scale = 0.35f;
                 }
             }
@@ -402,7 +494,9 @@ namespace Fbt.View
                 cuePlungeFired = true;
                 if (sceneVisible)
                 {
-                    Vector3 plungeXZ = casterRushed + left * (85f * Wc3ToMeters);
+                    Vector3 plungeXZ = isSaju
+                        ? casterRushed + fwd * SajuPlungeImpactFwdMeters + left * SajuPlungeImpactLeftMeters
+                        : casterRushed + left * (85f * Wc3ToMeters);
                     Vector3 plungePos = new Vector3(plungeXZ.x, WorldScale.GroundY(plungeXZ.x, plungeXZ.z) + 35f * Wc3ToMeters, plungeXZ.z);
                     var shatter = owner.SpawnTimed(MdxDeathShatter, unit, -1, null, 1.50f, plungePos, fwdRot, destroyImmediate: true);
                     if (shatter != null)
@@ -422,6 +516,7 @@ namespace Fbt.View
         {
             casterRig?.DestroyRig();
             casterRig = null;
+            clonedIsSaju = false;
             victimRig?.DestroyRig();
             victimRig = null;
             victimIdleClip = null;

@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Numerics;
 using NUnit.Framework;
@@ -35,33 +36,120 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void At50Stacks_NeverAutoProcsWhenDisabled_AndTriggersWhenEnabledOrSandbox()
+        public void SchizoRoute_Requires50TohnoAnd50NanayaBeforeRound6_ActivatesSchizophrenia_AndTimeoutBreaksTieToPureNanaya()
         {
-            var sim = new Simulation();
-            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
-            var d = TohnoShikiD.Of(shiki);
-            SetNanayaStacks(shiki, 60);
+            // 1. 45 Tohno / 60 Nanaya (< 50 Tohno even after +1 passive Tohno) does NOT open Schizophrenic Route and keeps Schizophrenia dormant.
+            var sim1 = new Simulation();
+            var shiki1 = SpawnTohno(sim1, 0, Vector2.Zero);
+            var d1 = TohnoShikiD.Of(shiki1);
+            d1.TohnoStacks = 45;
+            d1.NanayaBaseStacks = 60;
+            StepSeconds(sim1, 25f);
+            Assert.IsFalse(d1.SchizoRouteActive, "Below 50 Tohno must not open Schizophrenic Route.");
+            Assert.IsFalse(d1.Schizophrenia.AutoTriggersEnabled);
+            Assert.IsFalse(d1.Schizophrenia.IsActive, "Schizophrenia must stay dormant outside Schizophrenic Route.");
 
-            // Default live gameplay: Schizophrenia route is disabled and must NEVER auto-proc.
-            Assert.IsFalse(d.Schizophrenia.AutoTriggersEnabled);
-            StepSeconds(sim, 25f);
-            Assert.IsFalse(d.Schizophrenia.IsActive, "Schizophrenia must never auto-proc while AutoTriggersEnabled is false.");
+            // 2. Reaching 50 Tohno & 50 Nanaya before Round 6 opens Schizophrenic Route, enables Schizophrenia,
+            //    skips Round 6 auto-evolution, and lets Nanaya reach 80/90 without triggering Pure Nanaya evolution.
+            var sim2 = new Simulation();
+            sim2.Rounds.Enabled = true;
+            var shiki2 = SpawnTohno(sim2, 0, Vector2.Zero);
+            sim2.Spawn(1, new Vector2(800f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var d2 = TohnoShikiD.Of(shiki2);
+            var eyes2 = TohnoShikiCombo.Of(shiki2);
+            var slots2 = Loadouts.Slots(Loadouts.TohnoShiki);
+            sim2.StartRound(); // Round 1
+            Assert.Less(eyes2.SchizoVisionDecayPerSecond, eyes2.VisionDecayPerSecond, "Schizophrenic Route must slow Mystic Eyes vision decay vs base.");
+            Assert.LessOrEqual(eyes2.TrueTohnoVisionDecayPerSecond, eyes2.SchizoVisionDecayPerSecond, "True Tohno vision decay must not exceed Schizophrenic Route.");
+            Assert.Less(eyes2.SatsujinkiVisionDecayPerSecond, eyes2.TrueTohnoVisionDecayPerSecond, "Satsujinki must decay vision slower than True Tohno.");
+            Assert.AreEqual(eyes2.VisionDecayPerSecond, eyes2.EffectiveVisionDecayPerSecond(shiki2), 1e-3f, "Base unevolved Tohno must use base VisionDecayPerSecond.");
+            Assert.IsTrue(sim2.Apply(shiki2, Order.Cast(slots2[4], Vector2.Zero)));
+            StepSeconds(sim2, eyes2.CastTime + 0.1f);
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki2));
+            Assert.AreEqual(eyes2.VisionDecayPerSecond, TohnoMysticEyesModifier.Of(shiki2).VisionDecayPerSecond, 1e-3f);
 
-            // When explicitly enabled, it triggers naturally and turns off permanently on evolution.
-            d.Schizophrenia.AutoTriggersEnabled = true;
+            d2.TohnoStacks = 50;
+            d2.NanayaBaseStacks = 50;
+            sim2.Step();
+            Assert.IsTrue(d2.SchizoRouteActive, "50 Tohno & 50 Nanaya before Round 6 must activate Schizophrenic Route.");
+            Assert.AreEqual(eyes2.SchizoVisionDecayPerSecond, eyes2.EffectiveVisionDecayPerSecond(shiki2), 1e-3f, "Schizophrenic Route must lower Mystic Eyes decay to SchizoVisionDecayPerSecond.");
+            Assert.AreEqual(eyes2.SchizoVisionDecayPerSecond, TohnoMysticEyesModifier.Of(shiki2).VisionDecayPerSecond, 1e-3f, "Entering Schizophrenic Route with active Eyes must immediately lower decay rate.");
+            float visOnSchizo = sim2.GetUnitVision(shiki2).Radius;
+            StepSeconds(sim2, 2.0f);
+            Assert.AreEqual(visOnSchizo - eyes2.SchizoVisionDecayPerSecond * 2.0f, sim2.GetUnitVision(shiki2).Radius, 3f, "Mystic Eyes must decay at SchizoVisionDecayPerSecond on Schizophrenic Route.");
+            Assert.IsTrue(d2.Schizophrenia.AutoTriggersEnabled, "Schizophrenic Route must enable Schizophrenia visions.");
+            Assert.IsNotNull(TohnoSchizoRouteModifier.Of(shiki2), "Schizophrenic Route must attach HUD chance modifier.");
+            Assert.IsTrue(sim2.TryGetResourceBar(shiki2, out var schizoBar));
+            Assert.AreEqual(ResourceBarStyle.Nanaya, schizoBar.Style, "Schizophrenic Route must show only the Nanaya resource bar.");
+            Assert.AreEqual(50f, schizoBar.Value, 1e-3f);
+            Assert.IsFalse(sim2.TryGetSecondaryResourceBar(shiki2, out _), "Schizophrenic Route must hide the Tohno bar.");
+
+            // Advance into Round 6 and push Nanaya to 90 (diff = 40 >= 30) -> must stay on Schizophrenic Route (no Pure Nanaya overwrite).
+            for (int r = 2; r <= d2.AutoEvolutionRound; r++)
+                sim2.StartRound();
+            Assert.AreEqual(TohnoEvolution.None, d2.Evolution, "Schizophrenic Route must suppress Round 6 auto-evolution.");
+            d2.NanayaBaseStacks = 90;
+            sim2.Step();
+            Assert.AreEqual(TohnoEvolution.None, d2.Evolution, "Schizophrenic Route must allow 90 Nanaya without premature Pure Nanaya evolution.");
+
+            // Schizophrenia triggers naturally while on Schizophrenic Route, and turns off on forced evolution.
             bool triggered = false;
-            for (int i = 0; i < 40 && !triggered; i++)
+            for (int i = 0; i < 60 && !triggered; i++)
             {
-                StepSeconds(sim, 0.25f);
-                if (d.Schizophrenia.IsActive) triggered = true;
+                StepSeconds(sim2, 0.25f);
+                if (d2.Schizophrenia.IsActive) triggered = true;
             }
-            Assert.IsTrue(triggered, "Schizophrenia should trigger when AutoTriggersEnabled is true and >= 50 Nanaya stacks.");
+            Assert.IsTrue(triggered, "Schizophrenia should trigger naturally while on Schizophrenic Route.");
+            d2.CompleteEvolution(sim2, shiki2, TohnoEvolution.PureNanaya);
+            Assert.IsFalse(d2.SchizoRouteActive);
+            Assert.IsFalse(d2.Schizophrenia.IsActive, "Evolution must immediately disable active Schizophrenia.");
 
-            d.CompleteEvolution(sim, shiki, TohnoEvolution.PureNanaya);
-            Assert.IsFalse(d.Schizophrenia.IsActive, "Evolution must immediately disable active Schizophrenia.");
+            // 3. Failing to reach 50/50 before Round 6 (even at 45/45 in Tohno stance!) resolves to Pure Nanaya on Round 6.
+            var sim3 = new Simulation();
+            sim3.Rounds.Enabled = true;
+            var shiki3 = SpawnTohno(sim3, 0, Vector2.Zero);
+            var d3 = TohnoShikiD.Of(shiki3);
+            for (int r = 1; r < d3.AutoEvolutionRound; r++)
+            {
+                sim3.StartRound();
+                d3.TohnoStacks = 45;
+                d3.NanayaBaseStacks = 45;
+                d3.NanayaStance = false;
+                sim3.Step();
+            }
+            sim3.StartRound(); // Round 6
+            Assert.IsFalse(d3.SchizoRouteActive, "Missing 50/50 before Round 6 must NOT enter Schizophrenic Route.");
+            Assert.AreEqual(TohnoEvolution.PureNanaya, d3.Evolution, "Missing 50/50 by Round 6 on tie must lead into Pure Nanaya.");
 
-            StepSeconds(sim, 25f);
-            Assert.IsFalse(d.Schizophrenia.IsActive, "Schizophrenia must stay permanently disabled after evolution.");
+            // 4. Inside Schizophrenic Route, Nanaya stacks are ONLY added by Schizophrenia visions/Void (no skill/kill/death changes).
+            var sim4 = new Simulation();
+            var shiki4 = SpawnTohno(sim4, 0, Vector2.Zero);
+            var enemy4 = sim4.Spawn(1, new Vector2(500f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var d4 = TohnoShikiD.Of(shiki4);
+            d4.TohnoStacks = 50;
+            d4.NanayaBaseStacks = 50;
+            sim4.Step();
+            Assert.IsTrue(d4.SchizoRouteActive);
+
+            int qIdx4 = SimTest.AbilityIndex<TohnoShikiQ>(shiki4);
+            int nanayaRIdx4 = SimTest.AbilityIndex<NanayaR>(shiki4);
+            Assert.IsTrue(sim4.Apply(shiki4, Order.Cast(qIdx4, new Vector2(300f, 0f))));
+            StepSeconds(sim4, 0.45f);
+            Assert.AreEqual(50, d4.NanayaStacks(shiki4), "Tohno skills must not subtract Nanaya stacks in Schizophrenic Route.");
+
+            d4.NanayaStance = true;
+            Assert.IsTrue(sim4.Apply(shiki4, Order.Cast(nanayaRIdx4, new Vector2(300f, 0f))));
+            StepSeconds(sim4, 0.35f);
+            Assert.AreEqual(50, d4.NanayaStacks(shiki4), "Nanaya skills must not add Nanaya stacks in Schizophrenic Route.");
+
+            sim4.ApplyDamage(shiki4, enemy4, enemy4.MaxHealth * 2f);
+            Assert.IsFalse(enemy4.IsAlive);
+            Assert.AreEqual(50, d4.NanayaStacks(shiki4), "Hero kills must not add Nanaya stacks in Schizophrenic Route.");
+
+            var killer4 = sim4.Spawn(1, new Vector2(500f, 0f), 2000f, 340f, Loadouts.Ikki);
+            sim4.ApplyDamage(killer4, shiki4, shiki4.MaxHealth * 2f);
+            Assert.IsFalse(shiki4.IsAlive);
+            Assert.AreEqual(50, d4.NanayaStacks(shiki4), "Dying must not subtract Nanaya stacks in Schizophrenic Route.");
         }
 
         [Test]
@@ -77,14 +165,60 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.Chairs, forceSandbox: true));
             Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var st));
             Assert.IsTrue(st.ReplacePropsWithChairs);
+            Assert.AreEqual(d.Schizophrenia.ChairProximityRadius, st.ChairDangerRadius, 1e-3f);
 
             StepSeconds(sim, 3.2f);
             Assert.AreEqual(58, d.NanayaStacks(shiki), "Standing next to a chair-prop should grant +1 Nanaya stack per second.");
             Assert.AreEqual(TohnoSchizoKind.Chairs, d.Schizophrenia.ActiveKind);
+            Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var midSt));
+            Assert.IsTrue(midSt.HasNearestChair, "Chairs must report nearest dangerous chair for crimson highlight/thread.");
+            Assert.AreEqual(80f, midSt.NearestChairPos.X, 1e-2f);
+            Assert.IsTrue(midSt.HasDeathLinesTarget);
 
-            StepSeconds(sim, 7.5f);
-            Assert.AreEqual(65, d.NanayaStacks(shiki), "Chairs vision should grant exactly 10 stacks total.");
-            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind, "Objects must revert back after 10 stacks.");
+            // Stepping right past the max chair stack enters brief Aftermath climax before ending.
+            int chairMax = d.Schizophrenia.ChairMaxStacks;
+            StepSeconds(sim, (chairMax - 3) * d.Schizophrenia.ChairStackInterval + 0.05f);
+            Assert.AreEqual(55 + chairMax, d.NanayaStacks(shiki), "Chairs vision should grant exactly ChairMaxStacks total.");
+            Assert.AreEqual(TohnoSchizoKind.Chairs, d.Schizophrenia.ActiveKind, "Reaching ChairMaxStacks must enter brief Aftermath climax.");
+            Assert.AreEqual(TohnoSchizoSubPhase.Aftermath, d.Schizophrenia.SubPhase);
+
+            StepSeconds(sim, 0.7f);
+            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind, "Objects must revert back after ChairMaxStacks Aftermath.");
+        }
+
+        [Test]
+        public void SchizoRouteAmbient_ExposedBetweenVisions_AndChairsCombatPauseExposed()
+        {
+            var sim = new Simulation();
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 340f, Loadouts.Ikki);
+            sim.SpawnAirborneProp(shiki, MapPropKind.Bench, new Vector2(80f, 0f), 0f, 0.05f, 0f, 0);
+            var d = TohnoShikiD.Of(shiki);
+
+            // Before entering 3rd route, ambient madness must NOT be exposed.
+            Assert.IsFalse(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out _));
+
+            // Enter 3rd route (50/50 before R6) and raise Nanaya stacks to 80 (madness 0.60) with no active vision.
+            sim.Rounds.Enabled = true;
+            sim.StartRound();
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            sim.Step();
+            Assert.IsTrue(d.SchizoRouteActive);
+            d.ModifyNanayaStacks(shiki, 30);
+
+            Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var amb));
+            Assert.IsFalse(amb.Active, "Ambient 3rd-route state must keep Active=false so vision-only HUD/input callers ignore it.");
+            Assert.IsTrue(amb.SchizoRouteAmbient);
+            Assert.AreEqual(0.60f, amb.MadnessLevel01, 1e-2f);
+
+            // Starting Chairs and entering combat continues ticking cleanly (all visions work in combat).
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.Chairs, forceSandbox: true));
+            sim.ApplyDamage(enemy, shiki, 10f);
+            sim.Step();
+            Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var combatChairs));
+            Assert.IsTrue(combatChairs.Active);
+            Assert.IsFalse(combatChairs.ChairsCombatPaused, "Chairs must continue running in combat.");
         }
 
         [Test]
@@ -151,7 +285,7 @@ namespace Fbt.Core.Tests
 
             float hpBeforeSuccess = shiki.Health;
             Assert.IsTrue(sim.Apply(shiki, Order.QteInput(expected)));
-            Assert.AreEqual(57, d.NanayaStacks(shiki), "Passing Phantom Nanaya QTE should remove 3 Nanaya stacks.");
+            Assert.AreEqual(60, d.NanayaStacks(shiki), "Passing Phantom Nanaya QTE must not subtract Nanaya stacks.");
             Assert.AreEqual(hpBeforeSuccess, shiki.Health, 1e-3f, "Parrying Phantom Nanaya must deal zero damage.");
             Assert.IsFalse(shiki.IsStunned, "Parrying Phantom Nanaya must not stun Tohno.");
             Assert.AreEqual(TohnoSchizoSubPhase.Aftermath, d.Schizophrenia.SubPhase);
@@ -202,20 +336,24 @@ namespace Fbt.Core.Tests
             // Move ally far away so Tohno is isolated and standing still.
             ally.Position = new Vector2(1500f, 0f);
             StepSeconds(sim, d.Schizophrenia.HeartbeatCalmDuration + 0.25f);
-            Assert.AreEqual(56, d.NanayaStacks(shiki), "Calming Heartbeat while isolated and still should remove 4 Nanaya stacks.");
+            Assert.AreEqual(60, d.NanayaStacks(shiki), "Calming Heartbeat while isolated and still must dispel cleanly without subtracting Nanaya stacks.");
             Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind);
         }
 
         [Test]
-        public void FakeGank_IgnoreRewardsMinus3_CastingSkillBaitsForPlus4()
+        public void FakeGank_IgnoreRewardsMinus3_HittingPhantomBaitsForPlus4_MissingOrUtilityDoesNot()
         {
             var sim = new Simulation();
             var shiki = SpawnTohno(sim, 0, Vector2.Zero);
             sim.Spawn(1, new Vector2(1600f, 0f), 2000f, 340f, Loadouts.Ikki);
             var d = TohnoShikiD.Of(shiki);
+            int qIdx = shiki.abilities.IndexOf(TohnoShikiQ.Of(shiki));
+            int wIdx = shiki.abilities.IndexOf(TohnoShikiW.Of(shiki));
+            int eyesIdx = shiki.abilities.IndexOf(TohnoShikiCombo.Of(shiki));
+            int nanayaRIdx = shiki.abilities.IndexOf(NanayaR.Of(shiki));
             SetNanayaStacks(shiki, 60);
 
-            // Ignore path -> -3 stacks.
+            // 1. Ignore path -> dispels cleanly with 0 stack change.
             Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.FakeGank, forceSandbox: true));
             Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var st));
             Assert.IsTrue(st.HasPhantomMinimap, "Fake Gank must publish a phantom enemy blip on minimap.");
@@ -223,16 +361,80 @@ namespace Fbt.Core.Tests
             Assert.GreaterOrEqual(st.PhantomMimicUnitId, 0, "Fake Gank must mimic a live enemy unit for its HP bar.");
 
             StepSeconds(sim, 4.5f);
-            Assert.AreEqual(57, d.NanayaStacks(shiki), "Ignoring Fake Gank until dissolve should remove 3 stacks.");
+            Assert.AreEqual(60, d.NanayaStacks(shiki), "Ignoring Fake Gank until dissolve must not subtract Nanaya stacks.");
 
-            // Bait path -> cast Tohno Q while approaching -> +4 bait stacks - 1 Tohno cast penalty = 63.
+            // 2. Simply casting a skill away from the phantom (or toggling Mystic Eyes) must NOT bait Fake Gank.
             StepSeconds(sim, 1.0f);
             SetNanayaStacks(shiki, 60);
             Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.FakeGank, forceSandbox: true));
-            StepSeconds(sim, 0.3f);
-            Assert.IsTrue(sim.Apply(shiki, Order.Cast(0, new Vector2(300f, 0f))));
-            Assert.IsTrue(d.Schizophrenia.FakeGankBaited, "Casting a skill during Fake Gank must register as baited.");
-            Assert.AreEqual(63, d.NanayaStacks(shiki), "Getting baited by Fake Gank (+4) with a Tohno cast (-1) must net +3 Nanaya stacks.");
+            StepSeconds(sim, 0.25f);
+            var toPhantom = Vector2.Normalize(d.Schizophrenia.AnchorPos - shiki.Position);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(qIdx, shiki.Position - toPhantom * 350f)));
+            Assert.IsFalse(d.Schizophrenia.FakeGankBaited, "Merely starting a skill cast must not bait Fake Gank.");
+            StepSeconds(sim, 0.55f);
+            Assert.AreEqual(TohnoSchizoKind.FakeGank, d.Schizophrenia.ActiveKind);
+            Assert.IsFalse(d.Schizophrenia.FakeGankBaited, "Dashing/cleaving away from the phantom must not bait Fake Gank.");
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)));
+            StepSeconds(sim, 0.20f);
+            Assert.IsFalse(d.Schizophrenia.FakeGankBaited, "Opening Mystic Eyes must not bait Fake Gank.");
+            TohnoShikiCombo.Of(shiki).PutGlassesOn(sim, shiki, startCooldown: false);
+            TohnoShikiCombo.Of(shiki).ResetSnapshotState();
+
+            // 3. Hitting the phantom with Tohno Q (dash/cleave) -> +4 bait stacks (no skill-cast Nanaya delta in Schizo route).
+            d.Schizophrenia.Reset(sim: sim, caster: shiki, resetRoundFlags: false);
+            shiki.Position = Vector2.Zero;
+            TohnoShikiQ.Of(shiki).CooldownRemaining = 0f;
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.FakeGank, forceSandbox: true));
+            for (int t = 0; t < 180 && Vector2.Distance(shiki.Position, d.Schizophrenia.AnchorPos) > 420f; t++)
+                sim.Step();
+            SetNanayaStacks(shiki, 60);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(qIdx, d.Schizophrenia.AnchorPos)));
+            Assert.IsFalse(d.Schizophrenia.FakeGankBaited, "Cast windup alone must not bait Fake Gank before the attack lands.");
+            StepSeconds(sim, 0.50f);
+            Assert.IsTrue(d.Schizophrenia.FakeGankBaited, "Connecting Tohno Q into the phantom must register as baited.");
+            Assert.AreEqual(TohnoSchizoSubPhase.Aftermath, d.Schizophrenia.SubPhase);
+            Assert.AreEqual(60 + d.Schizophrenia.FakeGankBaitPenaltyStacks, d.NanayaStacks(shiki), "Hitting Fake Gank in Schizo route must add only the +4 bait penalty.");
+
+            // 4a. Projectile miss (Nanaya R away) must NOT bait Fake Gank.
+            d.Schizophrenia.Reset(sim: sim, caster: shiki, resetRoundFlags: false);
+            shiki.Position = Vector2.Zero;
+            d.NanayaStance = true;
+            NanayaR.Of(shiki).CooldownRemaining = 0f;
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.FakeGank, forceSandbox: true));
+            for (int t = 0; t < 150 && Vector2.Distance(shiki.Position, d.Schizophrenia.AnchorPos) > 750f; t++)
+                sim.Step();
+            var toPhantomR = Vector2.Normalize(d.Schizophrenia.AnchorPos - shiki.Position);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(nanayaRIdx, shiki.Position - toPhantomR * 500f)));
+            StepSeconds(sim, 0.55f);
+            Assert.IsFalse(d.Schizophrenia.FakeGankBaited, "Throwing Nanaya R away from the phantom must not bait Fake Gank.");
+
+            // 4b. Projectile hit (Nanaya R at phantom) MUST bait (+4 only, no skill-cast Nanaya delta in Schizo route).
+            d.Schizophrenia.Reset(sim: sim, caster: shiki, resetRoundFlags: false);
+            shiki.Position = Vector2.Zero;
+            NanayaR.Of(shiki).CooldownRemaining = 0f;
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.FakeGank, forceSandbox: true));
+            for (int t = 0; t < 150 && Vector2.Distance(shiki.Position, d.Schizophrenia.AnchorPos) > 700f; t++)
+                sim.Step();
+            SetNanayaStacks(shiki, 60);
+            Assert.AreEqual(TohnoSchizoSubPhase.Active, d.Schizophrenia.SubPhase);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(nanayaRIdx, d.Schizophrenia.AnchorPos)));
+            StepSeconds(sim, 0.70f);
+            Assert.IsTrue(d.Schizophrenia.FakeGankBaited, "Connecting Nanaya R knife into the phantom must bait Fake Gank.");
+            Assert.AreEqual(60 + d.Schizophrenia.FakeGankBaitPenaltyStacks, d.NanayaStacks(shiki), "Hitting Fake Gank with Nanaya R in Schizo route must add only the +4 bait penalty.");
+
+            // 5. Close AoE test (Tohno W): hitting the approaching phantom baits Fake Gank.
+            d.Schizophrenia.Reset(sim: sim, caster: shiki, resetRoundFlags: false);
+            shiki.Position = Vector2.Zero;
+            d.NanayaStance = false;
+            TohnoShikiW.Of(shiki).CooldownRemaining = 0f;
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.FakeGank, forceSandbox: true));
+            for (int t = 0; t < 240 && Vector2.Distance(shiki.Position, d.Schizophrenia.AnchorPos) > 220f; t++)
+                sim.Step();
+            SetNanayaStacks(shiki, 60);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(wIdx, d.Schizophrenia.AnchorPos)));
+            StepSeconds(sim, 0.40f);
+            Assert.IsTrue(d.Schizophrenia.FakeGankBaited, "Connecting Tohno W slashes into the phantom must bait Fake Gank.");
+            Assert.AreEqual(60 + d.Schizophrenia.FakeGankBaitPenaltyStacks, d.NanayaStacks(shiki), "Hitting Fake Gank with Tohno W in Schizo route must add only the +4 bait penalty.");
 
             // On Fuyuki nav: Fake Gank spawns on a walkable point (never inside buildings) and navigates without clipping into walls.
             var nav = TestData.FuyukiNav();
@@ -280,7 +482,7 @@ namespace Fbt.Core.Tests
             // Move away past safe radius and hold for calm duration.
             ally.Position = new Vector2(900f, 0f);
             StepSeconds(sim, d.Schizophrenia.AllyParanoiaCalmNeed + 0.2f);
-            Assert.AreEqual(58, d.NanayaStacks(shiki), "Breaking distance from ally should dispel paranoia and remove 3 stacks.");
+            Assert.AreEqual(61, d.NanayaStacks(shiki), "Breaking distance from ally must dispel paranoia without subtracting Nanaya stacks.");
             Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind);
         }
 
@@ -307,6 +509,308 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(d.Schizophrenia.FakeGankFacing.Y, cd.Schizophrenia.FakeGankFacing.Y, 1e-4f);
             Assert.AreEqual(d.Schizophrenia.Elapsed, cd.Schizophrenia.Elapsed, 1e-4f);
             Assert.AreEqual(d.Schizophrenia.Duration, cd.Schizophrenia.Duration, 1e-4f);
+        }
+
+        [Test]
+        public void SkillObsession_GraceForgivesClicks_PostGraceBlocksAndPenalizes_ResistRewards_DamageAborts_AndSnapshotRoundTrips()
+        {
+            var sim = new Simulation();
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(900f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var d = TohnoShikiD.Of(shiki);
+            int dIndex = SimTest.AbilityIndex<TohnoShikiD>(shiki);
+            int qIndex = SimTest.AbilityIndex<TohnoShikiQ>(shiki);
+            SetNanayaStacks(shiki, 60);
+
+            // 1. Start vision -> Telegraph (1.0 s anti-misclick grace): icons replaced with D immediately, clicks forgiven.
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.SkillObsession, forceSandbox: true));
+            Assert.AreEqual(TohnoSchizoKind.SkillObsession, d.Schizophrenia.ActiveKind);
+            Assert.AreEqual(TohnoSchizoSubPhase.Telegraph, d.Schizophrenia.SubPhase);
+
+            Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var graceIll));
+            Assert.AreEqual(dIndex, graceIll.ReplaceSkillIconsAbilityIndex, "All skill icons must be replaced by D during grace.");
+            Assert.IsTrue(graceIll.SkillPressGraceActive);
+            Assert.IsFalse(graceIll.ForbidSkillPressActive);
+
+            // Snapshot round-trip during grace preserves SkillObsession state.
+            var snapClone = SimTest.RoundTrip(sim);
+            var cloneD = TohnoShikiD.Of(snapClone.GetUnit(shiki.Id));
+            Assert.AreEqual(TohnoSchizoKind.SkillObsession, cloneD.Schizophrenia.ActiveKind);
+            Assert.AreEqual(TohnoSchizoSubPhase.Telegraph, cloneD.Schizophrenia.SubPhase);
+
+            // Clicking D during the 1.0 s grace must work normally without punishing or cancelling the event.
+            bool stanceBefore = d.NanayaStance;
+            StepSeconds(sim, d.Schizophrenia.SkillObsessionGraceDuration * 0.45f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(dIndex, shiki.Position)));
+            Assert.AreNotEqual(stanceBefore, d.NanayaStance, "D toggle inside 1 s grace must execute normally.");
+            Assert.AreEqual(60, d.NanayaStacks(shiki), "Clicking inside 1 s grace must not add penalty stacks.");
+            Assert.AreEqual(TohnoSchizoKind.SkillObsession, d.Schizophrenia.ActiveKind);
+
+            // 2. Advance past the 1.0 s grace into Active (forbidden window): pressing a skill is intercepted and penalizes.
+            StepSeconds(sim, d.Schizophrenia.SkillObsessionGraceDuration * 0.65f);
+            Assert.AreEqual(TohnoSchizoSubPhase.Active, d.Schizophrenia.SubPhase);
+            Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var forbidIll));
+            Assert.AreEqual(dIndex, forbidIll.ReplaceSkillIconsAbilityIndex);
+            Assert.IsFalse(forbidIll.SkillPressGraceActive);
+            Assert.IsTrue(forbidIll.ForbidSkillPressActive);
+
+            var q = TohnoShikiQ.Of(shiki);
+            int beforeFailStacks = d.NanayaStacks(shiki);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(qIndex, new Vector2(400f, 0f))));
+            Assert.IsNull(shiki.Dash, "Intercepted skill during forbidden window must not cast.");
+            Assert.AreEqual(0f, q.CooldownRemaining, 1e-4f, "Intercepted skill must not consume cooldown.");
+            Assert.AreEqual(beforeFailStacks + d.Schizophrenia.SkillObsessionPenaltyStacks, d.NanayaStacks(shiki),
+                "Pressing a skill after grace must add penalty Nanaya stacks.");
+            Assert.AreEqual(TohnoSchizoSubPhase.Aftermath, d.Schizophrenia.SubPhase);
+
+            StepSeconds(sim, 0.70f);
+            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind);
+
+            // 2b. Using an item during grace succeeds without penalty; using an item after grace is intercepted and penalizes.
+            Assert.IsTrue(sim.TryAddItem(shiki, ItemId.GuardCharm, preferMain: true));
+            int itemSlot = shiki.FindItemSlot(ItemId.GuardCharm);
+            Assert.GreaterOrEqual(itemSlot, 0);
+            SetNanayaStacks(shiki, 60);
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.SkillObsession, forceSandbox: true));
+            StepSeconds(sim, d.Schizophrenia.SkillObsessionGraceDuration + 0.25f);
+            Assert.AreEqual(TohnoSchizoSubPhase.Active, d.Schizophrenia.SubPhase);
+
+            int chargesBefore = shiki.Inventory[itemSlot].Charges;
+            int stacksBeforeItemFail = d.NanayaStacks(shiki);
+            Assert.IsTrue(sim.Apply(shiki, Order.UseItem(itemSlot, shiki.Position)));
+            Assert.AreEqual(chargesBefore, shiki.Inventory[itemSlot].Charges, "Intercepted item during forbidden window must not be consumed.");
+            Assert.AreEqual(0f, shiki.Inventory[itemSlot].CooldownRemaining, 1e-4f, "Intercepted item must not enter cooldown.");
+            Assert.AreEqual(stacksBeforeItemFail + d.Schizophrenia.SkillObsessionPenaltyStacks, d.NanayaStacks(shiki),
+                "Pressing an item after grace must add penalty Nanaya stacks.");
+            Assert.AreEqual(TohnoSchizoSubPhase.Aftermath, d.Schizophrenia.SubPhase);
+
+            StepSeconds(sim, 0.70f);
+            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind);
+
+            // Using an item inside the 1.0 s grace must still execute normally without penalizing.
+            SetNanayaStacks(shiki, 60);
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.SkillObsession, forceSandbox: true));
+            StepSeconds(sim, d.Schizophrenia.SkillObsessionGraceDuration * 0.4f);
+            Assert.IsTrue(sim.Apply(shiki, Order.UseItem(itemSlot, shiki.Position)));
+            Assert.AreEqual(60, d.NanayaStacks(shiki), "Using an item during 1 s grace must not add penalty stacks.");
+            Assert.AreEqual(TohnoSchizoKind.SkillObsession, d.Schizophrenia.ActiveKind);
+            d.Schizophrenia.Reset(sim: sim, caster: shiki);
+
+            // 3. Resisting for full Active duration dispels cleanly without subtracting Nanaya stacks and clears icon disguise.
+            SetNanayaStacks(shiki, 65);
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.SkillObsession, forceSandbox: true));
+            StepSeconds(sim, d.Schizophrenia.SkillObsessionGraceDuration + d.Schizophrenia.SkillObsessionActiveDuration + 0.10f);
+            Assert.AreEqual(65, d.NanayaStacks(shiki),
+                "Resisting until the end must not subtract Nanaya stacks.");
+            Assert.AreEqual(TohnoSchizoSubPhase.Aftermath, d.Schizophrenia.SubPhase);
+            Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var afterIll));
+            Assert.AreEqual(-1, afterIll.ReplaceSkillIconsAbilityIndex, "Icons must restore in Aftermath.");
+
+            StepSeconds(sim, 0.55f);
+            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind);
+
+            // 4. Taking enemy damage during Active does NOT abort SkillObsession (all visions stay active in combat).
+            SetNanayaStacks(shiki, 65);
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.SkillObsession, forceSandbox: true));
+            StepSeconds(sim, d.Schizophrenia.SkillObsessionGraceDuration + 0.25f);
+            Assert.AreEqual(TohnoSchizoSubPhase.Active, d.Schizophrenia.SubPhase);
+            sim.ApplyDamage(enemy, shiki, 50f);
+            StepSeconds(sim, 0.05f);
+            Assert.AreEqual(TohnoSchizoKind.SkillObsession, d.Schizophrenia.ActiveKind, "Taking damage must not abort SkillObsession.");
+        }
+
+        [Test]
+        public void MirrorControls_Requires80Stacks_Warns1s_InvertsMoveAndAttackMove_DamageAborts_AndSnapshotRoundTrips()
+        {
+            var sim = new Simulation();
+            var shiki = SpawnTohno(sim, 0, new Vector2(100f, 50f));
+            var enemy = sim.Spawn(1, new Vector2(1400f, 50f), 2000f, 340f, Loadouts.Ikki);
+            var d = TohnoShikiD.Of(shiki);
+
+            // 1. Below 80 Nanaya stacks -> non-sandbox trigger must be rejected.
+            SetNanayaStacks(shiki, d.Schizophrenia.MirrorControlsMinNanayaStacks - 1);
+            Assert.IsFalse(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.MirrorControls, forceSandbox: false),
+                "MirrorControls must require >= 80 Nanaya stacks outside sandbox.");
+
+            // 2. At >= 80 Nanaya stacks -> starts in 1.0 s Telegraph warning (movement NOT inverted yet).
+            SetNanayaStacks(shiki, d.Schizophrenia.MirrorControlsMinNanayaStacks);
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.MirrorControls, forceSandbox: false));
+            Assert.AreEqual(TohnoSchizoKind.MirrorControls, d.Schizophrenia.ActiveKind);
+            Assert.AreEqual(TohnoSchizoSubPhase.Telegraph, d.Schizophrenia.SubPhase);
+
+            Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var warnIll));
+            Assert.IsTrue(warnIll.MirrorMoveWarnActive);
+            Assert.IsFalse(warnIll.MirrorMoveActive);
+            Assert.Greater(warnIll.ChromaticShift01, 0.1f);
+
+            var forwardTarget = shiki.Position + new Vector2(400f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Move(forwardTarget)));
+            Assert.IsTrue(shiki.MoveTarget.HasValue);
+            Assert.Greater(shiki.MoveTarget.Value.X, shiki.Position.X, "Movement during 1 s warning must NOT be inverted yet.");
+
+            // 3. After 1.0 s warning -> Active (3.5 s): Move and ground AttackMove reflect across hero position.
+            StepSeconds(sim, d.Schizophrenia.MirrorControlsWarnDuration + 0.05f);
+            Assert.AreEqual(TohnoSchizoSubPhase.Active, d.Schizophrenia.SubPhase);
+            Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var activeIll));
+            Assert.IsFalse(activeIll.MirrorMoveWarnActive);
+            Assert.IsTrue(activeIll.MirrorMoveActive);
+            Assert.GreaterOrEqual(activeIll.ChromaticShift01, 0.99f);
+
+            // Snapshot round-trip preserves MirrorControls Active state.
+            var clone = SimTest.RoundTrip(sim);
+            var cloneD = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
+            Assert.AreEqual(TohnoSchizoKind.MirrorControls, cloneD.Schizophrenia.ActiveKind);
+            Assert.AreEqual(TohnoSchizoSubPhase.Active, cloneD.Schizophrenia.SubPhase);
+
+            var posBeforeMove = shiki.Position;
+            var clickEast = posBeforeMove + new Vector2(300f, 120f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Move(clickEast)));
+            Assert.IsTrue(shiki.MoveTarget.HasValue);
+            Assert.AreEqual(posBeforeMove.X - 300f, shiki.MoveTarget.Value.X, 1e-2f, "RMB move X must reflect across caster position.");
+            Assert.AreEqual(posBeforeMove.Y - 120f, shiki.MoveTarget.Value.Y, 1e-2f, "RMB move Y must reflect across caster position.");
+
+            var clickNorth = shiki.Position + new Vector2(0f, 250f);
+            Assert.IsTrue(sim.Apply(shiki, Order.AttackMove(clickNorth)));
+            Assert.IsTrue(shiki.MoveTarget.HasValue);
+            Assert.Less(shiki.MoveTarget.Value.Y, shiki.Position.Y, "Ground AttackMove must also reflect during MirrorControls.");
+
+            // 3b. Directional skill casts (TohnoShikiQ dash, NanayaR knife) & point items (BlinkDagger) also reflect 180 deg!
+            int qIdx = SimTest.AbilityIndex<TohnoShikiQ>(shiki);
+            var qStartPos = shiki.Position;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(qIdx, qStartPos + new Vector2(450f, 0f))));
+            StepSeconds(sim, 0.70f);
+            Assert.Less(shiki.Position.X, qStartPos.X - 80f, "Point-targeted TohnoShikiQ aimed East must dash West during MirrorControls.");
+
+            d.NanayaStance = true;
+            int rIdx = SimTest.AbilityIndex<TohnoShikiR>(shiki);
+            var rStartPos = shiki.Position;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(rIdx, rStartPos + new Vector2(450f, 0f))));
+            StepSeconds(sim, NanayaR.Of(shiki).CastTime + 0.05f);
+            bool foundWestKnife = false;
+            for (int pi = 0; pi < sim.Projectiles.Count; pi++)
+                if (sim.Projectiles[pi].SourceId == shiki.Id && sim.Projectiles[pi].Direction.X < -0.5f)
+                { foundWestKnife = true; break; }
+            Assert.IsTrue(foundWestKnife, "Directional NanayaR aimed East must fire West during MirrorControls.");
+            StepSeconds(sim, 0.50f);
+            d.NanayaStance = false;
+
+            Assert.IsTrue(sim.TryAddItem(shiki, ItemId.BlinkDagger, preferMain: true));
+            int blinkSlot = shiki.FindItemSlot(ItemId.BlinkDagger);
+            var blinkStartPos = shiki.Position;
+            Assert.IsTrue(sim.Apply(shiki, Order.UseItem(blinkSlot, blinkStartPos + new Vector2(500f, 0f))));
+            Assert.Less(shiki.Position.X, blinkStartPos.X - 100f, "Point-targeted BlinkDagger aimed East must blink West during MirrorControls.");
+
+            // 4. Finishes cleanly with zero Nanaya stack change after 3.5 s + aftermath.
+            int stacksBeforeEnd = d.NanayaStacks(shiki);
+            StepSeconds(sim, d.Schizophrenia.MirrorControlsActiveDuration + 0.50f);
+            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind);
+            Assert.AreEqual(stacksBeforeEnd, d.NanayaStacks(shiki), "MirrorControls must not add or subtract stacks by itself.");
+
+            // 5. Taking enemy damage during Active does NOT abort MirrorControls (all visions run in combat).
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.MirrorControls, forceSandbox: true));
+            StepSeconds(sim, d.Schizophrenia.MirrorControlsWarnDuration + 0.20f);
+            Assert.AreEqual(TohnoSchizoSubPhase.Active, d.Schizophrenia.SubPhase);
+            sim.ApplyDamage(enemy, shiki, 50f);
+            StepSeconds(sim, 0.05f);
+            Assert.AreEqual(TohnoSchizoKind.MirrorControls, d.Schizophrenia.ActiveKind, "Taking damage must not abort MirrorControls.");
+        }
+
+        [Test]
+        public void RoundCameraFlip_SilhouetteGaze_MansionFlashback_CombatProc_AndBigBobAt60()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            sim.Rounds.Enabled = true;
+            var shiki = SpawnTohno(sim, 0, new Vector2(100f, 50f));
+            var enemy = sim.Spawn(1, new Vector2(520f, 50f), 2000f, 340f, Loadouts.Ikki);
+            var d = TohnoShikiD.Of(shiki);
+            sim.StartRound();
+            Assert.AreEqual(60, d.Schizophrenia.BigBobMinNanayaStacks, "Invisible Big Bob must always start from 60 Nanaya stacks.");
+
+            // 1. Visions proc even in combat once on Schizophrenic Route (50/50).
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            sim.Step();
+            Assert.IsTrue(d.SchizoRouteActive);
+            sim.ApplyDamage(enemy, shiki, 25f);
+            StepSeconds(sim, 7.0f);
+            Assert.IsTrue(d.Schizophrenia.IsActive || d.Schizophrenia.HasActiveFakeSquashes,
+                "Schizophrenia visions must be able to proc even while taking damage in combat.");
+            d.Schizophrenia.Reset(sim: sim, caster: shiki, resetRoundFlags: false);
+
+            // 2. Full-round 180-deg orbital map flip: skips rounds <6, intermission (!Active), and event rounds (8/10/12/16);
+            //    triggers once per match (guaranteed by Round 9), persists in ambient + active visions, suppressed in MansionFlashback,
+            //    round-trips via snapshot, and never re-triggers on later rounds.
+            sim.Rounds.Active = false;
+            sim.Rounds.RoundNumber = 9;
+            Assert.IsFalse(d.Schizophrenia.TryRollRoundCameraFlip(sim, shiki, d), "Intermission (Rounds.Active == false) must never consume the round flip.");
+            Assert.IsFalse(d.Schizophrenia.RoundFlipUsedInMatch);
+
+            sim.Rounds.Active = true;
+            int[] blockedRounds = { 5, 8, 10, 12, 16 };
+            foreach (int r in blockedRounds)
+            {
+                sim.Rounds.RoundNumber = r;
+                Assert.IsFalse(d.Schizophrenia.TryRollRoundCameraFlip(sim, shiki, d), $"Round {r} must not roll the Fuyuki 180-deg map flip.");
+            }
+            Assert.IsFalse(d.Schizophrenia.RoundFlipUsedInMatch);
+
+            sim.Rounds.RoundNumber = d.Schizophrenia.RoundCameraFlipGuaranteeRound;
+            Assert.IsTrue(d.Schizophrenia.TryRollRoundCameraFlip(sim, shiki, d), "Guarantee round must activate the full-round 180-deg flip.");
+            Assert.IsTrue(d.Schizophrenia.RoundCameraFlipped);
+            Assert.IsTrue(d.Schizophrenia.RoundFlipUsedInMatch);
+            Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var ambFlipSt));
+            Assert.IsFalse(ambFlipSt.Active, "Full-round flip works even when no short vision is active.");
+            Assert.AreEqual(180f, ambFlipSt.CameraOrbitYawDegrees, 1e-2f);
+
+            var flipClone = SimTest.RoundTrip(sim);
+            var cloneSchizo = TohnoShikiD.Of(flipClone.GetUnit(shiki.Id)).Schizophrenia;
+            Assert.IsTrue(cloneSchizo.RoundCameraFlipped);
+            Assert.IsTrue(cloneSchizo.RoundFlipUsedInMatch);
+
+            // 3. SilhouetteGaze: coexists with RoundCameraFlipped (still 180 deg), ramps silhouette + pulls camera; CameraLookAway clears without penalty.
+            SetNanayaStacks(shiki, 65);
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.SilhouetteGaze, forceSandbox: true));
+            StepSeconds(sim, d.Schizophrenia.SilhouetteGazeGraceDuration + d.Schizophrenia.SilhouetteGazeTickInterval + 0.1f);
+            Assert.AreEqual(66, d.NanayaStacks(shiki), "Staring at hero silhouettes must add +1 Nanaya stack.");
+            Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var silSt));
+            Assert.AreEqual(180f, silSt.CameraOrbitYawDegrees, 1e-2f, "Full-round 180-deg flip must persist while regular Fuyuki visions run.");
+            Assert.Greater(silSt.SilhouetteBlend01, 0.9f);
+            Assert.IsTrue(silSt.CameraPullActive);
+
+            Assert.IsTrue(sim.Apply(shiki, Order.QteInput(QteKey.CameraLookAway)));
+            Assert.IsTrue(d.Schizophrenia.SilhouetteCamAway);
+            var silClone = SimTest.RoundTrip(sim);
+            Assert.IsTrue(TohnoShikiD.Of(silClone.GetUnit(shiki.Id)).Schizophrenia.SilhouetteCamAway);
+
+            StepSeconds(sim, d.Schizophrenia.SilhouetteGazeAwayNeed + 0.15f);
+            Assert.AreEqual(TohnoSchizoSubPhase.Aftermath, d.Schizophrenia.SubPhase, "Holding camera away must resolve SilhouetteGaze cleanly.");
+            Assert.AreEqual(66, d.NanayaStacks(shiki));
+            StepSeconds(sim, 0.6f);
+            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind);
+            Assert.IsTrue(d.Schizophrenia.RoundCameraFlipped, "Ending a regular vision must not clear the full-round flip.");
+
+            // 4. MansionFlashback: visual teleport into dark Mansion without minimap while real Tohno stays on Fuyuki; suppresses orbital yaw to 0 deg during flashback!
+            var realStartPos = shiki.Position;
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.MansionFlashback, forceSandbox: true));
+            Assert.IsTrue(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out var mfSt));
+            Assert.IsTrue(mfSt.MansionFlashbackActive);
+            Assert.IsTrue(mfSt.HideMinimap);
+            Assert.AreEqual(0f, mfSt.CameraOrbitYawDegrees, 1e-2f, "MansionFlashback must temporarily suppress Fuyuki 180-deg flip.");
+            Assert.IsTrue(MapNavGrid.IsInsideMansionBounds(mfSt.MansionVisualPos.X, mfSt.MansionVisualPos.Y, 64f));
+            Assert.AreEqual(realStartPos.X, shiki.Position.X, 1e-2f, "Real Tohno must stay on Fuyuki during MansionFlashback.");
+            Assert.AreEqual(realStartPos.Y, shiki.Position.Y, 1e-2f);
+
+            var mfClone = SimTest.RoundTrip(sim);
+            Assert.AreEqual(TohnoSchizoKind.MansionFlashback, TohnoShikiD.Of(mfClone.GetUnit(shiki.Id)).Schizophrenia.ActiveKind);
+            StepSeconds(sim, 6.0f);
+            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind);
+
+            // 5. Next round reset clears RoundCameraFlipped while keeping RoundFlipUsedInMatch == true (once per match).
+            sim.Rounds.RoundNumber = 11;
+            d.OnRoundReset(sim, shiki);
+            Assert.IsFalse(d.Schizophrenia.RoundCameraFlipped, "Next round must restore normal orientation and not re-roll once used in match.");
+            Assert.IsTrue(d.Schizophrenia.RoundFlipUsedInMatch, "RoundFlipUsedInMatch must persist across round resets.");
         }
 
         [Test]
@@ -428,7 +932,7 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, squashCycle);
             Assert.AreEqual(shiki.MaxHealth, shiki.Health, 1e-3f, "Dodged fake squash must deal zero damage.");
             Assert.IsFalse(shiki.IsStunned, "Dodged fake squash must not stun.");
-            Assert.AreEqual(stacksBeforeDodge - d.Schizophrenia.FakeSquashDodgeRewardStacks, d.NanayaStacks(shiki), "Dodging a triggered fake squash removes Nanaya stacks.");
+            Assert.AreEqual(stacksBeforeDodge, d.NanayaStacks(shiki), "Dodging a triggered fake squash must not subtract Nanaya stacks.");
 
             // Evolution immediately cleans up all remaining hallucination squashes.
             d.CompleteEvolution(sim, shiki, TohnoEvolution.PureNanaya);
@@ -492,14 +996,15 @@ namespace Fbt.Core.Tests
             var enemy = sim.Spawn(1, new Vector2(-120f, 0f), 2000f, 340f, Loadouts.Ikki);
             var d = TohnoShikiD.Of(shiki);
 
-            // With Schizophrenia disabled by default, Big Bob must never auto-spawn even at 75+ stacks.
+            // Outside Schizophrenic Route (< 50 Tohno so AutoTriggersEnabled stays false), Big Bob must stay dormant even at 75+ Nanaya stacks.
             {
                 var simOff = new Simulation();
                 var shikiOff = SpawnTohno(simOff, 0, Vector2.Zero);
                 var dOff = TohnoShikiD.Of(shikiOff);
-                SetNanayaStacks(shikiOff, dOff.Schizophrenia.BigBobMinNanayaStacks);
+                dOff.TohnoStacks = 48;
+                dOff.NanayaBaseStacks = dOff.Schizophrenia.BigBobMinNanayaStacks;
                 StepSeconds(simOff, dOff.Schizophrenia.BigBobSpawnDelay + 2.0f);
-                Assert.IsFalse(simOff.HasActiveHallucinationSquash(shikiOff.Id, bigBobOnly: true), "Invisible Big Bob must stay dormant while AutoTriggersEnabled is false.");
+                Assert.IsFalse(simOff.HasActiveHallucinationSquash(shikiOff.Id, bigBobOnly: true), "Invisible Big Bob must stay dormant outside Schizophrenic Route.");
             }
 
             // Below 75 stacks -> never spawns Invisible Big Bob even when enabled.
@@ -578,6 +1083,11 @@ namespace Fbt.Core.Tests
             }
             float distAfter = Vector2.Distance(bob.Position, shiki.Position);
             Assert.Less(distAfter, distBefore, "Invisible Big Bob must hop closer toward Tohno.");
+            float expectedStalkerHop = DuelState.BigBobHopRange * SquashAbility.InvisibleStalkerHopRangeMultiplier;
+            Assert.AreEqual(expectedStalkerHop, bobAb.EffectiveBigBobHopRange, 1e-3f,
+                "Fuyuki Schizophrenia Invisible Big Bob must use the 35%-slower hop range.");
+            Assert.AreEqual(expectedStalkerHop, distBefore - distAfter, 2.0f,
+                "Invisible Big Bob's single hop on open ground must be 35% shorter/slower than regular Big Bob.");
 
             // Place Tohno, ally, and enemy right next to Big Bob for its next slam (glasses still ON -> real damage & stun, still zero sound/VFX events).
             shiki.Position = bob.Position + new Vector2(40f, 0f);
@@ -654,6 +1164,25 @@ namespace Fbt.Core.Tests
             // Evolution permanently stops Big Bob.
             d.CompleteEvolution(sim, shiki, TohnoEvolution.PureNanaya);
             Assert.IsFalse(sim.HasActiveHallucinationSquash(shiki.Id, bigBobOnly: true), "Evolution must despawn Invisible Big Bob.");
+
+            // On Fuyuki nav, non-sandbox Invisible Big Bob spawns far away in Fog of War (outside Tohno's 2100 u vision).
+            var nav = TestData.FuyukiNav();
+            var navSim = new Simulation(nav: nav);
+            var shikiNav = SpawnTohno(navSim, 0, nav.NearestFree(Vector2.Zero, MapNavGrid.ZoneArena));
+            var dNav = TohnoShikiD.Of(shikiNav);
+            dNav.TohnoStacks = 60;
+            dNav.NanayaBaseStacks = 60;
+            dNav.EnterSchizoRoute(navSim, shikiNav);
+            dNav.Schizophrenia.NextTriggerCooldown = 200f;
+            dNav.Schizophrenia.FakeSquashAmbientCooldown = 200f;
+            StepSeconds(navSim, dNav.Schizophrenia.BigBobSpawnDelay + 0.35f);
+            Unit navBob = null;
+            for (int i = 0; i < navSim.Units.Count; i++)
+                if (navSim.Units[i].IsAlive && navSim.Units[i].Loadout == Loadouts.Squash && SquashAbility.Of(navSim.Units[i])?.IsBigBob == true)
+                { navBob = navSim.Units[i]; break; }
+            Assert.IsNotNull(navBob);
+            Assert.GreaterOrEqual(Vector2.Distance(shikiNav.Position, navBob.Position), dNav.Schizophrenia.BigBobSpawnMinDist - 100f,
+                "Invisible Big Bob on Fuyuki must spawn well outside Tohno's vision radius.");
         }
 
         [Test]
@@ -718,9 +1247,9 @@ namespace Fbt.Core.Tests
             var d = TohnoShikiD.Of(shiki);
             var preset = (ISandboxPresetAbility)d;
 
-            var buf = new SandboxPresetInfo[12];
+            var buf = new SandboxPresetInfo[20];
             int count = preset.GetSandboxExtraPresets(shiki, buf);
-            Assert.AreEqual(0, count, "Schizophrenia / Void Trial F10 section must stay hidden until the Satsujinki branch.");
+            Assert.AreEqual(18, count, "Should expose all Fuyuki visions (incl. StreetBlackout), Round Flip toggle, FoW Squashes, Invisible Big Bob (60+), Stop, Round 8 Void Trial, and Round 10 Mansion Event.");
 
             for (int i = 0; i < 5; i++)
             {
@@ -732,17 +1261,201 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.HasActiveHallucinationSquash(shiki.Id, regularOnly: true), "Preset 5 must spawn private FoW squashes.");
 
             preset.ApplySandboxExtraPreset(sim, shiki, 6);
-            Assert.IsTrue(sim.HasActiveHallucinationSquash(shiki.Id, bigBobOnly: true), "Preset 6 must spawn Invisible Big Bob.");
-            Assert.GreaterOrEqual(d.NanayaStacks(shiki), d.Schizophrenia.BigBobMinNanayaStacks);
+            Assert.AreEqual(TohnoSchizoKind.SkillObsession, d.Schizophrenia.ActiveKind, "Preset 6 must start SkillObsession.");
 
             preset.ApplySandboxExtraPreset(sim, shiki, 7);
-            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind, "Stop button must end Schizophrenia cleanly.");
-            Assert.IsFalse(sim.HasActiveHallucinationSquash(shiki.Id), "Stop button must clear all fake squashes and Invisible Big Bob.");
+            Assert.AreEqual(TohnoSchizoKind.MirrorControls, d.Schizophrenia.ActiveKind, "Preset 7 must start MirrorControls.");
+            Assert.GreaterOrEqual(d.NanayaStacks(shiki), d.Schizophrenia.MirrorControlsMinNanayaStacks);
 
             preset.ApplySandboxExtraPreset(sim, shiki, 8);
-            Assert.IsTrue(d.VoidTrial.IsActive, "Extra preset 8 should enter Round 8 Void Trial.");
+            Assert.IsTrue(d.Schizophrenia.RoundCameraFlipped, "Preset 8 must toggle full-round 180-deg map flip ON.");
             preset.ApplySandboxExtraPreset(sim, shiki, 8);
-            Assert.IsFalse(d.VoidTrial.IsActive, "Clicking preset 8 again should exit Void Trial cleanly.");
+            Assert.IsFalse(d.Schizophrenia.RoundCameraFlipped, "Clicking preset 8 again must toggle full-round 180-deg map flip OFF.");
+            preset.ApplySandboxExtraPreset(sim, shiki, 8);
+            Assert.IsTrue(d.Schizophrenia.RoundCameraFlipped, "Re-enabling preset 8 so Stop button clears it.");
+
+            preset.ApplySandboxExtraPreset(sim, shiki, 9);
+            Assert.AreEqual(TohnoSchizoKind.SilhouetteGaze, d.Schizophrenia.ActiveKind, "Preset 9 must start SilhouetteGaze.");
+
+            preset.ApplySandboxExtraPreset(sim, shiki, 10);
+            Assert.AreEqual(TohnoSchizoKind.MansionFlashback, d.Schizophrenia.ActiveKind, "Preset 10 must start MansionFlashback.");
+
+            preset.ApplySandboxExtraPreset(sim, shiki, 11);
+            Assert.AreEqual(TohnoSchizoKind.BloodEclipse, d.Schizophrenia.ActiveKind, "Preset 11 must start BloodEclipse.");
+            Assert.GreaterOrEqual(d.NanayaStacks(shiki), d.Schizophrenia.BloodEclipseMinNanayaStacks);
+
+            preset.ApplySandboxExtraPreset(sim, shiki, 12);
+            Assert.AreEqual(TohnoSchizoKind.AnemiaAttack, d.Schizophrenia.ActiveKind, "Preset 12 must start AnemiaAttack.");
+
+            preset.ApplySandboxExtraPreset(sim, shiki, 13);
+            Assert.AreEqual(TohnoSchizoKind.StreetBlackout, d.Schizophrenia.ActiveKind, "Preset 13 must start StreetBlackout.");
+            Assert.GreaterOrEqual(d.NanayaStacks(shiki), d.Schizophrenia.StreetBlackoutMinNanayaStacks);
+
+            preset.ApplySandboxExtraPreset(sim, shiki, 14);
+            Assert.IsTrue(sim.HasActiveHallucinationSquash(shiki.Id, bigBobOnly: true), "Preset 14 must spawn Invisible Big Bob.");
+            Assert.GreaterOrEqual(d.NanayaStacks(shiki), d.Schizophrenia.BigBobMinNanayaStacks);
+
+            preset.ApplySandboxExtraPreset(sim, shiki, 15);
+            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind, "Stop button must end Schizophrenia cleanly.");
+            Assert.IsFalse(d.Schizophrenia.RoundCameraFlipped, "Stop button must clear full-round 180-deg map flip.");
+            Assert.IsFalse(sim.HasActiveHallucinationSquash(shiki.Id), "Stop button must clear all fake squashes and Invisible Big Bob.");
+
+            preset.ApplySandboxExtraPreset(sim, shiki, 16);
+            Assert.IsTrue(d.VoidTrial.IsActive, "Extra preset 16 should enter Round 8 Void Trial.");
+            preset.ApplySandboxExtraPreset(sim, shiki, 16);
+            Assert.IsFalse(d.VoidTrial.IsActive, "Clicking preset 16 again should exit Void Trial cleanly.");
+        }
+
+        [Test]
+        public void BloodEclipse_AndAnemiaAttack_GlassesOffSlicesAnemia_AndSnapshotRoundTrips()
+        {
+            var sim = new Simulation();
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var d = TohnoShikiD.Of(shiki);
+            var combo = TohnoShikiCombo.Of(shiki);
+            var ill = (ILocalIllusionAbility)d;
+
+            d.TohnoStacks = 70;
+            d.NanayaBaseStacks = 70;
+            d.EnterSchizoRoute(sim, shiki);
+
+            // 1. Ambient 3rd-route Fuyuki derealization is active even with glasses ON (and reports GlassesOffActive == false).
+            Assert.IsTrue(ill.TryGetLocalIllusionState(shiki, out var amb));
+            Assert.IsFalse(amb.Active);
+            Assert.IsTrue(amb.SchizoRouteAmbient);
+            Assert.Greater(amb.WorldDerealization01, 0.45f);
+            Assert.IsFalse(amb.GlassesOffActive);
+
+            // 2. BloodEclipse ramps through Telegraph -> Active -> Aftermath and sets BloodEclipseActive.
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.BloodEclipse, ignoreAloneCheck: true));
+            StepSeconds(sim, 0.7f);
+            Assert.AreEqual(TohnoSchizoKind.BloodEclipse, d.Schizophrenia.ActiveKind);
+            Assert.AreEqual(TohnoSchizoSubPhase.Active, d.Schizophrenia.SubPhase);
+            Assert.IsTrue(ill.TryGetLocalIllusionState(shiki, out var ecSt));
+            Assert.IsTrue(ecSt.BloodEclipseActive);
+            Assert.GreaterOrEqual(ecSt.BloodEclipse01, 0.99f);
+            Assert.AreEqual(LocalIllusionHint.BloodEclipse, ecSt.Hint);
+
+            // Snapshot round-trip during BloodEclipse.
+            using (var ms = new System.IO.MemoryStream())
+            {
+                using (var bw = new System.IO.BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteState(bw);
+                ms.Position = 0;
+                var clone = new Simulation();
+                using (var br = new System.IO.BinaryReader(ms))
+                    clone.ReadState(br);
+                var cloneD = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
+                Assert.AreEqual(TohnoSchizoKind.BloodEclipse, cloneD.Schizophrenia.ActiveKind);
+            }
+
+            // 3. AnemiaAttack ticks +1 Nanaya in glasses, then is sliced immediately when glasses come OFF (Mystic Eyes active).
+            d.Schizophrenia.Reset(sim: sim, caster: shiki, resetRoundFlags: false);
+            int beforeStacks = d.NanayaStacks(shiki);
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.AnemiaAttack, ignoreAloneCheck: true));
+            StepSeconds(sim, d.Schizophrenia.AnemiaGraceDuration + d.Schizophrenia.AnemiaTickInterval + 0.1f);
+            Assert.AreEqual(beforeStacks + 1, d.NanayaStacks(shiki), "Enduring AnemiaAttack in glasses should tick +1 Nanaya.");
+            Assert.IsTrue(ill.TryGetLocalIllusionState(shiki, out var anSt));
+            Assert.Greater(anSt.AnemiaIntensity01, 0.5f);
+            Assert.AreEqual(LocalIllusionHint.AnemiaAttack, anSt.Hint);
+
+            // Snapshot round-trip during AnemiaAttack.
+            using (var ms = new System.IO.MemoryStream())
+            {
+                using (var bw = new System.IO.BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteState(bw);
+                ms.Position = 0;
+                var clone = new Simulation();
+                using (var br = new System.IO.BinaryReader(ms))
+                    clone.ReadState(br);
+                var cloneD = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
+                Assert.AreEqual(TohnoSchizoKind.AnemiaAttack, cloneD.Schizophrenia.ActiveKind);
+            }
+
+            // Taking glasses OFF slices AnemiaAttack cleanly with no further Nanaya stacks.
+            int midStacks = d.NanayaStacks(shiki);
+            combo.Execute(sim, shiki, default);
+            StepSeconds(sim, 0.1f);
+            Assert.AreEqual(TohnoSchizoSubPhase.Aftermath, d.Schizophrenia.SubPhase, "Removing glasses must slice AnemiaAttack immediately.");
+            StepSeconds(sim, 0.6f);
+            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind);
+            Assert.AreEqual(midStacks, d.NanayaStacks(shiki), "Slicing AnemiaAttack by removing glasses must prevent further Nanaya gain.");
+
+            // AnemiaAttack also starts while glasses are OFF (Mystic Eyes active): requires putting glasses ON to cure!
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki), "Glasses should still be OFF after slicing the first AnemiaAttack.");
+            int beforeEyesOffAnemia = d.NanayaStacks(shiki);
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.AnemiaAttack, ignoreAloneCheck: true, forceSandbox: false));
+            Assert.IsTrue(d.Schizophrenia.AnemiaStartedWithEyesOn);
+            StepSeconds(sim, d.Schizophrenia.AnemiaGraceDuration + d.Schizophrenia.AnemiaTickInterval + 0.1f);
+            Assert.AreEqual(beforeEyesOffAnemia + 1, d.NanayaStacks(shiki), "Enduring AnemiaAttack with glasses OFF must tick +1 Nanaya.");
+            Assert.IsTrue(ill.TryGetLocalIllusionState(shiki, out var anOffSt));
+            Assert.Greater(anOffSt.AnemiaIntensity01, 0.5f);
+            Assert.AreEqual(LocalIllusionHint.AnemiaPutGlassesOn, anOffSt.Hint);
+
+            // Snapshot round-trip preserves AnemiaStartedWithEyesOn.
+            using (var ms = new System.IO.MemoryStream())
+            {
+                using (var bw = new System.IO.BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteState(bw);
+                ms.Position = 0;
+                var clone = new Simulation();
+                using (var br = new System.IO.BinaryReader(ms))
+                    clone.ReadState(br);
+                var cloneD = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
+                Assert.AreEqual(TohnoSchizoKind.AnemiaAttack, cloneD.Schizophrenia.ActiveKind);
+                Assert.IsTrue(cloneD.Schizophrenia.AnemiaStartedWithEyesOn);
+            }
+
+            // Putting glasses back ON cures eyes-off AnemiaAttack immediately with no further Nanaya gain.
+            int midEyesOffStacks = d.NanayaStacks(shiki);
+            combo.PutGlassesOn(sim, shiki, startCooldown: false);
+            StepSeconds(sim, 0.1f);
+            Assert.AreEqual(TohnoSchizoSubPhase.Aftermath, d.Schizophrenia.SubPhase, "Putting glasses ON must cure eyes-off AnemiaAttack immediately.");
+            StepSeconds(sim, 0.6f);
+            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind);
+            Assert.AreEqual(midEyesOffStacks, d.NanayaStacks(shiki));
+
+            // 4. StreetBlackout (65+): stand under last safe lamp (0 penalty), slice with D (0 penalty), or expire (+2 penalty) + snapshot round-trip.
+            combo.PutGlassesOn(sim, shiki, startCooldown: false);
+            d.Schizophrenia.StopInvisibleBigBob(sim, shiki);
+            sim.ClearHallucinationSquashesFor(shiki.Id);
+            int blackoutStartStacks = d.NanayaStacks(shiki);
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.StreetBlackout, ignoreAloneCheck: true));
+            Assert.IsTrue(d.Schizophrenia.BlackoutGlassesArmed);
+            StepSeconds(sim, d.Schizophrenia.StreetBlackoutWarnDuration + 0.1f);
+            Assert.AreEqual(TohnoSchizoSubPhase.Active, d.Schizophrenia.SubPhase);
+            Assert.IsTrue(ill.TryGetLocalIllusionState(shiki, out var boSt));
+            Assert.IsTrue(boSt.StreetBlackoutActive);
+            Assert.AreEqual(LocalIllusionHint.StreetBlackout, boSt.Hint);
+            Assert.GreaterOrEqual(boSt.StreetBlackout01, 0.99f);
+            var boClone = SimTest.RoundTrip(sim);
+            var boCloneSchizo = TohnoShikiD.Of(boClone.GetUnit(shiki.Id)).Schizophrenia;
+            Assert.AreEqual(TohnoSchizoKind.StreetBlackout, boCloneSchizo.ActiveKind);
+            Assert.IsTrue(boCloneSchizo.BlackoutGlassesArmed);
+
+            // Counterplay A: stand under the last burning streetlamp for HoldNeed -> resolves with 0 stacks.
+            shiki.Position = boSt.StreetBlackoutLampPos;
+            StepSeconds(sim, d.Schizophrenia.StreetBlackoutHoldNeed + 0.15f);
+            Assert.AreEqual(TohnoSchizoSubPhase.Aftermath, d.Schizophrenia.SubPhase, "Holding under safe lamp must resolve StreetBlackout.");
+            Assert.AreEqual(blackoutStartStacks, d.NanayaStacks(shiki));
+            StepSeconds(sim, 0.65f);
+            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind);
+
+            // Counterplay B: removing glasses (D) slices StreetBlackout immediately with 0 stacks.
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.StreetBlackout, ignoreAloneCheck: true));
+            StepSeconds(sim, d.Schizophrenia.StreetBlackoutWarnDuration + 0.1f);
+            combo.Execute(sim, shiki, default);
+            StepSeconds(sim, 0.1f);
+            Assert.AreEqual(TohnoSchizoSubPhase.Aftermath, d.Schizophrenia.SubPhase, "Taking glasses OFF must slice StreetBlackout immediately.");
+            Assert.AreEqual(blackoutStartStacks, d.NanayaStacks(shiki));
+            StepSeconds(sim, 0.65f);
+            Assert.AreEqual(TohnoSchizoKind.None, d.Schizophrenia.ActiveKind);
+
+            // Failure: ignoring StreetBlackout until expiry adds StreetBlackoutPenaltyStacks (+2 Nanaya).
+            combo.PutGlassesOn(sim, shiki, startCooldown: false);
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.StreetBlackout, ignoreAloneCheck: true));
+            StepSeconds(sim, d.Schizophrenia.StreetBlackoutWarnDuration + d.Schizophrenia.StreetBlackoutDuration + 0.2f);
+            Assert.AreEqual(blackoutStartStacks + d.Schizophrenia.StreetBlackoutPenaltyStacks, d.NanayaStacks(shiki), "Ignoring StreetBlackout until timeout must add penalty stacks.");
         }
 
         [Test]
@@ -752,6 +1465,16 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(MapNavGrid.ZoneVoid, nav.ZoneId(MapNavGrid.VoidArenaCenter.X, MapNavGrid.VoidArenaCenter.Y),
                 "Fuyuki nav must stamp procedural ZoneVoid.");
 
+            // 1. Without Schizophrenic Route, Round 8 Duel skips Void Trial and goes straight to Duel Lobby 0.
+            var simNormal = new Simulation(nav: nav);
+            simNormal.Rounds.Enabled = true;
+            var normalShiki = SpawnTohno(simNormal, 0, Vector2.Zero);
+            simNormal.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Ikki);
+            simNormal.StartDuelEventRound(showBriefing: false);
+            Assert.IsFalse(TohnoShikiD.Of(normalShiki).VoidTrial.IsActive, "Non-schizo Tohno must skip Round 8 Void Trial.");
+            Assert.AreEqual(MapNavGrid.ZoneDuelLobby0, nav.ZoneId(normalShiki.Position.X, normalShiki.Position.Y));
+
+            // 2. On Schizophrenic Route, Round 8 automatically enters the Abandoned Tohno Mansion Void Trial!
             var sim = new Simulation(nav: nav);
             sim.Rounds.Enabled = true;
             var shiki = SpawnTohno(sim, 0, Vector2.Zero);
@@ -760,40 +1483,76 @@ namespace Fbt.Core.Tests
             var combo = TohnoShikiCombo.Of(shiki);
             var vt = (IVoidTrialAbility)d;
 
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            d.EnterSchizoRoute(sim, shiki);
             sim.StartDuelEventRound(showBriefing: false);
 
-            Assert.IsFalse(d.VoidTrial.IsActive, "Round 8 Void Trial must stay disabled in live matches until Satsujinki.");
-            Assert.AreEqual(MapNavGrid.ZoneDuelLobby0, nav.ZoneId(shiki.Position.X, shiki.Position.Y), "Tohno must enter Duel Lobby 0 directly on Round 8.");
-
-            // Sandbox preset / manual trigger still exercises the full Void Trial loop and returns cleanly to Duel Lobby 0.
-            Assert.IsTrue(d.VoidTrial.TryEnter(sim, shiki, d, forceSandbox: true), "Sandbox trigger must enter the Void Trial.");
-            Assert.IsTrue(d.VoidTrial.IsActive);
-            Assert.AreEqual(MapNavGrid.ZoneVoid, nav.ZoneId(shiki.Position.X, shiki.Position.Y), "Tohno must be transported into ZoneVoid.");
+            Assert.IsTrue(d.VoidTrial.IsActive, "Schizophrenic Route Tohno must enter Round 8 Void Trial automatically.");
+            Assert.IsTrue(d.VoidTrial.UsesMansion, "Void Trial on Fuyuki nav must route through Tohno Mansion.");
+            Assert.AreEqual(MapNavGrid.ZoneMansion, nav.ZoneId(shiki.Position.X, shiki.Position.Y), "Tohno must be transported into ZoneMansion.");
+            Assert.GreaterOrEqual(d.VoidTrial.WaypointCount, 3, "Mansion Void Trial must build a multi-waypoint navigable route.");
+            Assert.AreEqual(TohnoVoidTrial.MaxMemoryShards, d.VoidTrial.ShardCount, "Void Mansion must spawn 10 Memory Shards in random rooms.");
+            Assert.GreaterOrEqual(d.VoidTrial.FakeDoorCount, 5, "Void Mansion must spawn random Fake Doors.");
             Assert.AreEqual(MapNavGrid.ZoneDuelLobby1, nav.ZoneId(enemy.Position.X, enemy.Position.Y), "Enemy hero should still be in Duel Lobby 1.");
             Assert.IsTrue(shiki.IsHiddenFromMap, "Tohno must be isolated/hidden from outside units during Void Trial.");
 
-            // Trail is hidden before Mystic Eyes are turned on.
+            // With glasses ON inside Void, vision is tightly capped to 500 u and footprints stay hidden.
+            Assert.AreEqual(TohnoVoidTrial.VoidGlassesOnVisionRadius, sim.GetUnitVision(shiki).Radius, 1e-2f,
+                "Glasses-ON vision in Void must be 500 u.");
             Assert.IsTrue(vt.TryGetVoidTrialState(shiki, out var stOff));
             Assert.IsFalse(stOff.RevealTrail, "Footprints must stay hidden while glasses are ON.");
 
-            // Combat Q must be blocked inside Void, while Mystic Eyes (D in TrueTohno after Round 6 auto-evolution, F if unevolved) must work even during Duel pre-fight!
+            // Bumping a Fake Door marks it Triggered cleanly.
+            Assert.IsTrue(d.VoidTrial.TryGetFakeDoor(0, out var fdBefore));
+            Assert.IsFalse(fdBefore.Triggered);
+            shiki.Position = fdBefore.Position;
+            StepSeconds(sim, 0.05f);
+            Assert.IsTrue(d.VoidTrial.TryGetFakeDoor(0, out var fdAfter));
+            Assert.IsTrue(fdAfter.Triggered, "Walking into a Fake Door must trigger its bump feedback.");
+
+            // Combat Q must be blocked inside Void, while Mystic Eyes work even during Duel pre-fight.
             int eyesIndex = Loadouts.Slots(Loadouts.TohnoShiki)[stOff.ToggleSlotIndex];
             Assert.IsFalse(sim.Apply(shiki, Order.Cast(0, shiki.Position + new Vector2(200f, 0f))), "Combat Q must be blocked in Void Trial.");
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(eyesIndex, Vector2.Zero)), "Mystic Eyes toggle must work inside Round 8 Void Trial.");
             StepSeconds(sim, combo.CastTime + 0.1f);
             Assert.IsTrue(TohnoShikiCombo.IsActive(shiki), "Mystic Eyes must activate after cast.");
+            Assert.Greater(sim.GetUnitVision(shiki).Radius, TohnoVoidTrial.VoidGlassesOnVisionRadius + 500f, "Mystic Eyes must lift the 500 u glasses-ON cap.");
             Assert.IsTrue(vt.TryGetVoidTrialState(shiki, out var stOn));
             Assert.IsTrue(stOn.RevealTrail, "Footprints and Exit must become visible once Mystic Eyes are active.");
 
-            // Permanent vision radius must NOT erode while searching the Round 8 Void.
+            // Mystic Eyes must erode permanent vision inside Round 8 Void at EffectiveVisionDecayPerSecond.
             float permBefore = combo.PermanentVisionRadius;
+            float expectedDecay = combo.EffectiveVisionDecayPerSecond(shiki) * 2.0f;
             StepSeconds(sim, 2.0f);
-            Assert.AreEqual(permBefore, combo.PermanentVisionRadius, 1e-3f, "Mystic Eyes must not erode permanent vision inside Round 8 Void.");
+            Assert.AreEqual(permBefore - expectedDecay, combo.PermanentVisionRadius, 2.0f,
+                "Mystic Eyes must erode permanent vision inside Round 8 Void.");
 
-            // Walk to the Exit -> triggers Escaped transition and returns cleanly to Duel Lobby 0.
+            // Collecting Memory Shards increments MemoryShardsCollected (+2.5% Round 10 chance each).
+            Assert.IsTrue(d.VoidTrial.TryGetShard(0, out var sh0));
+            shiki.Position = sh0.Position;
+            StepSeconds(sim, 0.05f);
+            Assert.AreEqual(1, d.MemoryShardsCollected, "Picking up a Memory Shard must increment match-persistent MemoryShardsCollected.");
+            Assert.AreEqual(1, d.VoidTrial.ShardsCollectedThisTrial);
+
+            // Walking to the Exit WITHOUT the Mansion Key must NOT escape!
             shiki.Position = d.VoidTrial.ExitPosition;
             StepSeconds(sim, 0.1f);
-            Assert.AreEqual(TohnoVoidTrialPhase.Escaped, d.VoidTrial.Phase);
+            Assert.AreEqual(TohnoVoidTrialPhase.Searching, d.VoidTrial.Phase, "Exit must stay locked until the Mansion Key is collected.");
+            Assert.Greater(d.VoidTrial.ExitLockedNoticeRemaining, 0f);
+
+            // Pick up the Mansion Key -> holding at Exit turns the key in the lock (1.4 s) and escapes cleanly to Duel Lobby 0!
+            shiki.Position = d.VoidTrial.KeyPosition;
+            StepSeconds(sim, 0.05f);
+            Assert.IsTrue(d.VoidTrial.KeyCollected, "Walking onto the Mansion Key must collect it.");
+
+            shiki.Position = d.VoidTrial.ExitPosition;
+            StepSeconds(sim, 0.45f);
+            Assert.AreEqual(TohnoVoidTrialPhase.Searching, d.VoidTrial.Phase, "Exit lock must require holding for 1.4 s unlock channel.");
+            Assert.Greater(d.VoidTrial.ExitUnlockProgress01, 0.2f, "Exit lock progress must advance while holding at Exit with Key.");
+
+            StepSeconds(sim, TohnoVoidTrial.ExitUnlockDuration);
+            Assert.AreEqual(TohnoVoidTrialPhase.Escaped, d.VoidTrial.Phase, "Exit must unlock once 1.4 s key-turn finishes.");
 
             StepSeconds(sim, TohnoVoidTrial.FinishFadeDuration + 0.1f);
             Assert.IsFalse(d.VoidTrial.IsActive, "Void Trial must end cleanly after escape transition.");
@@ -801,6 +1560,7 @@ namespace Fbt.Core.Tests
                 "Escaping Round 8 Void while Duel is active should return Tohno to Duel Lobby 0.");
             Assert.IsFalse(TohnoShikiCombo.IsActive(shiki), "Glasses should be back on without penalty upon exiting Void.");
             Assert.AreEqual(0f, combo.CooldownRemaining, 1e-4f, "Exiting Void must not impose a 60 s cooldown on Mystic Eyes.");
+            Assert.AreEqual(1, d.MemoryShardsCollected, "Collected Memory Shards must persist after escaping Void.");
         }
 
         [Test]
@@ -810,6 +1570,9 @@ namespace Fbt.Core.Tests
             var sim = new Simulation(nav: nav);
             var shiki = SpawnTohno(sim, 0, new Vector2(100f, 100f));
             var d = TohnoShikiD.Of(shiki);
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            d.EnterSchizoRoute(sim, shiki);
 
             Assert.IsTrue(d.VoidTrial.TryEnter(sim, shiki, d, forceSandbox: true));
             StepSeconds(sim, 0.5f);
@@ -817,13 +1580,1027 @@ namespace Fbt.Core.Tests
             var clone = SimTest.RoundTrip(sim);
             var cd = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
 
+            Assert.AreEqual(d.SchizoRouteActive, cd.SchizoRouteActive);
+            Assert.AreEqual(d.MemoryShardsCollected, cd.MemoryShardsCollected);
             Assert.AreEqual(d.VoidTrial.Phase, cd.VoidTrial.Phase);
             Assert.AreEqual(d.VoidTrial.Elapsed, cd.VoidTrial.Elapsed, 1e-4f);
             Assert.AreEqual(d.VoidTrial.Duration, cd.VoidTrial.Duration, 1e-4f);
             Assert.AreEqual(d.VoidTrial.WaypointCount, cd.VoidTrial.WaypointCount);
+            Assert.AreEqual(d.VoidTrial.KeyWaypointIndex, cd.VoidTrial.KeyWaypointIndex);
             Assert.AreEqual(d.VoidTrial.ExitPosition, cd.VoidTrial.ExitPosition);
+            Assert.AreEqual(d.VoidTrial.KeyPosition, cd.VoidTrial.KeyPosition);
+            Assert.AreEqual(d.VoidTrial.KeyCollected, cd.VoidTrial.KeyCollected);
+            Assert.AreEqual(d.VoidTrial.FakeDoorCount, cd.VoidTrial.FakeDoorCount);
+            Assert.AreEqual(d.VoidTrial.ShardCount, cd.VoidTrial.ShardCount);
             for (int i = 0; i < d.VoidTrial.WaypointCount; i++)
                 Assert.AreEqual(d.VoidTrial.GetWaypoint(i), cd.VoidTrial.GetWaypoint(i));
+            Assert.AreEqual(d.VoidTrial.PhantomCount, cd.VoidTrial.PhantomCount);
+            Assert.AreEqual(d.VoidTrial.PhantomsHitCount, cd.VoidTrial.PhantomsHitCount);
+            for (int i = 0; i < d.VoidTrial.PhantomCount; i++)
+            {
+                Assert.IsTrue(d.VoidTrial.TryGetPhantom(i, out var p0));
+                Assert.IsTrue(cd.VoidTrial.TryGetPhantom(i, out var p1));
+                Assert.AreEqual(p0.Active, p1.Active);
+                Assert.AreEqual(p0.Position.X, p1.Position.X, 1e-3f);
+                Assert.AreEqual(p0.Position.Y, p1.Position.Y, 1e-3f);
+            }
+            for (int i = 0; i < d.VoidTrial.FakeDoorCount; i++)
+            {
+                Assert.IsTrue(d.VoidTrial.TryGetFakeDoor(i, out var fd0));
+                Assert.IsTrue(cd.VoidTrial.TryGetFakeDoor(i, out var fd1));
+                Assert.AreEqual(fd0.Position, fd1.Position);
+                Assert.AreEqual(fd0.FacingYawDeg, fd1.FacingYawDeg, 1e-3f);
+                Assert.AreEqual(fd0.Triggered, fd1.Triggered);
+            }
+            for (int i = 0; i < d.VoidTrial.ShardCount; i++)
+            {
+                Assert.IsTrue(d.VoidTrial.TryGetShard(i, out var s0));
+                Assert.IsTrue(cd.VoidTrial.TryGetShard(i, out var s1));
+                Assert.AreEqual(s0.Position, s1.Position);
+                Assert.AreEqual(s0.Collected, s1.Collected);
+            }
+        }
+
+        [Test]
+        public void Round8VoidTrial_RunningNanayaPhantoms_StayStrictlySeparate_AndGrantThreeNanayaStacksEach()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var d = TohnoShikiD.Of(shiki);
+
+            Assert.IsTrue(d.VoidTrial.TryEnter(sim, shiki, d, forceSandbox: true));
+            Assert.AreEqual(1, d.VoidTrial.PhantomCount, "Mansion Void Trial must start calmly with 1 solitary walking Nanaya phantom.");
+            float initY = nav.GroundHeight(shiki.Position.X, shiki.Position.Y);
+            Assert.IsTrue(d.VoidTrial.TrySpawnFleetingPhantom(sim, shiki, initY), "A second solitary walking phantom must be able to spawn in another wing.");
+            Assert.AreEqual(2, d.VoidTrial.PhantomCount);
+
+            // Every pair of phantoms on the same floor must stay strictly separated (>= PhantomMinSeparation) so clones never run together.
+            float minSepSq = TohnoVoidTrial.PhantomMinSeparation * TohnoVoidTrial.PhantomMinSeparation;
+            for (int a = 0; a < d.VoidTrial.PhantomCount; a++)
+            {
+                Assert.IsTrue(d.VoidTrial.TryGetPhantomPatrol(a, out var a1, out var b1, out float f1));
+                for (int b = a + 1; b < d.VoidTrial.PhantomCount; b++)
+                {
+                    Assert.IsTrue(d.VoidTrial.TryGetPhantomPatrol(b, out var a2, out var b2, out float f2));
+                    if (System.MathF.Abs(f1 - f2) < TohnoVoidTrial.PhantomFloorTolerance)
+                    {
+                        float segDistSq = TohnoVoidTrial.SegmentDistanceSquared(a1, b1, a2, b2);
+                        Assert.GreaterOrEqual(segDistSq, minSepSq - 1f,
+                            $"Same-floor phantoms {a} and {b} must remain separated (dist={System.MathF.Sqrt(segDistSq):0}u < {TohnoVoidTrial.PhantomMinSeparation:0}u).");
+                    }
+                }
+            }
+
+            Assert.IsTrue(d.VoidTrial.TryGetPhantom(0, out var before0));
+            Assert.IsTrue(before0.Active);
+            StepSeconds(sim, 0.4f);
+            Assert.IsTrue(d.VoidTrial.TryGetPhantom(0, out var after0));
+            Assert.Greater(Vector2.Distance(before0.Position, after0.Position), 60f, "Nanaya phantom must sprint along its one-way path.");
+
+            // Running into phantom #0 grants +3 Nanaya stacks and consumes that phantom (no double-proc).
+            int stacks0 = d.NanayaStacks(shiki);
+            shiki.Position = after0.Position;
+            StepSeconds(sim, 0.05f);
+            Assert.AreEqual(stacks0 + TohnoVoidTrial.PhantomNanayaStackGain, d.NanayaStacks(shiki), "Colliding with first Nanaya phantom must grant +3 Nanaya stacks.");
+            Assert.AreEqual(1, d.VoidTrial.PhantomsHitCount);
+            Assert.IsTrue(d.VoidTrial.TryGetPhantom(0, out var consumed0));
+            Assert.IsFalse(consumed0.Active, "Consumed Nanaya phantom must vanish after hit.");
+
+            // Stepping again on the same spot must NOT grant extra stacks.
+            StepSeconds(sim, 0.1f);
+            Assert.AreEqual(stacks0 + TohnoVoidTrial.PhantomNanayaStackGain, d.NanayaStacks(shiki));
+
+            // Running into phantom #1 grants another +3 Nanaya stacks (+6 total).
+            Assert.IsTrue(d.VoidTrial.TryGetPhantom(1, out var p1));
+            Assert.IsTrue(p1.Active);
+            shiki.Position = p1.Position;
+            StepSeconds(sim, 0.05f);
+            Assert.AreEqual(stacks0 + TohnoVoidTrial.PhantomNanayaStackGain * 2, d.NanayaStacks(shiki), "Colliding with second Nanaya phantom must grant another +3 Nanaya stacks.");
+            Assert.AreEqual(2, d.VoidTrial.PhantomsHitCount);
+
+            // After vanishing, a fresh solitary walking Nanaya apparition respawns elsewhere and vanishes cleanly at end of its one-way walk (no ping-pong!).
+            int respawnedSlot = -1;
+            int maxPollSteps = (int)((TohnoVoidTrial.PhantomRespawnMaxDelay + 1.5f) / 0.25f);
+            for (int step = 0; step < maxPollSteps && respawnedSlot < 0; step++)
+            {
+                StepSeconds(sim, 0.25f);
+                for (int i = 0; i < d.VoidTrial.PhantomCount; i++)
+                {
+                    if (d.VoidTrial.TryGetPhantom(i, out var rp) && rp.Active) { respawnedSlot = i; break; }
+                }
+            }
+            Assert.GreaterOrEqual(respawnedSlot, 0, "A fresh solitary walking Nanaya apparition must respawn elsewhere after previous ones vanish.");
+            Assert.IsTrue(d.VoidTrial.TryGetPhantom(respawnedSlot, out var rpStart));
+            bool vanishedOrReplaced = false;
+            float prevAge = rpStart.Age;
+            for (int k = 0; k < 65; k++)
+            {
+                StepSeconds(sim, 0.1f);
+                Assert.IsTrue(d.VoidTrial.TryGetPhantom(respawnedSlot, out var rpCur));
+                if (!rpCur.Active || rpCur.Age < prevAge)
+                {
+                    vanishedOrReplaced = true;
+                    break;
+                }
+                Assert.Greater(Vector2.Dot(rpCur.Facing, rpStart.Facing), 0.95f,
+                    "One-way walking Nanaya apparition must never reverse direction.");
+                prevAge = rpCur.Age;
+            }
+            Assert.IsTrue(vanishedOrReplaced,
+                "One-way walking Nanaya apparition must vanish after finishing its walk instead of ping-ponging.");
+
+            // VoidTrialViewState publishes live VisionFraction01 for the minimalist Mystic Eyes bar.
+            Assert.IsTrue(((IVoidTrialAbility)d).TryGetVoidTrialState(shiki, out var vs0));
+            Assert.AreEqual(1f, vs0.VisionFraction01, 1e-3f);
+            int eyesIdx = shiki.abilities.IndexOf(TohnoShikiCombo.Of(shiki));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)));
+            StepSeconds(sim, 5.0f);
+            Assert.IsTrue(((IVoidTrialAbility)d).TryGetVoidTrialState(shiki, out var vs1));
+            Assert.Less(vs1.VisionFraction01, 0.98f, "VoidTrialViewState.VisionFraction01 must drop as Mystic Eyes burn down.");
+        }
+
+        [Test]
+        public void Round10TohnoMansionEvent_ChanceFormulaAndStubTrigger_RequiresSchizoRoute()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            sim.Rounds.Enabled = true;
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var d = TohnoShikiD.Of(shiki);
+
+            // 1. Without Schizophrenic Route: chance is strictly 0% even with 6-round deficit, shards, escape, 90 Nanaya, & low vision.
+            sim.Rounds.Team0Score = 0;
+            sim.Rounds.Team1Score = 6;
+            d.NanayaBaseStacks = 90;
+            d.MemoryShardsCollected = 10;
+            d.VoidMansionEscaped = true;
+            var eyes = TohnoShikiCombo.Of(shiki);
+            eyes.PermanentVisionRadius = 600f;
+            Assert.AreEqual(0f, d.ComputeTohnoMansionEventChance(sim, shiki), 1e-4f,
+                "Round 10 Mansion Event chance must be 0% without Schizophrenic Route.");
+
+            // 2. Activate Schizophrenic Route -> verify exact 6-factor chance math, boundaries, & snapshot sync.
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            d.MemoryShardsCollected = 0;
+            eyes.PermanentVisionRadius = eyes.StartVisionRadius;
+            sim.Rounds.Team0Score = 3;
+            sim.Rounds.Team1Score = 3;
+            d.EnterSchizoRoute(sim, shiki);
+
+            var ch0 = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
+            Assert.AreEqual(0f, ch0.TotalChancePct, 1e-4f);
+            Assert.AreEqual(0f, ch0.RoundDiffPct, 1e-4f);
+            Assert.AreEqual(0f, ch0.SchizoRoundsPct, 1e-4f);
+            Assert.AreEqual(0f, ch0.ShardPct, 1e-4f);
+            Assert.AreEqual(0f, ch0.VoidEscapePct, 1e-4f);
+            Assert.AreEqual(0f, ch0.MadnessPct, 1e-4f);
+            Assert.AreEqual(0f, ch0.LowVisionPct, 1e-4f);
+
+            // Leading 6-0 -> 0% round diff bonus (only enemy lead raises chance).
+            sim.Rounds.Team0Score = 6;
+            sim.Rounds.Team1Score = 0;
+            Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).RoundDiffPct, 1e-4f);
+
+            // Trailing 0-4 -> 4 * 2.5% = 10%; trailing 0-8 -> capped at 6 * 2.5% = 15%.
+            sim.Rounds.Team0Score = 0;
+            sim.Rounds.Team1Score = 4;
+            Assert.AreEqual(10.0f, d.ComputeTohnoMansionEventChance(sim, shiki), 1e-4f);
+            sim.Rounds.Team1Score = 8;
+            var chTrail = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
+            Assert.AreEqual(15.0f, chTrail.TotalChancePct, 1e-4f);
+            Assert.AreEqual(15.0f, chTrail.RoundDiffPct, 1e-4f);
+
+            // Rounds spent in 3rd route: +2.5% per round (4 rounds -> +10%, running total 25%).
+            d.SchizoRoundsCount = 4;
+            var chRounds = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
+            Assert.AreEqual(10.0f, chRounds.SchizoRoundsPct, 1e-4f);
+            Assert.AreEqual(25.0f, chRounds.TotalChancePct, 1e-4f);
+
+            // Memory shards: 10 * 1.75% = +17.5% (capped at 10; running total 42.5%).
+            d.MemoryShardsCollected = 10;
+            var chShards = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
+            Assert.AreEqual(17.5f, chShards.ShardPct, 1e-4f);
+            Assert.AreEqual(42.5f, chShards.TotalChancePct, 1e-4f);
+
+            // Void Mansion escape (requires key -> Exit): +5% once (running total 47.5%).
+            d.MarkVoidMansionEscaped(sim, shiki);
+            var chEsc = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
+            Assert.AreEqual(5.0f, chEsc.VoidEscapePct, 1e-4f);
+            Assert.AreEqual(47.5f, chEsc.TotalChancePct, 1e-4f);
+
+            // Brink of Madness: 79 -> +0%, 80 -> +5%, 89 -> +5%, 90 -> +10% (running total 57.5%).
+            d.NanayaBaseStacks = 79;
+            Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).MadnessPct, 1e-4f);
+            d.NanayaBaseStacks = 80;
+            Assert.AreEqual(5.0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).MadnessPct, 1e-4f);
+            d.NanayaBaseStacks = 89;
+            Assert.AreEqual(5.0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).MadnessPct, 1e-4f);
+            d.NanayaBaseStacks = 90;
+            var chMad = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
+            Assert.AreEqual(10.0f, chMad.MadnessPct, 1e-4f);
+            Assert.AreEqual(57.5f, chMad.TotalChancePct, 1e-4f);
+
+            // Low Mystic Eyes vision: 900 -> +0%, <900 -> +5% (running total 62.5%).
+            eyes.PermanentVisionRadius = 900f;
+            Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).LowVisionPct, 1e-4f);
+            eyes.PermanentVisionRadius = 899f;
+            d.SyncSchizoRouteModifier(sim, shiki);
+            var chVis = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
+            Assert.AreEqual(5.0f, chVis.LowVisionPct, 1e-4f);
+            Assert.AreEqual(62.5f, chVis.TotalChancePct, 1e-4f);
+
+            var preRoundTrip = SimTest.RoundTrip(sim);
+            var cloneShiki = preRoundTrip.GetUnit(shiki.Id);
+            var cloneD = TohnoShikiD.Of(cloneShiki);
+            var cloneMod = TohnoSchizoRouteModifier.Of(cloneShiki);
+            Assert.IsTrue(cloneD.VoidMansionEscaped, "VoidMansionEscaped must survive snapshot round-trip.");
+            Assert.IsNotNull(cloneMod);
+            Assert.AreEqual(10.0f, cloneMod.SchizoRoundsPct, 1e-4f);
+            Assert.AreEqual(17.5f, cloneMod.ShardPct, 1e-4f);
+            Assert.AreEqual(5.0f, cloneMod.VoidEscapePct, 1e-4f);
+            Assert.AreEqual(5.0f, cloneMod.LowVisionPct, 1e-4f);
+            Assert.AreEqual(62.5f, cloneMod.TotalChancePct, 1e-4f);
+            Assert.IsTrue(cloneMod.VoidEscaped);
+
+            // 3. Round 10 Mansion Event stub starts cleanly, teleports heroes into ZoneMansion, opens briefing, and round-trips snapshots.
+            sim.StartTohnoMansionEventRound(showBriefing: true);
+            Assert.IsTrue(sim.Rounds.TohnoMansionEvent.Active, "Round 10 Mansion Event stub must activate.");
+            Assert.AreEqual(TohnoMansionEventState.EventRound, sim.Rounds.RoundNumber);
+            Assert.AreEqual(RoundEventId.Round10TohnoMansion, sim.Rounds.EventBriefing.EventId);
+            Assert.AreEqual(MapNavGrid.ZoneMansion, nav.ZoneId(shiki.Position.X, shiki.Position.Y));
+            Assert.AreEqual(MapNavGrid.ZoneMansion, nav.ZoneId(enemy.Position.X, enemy.Position.Y));
+
+            var clone = SimTest.RoundTrip(sim);
+            Assert.IsTrue(clone.Rounds.TohnoMansionEvent.Active);
+            Assert.AreEqual(RoundEventId.Round10TohnoMansion, clone.Rounds.EventBriefing.EventId);
+
+            sim.EndRound(0);
+            Assert.IsFalse(sim.Rounds.TohnoMansionEvent.Active, "Ending Round 10 must deactivate TohnoMansionEvent cleanly.");
+        }
+
+        [Test]
+        public void VoidTrial_FirstPersonMoveFacing_PreservesLookFacingAndSlidesAlongWalls()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var d = TohnoShikiD.Of(shiki);
+            SetNanayaStacks(shiki, 60);
+
+            Assert.IsTrue(d.VoidTrial.TryEnter(sim, shiki, d, forceSandbox: true));
+            Assert.IsTrue(sim.IsInVoidTrial(shiki));
+
+            // Pick a guaranteed walkable strafe direction perpendicular to look yaw.
+            var startPos = shiki.Position;
+            Vector2 strafeDir = Vector2.Zero;
+            float lookYaw = 0f;
+            Vector2[] candidates = { new Vector2(1f, 0f), new Vector2(-1f, 0f), new Vector2(0f, 1f), new Vector2(0f, -1f) };
+            foreach (var cand in candidates)
+            {
+                if (nav.TraceSegment(startPos, startPos + cand * 120f, out _))
+                {
+                    strafeDir = cand;
+                    lookYaw = System.MathF.Atan2(cand.X, -cand.Y); // 90 deg from strafe direction
+                    break;
+                }
+            }
+            Assert.Greater(strafeDir.LengthSquared(), 0.5f, "Void spawn should have open corridor space.");
+
+            var expectedLook = new Vector2(System.MathF.Cos(lookYaw), System.MathF.Sin(lookYaw));
+            Assert.IsTrue(sim.Apply(shiki, Order.MoveFacing(startPos + strafeDir * 180f, lookYaw)));
+            StepSeconds(sim, 0.25f);
+
+            float movedAlongStrafe = Vector2.Dot(shiki.Position - startPos, strafeDir);
+            Assert.Greater(movedAlongStrafe, 40f, "Direct FPS MoveFacing must advance smoothly inside Void Mansion.");
+            Assert.Greater(Vector2.Dot(shiki.Facing, expectedLook), 0.98f,
+                "Strafing in Void first-person must preserve look facing instead of turning toward movement.");
+            Assert.AreEqual(MapNavGrid.ZoneMansion, nav.ZoneId(shiki.Position.X, shiki.Position.Y));
+
+            // StandFacing stops movement immediately and rotates facing without needing A* pathing.
+            float newYaw = lookYaw + System.MathF.PI * 0.5f;
+            var expectedNewLook = new Vector2(System.MathF.Cos(newYaw), System.MathF.Sin(newYaw));
+            Assert.IsTrue(sim.Apply(shiki, Order.StandFacing(newYaw).WithNoCancel()));
+            Assert.IsFalse(shiki.MoveTarget.HasValue, "StandFacing must halt MoveTarget immediately.");
+            Assert.Greater(Vector2.Dot(shiki.Facing, expectedNewLook), 0.98f, "StandFacing must update facing immediately.");
+        }
+
+        [Test]
+        public void VoidTrial_BlocksAllExtraneousSkillsMasterItemsAndEconomy()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var master = sim.SpawnMaster(shiki, Loadouts.Rin);
+            var d = TohnoShikiD.Of(shiki);
+            SetNanayaStacks(shiki, 60);
+            shiki.Gold = 20000;
+            shiki.SetTalentCurrency(TalentTier.Yellow, 5);
+            var shopItem = ItemCatalog.BaseShopItems[0];
+            sim.TryAddItem(shiki, shopItem, preferMain: true);
+
+            Assert.IsTrue(d.VoidTrial.TryEnter(sim, shiki, d, forceSandbox: true));
+
+            int qIdx = shiki.abilities.IndexOf(TohnoShikiQ.Of(shiki));
+            int wIdx = shiki.abilities.IndexOf(TohnoShikiW.Of(shiki));
+            int eyesIdx = shiki.abilities.IndexOf(TohnoShikiCombo.Of(shiki));
+
+            // All non-Mystic-Eyes skills, Master orders, items, stops, attacks, economy & talents are blocked.
+            Assert.IsFalse(sim.Apply(shiki, Order.Cast(qIdx, shiki.Position + new Vector2(200f, 0f))), "Q must be blocked in Void.");
+            Assert.IsFalse(sim.Apply(shiki, Order.Cast(wIdx, shiki.Position + new Vector2(200f, 0f))), "W must be blocked in Void.");
+            Assert.IsFalse(sim.Apply(shiki, Order.Cast(0, shiki.Position).WithMaster(true)), "Master cast must be blocked in Void.");
+            Assert.IsFalse(sim.Apply(shiki, Order.Move(shiki.Position + new Vector2(100f, 0f)).WithMaster(true)), "Master move must be blocked in Void.");
+            Assert.IsFalse(sim.Apply(shiki, Order.UseItem(0, shiki.Position)), "Items must be blocked in Void.");
+            Assert.IsFalse(sim.Apply(shiki, Order.AttackMove(shiki.Position + new Vector2(100f, 0f))), "AttackMove must be blocked in Void.");
+            Assert.IsFalse(sim.Apply(shiki, Order.Stop()), "Stop must be blocked in Void.");
+            Assert.IsFalse(sim.Apply(shiki, Order.Interact(shiki.Position)), "Interact must be blocked in Void.");
+            Assert.IsFalse(sim.Apply(shiki, Order.WeaponSwitch(0)), "WeaponSwitch must be blocked in Void.");
+            Assert.IsFalse(sim.Apply(shiki, Order.QteInput(QteKey.Q)), "QTE input must be blocked in Void.");
+            Assert.IsFalse(sim.BuyShopItem(shiki, shopItem), "Shop buy must be blocked in Void.");
+            Assert.IsFalse(sim.UnlockTalent(shiki, 0), "Talent unlock must be blocked in Void.");
+            Assert.IsFalse(sim.SelectMasterRoute(master, 1), "Master route select must be blocked in Void.");
+
+            // Mystic Eyes toggle still works cleanly.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)), "Mystic Eyes must remain usable in Void.");
+        }
+
+        [Test]
+        public void VoidTrial_RandomInteriorRoomSpawn_AndGuidingTohnoEchoesLeadHarmlessly()
+        {
+            var nav = TestData.FuyukiNav();
+            var distinctSpawns = new System.Collections.Generic.HashSet<int>();
+            for (int seed = 1; seed <= 12; seed++)
+            {
+                var sim = new Simulation(nav: nav);
+                for (int s = 0; s < seed * 7; s++) sim.Step();
+                var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+                var d = TohnoShikiD.Of(shiki);
+                SetNanayaStacks(shiki, 60);
+
+                Assert.IsTrue(d.VoidTrial.TryEnter(sim, shiki, d, forceSandbox: true));
+                Assert.AreEqual(MapNavGrid.ZoneMansion, nav.ZoneId(shiki.Position.X, shiki.Position.Y));
+                // Spawn must be an interior room (never South Forecourt y < -2900 or North Rose Garden |x| < 500 & y > 1800).
+                var rel = shiki.Position - MapNavGrid.MansionCenter;
+                Assert.IsFalse(rel.Y < -2880f && System.MathF.Abs(rel.X) < 1200f, "Spawn must be an interior room, not South Forecourt.");
+                Assert.IsFalse(rel.Y > 1800f && System.MathF.Abs(rel.X) < 800f, "Spawn must be an interior room, not North Rose Garden.");
+                distinctSpawns.Add(((int)System.MathF.Round(rel.X / 500f) * 31) ^ (int)System.MathF.Round(rel.Y / 500f));
+            }
+            Assert.GreaterOrEqual(distinctSpawns.Count, 3, "Void spawn should vary across random mansion rooms.");
+
+            // Verify guiding Tohno echoes spawn, move toward Key/Shard/Exit, round-trip snapshots, and never add Nanaya stacks.
+            var sim2 = new Simulation(nav: nav);
+            var shiki2 = SpawnTohno(sim2, 0, Vector2.Zero);
+            var d2 = TohnoShikiD.Of(shiki2);
+            SetNanayaStacks(shiki2, 60);
+            Assert.IsTrue(d2.VoidTrial.TryEnter(sim2, shiki2, d2, forceSandbox: true));
+
+            StepSeconds(sim2, 1.0f);
+            var echoBuf = new VoidGuideEchoViewState[TohnoVoidTrial.MaxGuideEchoes];
+            int copied = ((IVoidTrialAbility)d2).CopyVoidGuideEchoes(shiki2, echoBuf);
+            Assert.AreEqual(TohnoVoidTrial.MaxGuideEchoes, copied);
+
+            int activeIdx = -1;
+            for (int i = 0; i < copied; i++)
+                if (echoBuf[i].Active) { activeIdx = i; break; }
+            Assert.GreaterOrEqual(activeIdx, 0, "A guiding Tohno echo should spawn shortly after entering the Void.");
+            var pos0 = echoBuf[activeIdx].Position;
+            Assert.IsTrue(echoBuf[activeIdx].TargetKind == VoidGuideTargetKind.Key || echoBuf[activeIdx].TargetKind == VoidGuideTargetKind.Shard,
+                "Before Key pickup, guiding Tohno echoes must lead toward Key or Memory Shards.");
+
+            StepSeconds(sim2, 0.5f);
+            ((IVoidTrialAbility)d2).CopyVoidGuideEchoes(shiki2, echoBuf);
+            Assert.IsTrue(echoBuf[activeIdx].Active);
+            Assert.Greater(Vector2.Distance(pos0, echoBuf[activeIdx].Position), 80f, "Guiding Tohno echo must sprint along its path.");
+
+            // Snapshot round-trip preserves active guiding echoes faithfully.
+            var clone = SimTest.RoundTrip(sim2);
+            var cloneD = TohnoShikiD.Of(clone.GetUnit(shiki2.Id));
+            Assert.IsTrue(cloneD.VoidTrial.TryGetGuideEcho(activeIdx, out var cloneEcho));
+            Assert.IsTrue(cloneEcho.Active);
+            Assert.AreEqual(echoBuf[activeIdx].TargetKind, cloneEcho.TargetKind);
+            Assert.AreEqual(echoBuf[activeIdx].Position.X, cloneEcho.Position.X, 1e-2f);
+
+            // Walking right into a guiding Tohno echo dissolves it harmlessly with ZERO Nanaya stack gain.
+            int stacksBefore = d2.NanayaStacks(shiki2);
+            shiki2.Position = echoBuf[activeIdx].Position;
+            StepSeconds(sim2, 0.10f);
+            Assert.AreEqual(stacksBefore, d2.NanayaStacks(shiki2), "Guiding Tohno echo must never add Nanaya stacks.");
+            Assert.IsTrue(d2.VoidTrial.TryGetGuideEcho(activeIdx, out var afterTouch));
+            Assert.IsFalse(afterTouch.Active, "Guiding Tohno echo should dissolve softly when Shiki catches up to it.");
+        }
+
+        [Test]
+        public void VoidTrial_MysticEyesFiveSecondCooldown_AndStrashilkaStalkEscapeAndJumpscare()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var d = TohnoShikiD.Of(shiki);
+            var combo = TohnoShikiCombo.Of(shiki);
+            int eyesIdx = shiki.abilities.IndexOf(combo);
+            SetNanayaStacks(shiki, 60);
+
+            Assert.IsTrue(d.VoidTrial.TryEnter(sim, shiki, d, forceSandbox: true));
+
+            // 1. Turning Mystic Eyes ON in Void is instant (never cancelled by WASD MoveFacing!), and OFF enforces a 5.0 s cooldown.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)));
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki), "Mystic Eyes must open instantaneously inside Void without cast freeze.");
+            Assert.IsTrue(sim.Apply(shiki, Order.MoveFacing(shiki.Position + new Vector2(120f, 0f), 0f).WithNoCancel()));
+            StepSeconds(sim, 0.45f);
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki), "WASD MoveFacing must never cancel Mystic Eyes in Void.");
+
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)));
+            Assert.IsFalse(TohnoShikiCombo.IsActive(shiki), "Pressing again must put glasses back on.");
+            Assert.AreEqual(TohnoShikiCombo.VoidGlassesCooldown, combo.CooldownRemaining, 1e-2f,
+                "Putting glasses ON in Void must enforce a 5.0 s cooldown.");
+            Assert.IsTrue(((IVoidTrialAbility)d).TryGetVoidTrialState(shiki, out var cdState));
+            Assert.AreEqual(TohnoShikiCombo.VoidGlassesCooldown, cdState.EyesCooldownRemaining, 0.1f);
+            Assert.IsFalse(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)),
+                "Mystic Eyes must stay locked during the 5 s Void cooldown.");
+
+            StepSeconds(sim, 5.1f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)),
+                "Mystic Eyes must become usable again once the 5 s Void cooldown finishes.");
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+
+            // 2. Strashilka stalking encounter spawns cleanly, round-trips snapshots, respects grace window, creeps when ignored, and triggers jumpscare when stared at.
+            float casterY = nav.GroundHeight(shiki.Position.X, shiki.Position.Y);
+            Assert.IsTrue(d.VoidTrial.TrySpawnStrashilka(sim, shiki, casterY, d), "Strashilka must find a valid doorway/corridor ambush spot.");
+            Assert.AreEqual(VoidStrashilkaPhase.Stalking, d.VoidTrial.StrashilkaPhase);
+
+            var clone = SimTest.RoundTrip(sim);
+            var cloneD = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
+            Assert.AreEqual(VoidStrashilkaPhase.Stalking, cloneD.VoidTrial.StrashilkaPhase);
+            Assert.AreEqual(d.VoidTrial.StrashilkaPosition.X, cloneD.VoidTrial.StrashilkaPosition.X, 1e-2f);
+
+            // Turning back after the grace window lets Strashilka silently creep closer in the dark.
+            Simulation.Face(shiki, shiki.Position - d.VoidTrial.StrashilkaPosition, instant: true);
+            float distBeforeCreep = Vector2.Distance(shiki.Position, d.VoidTrial.StrashilkaPosition);
+            StepSeconds(sim, TohnoVoidTrial.StrashilkaGraceSeconds + 0.50f);
+            if (d.VoidTrial.StrashilkaPhase == VoidStrashilkaPhase.Stalking)
+                Assert.Less(Vector2.Distance(shiki.Position, d.VoidTrial.StrashilkaPosition), distBeforeCreep - 10f,
+                    "Looking away without retreating must allow Strashilka to creep closer.");
+
+            // Staring straight at Strashilka with Mystic Eyes ON triggers Jumpscare (+4 Nanaya stacks + forces glasses ON with 5 s CD!).
+            int stacksBeforeScare = d.NanayaStacks(shiki);
+            Simulation.Face(shiki, d.VoidTrial.StrashilkaPosition - shiki.Position, instant: true);
+            StepSeconds(sim, TohnoVoidTrial.StrashilkaStareTriggerSeconds + 0.15f);
+            Assert.AreEqual(VoidStrashilkaPhase.Jumpscare, d.VoidTrial.StrashilkaPhase,
+                "Staring at Strashilka with Mystic Eyes ON must trigger the jumpscare lunge.");
+            Assert.AreEqual(stacksBeforeScare + TohnoVoidTrial.StrashilkaNanayaStackPenalty, d.NanayaStacks(shiki),
+                "Strashilka jumpscare must add +4 Nanaya stacks.");
+            Assert.IsFalse(TohnoShikiCombo.IsActive(shiki), "Strashilka jumpscare must knock Mystic Eyes OFF.");
+            Assert.Greater(combo.CooldownRemaining, 4.5f, "Strashilka jumpscare must put Mystic Eyes on 5 s cooldown.");
+
+            // After jumpscare finishes, Strashilka clears back to Inactive.
+            StepSeconds(sim, TohnoVoidTrial.StrashilkaJumpscareDuration + 0.1f);
+            Assert.AreEqual(VoidStrashilkaPhase.Inactive, d.VoidTrial.StrashilkaPhase);
+        }
+
+        [Test]
+        public void VoidTrial_SurvivalStance_DecoysSanctuaryBarricadesAndNonEuclideanDoors()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var d = TohnoShikiD.Of(shiki);
+            var combo = TohnoShikiCombo.Of(shiki);
+            var vt = (IVoidTrialAbility)d;
+            int eyesIdx = shiki.abilities.IndexOf(combo);
+            SetNanayaStacks(shiki, 60);
+
+            Assert.IsTrue(d.VoidTrial.TryEnter(sim, shiki, d, forceSandbox: true));
+
+            // 1. Unified random Door Sequence graph (~20 of 24 doors, deterministic destinations, barricaded prerequisite locks, zero traps).
+            Span<VoidSequenceDoorViewState> seqBuf = stackalloc VoidSequenceDoorViewState[TohnoVoidTrial.MaxSequenceDoors];
+            int seqCnt = vt.CopyVoidSequenceDoors(shiki, seqBuf);
+            Assert.GreaterOrEqual(seqCnt, 16, "Mansion Void must redirect almost all doors into a unified random transition sequence.");
+            uint seqDoorMask = 0u;
+            int lockedIdx = -1;
+            int openIdx = -1;
+            int lockedTotal = 0;
+            for (int i = 0; i < seqCnt; i++)
+            {
+                ref readonly var step = ref seqBuf[i];
+                Assert.AreEqual(i, step.StepIndex);
+                Assert.IsFalse((seqDoorMask & (1u << step.DoorIndex)) != 0, "Sequence doors must be distinct.");
+                seqDoorMask |= 1u << step.DoorIndex;
+                Assert.AreEqual(seqBuf[(i + 1) % seqCnt].DoorIndex, step.DestDoorIndex, "Sequence step k must link deterministically to step k+1.");
+                Assert.IsTrue(step.DestExitSign == 1 || step.DestExitSign == -1);
+                Assert.AreEqual(MapNavGrid.GetMansionDoorSideRoom(step.DestDoorIndex, step.DestExitSign), step.DestRoomId);
+                if (!step.IsUnlocked)
+                {
+                    lockedTotal++;
+                    Assert.GreaterOrEqual(step.RequiredStep, 0);
+                    Assert.Less(step.RequiredStep, i, "Unlock prerequisite must be strictly earlier in the sequence (acyclic DAG).");
+                    if (lockedIdx < 0) lockedIdx = i;
+                }
+                else if (openIdx < 0)
+                {
+                    openIdx = i;
+                }
+            }
+            Assert.GreaterOrEqual(lockedTotal, 3, "Door sequence must barricade several doors behind prerequisite doors.");
+            Assert.GreaterOrEqual(lockedIdx, 0);
+            Assert.GreaterOrEqual(openIdx, 0);
+
+            // 2a. Locked sequence door physically blocks crossing and refuses to warp until its prerequisite door is traversed.
+            ref readonly var lockedStep = ref seqBuf[lockedIdx];
+            Vector2 lockedCenter = TohnoVoidMansionData.GetDoorWorldCenter(lockedStep.DoorIndex, out var lockAxis, out _);
+            ushort warpBeforeLockBump = d.VoidTrial.WarpSeq;
+            shiki.Position = lockedCenter + lockAxis * 12f;
+            StepSeconds(sim, 0.05f);
+            float lockedPushAxis = System.MathF.Abs(Vector2.Dot(shiki.Position - lockedCenter, lockAxis));
+            Assert.GreaterOrEqual(lockedPushAxis, TohnoVoidTrial.BarricadeBlockHalfDepth - 1f,
+                "Locked sequence door must physically push Shiki out of the doorway.");
+            Assert.AreEqual(warpBeforeLockBump, d.VoidTrial.WarpSeq, "Locked sequence door must not warp before its prerequisite is passed.");
+
+            // 2b. Traverse prerequisite chain to unlock lockedStep (walking through each prerequisite door warps deterministically!).
+            var chain = new System.Collections.Generic.List<int>();
+            int curReq = lockedStep.RequiredStep;
+            while (curReq >= 0)
+            {
+                chain.Add(curReq);
+                curReq = seqBuf[curReq].RequiredStep;
+            }
+            chain.Reverse();
+            for (int c = 0; c < chain.Count; c++)
+            {
+                int stepToPass = chain[c];
+                Assert.IsTrue(d.VoidTrial.TryGetSequenceStep(stepToPass, out var stBefore));
+                Assert.IsTrue(stBefore.IsUnlocked, $"Prerequisite step #{stepToPass + 1} must be unlocked in chain order.");
+                Vector2 srcDoorPos = TohnoVoidMansionData.GetDoorWorldCenter(stBefore.DoorIndex, out _, out _);
+                Vector2 expectedDestPos = TohnoVoidMansionData.ResolveDoorWarpExit(nav, stBefore.DestDoorIndex, stBefore.DestExitSign, out _, out _);
+                ushort warpSeqBefore = d.VoidTrial.WarpSeq;
+                shiki.Position = srcDoorPos;
+                StepSeconds(sim, 0.05f);
+                Assert.AreEqual(warpSeqBefore + 1, d.VoidTrial.WarpSeq, "Stepping into an unlocked sequence door must increment WarpSeq.");
+                Assert.Less(Vector2.Distance(shiki.Position, expectedDestPos), 48f, "Sequence door must deposit Shiki at its deterministic fixed room side.");
+                Assert.IsTrue(d.VoidTrial.TryGetSequenceStep(stepToPass, out var stAfter) && stAfter.Traversed);
+                StepSeconds(sim, TohnoVoidTrial.WarpedDoorExitImmunity + 0.1f);
+            }
+
+            // 2c. Once prerequisite is passed, the previously locked door unlocks and warps deterministically to its fixed destination!
+            Assert.IsTrue(d.VoidTrial.TryGetSequenceStep(lockedIdx, out var unlockedNow));
+            Assert.IsTrue(unlockedNow.IsUnlocked, "Locked door must unlock immediately once its prerequisite door has been traversed.");
+            Vector2 unlockedDoorPos = TohnoVoidMansionData.GetDoorWorldCenter(unlockedNow.DoorIndex, out _, out _);
+            Vector2 unlockedExpectedDest = TohnoVoidMansionData.ResolveDoorWarpExit(nav, unlockedNow.DestDoorIndex, unlockedNow.DestExitSign, out _, out _);
+            ushort warpBeforeUnlocked = d.VoidTrial.WarpSeq;
+            shiki.Position = unlockedDoorPos;
+            StepSeconds(sim, 0.05f);
+            Assert.AreEqual(warpBeforeUnlocked + 1, d.VoidTrial.WarpSeq, "Newly unlocked sequence door must warp when crossed.");
+            Assert.Less(Vector2.Distance(shiki.Position, unlockedExpectedDest), 48f, "Newly unlocked sequence door must land at its deterministic destination.");
+
+            // Repeating the same sequence door must always land at the exact same fixed destination (never random).
+            StepSeconds(sim, TohnoVoidTrial.WarpedDoorExitImmunity + 0.1f);
+            shiki.Position = unlockedDoorPos;
+            StepSeconds(sim, 0.05f);
+            Assert.Less(Vector2.Distance(shiki.Position, unlockedExpectedDest), 48f, "Re-entering the same sequence door must consistently lead to the exact same destination.");
+
+            // 3. Decoy Crimson Shard: +3 Nanaya stacks & knocks Mystic Eyes OFF onto 5 s cooldown.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)));
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+            Span<VoidDecoyShardViewState> decBuf = stackalloc VoidDecoyShardViewState[TohnoVoidTrial.MaxDecoyShards];
+            int decCnt = vt.CopyVoidDecoyShards(shiki, decBuf);
+            Assert.GreaterOrEqual(decCnt, 1, "Mansion Void must spawn 1..2 cursed Decoy Crimson Shards.");
+            int stacksBeforeDecoy = d.NanayaStacks(shiki);
+            shiki.Position = decBuf[0].Position;
+            StepSeconds(sim, 0.05f);
+            Assert.AreEqual(stacksBeforeDecoy + TohnoVoidTrial.DecoyShardNanayaStackGain, d.NanayaStacks(shiki));
+            Assert.IsFalse(TohnoShikiCombo.IsActive(shiki), "Decoy shard trap must knock Mystic Eyes OFF.");
+            Assert.Greater(combo.CooldownRemaining, 4.5f, "Decoy shard trap must impose 5 s Mystic Eyes cooldown.");
+
+            // 4. Aoko's Spectacles Sanctuary restores +120 vision radius and clears active Eyes cooldown!
+            Assert.IsTrue(d.VoidTrial.SanctuaryActive, "Mansion Void must spawn Aoko's Spectacles Sanctuary.");
+            combo.PermanentVisionRadius = combo.StartVisionRadius - 250f;
+            float visBeforeSanct = combo.PermanentVisionRadius;
+            shiki.Position = d.VoidTrial.SanctuaryPosition;
+            StepSeconds(sim, 0.05f);
+            Assert.IsFalse(d.VoidTrial.SanctuaryActive, "Sanctuary must be consumed on pickup.");
+            Assert.AreEqual(visBeforeSanct + TohnoVoidTrial.SanctuaryVisionRestore, combo.PermanentVisionRadius, 1.5f);
+            Assert.AreEqual(0f, combo.CooldownRemaining, 1e-3f, "Sanctuary must clear active 5 s Mystic Eyes cooldown.");
+
+            // 5. Crouch & Sprint stamina + extra Eyes decay + full snapshot round-trip.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)));
+            Assert.IsTrue(sim.Apply(shiki, Order.MoveFacing(shiki.Position + new Vector2(800f, 0f), 0f, sprint: true).WithNoCancel()));
+            StepSeconds(sim, 1.0f);
+            Assert.IsTrue(d.VoidTrial.IsSprinting, "Sprint order while moving must activate IsSprinting.");
+            Assert.Less(d.VoidTrial.SprintStamina01, 0.85f, "Sprinting must consume stamina.");
+            Assert.Greater(d.VoidTrial.MoveSpeedDelta, 100f);
+
+            var clone = SimTest.RoundTrip(sim);
+            var cd = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
+            Assert.AreEqual(d.VoidTrial.IsSprinting, cd.VoidTrial.IsSprinting);
+            Assert.AreEqual(d.VoidTrial.SprintStamina, cd.VoidTrial.SprintStamina, 1e-3f);
+            Assert.AreEqual(d.VoidTrial.SequenceDoorCount, cd.VoidTrial.SequenceDoorCount);
+            Assert.AreEqual(d.VoidTrial.LastTraversedSequenceStep, cd.VoidTrial.LastTraversedSequenceStep);
+            for (int i = 0; i < d.VoidTrial.SequenceDoorCount; i++)
+            {
+                Assert.IsTrue(d.VoidTrial.TryGetSequenceStep(i, out var s0));
+                Assert.IsTrue(cd.VoidTrial.TryGetSequenceStep(i, out var s1));
+                Assert.AreEqual(s0.DoorIndex, s1.DoorIndex);
+                Assert.AreEqual(s0.DestDoorIndex, s1.DestDoorIndex);
+                Assert.AreEqual(s0.DestExitSign, s1.DestExitSign);
+                Assert.AreEqual(s0.RequiredStep, s1.RequiredStep);
+                Assert.AreEqual(s0.Traversed, s1.Traversed);
+                Assert.AreEqual(s0.IsUnlocked, s1.IsUnlocked);
+                Assert.AreEqual(s0.DestRoomId, s1.DestRoomId);
+            }
+            Assert.AreEqual(d.VoidTrial.WarpSeq, cd.VoidTrial.WarpSeq);
+            Assert.AreEqual(d.VoidTrial.DecoyShardCount, cd.VoidTrial.DecoyShardCount);
+            Assert.AreEqual(d.VoidTrial.SanctuaryActive, cd.VoidTrial.SanctuaryActive);
+
+            Assert.IsTrue(sim.Apply(shiki, Order.StandFacing(0f, crouch: true).WithNoCancel()));
+            StepSeconds(sim, 0.1f);
+            Assert.IsTrue(d.VoidTrial.IsCrouching, "StandFacing with crouch must engage IsCrouching.");
+            Assert.Less(d.VoidTrial.MoveSpeedDelta, -100f);
+
+            // 6. Multi-seed anti-softlock & A2 invariant audit across 24 distinct generated layouts.
+            Span<TohnoVoidMansionData.SequenceDoorRecord> verifyRecs = stackalloc TohnoVoidMansionData.SequenceDoorRecord[TohnoVoidTrial.MaxSequenceDoors];
+            Span<VoidSequenceDoorViewState> seedSeq = stackalloc VoidSequenceDoorViewState[TohnoVoidTrial.MaxSequenceDoors];
+            for (int seed = 0; seed < 24; seed++)
+            {
+                var simSeed = new Simulation(nav: nav);
+                simSeed.Step(); // advance tick
+                for (int t = 0; t < seed * 7; t++) simSeed.Step();
+                var uSeed = SpawnTohno(simSeed, 0, Vector2.Zero);
+                var dSeed = TohnoShikiD.Of(uSeed);
+                var vtSeed = (IVoidTrialAbility)dSeed;
+                Assert.IsTrue(dSeed.VoidTrial.TryEnter(simSeed, uSeed, dSeed, forceSandbox: true), $"Seed {seed} enter failed.");
+
+                int sCnt = vtSeed.CopyVoidSequenceDoors(uSeed, seedSeq);
+                Assert.GreaterOrEqual(sCnt, 16, $"Seed {seed}: expected >=16 sequence doors.");
+
+                uint usedMask = 0u;
+                int seedLocked = 0;
+                for (int i = 0; i < sCnt; i++)
+                {
+                    usedMask |= 1u << seedSeq[i].DoorIndex;
+                    if (!seedSeq[i].IsUnlocked) seedLocked++;
+                    verifyRecs[i] = new TohnoVoidMansionData.SequenceDoorRecord
+                    {
+                        DoorIndex = seedSeq[i].DoorIndex,
+                        DestDoorIndex = seedSeq[i].DestDoorIndex,
+                        DestExitSign = seedSeq[i].DestExitSign,
+                        RequiredStep = seedSeq[i].RequiredStep,
+                        DestRoomId = seedSeq[i].DestRoomId,
+                        Traversed = false,
+                    };
+                }
+                Assert.GreaterOrEqual(seedLocked, 3, $"Seed {seed}: expected >=3 barricaded prerequisite doors.");
+                uint normalMask = ((1u << MapNavGrid.MansionDoors.Length) - 1u) & ~usedMask;
+
+                byte startNode = ResolveNearestMansionNode(dSeed.VoidTrial.StartPosition);
+                byte keyNode = ResolveNearestMansionNode(dSeed.VoidTrial.KeyPosition);
+                byte exitNode = ResolveNearestMansionNode(dSeed.VoidTrial.ExitPosition);
+                Assert.IsTrue(
+                    TohnoVoidMansionData.VerifySequenceGraph(startNode, keyNode, exitNode, normalMask, verifyRecs.Slice(0, sCnt)),
+                    $"Seed {seed}: generated door sequence must satisfy initial Key/Exit bypass reachability, zero room traps, and full lock unlockability.");
+            }
+        }
+
+        static byte ResolveNearestMansionNode(Vector2 worldPos)
+        {
+            int bestAnchor = 0;
+            float bestDistSq = float.MaxValue;
+            for (int i = 0; i < TohnoVoidMansionData.RoomAnchors.Length; i++)
+            {
+                var a = TohnoVoidMansionData.RoomAnchors[i];
+                var p = MapNavGrid.MansionCenter + new Vector2(a.LocalX, a.LocalY);
+                float dSq = Vector2.DistanceSquared(worldPos, p);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    bestAnchor = i;
+                }
+            }
+            return TohnoVoidMansionData.MapAnchorToGraphNode(bestAnchor);
+        }
+
+        [Test]
+        public void VoidTrial_SquashStalker_WakesAtSixtyStacks_HopsTowardShiki_CrushesAndRoundTrips()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var d = TohnoShikiD.Of(shiki);
+            var combo = TohnoShikiCombo.Of(shiki);
+            var vt = (IVoidTrialAbility)d;
+
+            // Below 60 Nanaya stacks: Squash Stalker stays dormant inside Void Mansion.
+            SetNanayaStacks(shiki, 50);
+            Assert.IsTrue(d.VoidTrial.TryEnter(sim, shiki, d, forceSandbox: true));
+            StepSeconds(sim, 0.4f);
+            Assert.IsFalse(d.VoidTrial.SquashActive, "Void Squash stalker must stay dormant below 60 Nanaya stacks.");
+
+            // Crossing 60 Nanaya stacks awakens Squash Stalker in a random distant room!
+            SetNanayaStacks(shiki, TohnoVoidSquashStalker.MinNanayaStacks);
+            StepSeconds(sim, 0.25f);
+            Assert.IsTrue(d.VoidTrial.SquashActive, "Void Squash stalker must awaken once Shiki reaches 60+ Nanaya stacks.");
+            float startDist = Vector2.Distance(shiki.Position, d.VoidTrial.SquashPosition);
+            Assert.Greater(startDist, 800f, "Void Squash stalker must spawn in a distant room, not on Shiki's face.");
+
+            // Stepping lets Squash hop forward along A* toward Shiki and round-trip cleanly through snapshots.
+            Vector2 pos0 = d.VoidTrial.SquashPosition;
+            StepSeconds(sim, 1.6f);
+            Assert.Greater(Vector2.Distance(pos0, d.VoidTrial.SquashPosition), 80f, "Void Squash stalker must hop toward Shiki.");
+
+            // Closing within strike range enters Looking ("Hmm?!") -> PreLaunch -> Slamming -> Slammed when Shiki dodges!
+            Vector2 sqPos = d.VoidTrial.SquashPosition;
+            shiki.Position = nav.NearestFree(sqPos + new Vector2(220f, 0f), MapNavGrid.ZoneMansion);
+            StepSeconds(sim, 0.25f);
+            bool sawLooking = d.VoidTrial.SquashStage == VoidSquashStage.Looking;
+            for (int t = 0; t < 20 && !sawLooking; t++)
+            {
+                StepSeconds(sim, 0.10f);
+                if (d.VoidTrial.SquashStage == VoidSquashStage.Looking) sawLooking = true;
+            }
+            Assert.IsTrue(sawLooking, "Void Squash must enter Looking ('Hmm?!') strike telegraph when close to Shiki.");
+
+            var clone = SimTest.RoundTrip(sim);
+            var cd = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
+            Assert.IsTrue(cd.VoidTrial.SquashActive);
+            Assert.AreEqual(d.VoidTrial.SquashStage, cd.VoidTrial.SquashStage, "VoidSquashStage must round-trip cleanly.");
+            Assert.AreEqual(d.VoidTrial.SquashPosition.X, cd.VoidTrial.SquashPosition.X, 1e-2f);
+            Assert.AreEqual(d.VoidTrial.SquashPosition.Y, cd.VoidTrial.SquashPosition.Y, 1e-2f);
+
+            // Wait past track window and dodge away -> Squash misses into Slammed recovery instead of hitting!
+            int stacksBeforeDodge = d.NanayaStacks(shiki);
+            StepSeconds(sim, TohnoVoidSquashStalker.LookingTrackWindow + 0.08f);
+            shiki.Position = nav.NearestFree(sqPos + new Vector2(680f, 0f), MapNavGrid.ZoneMansion);
+            StepSeconds(sim, TohnoVoidSquashStalker.LookingDuration + TohnoVoidSquashStalker.PreLaunchDuration + TohnoVoidSquashStalker.SlammingDuration);
+            Assert.AreEqual(stacksBeforeDodge, d.NanayaStacks(shiki), "Dodging Squash's locked slam must avoid the +3 Nanaya penalty.");
+            Assert.AreEqual(VoidSquashStage.Slammed, d.VoidTrial.SquashStage, "Missed Squash slam must enter Slammed recovery.");
+
+            // Recover from Slammed, then stay inside the slam zone -> direct crush adds +3 stacks, knocks Eyes OFF & relocates Squash!
+            StepSeconds(sim, TohnoVoidSquashStalker.SlammedDuration + 0.15f);
+            int eyesIdx = shiki.abilities.IndexOf(combo);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)));
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+            int stacksBeforeCrush = d.NanayaStacks(shiki);
+            int phantomHitsBeforeCrush = d.VoidTrial.PhantomsHitCount;
+            shiki.Position = d.VoidTrial.SquashPosition;
+            StepSeconds(sim, TohnoVoidSquashStalker.LookingDuration + TohnoVoidSquashStalker.PreLaunchDuration + TohnoVoidSquashStalker.SlammingDuration + 0.40f);
+            int extraPhantomStacks = (d.VoidTrial.PhantomsHitCount - phantomHitsBeforeCrush) * TohnoVoidTrial.PhantomNanayaStackGain;
+            Assert.AreEqual(stacksBeforeCrush + TohnoVoidSquashStalker.CrushNanayaPenalty + extraPhantomStacks, d.NanayaStacks(shiki),
+                "Void Squash crush must add +3 Nanaya stacks.");
+            Assert.IsFalse(TohnoShikiCombo.IsActive(shiki), "Void Squash crush must knock Mystic Eyes OFF.");
+            Assert.Greater(combo.CooldownRemaining, 4.0f, "Void Squash crush must put Mystic Eyes on 5 s cooldown.");
+            Assert.IsFalse(d.VoidTrial.SquashActive, "Void Squash must temporarily vanish/relocate after crushing Shiki.");
+            Assert.IsTrue(vt.TryGetVoidTrialState(shiki, out var afterSt) && !afterSt.SquashActive);
+        }
+
+        [Test]
+        public void VoidTrial_NanayaPhantom_WalksCalmlyWithoutChasing_RespectsCrouchHitbox_AndRoundTripsSnapshot()
+        {
+            var sim = new Simulation();
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var d = TohnoShikiD.Of(shiki);
+            var combo = TohnoShikiCombo.Of(shiki);
+            int eyesIdx = shiki.abilities.IndexOf(combo);
+
+            Assert.IsTrue(d.VoidTrial.TryEnter(sim, shiki, d, forceSandbox: true));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)));
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+
+            Assert.IsTrue(d.VoidTrial.TryGetPhantom(0, out var p0) && p0.Active);
+            Vector2 side = new Vector2(-p0.Facing.Y, p0.Facing.X);
+
+            // 1. Standing 350 u to the side must NOT cause the phantom to turn, chase, or accelerate.
+            shiki.Position = p0.Position + side * 350f;
+            StepSeconds(sim, 0.45f);
+            Assert.IsTrue(d.VoidTrial.TryGetPhantom(0, out var pAfter) && pAfter.Active);
+            Assert.Greater(Vector2.Dot(pAfter.Facing, p0.Facing), 0.98f, "Walking Nanaya phantom must never turn or chase Shiki.");
+            Assert.AreEqual(p0.Speed, pAfter.Speed, 1e-2f, "Walking Nanaya phantom must maintain steady walk speed.");
+
+            // 2. Snapshot round-trip preserves walking phantom state symmetrically.
+            var clone = SimTest.RoundTrip(sim);
+            var cd = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
+            Assert.IsTrue(cd.VoidTrial.TryGetPhantom(0, out var pClone) && pClone.Active);
+            Assert.AreEqual(pAfter.Position.X, pClone.Position.X, 1e-2f);
+            Assert.AreEqual(pAfter.Position.Y, pClone.Position.Y, 1e-2f);
+            Assert.AreEqual(pAfter.Speed, pClone.Speed, 1e-2f);
+
+            // 3. Crouching at 85 u (> CrouchHitRadius 52 u, < HitRadius 115 u) slips past cleanly; uncrouching collides (+3 Nanaya, keeps Eyes ON!).
+            int stacksBefore = d.NanayaStacks(shiki);
+            shiki.Position = pAfter.Position + side * 85f;
+            Assert.IsTrue(sim.Apply(shiki, Order.StandFacing(0f, crouch: true).WithNoCancel()));
+            StepSeconds(sim, 0.05f);
+            Assert.AreEqual(stacksBefore, d.NanayaStacks(shiki), "Crouching outside 52 u must avoid phantom contact.");
+
+            Assert.IsTrue(d.VoidTrial.TryGetPhantom(0, out var pHitPos) && pHitPos.Active);
+            shiki.Position = pHitPos.Position;
+            Assert.IsTrue(sim.Apply(shiki, Order.StandFacing(0f, crouch: false).WithNoCancel()));
+            StepSeconds(sim, 0.05f);
+            Assert.AreEqual(stacksBefore + TohnoVoidTrial.PhantomNanayaStackGain, d.NanayaStacks(shiki),
+                "Phantom contact must grant +3 Nanaya stacks.");
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki),
+                "Walking phantom contact must NOT knock Mystic Eyes off.");
+        }
+
+        [Test]
+        public void Round8VoidTrial_LastsUpTo2MinWithDuel_AndGrants30sEscapeHoldAfterDuelEnds()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            sim.Rounds.Enabled = true;
+
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var ally = sim.Spawn(0, new Vector2(120f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Zenitsu);
+            var d = TohnoShikiD.Of(shiki);
+            var vt = (IVoidTrialAbility)d;
+
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            d.EnterSchizoRoute(sim, shiki);
+
+            sim.StartDuelEventRound(showBriefing: false);
+            Assert.IsTrue(d.VoidTrial.IsActive, "Schizo Tohno must enter Round 8 Void Trial.");
+            Assert.AreEqual(TohnoVoidTrial.MaxRound8Duration, d.VoidTrial.Duration, 1e-2f,
+                "Round 8 Void Trial must last up to 2 minutes alongside the Duel.");
+
+            // In 2v2+, ally enters the 1v1 Duel while Tohno stays in Void.
+            sim.SkipDuelEventTimer(); // Selection -> Intro
+            sim.SkipDuelEventTimer(); // Intro -> Fighting
+            Assert.IsTrue(sim.Rounds.Duel.IsFighting);
+            Assert.IsTrue(d.VoidTrial.IsActive && !d.VoidTrial.EscapeCountdownActive);
+
+            // Duel finishes (ally kills enemy + 7 s defeat confirm) -> enters VoidEscapeHold with 30 s bar!
+            sim.ApplyDamage(ally, enemy, 9999f, bypassInvulnerability: true);
+            StepSeconds(sim, RoundState.DefeatConfirmDuration + 0.1f);
+            Assert.IsTrue(sim.Rounds.Active, "Round 8 must hold for Tohno's 30 s Void escape countdown after Duel finishes.");
+            Assert.IsTrue(sim.Rounds.Duel.IsVoidEscapeHold, "Duel must enter VoidEscapeHold phase while Tohno finishes Void.");
+            Assert.IsTrue(d.VoidTrial.EscapeCountdownActive, "Void Trial must activate 30 s escape countdown once Duel ends.");
+            Assert.AreEqual(DuelState.VoidEscapeHoldDuration, d.VoidTrial.EscapeDuration, 1e-2f);
+            Assert.IsTrue(vt.TryGetVoidTrialState(shiki, out var escState) && escState.EscapeCountdownActive);
+
+            // Snapshot round-trip preserves VoidEscapeHold and EscapeCountdownActive.
+            var clone = new Simulation(nav: nav);
+            using (var ms = new MemoryStream())
+            {
+                using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteState(w);
+                ms.Position = 0;
+                using (var r = new BinaryReader(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    clone.ReadState(r);
+            }
+            Assert.IsTrue(clone.Rounds.Duel.IsVoidEscapeHold);
+            Assert.IsTrue(TohnoShikiD.Of(clone.GetUnit(shiki.Id)).VoidTrial.EscapeCountdownActive);
+
+            // Escaping within the 30 s window concludes Round 8 cleanly with ally's Team 0 victory!
+            shiki.Position = d.VoidTrial.KeyPosition;
+            StepSeconds(sim, 0.05f);
+            Assert.IsTrue(d.VoidTrial.KeyCollected);
+            shiki.Position = d.VoidTrial.ExitPosition;
+            StepSeconds(sim, TohnoVoidTrial.ExitUnlockDuration + TohnoVoidTrial.FinishFadeDuration + 0.25f);
+            Assert.IsFalse(d.VoidTrial.IsActive);
+            Assert.AreEqual(0, sim.Rounds.LastRoundWinner, "Locked Duel winner must be awarded once Tohno leaves Void.");
+            Assert.AreEqual(1, sim.Rounds.Team0Score);
+            Assert.AreEqual(9, sim.Rounds.RoundNumber, "Round 9 must start cleanly right after Tohno leaves Void.");
+        }
+
+        [Test]
+        public void SchizoRoute_PassiveNanayaTimer_ZoneGatingScalingKillDamageAndSnapshot()
+        {
+            var sim = new Simulation(isAuthority: true);
+            var shiki = SpawnTohno(sim, 0, new Vector2(-2000f, 0f));
+            var enemy = sim.Spawn(1, new Vector2(2000f, 0f), 5000f, 340f, Loadouts.Ikki);
+
+            sim.StartMatch(
+                team0Spawn: new Vector2(-2000f, 0f),
+                team1Spawn: new Vector2(2000f, 0f),
+                captureZoneCenter: Vector2.Zero,
+                startRoundImmediately: true,
+                buyTime: 5f,
+                zoneActivationDelay: 10f);
+
+            var d = TohnoShikiD.Of(shiki);
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            d.EnterSchizoRoute(sim, shiki);
+            // Suppress random visions / ambient squashes / Big Bob so the test isolates the passive Nanaya timer.
+            d.Schizophrenia.NextTriggerCooldown = 999f;
+            d.Schizophrenia.FakeSquashAmbientCooldown = 999f;
+            d.Schizophrenia.BigBobSpawnedThisRound = true;
+
+            Assert.AreEqual(d.SchizoPassiveBaseInterval, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f);
+            Assert.AreEqual(0, d.SchizoRoundsCount);
+            Assert.AreEqual(d.SchizoPassiveBaseInterval, d.CurrentSchizoPassiveInterval(shiki), 1e-4f);
+
+            // 1. Timer MUST NOT tick while capture zone is inactive (buy phase or pre-activation).
+            Assert.IsFalse(sim.Rounds.IsCaptureZoneActive);
+            StepSeconds(sim, 8f);
+            Assert.AreEqual(0f, d.SchizoPassiveNanayaElapsed, 1e-4f, "Timer must stay at 0 while capture zone is inactive.");
+
+            // Activate capture zone (keep Tohno outside capture circle).
+            sim.Rounds.BuyTimeRemaining = 0f;
+            sim.Rounds.ZoneActivationRemaining = 0f;
+            Assert.IsTrue(sim.Rounds.IsCaptureZoneActive);
+            shiki.Position = sim.Rounds.ZoneCenter + new Vector2(sim.Rounds.ZoneRadius + 400f, 0f);
+            enemy.Position = sim.Rounds.ZoneCenter + new Vector2(-(sim.Rounds.ZoneRadius + 400f), 0f);
+
+            // 2. Outside capture zone: ticks at 1.0x speed -> +1 Nanaya after 60 s.
+            int stacksBefore = d.NanayaStacks(shiki);
+            StepSeconds(sim, d.SchizoPassiveBaseInterval * 0.5f);
+            Assert.AreEqual(stacksBefore, d.NanayaStacks(shiki));
+            Assert.AreEqual(d.SchizoPassiveBaseInterval * 0.5f, d.SchizoPassiveNanayaElapsed, 0.25f);
+            StepSeconds(sim, d.SchizoPassiveBaseInterval * 0.5f + 0.1f);
+            Assert.AreEqual(stacksBefore + 1, d.NanayaStacks(shiki), "Must grant +1 Nanaya after full interval outside zone.");
+
+            // 3. Inside capture circle: ticks 2x slower (0.5x rate).
+            d.SchizoPassiveNanayaElapsed = 0f;
+            shiki.Position = sim.Rounds.ZoneCenter;
+            enemy.Position = sim.Rounds.ZoneCenter; // contest zone so round doesn't end on zone capture
+            int stacksInZoneBefore = d.NanayaStacks(shiki);
+            float curInterval = d.CurrentSchizoPassiveInterval(shiki);
+            StepSeconds(sim, curInterval * 0.5f);
+            Assert.AreEqual(stacksInZoneBefore, d.NanayaStacks(shiki), "Standing inside capture zone must halve passive timer speed.");
+            Assert.AreEqual(curInterval * 0.25f, d.SchizoPassiveNanayaElapsed, 0.25f);
+
+            // 4. Nanaya stacks above 50 reduce effective interval by -5 s per 10 stacks; Schizo rounds reduce by -5 s per round (floor 5 s).
+            d.NanayaBaseStacks = 70; // +20 above 50 -> -10 s
+            Assert.AreEqual(d.SchizoPassiveBaseInterval - 2f * d.SchizoPassivePer10NanayaReduction, d.CurrentSchizoPassiveInterval(shiki), 1e-4f);
+
+            // Advancing to a new round increments SchizoRoundsCount once; restarting the same round must NOT double-count.
+            int sameRound = sim.Rounds.RoundNumber;
+            d.OnRoundReset(sim, shiki);
+            Assert.AreEqual(0, d.SchizoRoundsCount, "Same-round reset must not increment SchizoRoundsCount.");
+            sim.Rounds.RoundNumber = sameRound + 1;
+            d.OnRoundReset(sim, shiki);
+            Assert.AreEqual(1, d.SchizoRoundsCount);
+            Assert.AreEqual(0f, d.SchizoPassiveNanayaElapsed, 1e-4f);
+            Assert.AreEqual(0f, d.SchizoRoundDamageAccum, 1e-4f);
+            Assert.AreEqual(d.SchizoPassiveDamageBase + d.SchizoPassiveDamagePerRound, d.CurrentSchizoDamageThreshold(), 1e-4f);
+            Assert.AreEqual(
+                d.SchizoPassiveBaseInterval - d.SchizoPassiveRoundReduction - 2f * d.SchizoPassivePer10NanayaReduction,
+                d.CurrentSchizoPassiveInterval(shiki), 1e-4f);
+
+            // 5. At most ONE +5 s base CD bonus per round (either round damage threshold OR enemy hero kill, capped at 90 s).
+            float thresh1 = d.CurrentSchizoDamageThreshold(); // 1100
+            sim.ApplyDamage(shiki, enemy, thresh1 - 100f, bypassInvulnerability: true);
+            Assert.AreEqual(d.SchizoPassiveBaseInterval, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f, "Below damage threshold must not bump base CD yet.");
+            Assert.IsFalse(d.SchizoRoundCdBonusGranted);
+            sim.ApplyDamage(shiki, enemy, 150f, bypassInvulnerability: true);
+            Assert.IsTrue(d.SchizoRoundCdBonusGranted, "Crossing round damage threshold must mark the once-per-round CD bonus as granted.");
+            Assert.AreEqual(d.SchizoPassiveBaseInterval + d.SchizoPassiveDamageBonusCd, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f,
+                "Crossing round damage threshold must raise base CD by +5 s.");
+
+            // Extra damage AND killing enemy hero in the SAME round must NOT grant a second +5 s bonus (and no direct +5 Nanaya).
+            int stacksBeforeKill = d.NanayaStacks(shiki);
+            sim.ApplyDamage(shiki, enemy, 99999f, bypassInvulnerability: true);
+            Assert.IsFalse(enemy.IsAlive);
+            Assert.AreEqual(stacksBeforeKill, d.NanayaStacks(shiki), "Kill in Schizo route must not directly grant +5 Nanaya.");
+            Assert.AreEqual(d.SchizoPassiveBaseInterval + d.SchizoPassiveDamageBonusCd, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f,
+                "Kill in the same round after damage bonus must NOT grant a second +5 s base CD bonus.");
+
+            // Next round resets SchizoRoundCdBonusGranted; killing enemy first grants +5 s once and locks out damage bonus for that round.
+            sim.Rounds.RoundNumber++;
+            d.OnRoundReset(sim, shiki);
+            Assert.IsFalse(d.SchizoRoundCdBonusGranted, "New round must reset SchizoRoundCdBonusGranted.");
+            var enemy2 = sim.Spawn(1, new Vector2(2000f, 0f), 500f, 340f, Loadouts.Ikki);
+            var enemy3 = sim.Spawn(1, new Vector2(2100f, 0f), 5000f, 340f, Loadouts.Ikki);
+            sim.ApplyDamage(shiki, enemy2, 600f, bypassInvulnerability: true); // below damage threshold, kills enemy2
+            Assert.IsFalse(enemy2.IsAlive);
+            Assert.IsTrue(d.SchizoRoundCdBonusGranted, "Hero kill must grant the once-per-round +5 s CD bonus.");
+            float afterKillCd = d.SchizoPassiveBaseInterval + d.SchizoPassiveDamageBonusCd + d.SchizoPassiveKillBonusCd;
+            Assert.AreEqual(afterKillCd, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f);
+            sim.ApplyDamage(shiki, enemy3, d.CurrentSchizoDamageThreshold() * 2f, bypassInvulnerability: true);
+            Assert.AreEqual(afterKillCd, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f,
+                "Damage threshold in the same round after kill bonus must NOT grant a second +5 s base CD bonus.");
+
+            // Base CD caps cleanly at 90 s.
+            d.AddSchizoPassiveBaseCooldown(200f);
+            Assert.AreEqual(d.SchizoPassiveMaxBaseInterval, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f);
+
+            // Min effective CD floors cleanly at 5 s.
+            d.SchizoPassiveBaseCooldown = d.SchizoPassiveBaseInterval;
+            d.SchizoRoundsCount = 20;
+            Assert.AreEqual(d.SchizoPassiveMinInterval, d.CurrentSchizoPassiveInterval(shiki), 1e-4f);
+
+            // 6. Snapshot round-trip preserves all passive timer fields including SchizoRoundCdBonusGranted.
+            d.SchizoPassiveBaseCooldown = 75f;
+            d.SchizoPassiveNanayaElapsed = 12.5f;
+            d.SchizoRoundsCount = 3;
+            d.SchizoRoundDamageAccum = 420f;
+            d.SchizoRoundCdBonusGranted = true;
+            var clone = new Simulation();
+            using (var ms = new MemoryStream())
+            {
+                using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteState(w);
+                ms.Position = 0;
+                using (var r = new BinaryReader(ms))
+                    clone.ReadState(r);
+            }
+            var dClone = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
+            Assert.AreEqual(75f, dClone.SchizoPassiveBaseCooldown, 1e-4f);
+            Assert.AreEqual(12.5f, dClone.SchizoPassiveNanayaElapsed, 1e-4f);
+            Assert.AreEqual(3, dClone.SchizoRoundsCount);
+            Assert.AreEqual(420f, dClone.SchizoRoundDamageAccum, 1e-4f);
+            Assert.IsTrue(dClone.SchizoRoundCdBonusGranted);
         }
     }
 }

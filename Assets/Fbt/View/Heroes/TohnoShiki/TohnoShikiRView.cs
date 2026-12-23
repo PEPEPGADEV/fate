@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Fbt.Core;
 using UnityEngine;
 
@@ -45,12 +46,24 @@ namespace Fbt.View
         int slashCounter;
         int windupGhostCount;
         float nextLeapGhostAt;
+        readonly List<int> activeVictimIds = new List<int>(8);
 
         public void Reset()
         {
             slashCounter = 0;
             windupGhostCount = 0;
             nextLeapGhostAt = 0f;
+            activeVictimIds.Clear();
+        }
+
+        void SyncVictims(TohnoShikiR rAb)
+        {
+            if (rAb == null || rAb.SlashedTargetIds.Count == 0)
+                return;
+            activeVictimIds.Clear();
+            var ids = rAb.SlashedTargetIds;
+            for (int i = 0; i < ids.Count; i++)
+                activeVictimIds.Add(ids[i]);
         }
 
         public bool Step(
@@ -72,7 +85,7 @@ namespace Fbt.View
 
             if (tr.Phase == TohnoRPhase.Windup)
             {
-                TohnoShikiLoadoutView.EnsureLoopingOrHeldClip(e, unit, windupClip, sajuForm ? 0.50f : 0f, sajuForm ? 1.30f : 0.50f);
+                TohnoShikiLoadoutView.EnsureLoopingOrHeldClip(e, unit, windupClip, sajuForm ? 0.68f : 0f, sajuForm ? 0.90f : 0.50f);
                 // Drive 7 frozen crouch afterimages from sim tr.Timer (WC3 ticks 5/10/15/20/25/30/33 = 0.10..0.65 s),
                 // snapshotting the caster's live pose (animRate = 0) instead of WC3's fast-forward workaround.
                 float nextWindupAt = windupGhostCount < 6 ? (windupGhostCount + 1) * 0.10f : 0.65f;
@@ -83,7 +96,7 @@ namespace Fbt.View
                     {
                         float clipTime = e.Animation != null && e.Animation[windupClip] is AnimationState st
                             ? st.time
-                            : (sajuForm ? 0.50f : 0f);
+                            : (sajuForm ? 0.68f : 0f);
                         owner.SpawnIkkiAfterimage(
                             e.ModelPrefab,
                             e.Transform.position,
@@ -111,7 +124,7 @@ namespace Fbt.View
                     nextLeapGhostAt = tr.Timer + 0.12f;
                     if (e.ModelPrefab != null && e.Transform != null)
                     {
-                        float clipTime = e.Animation != null && e.Animation[leapClip] is AnimationState st ? st.time : 0f;
+                        float clipTime = e.Animation != null && e.Animation[leapClip] is AnimationState st ? st.time : (sajuForm ? 0.15f : 0f);
                         owner.SpawnIkkiAfterimage(
                             e.ModelPrefab,
                             e.Transform.position,
@@ -160,10 +173,11 @@ namespace Fbt.View
                     slashCounter = 0;
                     windupGhostCount = 0;
                     nextLeapGhostAt = 0.12f;
+                    activeVictimIds.Clear();
                     if (!hidden)
                     {
                         if (sajuForm)
-                            TohnoShikiLoadoutView.PlayClipAt(e, unit, "spell_throw_three", 0.50f, 1.30f, 0.68f, -1f, 0.10f);
+                            TohnoShikiLoadoutView.PlayClipAt(e, unit, "spell_throw_three", 0.68f, 0.90f, 0.68f, -1f, 0.10f);
                         else
                             TohnoShikiLoadoutView.PlayClipAt(e, unit, "birth", 0f, 0.50f, 0.68f, -1f, 0.12f);
                         var circle = owner.SpawnTimed(MdxCastCircle, unit, -1, null, 0.30f, casterWorld + Vector3.up * 0.07f, fwd, destroyImmediate: true);
@@ -186,6 +200,7 @@ namespace Fbt.View
 
                 case TohnoShikiR.CueHitLand:
                     slashCounter = 0;
+                    SyncVictims(rAb);
                     if (!hidden)
                     {
                         if (sajuForm)
@@ -197,7 +212,7 @@ namespace Fbt.View
                         SpawnPassThroughTrail(owner, e, entryIndex, unit, cueWorld, casterWorld, fwd, sajuForm, isSajuUnit);
 
                         // Immediate Death-Line cut + sparks attached directly to each hit enemy's chest (WC3 chest attachment).
-                        SpawnChestBurstOnVictims(owner, unit, ev.Position, rAb.SlashRadius, cueWorld, fwd, isSajuUnit,
+                        SpawnChestBurstOnVictims(owner, unit, activeVictimIds, ev.Position, rAb.SlashRadius, cueWorld, fwd, isSajuUnit,
                             sparkScale: 1.35f, sparkDur: 0.55f, deathLineScale: 1.25f, deathLineRate: 1.35f, deathLineDur: 0.30f);
 
                         // Ground landing shockwave anchoring Tohno's crouched finish pose.
@@ -217,26 +232,44 @@ namespace Fbt.View
 
                 case TohnoShikiR.CueSlashTick:
                     slashCounter++;
+                    SyncVictims(rAb);
                     if (!hidden)
                     {
                         float angle = slashCounter * 137.5f * Mathf.Deg2Rad;
-                        // Tight radial spread (0.05..0.52 m) so all 17 cuts cross directly through the target zone.
+                        // Tight radial spread (0.05..0.52 m) so all 17 cuts cross directly through each struck target.
                         float radial = 0.05f + ((slashCounter * 37) % 100) * 0.0047f;
                         float h = 0.35f + ((slashCounter * 53) % 100) * 0.0080f;
-                        var chordCenter = cueWorld + new Vector3(Mathf.Cos(angle) * radial, h, Mathf.Sin(angle) * radial);
+                        var offset = new Vector3(Mathf.Cos(angle) * radial, h, Mathf.Sin(angle) * radial);
                         var cutRot = Quaternion.Euler(
                             ((slashCounter * 67) % 136) - 68f,
                             (slashCounter * 113) % 360f,
                             ((slashCounter * 89) % 160) - 80f);
                         float cutScale = 1.55f + (slashCounter % 3) * 0.15f; // 1.55..1.85 compact cage around target
-                        SpawnDimensionSlash(owner, unit, chordCenter, cutRot, cutScale, 0.54f, 1.00f, isSajuUnit, destroyImmediate: false);
+                        Vector3 soundCenter = cueWorld + offset;
+                        bool spawnedOnVictim = false;
+                        var world = owner.ActiveWorld;
+                        if (world != null && activeVictimIds.Count > 0)
+                        {
+                            for (int i = 0; i < activeVictimIds.Count; i++)
+                            {
+                                var v = world.GetUnit(activeVictimIds[i]);
+                                if (v == null || !v.IsAlive || v.IsHiddenFromMap || v.IsProtected) continue;
+                                Vector3 vWorld = WorldScale.ToWorld(v.Position, world.UnitHeight(v));
+                                Vector3 center = vWorld + offset;
+                                if (!spawnedOnVictim) soundCenter = center;
+                                spawnedOnVictim = true;
+                                SpawnDimensionSlash(owner, unit, center, cutRot, cutScale, 0.54f, 1.00f, isSajuUnit, destroyImmediate: false);
+                            }
+                        }
+                        if (!spawnedOnVictim)
+                            SpawnDimensionSlash(owner, unit, soundCenter, cutRot, cutScale, 0.54f, 1.00f, isSajuUnit, destroyImmediate: false);
 
                         // Attach chest sparks (odd ticks) and Mystic Eyes Death-Line accents (ticks 5 & 11) to each hit enemy's chest.
                         bool spawnSpark = (slashCounter & 1) == 1;
                         bool spawnEyeLine = TohnoShikiCombo.IsActive(unit) && (slashCounter == 5 || slashCounter == 11);
                         if (spawnSpark || spawnEyeLine)
                         {
-                            SpawnChestBurstOnVictims(owner, unit, ev.Position, rAb.SlashRadius, cueWorld, fwd, isSajuUnit,
+                            SpawnChestBurstOnVictims(owner, unit, activeVictimIds, ev.Position, rAb.SlashRadius, cueWorld, fwd, isSajuUnit,
                                 sparkScale: spawnSpark ? 1.15f : 0f, sparkDur: 0.48f,
                                 deathLineScale: spawnEyeLine ? 1.10f : 0f, deathLineRate: 1.45f, deathLineDur: 0.28f);
                         }
@@ -244,22 +277,24 @@ namespace Fbt.View
                         if ((slashCounter & 1) == 1)
                         {
                             float pitch = 0.98f + (slashCounter / 17f) * 0.08f;
-                            owner.PlayPositionalSound(SfxCutTick, chordCenter, unit.TimeScale, unit.Id, 0.40f, pitchScale: pitch);
+                            owner.PlayPositionalSound(SfxCutTick, soundCenter, unit.TimeScale, unit.Id, 0.40f, pitchScale: pitch);
                         }
                     }
                     break;
 
                 case TohnoShikiR.CueFinish:
+                    SyncVictims(rAb);
                     if (!hidden)
                     {
                         e.ActionRemaining = 0.08f;
                         e.PlayOutRate = 1.00f;
 
                         // Climax glass shatter + final Death-Line + blood burst attached to each hit/killed enemy's chest.
-                        SpawnChestFinishOnVictims(owner, unit, ev.Position, rAb.SlashRadius, cueWorld, fwd, isSajuUnit);
+                        SpawnChestFinishOnVictims(owner, unit, activeVictimIds, ev.Position, rAb.SlashRadius, cueWorld, fwd, isSajuUnit);
 
                         owner.PlayPositionalSound(SfxFinish, cueWorld + Vector3.up * 0.95f, unit.TimeScale, unit.Id, 0.88f);
                     }
+                    activeVictimIds.Clear();
                     if (own) FollowCamera.Shake(1.25f, 0.11f);
                     break;
 
@@ -267,7 +302,7 @@ namespace Fbt.View
                     if (!hidden)
                     {
                         if (sajuForm)
-                            TohnoShikiLoadoutView.PlayClipAt(e, unit, "tiaoyuezhanji", 1.02f, 1.05f, 0.46f, 1.05f, 0.06f);
+                            TohnoShikiLoadoutView.PlayClipAt(e, unit, "tiaoyuezhanji", 1.10f, 1.00f, 0.46f, 1.00f, 0.06f);
                         else
                             TohnoShikiLoadoutView.PlayClipAt(e, unit, "spell_four_alternate", 0f, 1.65f, 0.54f, -1f, 0.10f);
                         var missBurst = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.52f, casterWorld + Vector3.up * 0.08f, fwd, destroyImmediate: false);
@@ -309,8 +344,8 @@ namespace Fbt.View
             if (e.ModelPrefab == null || dist < 0.75f)
                 return;
 
-            string leapClip = sajuForm ? "spell_throw_four" : "spell_three_alternate";
-            float clipTime = sajuForm ? 0.35f : 0.28f;
+            string leapClip = sajuForm ? "spell_zhanji" : "spell_three_alternate";
+            float clipTime = sajuForm ? 0.48f : 0.28f;
             Color gTint = sajuForm ? SajuGhostTint : TohnoGhostTint;
             Color gGlow = sajuForm ? SajuGhostGlow : TohnoGhostGlow;
 
@@ -367,6 +402,7 @@ namespace Fbt.View
         static void SpawnChestBurstOnVictims(
             UnitViews owner,
             Unit caster,
+            List<int> victimIds,
             System.Numerics.Vector2 impactCenter,
             float slashRadius,
             Vector3 fallbackWorld,
@@ -382,33 +418,29 @@ namespace Fbt.View
             var world = owner.ActiveWorld;
             if (world != null && caster != null)
             {
-                var units = world.Units;
-                for (int i = 0; i < units.Count; i++)
+                if (victimIds != null && victimIds.Count > 0)
                 {
-                    var u = units[i];
-                    if (u == null || u == caster || u.Team == caster.Team || !u.IsAlive || u.IsHiddenFromMap || u.IsProtected)
-                        continue;
-                    if (System.Numerics.Vector2.Distance(impactCenter, u.Position) > slashRadius + u.ExtraHullRadius)
-                        continue;
-
-                    if (sparkScale > 0f)
+                    for (int i = 0; i < victimIds.Count; i++)
                     {
-                        var sp = owner.SpawnWc3ChestEffect(crimson ? MdxHitSparkCrimson : MdxHitSpark, caster, u.Id, sparkDur, sparkScale);
-                        if (sp != null)
-                        {
+                        var u = world.GetUnit(victimIds[i]);
+                        if (u == null || u == caster || u.Team == caster.Team || !u.IsAlive || u.IsHiddenFromMap || u.IsProtected)
+                            continue;
+                        if (AttachChestBurst(owner, caster, u.Id, crimson, sparkScale, sparkDur, deathLineScale, deathLineRate, deathLineDur))
                             anyVictim = true;
-                            if (!crimson) sp.SetHueShift(CyanSparkHueShift);
-                        }
                     }
-                    if (deathLineScale > 0f)
+                }
+                else
+                {
+                    var units = world.Units;
+                    for (int i = 0; i < units.Count; i++)
                     {
-                        var dl = owner.SpawnWc3ChestEffect(crimson ? MdxDeathLineRed : MdxDeathLineCyan, caster, u.Id, deathLineDur, deathLineScale);
-                        if (dl != null)
-                        {
+                        var u = units[i];
+                        if (u == null || u == caster || u.Team == caster.Team || !u.IsAlive || u.IsHiddenFromMap || u.IsProtected)
+                            continue;
+                        if (System.Numerics.Vector2.Distance(impactCenter, u.Position) > slashRadius + u.ExtraHullRadius)
+                            continue;
+                        if (AttachChestBurst(owner, caster, u.Id, crimson, sparkScale, sparkDur, deathLineScale, deathLineRate, deathLineDur))
                             anyVictim = true;
-                            dl.BindClock(caster.Id, deathLineRate);
-                            dl.TimeScale = deathLineRate;
-                        }
                     }
                 }
             }
@@ -423,9 +455,44 @@ namespace Fbt.View
             }
         }
 
+        static bool AttachChestBurst(
+            UnitViews owner,
+            Unit caster,
+            int targetId,
+            bool crimson,
+            float sparkScale,
+            float sparkDur,
+            float deathLineScale,
+            float deathLineRate,
+            float deathLineDur)
+        {
+            bool hit = false;
+            if (sparkScale > 0f)
+            {
+                var sp = owner.SpawnWc3ChestEffect(crimson ? MdxHitSparkCrimson : MdxHitSpark, caster, targetId, sparkDur, sparkScale);
+                if (sp != null)
+                {
+                    hit = true;
+                    if (!crimson) sp.SetHueShift(CyanSparkHueShift);
+                }
+            }
+            if (deathLineScale > 0f)
+            {
+                var dl = owner.SpawnWc3ChestEffect(crimson ? MdxDeathLineRed : MdxDeathLineCyan, caster, targetId, deathLineDur, deathLineScale);
+                if (dl != null)
+                {
+                    hit = true;
+                    dl.BindClock(caster.Id, deathLineRate);
+                    dl.TimeScale = deathLineRate;
+                }
+            }
+            return hit;
+        }
+
         static void SpawnChestFinishOnVictims(
             UnitViews owner,
             Unit caster,
+            List<int> victimIds,
             System.Numerics.Vector2 impactCenter,
             float slashRadius,
             Vector3 fallbackWorld,
@@ -436,37 +503,30 @@ namespace Fbt.View
             var world = owner.ActiveWorld;
             if (world != null && caster != null)
             {
-                var units = world.Units;
-                for (int i = 0; i < units.Count; i++)
+                if (victimIds != null && victimIds.Count > 0)
                 {
-                    var u = units[i];
-                    // Include enemies killed on the final slash so lethal R still shatters right on their chest.
-                    if (u == null || u == caster || u.Team == caster.Team || u.IsHiddenFromMap || u.IsProtected)
-                        continue;
-                    if (System.Numerics.Vector2.Distance(impactCenter, u.Position) > slashRadius + u.ExtraHullRadius)
-                        continue;
-
-                    var shatter = owner.SpawnWc3ChestEffect(MdxDeathShatter, caster, u.Id, 1.10f, 2.75f, destroyImmediate: true);
-                    if (shatter != null)
+                    for (int i = 0; i < victimIds.Count; i++)
                     {
-                        anyVictim = true;
-                        ConfigureShatter(shatter, caster.Id, crimson);
+                        var u = world.GetUnit(victimIds[i]);
+                        if (u == null || u == caster || u.Team == caster.Team || u.IsHiddenFromMap || u.IsProtected)
+                            continue;
+                        if (AttachChestFinish(owner, caster, u.Id, crimson))
+                            anyVictim = true;
                     }
-
-                    var finCut = owner.SpawnWc3ChestEffect(crimson ? MdxDeathLineRed : MdxDeathLineCyan, caster, u.Id, 0.38f, 1.45f);
-                    if (finCut != null)
+                }
+                else
+                {
+                    var units = world.Units;
+                    for (int i = 0; i < units.Count; i++)
                     {
-                        anyVictim = true;
-                        finCut.BindClock(caster.Id, 1.30f);
-                        finCut.TimeScale = 1.30f;
-                    }
-
-                    var mist = owner.SpawnWc3ChestEffect(MdxBloodMist, caster, u.Id, 0.80f, 0.75f);
-                    if (mist != null)
-                    {
-                        anyVictim = true;
-                        mist.BindClock(caster.Id, 1.25f);
-                        mist.TimeScale = 1.25f;
+                        var u = units[i];
+                        // Include enemies killed on the final slash so lethal R still shatters right on their chest.
+                        if (u == null || u == caster || u.Team == caster.Team || u.IsHiddenFromMap || u.IsProtected)
+                            continue;
+                        if (System.Numerics.Vector2.Distance(impactCenter, u.Position) > slashRadius + u.ExtraHullRadius)
+                            continue;
+                        if (AttachChestFinish(owner, caster, u.Id, crimson))
+                            anyVictim = true;
                     }
                 }
             }
@@ -484,6 +544,34 @@ namespace Fbt.View
                     mist.TimeScale = 1.25f;
                 }
             }
+        }
+
+        static bool AttachChestFinish(UnitViews owner, Unit caster, int targetId, bool crimson)
+        {
+            bool hit = false;
+            var shatter = owner.SpawnWc3ChestEffect(MdxDeathShatter, caster, targetId, 1.10f, 2.75f, destroyImmediate: true);
+            if (shatter != null)
+            {
+                hit = true;
+                ConfigureShatter(shatter, caster.Id, crimson);
+            }
+
+            var finCut = owner.SpawnWc3ChestEffect(crimson ? MdxDeathLineRed : MdxDeathLineCyan, caster, targetId, 0.38f, 1.45f);
+            if (finCut != null)
+            {
+                hit = true;
+                finCut.BindClock(caster.Id, 1.30f);
+                finCut.TimeScale = 1.30f;
+            }
+
+            var mist = owner.SpawnWc3ChestEffect(MdxBloodMist, caster, targetId, 0.80f, 0.75f);
+            if (mist != null)
+            {
+                hit = true;
+                mist.BindClock(caster.Id, 1.25f);
+                mist.TimeScale = 1.25f;
+            }
+            return hit;
         }
 
         static void ConfigureShatter(VfxPlayer.Effect shatter, int clockUnitId, bool crimson)

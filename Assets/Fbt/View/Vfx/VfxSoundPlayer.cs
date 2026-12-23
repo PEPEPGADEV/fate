@@ -188,8 +188,10 @@ namespace Fbt.View
             voice.LastParticleVolume = particleVolume;
             voice.BasePitch = particlePitch;
             voice.TimeScale = effectTimeScale;
+            bool mansionMuffled = ViewClock.EvaluateMansionSourceMuffle(voice.Transform.position, out float mansionSfx, out float mansionCutoff);
+            float envSfxScale = ViewClock.EnvironmentSfxScale * (mansionMuffled ? mansionSfx : 1f);
             float vol = Mathf.Clamp01(particleVolume * voice.BaseVolume)
-                * GameSettings.Current.SfxVolume * ViewClock.EnvironmentSfxScale;
+                * GameSettings.Current.SfxVolume * envSfxScale;
             if (float.IsNaN(voice.LastVolume) || Mathf.Abs(voice.LastVolume - vol) > 1e-3f)
             {
                 voice.LastVolume = vol;
@@ -206,6 +208,11 @@ namespace Fbt.View
             if (voice.LowPass != null)
             {
                 float cutoff = ViewClock.EffectiveLowPassCutoff(effectTimeScale, out bool lpActive);
+                if (mansionMuffled)
+                {
+                    lpActive = true;
+                    cutoff = Mathf.Min(cutoff, mansionCutoff);
+                }
                 if (voice.LastLowPassEnabled != lpActive)
                 {
                     voice.LastLowPassEnabled = lpActive;

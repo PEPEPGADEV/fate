@@ -120,7 +120,10 @@ Shader "Fbt/Map/FuyukiDecal"
                 lighting += i.vertexLighting * (half)fowVis;
                 #endif
 
-                half3 col = tex.rgb * lighting;
+                half3 decalAlbedo = tex.rgb;
+                half3 decalEmission = half3(0.0h, 0.0h, 0.0h);
+                FbtApplyWorldMadness(i.positionWS, (float3)nWS, decalAlbedo, decalEmission);
+                half3 col = decalAlbedo * lighting + decalEmission * (half)fowVis;
                 float fogCoord = InitializeInputDataFog(float4(i.positionWS, 1.0), i.fogFactor);
                 col = MixFog(col, fogCoord);
                 col = FbtApplyFogOfWarVis(col, fowVis);

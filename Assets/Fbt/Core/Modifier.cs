@@ -170,8 +170,6 @@ namespace Fbt.Core
         internal virtual float BarrierAmountFor(Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel) => BarrierAmount;
         /// <summary>Stored deferred-damage wounds currently pending detonation on <see cref="Parent"/> (rendered as a grey HP-bar segment).</summary>
         public virtual float DeferredDamageAmount => 0f;
-        /// <summary>Amount subtracted from <see cref="Unit.MaxHealth"/> when capping incoming heals (never lowers current health).</summary>
-        public virtual float HealCeilingReduction => 0f;
         internal virtual float AbsorbBarrier(float amount) => 0f;
         internal virtual float AbsorbBarrier(Simulation sim, float amount, Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel) =>
             AbsorbBarrier(amount);
@@ -1232,6 +1230,8 @@ namespace Fbt.Core
             Register<KiraFatedExplosionModifier>();
             Register<KiraRushHoldModifier>();
             Register<KiraBtdTimeStopModifier>();
+            Register<TohnoSchizoRouteModifier>();
+            Register<MansionBeaconVisionModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

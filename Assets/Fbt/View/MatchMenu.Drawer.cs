@@ -65,10 +65,11 @@ namespace Fbt.View
         VisualElement eventsExtraSandboxCard, eventsExtraSandboxGrid;
         Label eventsExtraSandboxTitle;
         readonly List<Button> eventsExtraSandboxButtons = new List<Button>(8);
-        readonly SandboxPresetInfo[] extraSandboxPresetBuf = new SandboxPresetInfo[12];
+        readonly SandboxPresetInfo[] extraSandboxPresetBuf = new SandboxPresetInfo[20];
         int shownExtraSandboxCount = -1;
         string shownExtraSandboxTitle;
         int shownExtraSandboxActiveMask = int.MinValue;
+        VoidMansionMapPanel voidMapPanel;
 
         int activeTab, dummyModeIndex, dummySectorIndex;
         int dummyLevelValue = 2;
@@ -77,10 +78,10 @@ namespace Fbt.View
         int shownSpeedHundredths = int.MinValue;
 
         int shownSelectedHeroId = int.MinValue;
-        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText, shownEventDuelStatus, shownEventPepsiStatus, shownMansionZoneStatus;
-        Label eventPepsiStatusLabel;
-        Button eventPepsiSkipBtn;
-        int shownEventDuelSkipEnabled = -1, shownEventPepsiSkipEnabled = -1;
+        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText, shownEventDuelStatus, shownEventPepsiStatus, shownEventMansionStatus, shownMansionZoneStatus;
+        Label eventPepsiStatusLabel, eventMansionStatusLabel;
+        Button eventPepsiSkipBtn, eventMansionSkipBtn;
+        int shownEventDuelSkipEnabled = -1, shownEventPepsiSkipEnabled = -1, shownEventMansionSkipEnabled = -1;
         int shownMasterUpgraded = -1, shownSealsEmpowered = -1, shownTargetIsEnemy = -1, shownMatchTargetIsEnemy = -1, shownVisibleHeroCount = -1;
         int shownTalentMask = -1, shownTalentWhite = -1, shownTalentYellow = -1, shownTalentRed = -1;
         int shownTalentUnlockable = -1, shownTalentTreeOpen = -1;
@@ -109,6 +110,8 @@ namespace Fbt.View
             eventDuelSkipBtn = root.Q<Button>("event-duel-skip-btn");
             eventPepsiStatusLabel = root.Q<Label>("event-pepsi-status");
             eventPepsiSkipBtn = root.Q<Button>("event-pepsi-skip-btn");
+            eventMansionStatusLabel = root.Q<Label>("event-mansion-status");
+            eventMansionSkipBtn = root.Q<Button>("event-mansion-skip-btn");
             wtf = root.Q<Toggle>("wtf");
             restoreHeroesBtn = root.Q<Button>("restore-heroes");
             openTalentTreeBtn = root.Q<Button>("open-talent-tree-btn");
@@ -134,6 +137,7 @@ namespace Fbt.View
 
             InitHeroSandboxSection(drawerPanes[0]);
             InitHeroExtraSandboxSection(drawerPanes[0], drawerPanes[3]);
+            voidMapPanel = new VoidMansionMapPanel(root, drawerPanes[3]);
             InitDummyDrawerSection(drawerPanes[1]);
 
             var enemyHero = HeroPicker(root, "enemy-hero", playable);
@@ -210,6 +214,15 @@ namespace Fbt.View
             BindClick(root, "event-pepsi-bigcan-btn", () => net?.RequestTestAction(TestActionKind.GiveBigPepsiCan, targetUnitId: CurrentDrawerTargetHeroId()));
             BindClick(root, "event-pepsi-briefing-btn", () => { Show(false); previewEventBriefing?.Invoke(RoundEventId.Round12Pepsiman); });
             BindClick(root, "event-pepsi-encyclopedia-btn", () => { Show(false); openEventEncyclopedia?.Invoke(RoundEventId.Round12Pepsiman); });
+            BindClick(root, "event-mansion-start-btn", () =>
+            {
+                Show(false);
+                net?.RequestTestAction(TestActionKind.StartMansionBriefing);
+            });
+            BindClick(root, "event-mansion-quick-btn", () => net?.RequestTestAction(TestActionKind.StartMansionQuick));
+            BindClick(root, "event-mansion-skip-btn", () => net?.RequestTestAction(TestActionKind.SkipMansionTimer));
+            BindClick(root, "event-mansion-briefing-btn", () => { Show(false); previewEventBriefing?.Invoke(RoundEventId.Round10TohnoMansion); });
+            BindClick(root, "event-mansion-encyclopedia-btn", () => { Show(false); openEventEncyclopedia?.Invoke(RoundEventId.Round10TohnoMansion); });
             BindClick(root, "win-blue-btn", () => net?.RequestTestAction(TestActionKind.AddRoundWin, arg0: 0));
             BindClick(root, "win-red-btn", () => net?.RequestTestAction(TestActionKind.AddRoundWin, arg0: 1));
             BindClick(root, "give-gold-btn", () => net?.RequestTestAction(TestActionKind.GiveGold10k, targetUnitId: CurrentDrawerTargetHeroId()));
@@ -282,6 +295,7 @@ namespace Fbt.View
             nextDiagUpdateTime = -1f;
             shownDiagHasClient = -1;
             shownDiagPending = shownDiagPingMs = shownDiagDelayMs = int.MinValue;
+            voidMapPanel?.InvalidateCaches();
         }
 
         void InvalidateTabCaches(int tab)
@@ -366,7 +380,25 @@ namespace Fbt.View
                     speedButtons[i]?.EnableInClassList("drawer-accent", Mathf.Approximately(net.PreviewSpeed, SpeedChoices[i].speed));
             }
 
-            if (canPreview != 0) UpdateActiveTab();
+            if (canPreview != 0)
+            {
+                UpdateActiveTab();
+                if (net.Client != null)
+                {
+                    var world = net.Client.World;
+                    int ownId = net.Client.OwnUnitId;
+                    var mapTarget = world.GetUnit(ResolveSelectedHeroId(world, ownId)) ?? world.GetUnit(ownId);
+                    voidMapPanel?.Update(world, mapTarget, IsOpen);
+                }
+                else
+                {
+                    voidMapPanel?.Hide();
+                }
+            }
+            else
+            {
+                voidMapPanel?.Hide();
+            }
             UpdateDiagnostics();
         }
 
@@ -591,6 +623,7 @@ namespace Fbt.View
                 : rounds.EventBriefing.IsActive ? $"БРИФИНГ {rounds.EventBriefing.AcknowledgedCount}/{rounds.EventBriefing.RequiredCount}"
                 : duel.IsSelection ? $"ВЫБОР · {Mathf.CeilToInt(Mathf.Max(0f, duel.SelectionRemaining))} С"
                 : duel.IsIntro ? $"СТАРТ · {Mathf.CeilToInt(Mathf.Max(0f, duel.IntroRemaining))} С"
+                : duel.IsVoidEscapeHold ? $"ПУСТОТА · {Mathf.CeilToInt(Mathf.Max(0f, duel.VoidHoldRemaining))} С"
                 : duel.IsFighting ? (rounds.ZoneActivationRemaining > 0f ? $"БОЙ · КРУГ ЧЕРЕЗ {Mathf.CeilToInt(rounds.ZoneActivationRemaining)} С" : "БОЙ 1×1")
                 : $"РАУНД {rounds.RoundNumber}";
             if (status != shownEventDuelStatus)
@@ -602,6 +635,7 @@ namespace Fbt.View
             int canSkip = rounds.Enabled && rounds.Active && (rounds.EventBriefing.IsActive
                 || duel.IsSelection
                 || duel.IsIntro
+                || duel.IsVoidEscapeHold
                 || (duel.IsFighting && rounds.ZoneActivationRemaining > 0f)) ? 1 : 0;
             if (canSkip != shownEventDuelSkipEnabled)
             {
@@ -625,6 +659,27 @@ namespace Fbt.View
             {
                 shownEventPepsiSkipEnabled = canSkipPepsi;
                 eventPepsiSkipBtn?.SetEnabled(canSkipPepsi != 0);
+            }
+
+            var mansion = rounds.TohnoMansionEvent;
+            string mansionStatus = !rounds.Enabled ? "РАУНДЫ ВЫКЛ."
+                : !mansion.Active ? "НЕ АКТИВЕН"
+                : rounds.EventBriefing.IsActive ? $"БРИФИНГ {rounds.EventBriefing.AcknowledgedCount}/{rounds.EventBriefing.RequiredCount}"
+                : mansion.FinaleActive ? (mansion.FinaleIsVictory ? "ФИНАЛ · САЦУ" : "ФИНАЛ · НАНАЯ")
+                : rounds.InBuyPhase ? $"ЗАКУПКА · {Mathf.CeilToInt(Mathf.Max(0f, rounds.BuyTimeRemaining))} С"
+                : mansion.FireActive ? $"ПОЖАР · {Mathf.CeilToInt(Mathf.Max(0f, mansion.SafeZoneRadius * 0.01f))} М"
+                : $"ТУМАН · {Mathf.CeilToInt(Mathf.Max(0f, rounds.Remaining))} С";
+            if (mansionStatus != shownEventMansionStatus)
+            {
+                shownEventMansionStatus = mansionStatus;
+                if (eventMansionStatusLabel != null) eventMansionStatusLabel.text = mansionStatus;
+            }
+            int canSkipMansion = rounds.Enabled && rounds.Active && (rounds.EventBriefing.IsActive
+                || (mansion.Active && (mansion.FinaleActive || rounds.InBuyPhase || !mansion.FireActive))) ? 1 : 0;
+            if (canSkipMansion != shownEventMansionSkipEnabled)
+            {
+                shownEventMansionSkipEnabled = canSkipMansion;
+                eventMansionSkipBtn?.SetEnabled(canSkipMansion != 0);
             }
         }
 

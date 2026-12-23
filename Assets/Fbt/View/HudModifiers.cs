@@ -1063,15 +1063,16 @@ namespace Fbt.View
                         int startVis = Mathf.RoundToInt(mysticEyes.StartVisionRadius);
                         var eyesIcon = AbilityVisual.TohnoShikiEyesIcon;
                         var eyesAb = TohnoShikiCombo.Of(unit);
-                        int roundRestore = Mathf.RoundToInt(eyesAb?.RoundVisionRestore ?? 25f);
+                        int roundRestore = Mathf.RoundToInt(eyesAb?.EffectiveRoundVisionRestore(unit) ?? 0f);
                         if (mysticEyes.Active)
                         {
                             int dmgPct = Mathf.RoundToInt(mysticEyes.OutgoingDamagePct);
                             int msPct = Mathf.RoundToInt(mysticEyes.MoveSpeedPct);
-                            bool trueTohno = TohnoShikiD.IsTrueTohno(unit);
+                            bool trueTohno = TohnoShikiD.HasTrueTohnoPowers(unit);
                             int sliceLvl = eyesAb?.EffectiveProjectileSliceMaxLevel(unit) ?? 1;
+                            bool unlimitedSlice = eyesAb != null && eyesAb.HasUnlimitedProjectileSlice(unit);
                             int qBoostLvl = (TohnoShikiQ.Of(unit)?.CombatLevel ?? 2) + 1;
-                            string keyLabel = trueTohno ? "D" : "F";
+                            const string keyLabel = "F";
                             string combatBonus = dmgPct > 0
                                 ? $"+{DescriptionBlocks.Val($"{dmgPct}%")} урона · +{DescriptionBlocks.Val($"{msPct}%")} скорости"
                                 : $"+{DescriptionBlocks.Val($"{msPct}%")} скорости";
@@ -1094,8 +1095,10 @@ namespace Fbt.View
                                         .Stat("Зрение", trueTohno
                                             ? $"{DescriptionBlocks.Guard("истинное зрение")} · {DescriptionBlocks.Guard("сквозь здания")}"
                                             : DescriptionBlocks.Guard("истинное зрение (без обзора союзников)"))
-                                        .Stat("Срез снарядов", $"до {DescriptionBlocks.Guard($"LVL {sliceLvl}")} перед собой")
-                                        .Stat("Обзор", $"{DescriptionBlocks.Val($"{curVis} / {startVis}")} {DescriptionBlocks.Muted($"(снижается; +{roundRestore} за раунд)")}")
+                                        .Stat("Срез снарядов", unlimitedSlice
+                                            ? $"{DescriptionBlocks.Guard("любого LVL")} перед собой"
+                                            : $"до {DescriptionBlocks.Guard($"LVL {sliceLvl}")} перед собой")
+                                        .Stat("Обзор", $"{DescriptionBlocks.Val($"{curVis} / {startVis}")} {DescriptionBlocks.Muted(roundRestore > 0 ? $"(снижается; +{roundRestore} за раунд)" : "(снижается без восстановления между раундами)")}")
                                         .ToString()
                                     : null,
                             });
@@ -1114,8 +1117,10 @@ namespace Fbt.View
                                 Title = "Ослабленное зрение",
                                 Description = includeTooltipText
                                     ? DescriptionBlocks.Create()
-                                        .Summary("Нагрузка от Мистических глаз временно ограничила радиус обзора.")
-                                        .Stat("Текущий обзор", $"{DescriptionBlocks.Val($"{curVis} / {startVis}")} {DescriptionBlocks.Muted($"(+{roundRestore} в новом раунде)")}")
+                                        .Summary(roundRestore > 0
+                                            ? "Нагрузка от Мистических глаз временно ограничила радиус обзора."
+                                            : "Нагрузка от Мистических глаз ограничила радиус обзора.")
+                                        .Stat("Текущий обзор", $"{DescriptionBlocks.Val($"{curVis} / {startVis}")} {DescriptionBlocks.Muted(roundRestore > 0 ? $"(+{roundRestore} в новом раунде)" : "(не восстанавливается между раундами)")}")
                                         .ToString()
                                     : null,
                             });
@@ -1132,11 +1137,14 @@ namespace Fbt.View
                         string desc = null;
                         if (includeTooltipText)
                         {
+                            bool isSajuCaster = TohnoShikiD.IsSatsujinki(tDef.Caster);
+                            string casterForm = isSajuCaster ? "Сацудзинки" : "Истинного Тоно";
+                            string eyesKey = isSajuCaster ? "F в стойке Нанаи" : "F";
                             var b = DescriptionBlocks.Create()
-                                .Summary("Отложенный урон линиями смерти от Истинного Тоно (нельзя развеять).")
+                                .Summary($"Отложенный урон линиями смерти от {casterForm} (нельзя развеять).")
                                 .Stat("Запас урона", $"{DescriptionBlocks.Accent(totalDmg.ToString())} {DescriptionBlocks.Muted(tDef.DecayDelayRemaining > 0.05f ? $"· угасание через {tDef.DecayDelayRemaining:0.0} с" : "· угасает")}")
-                                .Stat("Потолок лечения", $"здоровье не выше (макс. − {DescriptionBlocks.Val(totalDmg.ToString())})")
-                                .Stat("Раскрытие", "удары R или при открытых глазах (D) добирают запас");
+                                .Stat("Лечение", "не блокирует исцеление — запас урона остаётся на цели")
+                                .Stat("Раскрытие", $"удары R Тоно или при открытых глазах ({eyesKey}) добирают запас");
                             b.Note(execReady
                                 ? $"{DescriptionBlocks.Ctrl("Порог казни достигнут!")} G («Смертельный выпад») мгновенно убьёт цель (<{execPct}% эфф. здоровья)."
                                 : $"G («Смертельный выпад») взрывает весь запас и казнит при эффективном здоровье ниже {execPct}%.");
@@ -1153,6 +1161,73 @@ namespace Fbt.View
                             Remaining = tDef.DecayDelayRemaining > 0.05f ? tDef.DecayDelayRemaining : 0f,
                             Fraction = frac,
                             Title = execReady ? "Линии смерти · Порог казни" : "Линии смерти (отложенный урон)",
+                            Description = desc,
+                        });
+                        break;
+                    }
+                    case MansionBeaconVisionModifier beaconVis:
+                    {
+                        float rem = Mathf.Max(0f, beaconVis.Remaining);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "mansion-beacon-vision",
+                            Kind = HudBuffKind.Buff,
+                            Icon = null,
+                            Glyph = "СВЕТ",
+                            Badge = "1100",
+                            Remaining = rem,
+                            Fraction = Mathf.Clamp01(rem / TohnoMansionEventState.BeaconBuffDuration),
+                            Title = "Очаг света · Поместье Тоно",
+                            Description = includeTooltipText
+                                ? DescriptionBlocks.Create()
+                                    .Summary("Свет канделябра пробивает ночной туман поместья и на миг проявляет силуэт ближайшего союзника.")
+                                    .Stat("Личный обзор", DescriptionBlocks.Val("1100"))
+                                    .Stat("Внимание врагов", "вспышка и звон заметны ближайшим соперникам")
+                                    .ToString()
+                                : null,
+                        });
+                        break;
+                    }
+                    case TohnoSchizoRouteModifier schizoRoute:
+                    {
+                        var icon = AbilityVisual.TohnoShikiEyesIcon;
+                        string badge = $"{schizoRoute.TotalChancePct:0.##}%";
+                        string desc = null;
+                        if (includeTooltipText)
+                        {
+                            var b = DescriptionBlocks.Create()
+                                .Summary("3-й путь открыт (50 Тоно / 50 Наная до 6-го раунда). В начале 10-го раунда проверяется шанс запуска ивента «Поместье Тоно».")
+                                .Stat("Итоговый шанс", DescriptionBlocks.Accent($"{schizoRoute.TotalChancePct:0.##}%"))
+                                .Stat("Отставание по раундам", $"+{DescriptionBlocks.Val($"{schizoRoute.RoundDiffPct:0.##}%")} {DescriptionBlocks.Muted("(+2,5% за раунд отставания, до 6 раундов)")}")
+                                .Stat("Раунды в 3-м руте", $"+{DescriptionBlocks.Val($"{schizoRoute.SchizoRoundsPct:0.##}%")} {DescriptionBlocks.Muted($"({schizoRoute.SchizoRoundsCount} р. · +2,5% за каждый)")}")
+                                .Stat("Осколки воспоминаний", $"+{DescriptionBlocks.Val($"{schizoRoute.ShardPct:0.##}%")} {DescriptionBlocks.Muted($"({schizoRoute.ShardsCollected}/{TohnoVoidTrial.MaxMemoryShards} в Пустоте · +1,75% каждый)")}")
+                                .Stat("Выход из Пустоты", $"+{DescriptionBlocks.Val($"{schizoRoute.VoidEscapePct:0.##}%")} {DescriptionBlocks.Muted(schizoRoute.VoidEscaped ? "(ключ и выход выполнены · +5%)" : "(открыть выход ключом · +5%)")}")
+                                .Stat("На грани безумия", $"+{DescriptionBlocks.Val($"{schizoRoute.MadnessPct:0.##}%")} {DescriptionBlocks.Muted("(+5% при 80+ Нанаи · +10% при 90+ Нанаи)")}")
+                                .Stat("Износ Мистических глаз", $"+{DescriptionBlocks.Val($"{schizoRoute.LowVisionPct:0.##}%")} {DescriptionBlocks.Muted($"(+5% при обзоре меньше {TohnoShikiD.LowVisionThreshold:0})")}");
+                            if (TohnoShikiD.Of(unit) is TohnoShikiD schizoD)
+                            {
+                                float interval = schizoD.CurrentSchizoPassiveInterval(unit);
+                                float rem = Mathf.Max(0f, interval - schizoD.SchizoPassiveNanayaElapsed);
+                                float baseCd = schizoD.EffectiveSchizoPassiveBaseCooldown;
+                                float dmgThresh = schizoD.CurrentSchizoDamageThreshold();
+                                b.Stat("Пассивный +1 Нанаи", $"{DescriptionBlocks.Val($"раз в {interval:0.#} с")} {DescriptionBlocks.Muted($"(база {baseCd:0.#}/{schizoD.SchizoPassiveMaxBaseInterval:0} с · до тика {rem:0.#} с)")}");
+                                b.Stat("Замедление за раунд (+5 с)", schizoD.SchizoRoundCdBonusGranted
+                                    ? $"{DescriptionBlocks.Guard("получено в этом раунде")} {DescriptionBlocks.Muted("(1 раз за раунд)")}"
+                                    : $"{DescriptionBlocks.Val($"{Mathf.FloorToInt(schizoD.SchizoRoundDamageAccum)} / {Mathf.RoundToInt(dmgThresh)}")} {DescriptionBlocks.Muted("урона или убийство (1 раз за раунд)")}");
+                            }
+                            b.Note("Очки Нанаи в этом руте растут от ошибок в видениях/Пустоте и пассивного таймера (при активной зоне) и не уменьшаются.");
+                            desc = b.ToString();
+                        }
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "tohno-schizo-route",
+                            Kind = HudBuffKind.Buff,
+                            Icon = icon,
+                            Glyph = icon == null ? "ШИЗО" : null,
+                            Badge = badge,
+                            Remaining = -1f,
+                            Fraction = Mathf.Clamp01(schizoRoute.TotalChancePct / 100f),
+                            Title = "Рут шизофреника · Поместье Тоно (10 раунд)",
                             Description = desc,
                         });
                         break;

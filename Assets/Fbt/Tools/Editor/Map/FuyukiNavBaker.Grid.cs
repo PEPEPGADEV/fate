@@ -329,8 +329,14 @@ namespace Fbt.Tools
 
         static void RasterizeSightBlockers(MeshFilter mf,
             float ox, float oy, int nw, int nh, float cell, int hw, int hh,
-            float[] hgrid, byte[] sightBlocked)
+            float[] hgrid, byte[] sightBlocked,
+            ushort[] cellMask, float[] cellMinZ, float[] cellMaxZ, List<int> touched)
         {
+            // Eye-level continuous coverage band (bits 6..8 = [g+120, g+180] in 20u vertical slices).
+            // Combines stacked horizontal wall strips (e.g. konbini signboard bands / multi-panel storefronts)
+            // within the same mesh without falsely triggering on floating canopies above low curbs.
+            const ushort EyeLevelBandMask = 0x01C0;
+            touched.Clear();
             ForEachMeshTriangle(mf, -1, ox, oy, nw, nh, cell, useVertexNormals: true, needNormal: true, (in RasterTri tri) =>
             {
                 if (tri.AbsNormalY > 0.72f) return;
@@ -345,11 +351,47 @@ namespace Fbt.Tools
                         float cx0 = ox + c * cell, cx1 = cx0 + cell;
                         if (!TriOverlapsRect(tri.X0, tri.Y0, tri.X1, tri.Y1, tri.X2, tri.Y2, cx0, cy0, cx1, cy1)) continue;
                         float g = SampleCellGround(hgrid, hw, hh, r, c);
-                        if (tri.MinZ > g + 125f || tri.MaxZ < g + 175f) continue;
-                        sightBlocked[idx] = 1;
+                        if (tri.MinZ <= g + 125f && tri.MaxZ >= g + 175f)
+                        {
+                            sightBlocked[idx] = 1;
+                            continue;
+                        }
+                        float relMin = tri.MinZ - g;
+                        float relMax = tri.MaxZ - g;
+                        if (relMax < 80f || relMin > 220f) continue;
+                        int b0 = Mathf.Clamp(Mathf.FloorToInt(relMin / 20f), 0, 15);
+                        int b1 = Mathf.Clamp(Mathf.FloorToInt(relMax / 20f), 0, 15);
+                        ushort bits = 0;
+                        for (int b = b0; b <= b1; b++) bits |= (ushort)(1 << b);
+                        if (cellMask[idx] == 0)
+                        {
+                            touched.Add(idx);
+                            cellMinZ[idx] = tri.MinZ;
+                            cellMaxZ[idx] = tri.MaxZ;
+                        }
+                        else
+                        {
+                            if (tri.MinZ < cellMinZ[idx]) cellMinZ[idx] = tri.MinZ;
+                            if (tri.MaxZ > cellMaxZ[idx]) cellMaxZ[idx] = tri.MaxZ;
+                        }
+                        cellMask[idx] |= bits;
                     }
                 }
             });
+
+            for (int i = 0; i < touched.Count; i++)
+            {
+                int idx = touched[i];
+                if (sightBlocked[idx] == 0 && (cellMask[idx] & EyeLevelBandMask) == EyeLevelBandMask)
+                {
+                    int r = idx / nw;
+                    int c = idx - r * nw;
+                    float g = SampleCellGround(hgrid, hw, hh, r, c);
+                    if (cellMinZ[idx] <= g + 125f && cellMaxZ[idx] >= g + 175f)
+                        sightBlocked[idx] = 1;
+                }
+                cellMask[idx] = 0;
+            }
         }
 
         static void RasterizeRoadMask(MeshFilter mf, int onlySurf, float ox, float oy, int nw, int nh, float cell, byte[] roadMask)

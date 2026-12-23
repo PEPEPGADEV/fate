@@ -1456,6 +1456,701 @@ namespace Fbt.Core.Tests
                 "Saved BigBob must cast normally in the next regular round.");
         }
 
+        [Test]
+        public void Round10Mansion_SpawnsVisionDoorsAndTohnoLockedEyes()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            sim.Rounds.Enabled = true;
+
+            var shiki = sim.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var ally1 = sim.Spawn(0, new Vector2(100f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var ally2 = sim.Spawn(0, new Vector2(200f, 0f), 2000f, 340f, Loadouts.Vespa);
+            var enemy1 = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Zenitsu);
+            var enemy2 = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 340f, Loadouts.LiShuwen);
+            var enemy3 = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 340f, Loadouts.Hei);
+
+            var d = TohnoShikiD.Of(shiki);
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            d.EnterSchizoRoute(sim, shiki);
+
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            var ev = sim.Rounds.TohnoMansionEvent;
+            Assert.IsTrue(ev.Active);
+            Assert.IsFalse(sim.Rounds.HasCaptureZone, "Round 10 Mansion Event must have no capture zone.");
+            Assert.AreEqual(TohnoMansionEventState.Phase1Duration, sim.Rounds.Remaining, 0.1f);
+
+            // Tohno spawns near main entrance with locked Mystic Eyes ON (cannot toggle off).
+            Vector2 expectedEntrance = MapNavGrid.MansionCenter + TohnoMansionEventState.EntranceSpawnLocal;
+            Assert.Less(Vector2.Distance(shiki.Position, expectedEntrance), 220f, "Tohno must spawn at the main Mansion entrance.");
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki), "Tohno Mystic Eyes must be active from round start.");
+            Assert.IsTrue(TohnoShikiCombo.IsLockedOn(shiki), "Tohno Mystic Eyes must be locked ON during Round 10.");
+            var eyes = TohnoShikiCombo.Of(shiki);
+            int eyesIdx = shiki.abilities.IndexOf(eyes);
+            sim.Rounds.BuyTimeRemaining = 0f;
+            Assert.IsFalse(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)), "Tohno must not be able to disable locked Mystic Eyes.");
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+
+            // Every pair of teammates spawns far apart (>= 2800 u).
+            Unit[] team0 = { shiki, ally1, ally2 };
+            Unit[] team1 = { enemy1, enemy2, enemy3 };
+            for (int i = 0; i < team0.Length; i++)
+                for (int j = i + 1; j < team0.Length; j++)
+                    Assert.GreaterOrEqual(Vector2.Distance(team0[i].Position, team0[j].Position), 2800f,
+                        "Team 0 allies must not spawn near each other.");
+            for (int i = 0; i < team1.Length; i++)
+                for (int j = i + 1; j < team1.Length; j++)
+                    Assert.GreaterOrEqual(Vector2.Distance(team1[i].Position, team1[j].Position), 2800f,
+                        "Team 1 allies must not spawn near each other.");
+
+            // Personal-only 600 u vision for other heroes & full eroding Mystic Eyes vision for Tohno; hidden out-of-sight allies.
+            Assert.IsTrue(sim.IsVisionIsolated(ally1));
+            Assert.IsTrue(sim.HidesOutOfSightAllies(ally1));
+            Assert.AreEqual(TohnoMansionEventState.DefaultVisionCap, sim.GetUnitVision(ally1).MaxRadius, 1e-2f);
+            Assert.AreEqual(TohnoMansionEventState.DefaultVisionCap, sim.GetUnitVision(enemy1).MaxRadius, 1e-2f);
+            Assert.Greater(sim.GetUnitVision(shiki).MaxRadius, TohnoMansionEventState.DefaultVisionCap + 400f,
+                "Trigger Tohno must keep his full Mystic Eyes vision (not capped to 600 u).");
+            Assert.IsFalse(sim.IsVisibleTo(ally2, ally1), "Distant ally must be hidden outside personal 600 u vision.");
+            Assert.IsTrue(sim.IsVisibleTo(ally1, ally1), "Self must always be visible.");
+
+            // Closed door #0 blocks LoS until a hero steps near it; Tohno vision erodes at -6 u/s.
+            Vector2 southSide = MapNavGrid.MansionCenter + new Vector2(0f, -2420f);
+            Vector2 foyerSide = MapNavGrid.MansionCenter + new Vector2(0f, -1860f);
+            shiki.Position = MapNavGrid.MansionCenter + new Vector2(0f, -2700f);
+            SimTest.StepSeconds(sim, 2.2f);
+            Assert.AreEqual(0u, ev.OpenDoorMask & 1u, "Door #0 must close when nobody is within trigger range.");
+            Assert.IsFalse(nav.HasLineOfSight(southSide, foyerSide, ev.BlockedDoorSightMask), "Closed door #0 must block LoS.");
+
+            float visBefore = sim.GetUnitVision(shiki).MaxRadius;
+            SimTest.StepSeconds(sim, 10.0f);
+            float visAfter = sim.GetUnitVision(shiki).MaxRadius;
+            Assert.Less(visAfter, visBefore - 50f, "Tohno locked Mystic Eyes must erode vision at -6 u/s.");
+            Assert.Greater(visAfter, visBefore - 70f, "Tohno erosion rate must match -6 u/s (not -12 u/s).");
+
+            // Stepping up to door #0 opens it and restores LoS; bringing ally1 into 300 u makes ally1 visible.
+            shiki.Position = MapNavGrid.MansionCenter + new Vector2(0f, -2144f);
+            sim.Step();
+            Assert.AreNotEqual(0u, ev.OpenDoorMask & 1u, "Stepping into door #0 must open it.");
+            Assert.IsTrue(nav.HasLineOfSight(southSide, foyerSide, ev.BlockedDoorSightMask), "Open door #0 must allow LoS.");
+
+            ally1.Position = shiki.Position + new Vector2(0f, 180f);
+            Assert.IsTrue(sim.IsVisibleTo(ally1, shiki), "Ally inside personal vision with clear LoS must become visible.");
+        }
+
+        [Test]
+        public void Round10Mansion_BeaconsFireShrinkSnapshotAndSatsujinkiEvolution()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            sim.Rounds.Enabled = true;
+
+            var shiki = sim.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var ally = sim.Spawn(0, new Vector2(100f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Zenitsu);
+
+            var d = TohnoShikiD.Of(shiki);
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            d.EnterSchizoRoute(sim, shiki);
+
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            sim.Rounds.BuyTimeRemaining = 0f;
+            var ev = sim.Rounds.TohnoMansionEvent;
+
+            // 1. Lighting Beacon 0 expands personal vision to 1100 u for 6 s.
+            Assert.IsFalse(ev.Beacons[0].Lit);
+            ally.Position = ev.Beacons[0].Position;
+            sim.Step();
+            Assert.IsTrue(ev.Beacons[0].Lit, "Walking onto a beacon must light it.");
+            Assert.AreEqual(ally.Id, ev.Beacons[0].LitByUnitId);
+            Assert.IsNotNull(MansionBeaconVisionModifier.Of(ally));
+            Assert.AreEqual(TohnoMansionEventState.BeaconVisionCap, sim.GetUnitVision(ally).MaxRadius, 1e-2f,
+                "Lit beacon buff must expand personal vision to 1100 u.");
+            var beaconClone = new Simulation(nav: nav);
+            RoundTrip(sim, beaconClone);
+            Assert.IsNotNull(MansionBeaconVisionModifier.Of(beaconClone.GetUnit(ally.Id)),
+                "Active MansionBeaconVisionModifier must round-trip in snapshots.");
+            Assert.IsTrue(beaconClone.Rounds.TohnoMansionEvent.Beacons[0].Lit);
+
+            // 2. After 60 s Phase 1, fire begins (no timeout draw!), shrinks safe zone, and burns units outside.
+            sim.Rounds.Remaining = 0.1f;
+            SimTest.StepSeconds(sim, 0.25f);
+            Assert.IsTrue(sim.Rounds.Active, "Reaching 0:00 in Mansion Event must start fire, not end round by timeout.");
+            Assert.IsTrue(ev.FireActive, "Fire must activate at 1:00.");
+            Assert.AreEqual(TohnoMansionEventState.SafeZoneDefaultRoomId, ev.SafeZoneRoomId,
+                "Fire safe circle must always target the Grand Entrance Foyer (Room 0).");
+            Assert.Less(Vector2.Distance(ev.SafeZoneCenter, MapNavGrid.MansionCenter + TohnoMansionEventState.SafeZoneLocalPos), 128f,
+                "Fire safe circle center must always be anchored at the Grand Entrance Foyer medallion.");
+
+            float startRadius = ev.SafeZoneRadius;
+            // Keep all heroes inside safe center while fast-forwarding 35 s so nobody dies early, then verify shrink & outside burn.
+            shiki.Position = ev.SafeZoneCenter;
+            ally.Position = ev.SafeZoneCenter;
+            enemy.Position = ev.SafeZoneCenter;
+            SimTest.StepSeconds(sim, 35.0f);
+            Assert.Less(ev.SafeZoneRadius, startRadius - 2500f, "Fire safe circle must shrink steadily.");
+            ally.Position = ev.SafeZoneCenter;
+            enemy.Position = ev.SafeZoneCenter + new Vector2(ev.SafeZoneRadius + 400f, 0f);
+            float allyHpBefore = ally.Health;
+            float enemyHpBefore = enemy.Health;
+            SimTest.StepSeconds(sim, 1.2f);
+            Assert.AreEqual(allyHpBefore, ally.Health, 1e-2f, "Hero inside safe circle must take no fire damage.");
+            Assert.Less(enemy.Health, enemyHpBefore - 20f, "Hero outside safe circle must take fire burn damage.");
+
+            // 3. Snapshot round-trip preserves full Mansion Event state.
+            var clone = new Simulation(nav: nav);
+            RoundTrip(sim, clone);
+            var cev = clone.Rounds.TohnoMansionEvent;
+            Assert.IsTrue(cev.Active && cev.FireActive);
+            Assert.AreEqual(ev.SafeZoneRadius, cev.SafeZoneRadius, 1e-2f);
+            Assert.AreEqual(ev.SafeZoneCenter.X, cev.SafeZoneCenter.X, 1e-2f);
+            Assert.AreEqual(ev.OpenDoorMask, cev.OpenDoorMask);
+            Assert.IsTrue(cev.Beacons[0].Lit);
+
+            // 4. Winning Round 10 enters the Victory Finale movie (Intercept -> Satsujinki), round-trips snapshot, then unlocks Eyes & evolves!
+            sim.EndRound(shiki.Team, RoundEndReason.Elimination);
+            Assert.IsTrue(ev.Active && ev.FinaleActive && ev.FinaleIsVictory,
+                "Winning Round 10 Mansion Event must start the Tohno Intercept finale movie before ending the round.");
+            var finaleClone = new Simulation(nav: nav);
+            RoundTrip(sim, finaleClone);
+            Assert.IsTrue(finaleClone.Rounds.TohnoMansionEvent.FinaleActive && finaleClone.Rounds.TohnoMansionEvent.FinaleIsVictory,
+                "Active Mansion Finale movie state must round-trip in snapshots.");
+            SimTest.StepSeconds(sim, ev.FinaleDuration + 0.1f);
+            Assert.IsFalse(ev.Active);
+            Assert.IsFalse(TohnoShikiCombo.IsLockedOn(shiki), "Mystic Eyes lock must clear after Round 10.");
+            Assert.AreEqual(TohnoEvolution.Satsujinki, d.Evolution, "Winning Round 10 Mansion Event must evolve Tohno into Satsujinki.");
+            Assert.IsTrue(d.IsSatsujinkiAwakening || d.PendingSatsujinkiAwakening,
+                "Winning Round 10 Mansion Event must trigger Satsujinki awakening at Round 11 start.");
+
+            // Stepping into Round 11 starts the 13.50 s accelerating Satsujinki awakening on Fuyuki (and round-trips cleanly).
+            if (d.PendingSatsujinkiAwakening)
+                SimTest.StepSeconds(sim, 0.1f);
+            Assert.AreEqual(11, sim.Rounds.RoundNumber, "Round 11 must begin after Round 10 Mansion victory.");
+            Assert.IsFalse(d.PendingSatsujinkiAwakening);
+            Assert.IsTrue(d.IsSatsujinkiAwakening, "Satsujinki awakening must run automatically at Round 11 start.");
+            var r11Clone = new Simulation(nav: nav);
+            RoundTrip(sim, r11Clone);
+            Assert.AreEqual(d.SatsujinkiAwakeningTicks, TohnoShikiD.Of(r11Clone.GetUnit(shiki.Id)).SatsujinkiAwakeningTicks);
+        }
+
+        [Test]
+        public void Round8Duel_DisablesDraws_OnTimeoutAndMutualWipe()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            sim.Rounds.Enabled = true;
+            var h0 = sim.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.Ikki);
+            var h1 = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Zenitsu);
+
+            // 1. Timeout with equal zone progress -> resolves by HP without Draw!
+            sim.StartDuelEventRound(showBriefing: false);
+            sim.SkipDuelEventTimer(); // Selection -> Intro
+            sim.SkipDuelEventTimer(); // Intro -> Fighting
+            h0.Health = 1800f;
+            h1.Health = 1200f;
+            sim.Rounds.Remaining = 0.05f;
+            SimTest.StepSeconds(sim, 0.2f);
+            Assert.AreEqual(0, sim.Rounds.LastRoundWinner, "Round 8 Duel timeout must never draw (higher HP duelist wins).");
+            Assert.AreNotEqual(RoundEndReason.TimeoutDraw, sim.Rounds.LastEndReason);
+
+            // 2. Mutual wipe -> resolves cleanly to a team (never -1 / MutualWipeDraw)!
+            sim.StartDuelEventRound(showBriefing: false);
+            sim.SkipDuelEventTimer();
+            sim.SkipDuelEventTimer();
+            h0.RoundDamageDealt = 900f;
+            h1.RoundDamageDealt = 1500f;
+            sim.ApplyDamage(h1, h0, 9999f, bypassInvulnerability: true);
+            sim.ApplyDamage(h0, h1, 9999f, bypassInvulnerability: true);
+            SimTest.StepSeconds(sim, RoundState.DefeatConfirmDuration + 0.2f);
+            Assert.AreEqual(1, sim.Rounds.LastRoundWinner, "Round 8 Duel mutual wipe must never draw (higher round damage breaks tie).");
+            Assert.AreNotEqual(RoundEndReason.MutualWipeDraw, sim.Rounds.LastEndReason);
+        }
+
+        [Test]
+        public void Round10Mansion_DefeatOnDeathOrEyesExhausted_PlaysLastArcAndEvolvesPureNanayaWithoutAwakening_AndMultiTohnoVision()
+        {
+            var nav = TestData.FuyukiNav();
+
+            // 1. Trigger Tohno dies while his ally is still alive -> immediate defeat finale (LastArc) -> PureNanaya without awakening!
+            var simDeath = new Simulation(nav: nav);
+            simDeath.Rounds.Enabled = true;
+            var shiki1 = simDeath.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var shiki2 = simDeath.Spawn(0, new Vector2(120f, 0f), 2000f, 340f, Loadouts.TohnoShiki);
+            var ally = simDeath.Spawn(0, new Vector2(240f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var enemy = simDeath.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Zenitsu);
+            var d1 = TohnoShikiD.Of(shiki1);
+            d1.TohnoStacks = 50; d1.NanayaBaseStacks = 50; d1.EnterSchizoRoute(simDeath, shiki1);
+            var d2 = TohnoShikiD.Of(shiki2);
+            d2.TohnoStacks = 50; d2.NanayaBaseStacks = 50; d2.EnterSchizoRoute(simDeath, shiki2);
+
+            simDeath.StartTohnoMansionEventRound(showBriefing: false);
+            simDeath.Rounds.BuyTimeRemaining = 0f;
+            var evDeath = simDeath.Rounds.TohnoMansionEvent;
+
+            // Multi-Tohno fix: second schizo Tohno also keeps full Eyes vision (>600 u) and does NOT get ally paranoia illusions.
+            Assert.Greater(simDeath.GetUnitVision(shiki2).MaxRadius, TohnoMansionEventState.DefaultVisionCap + 400f,
+                "Second Schizo Tohno must keep full Mystic Eyes vision in Round 10 Mansion.");
+            Assert.IsNull(evDeath.FindIllusionSlot(shiki2.Id), "Second Schizo Tohno must not receive ally paranoia illusion slots.");
+            Assert.IsNotNull(evDeath.FindIllusionSlot(ally.Id));
+
+            // Kill trigger Tohno while ally & shiki2 are still alive -> immediate defeat finale movie!
+            simDeath.ApplyDamage(enemy, shiki1, 9999f, bypassInvulnerability: true);
+            SimTest.StepSeconds(simDeath, 0.1f);
+            Assert.IsTrue(evDeath.Active && evDeath.FinaleActive && !evDeath.FinaleIsVictory,
+                "Trigger Tohno dying in Round 10 Mansion must immediately start the Nanaya LastArc defeat finale movie.");
+            Assert.AreEqual(enemy.Team, evDeath.FinaleWinnerTeam);
+            SimTest.StepSeconds(simDeath, evDeath.FinaleDuration + 0.1f);
+            Assert.IsFalse(evDeath.Active);
+            Assert.AreEqual(TohnoEvolution.PureNanaya, d1.Evolution, "Losing Round 10 Mansion must evolve Tohno into PureNanaya.");
+            Assert.IsFalse(d1.IsPureNanayaAwakening, "Round 10 defeat evolution into PureNanaya must skip the sitting awakening cutscene.");
+
+            // 2. Trigger Tohno's Mystic Eyes run out -> immediate defeat finale -> PureNanaya without awakening!
+            var simEyes = new Simulation(nav: nav);
+            simEyes.Rounds.Enabled = true;
+            var shikiE = simEyes.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var enemyE = simEyes.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var dE = TohnoShikiD.Of(shikiE);
+            dE.TohnoStacks = 50; dE.NanayaBaseStacks = 50; dE.EnterSchizoRoute(simEyes, shikiE);
+
+            simEyes.StartTohnoMansionEventRound(showBriefing: false);
+            simEyes.Rounds.BuyTimeRemaining = 0f;
+            var evEyes = simEyes.Rounds.TohnoMansionEvent;
+            var modEyes = TohnoMysticEyesModifier.Of(shikiE);
+            Assert.IsNotNull(modEyes);
+            modEyes.CurrentVisionRadius = modEyes.MinVisionRadius + 0.1f;
+            SimTest.StepSeconds(simEyes, 0.1f);
+            Assert.IsTrue(evEyes.Active && evEyes.FinaleActive && !evEyes.FinaleIsVictory,
+                "Running out of Mystic Eyes in Round 10 Mansion must immediately start the defeat finale movie.");
+            Assert.AreEqual(enemyE.Team, evEyes.FinaleWinnerTeam);
+            SimTest.StepSeconds(simEyes, evEyes.FinaleDuration + 0.1f);
+            Assert.IsFalse(evEyes.Active);
+            Assert.AreEqual(TohnoEvolution.PureNanaya, dE.Evolution);
+            Assert.IsFalse(dE.IsPureNanayaAwakening);
+        }
+
+        [Test]
+        public void Round10Mansion_ContagiousIllusions_AllyQteAnd1v1Enemy()
+        {
+            var nav = TestData.FuyukiNav();
+
+            // Team game (2v2): ally of Tohno receives PhantomNanaya QTE; failing stuns/damages ally without granting Tohno Nanaya stacks.
+            var simTeam = new Simulation(nav: nav);
+            simTeam.Rounds.Enabled = true;
+            var shiki = simTeam.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var ally = simTeam.Spawn(0, new Vector2(120f, 0f), 2000f, 340f, Loadouts.Ikki);
+            simTeam.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Zenitsu);
+            simTeam.Spawn(1, new Vector2(520f, 0f), 2000f, 340f, Loadouts.Vespa);
+            var d = TohnoShikiD.Of(shiki);
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            d.EnterSchizoRoute(simTeam, shiki);
+
+            simTeam.StartTohnoMansionEventRound(showBriefing: false);
+            simTeam.Rounds.BuyTimeRemaining = 0f;
+            var ev = simTeam.Rounds.TohnoMansionEvent;
+
+            var slot = ev.FindIllusionSlot(ally.Id);
+            Assert.IsNotNull(slot, "Tohno's ally must have a Mansion illusion slot.");
+            Assert.IsFalse(slot.FakeGankOnly);
+
+            // Force PhantomNanaya QTE on ally and test wrong-key punishment without affecting Tohno's stacks.
+            slot.Kind = MansionIllusionKind.PhantomNanaya;
+            slot.Phase = MansionIllusionPhase.FieldQte;
+            slot.Elapsed = 0.2f;
+            slot.Duration = TohnoMansionEventState.IllusionPhantomQteWindow;
+            slot.QteExpectedKey = QteKey.Q;
+            slot.AnchorPos = ally.Position + new Vector2(180f, 0f);
+
+            Assert.IsTrue(simTeam.TryGetLocalIllusionState(ally, out var illState) && illState.FieldQteActive);
+            Assert.AreEqual(QteKey.Q, illState.FieldQteExpectedKey);
+
+            int nanayaBefore = d.NanayaStacks(shiki);
+            float allyHpBefore = ally.Health;
+            Assert.IsTrue(simTeam.Apply(ally, Order.QteInput(QteKey.W)), "Wrong key input must be consumed by Mansion Field QTE.");
+            Assert.AreEqual(QteJudge.WrongKey, slot.QteLastJudge);
+            Assert.Less(ally.Health, allyHpBefore, "Failing Nanaya QTE must damage Tohno's ally.");
+            Assert.IsTrue(ally.IsStunned, "Failing Nanaya QTE must briefly stun Tohno's ally.");
+            Assert.AreEqual(nanayaBefore, d.NanayaStacks(shiki), "Ally QTE failure must NOT grant Nanaya stacks to Tohno.");
+
+            // 1v1 game (no alive allies): enemy gets a FakeGank-only slot.
+            var sim1v1 = new Simulation(nav: nav);
+            sim1v1.Rounds.Enabled = true;
+            var shiki1 = sim1v1.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var enemy1 = sim1v1.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var d1 = TohnoShikiD.Of(shiki1);
+            d1.TohnoStacks = 50;
+            d1.NanayaBaseStacks = 50;
+            d1.EnterSchizoRoute(sim1v1, shiki1);
+
+            sim1v1.StartTohnoMansionEventRound(showBriefing: false);
+            var enemySlot = sim1v1.Rounds.TohnoMansionEvent.FindIllusionSlot(enemy1.Id);
+            Assert.IsNotNull(enemySlot, "In 1v1, the enemy hero must receive the rare FakeGank-only Mansion illusion slot.");
+            Assert.IsTrue(enemySlot.FakeGankOnly, "1v1 enemy Mansion illusion slot must be FakeGank-only.");
+            Assert.AreEqual(0, sim1v1.Rounds.TohnoMansionEvent.HeartbeatPingSlots.Count,
+                "1v1 without Tohno allies must have zero ally heartbeat ping slots.");
+        }
+
+        [Test]
+        public void Round10Mansion_AllyHeartbeatFogEcho_FreezesSnapshotWithoutRevealingLiveHero_AndRoundTrips()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            sim.Rounds.Enabled = true;
+
+            var shiki = sim.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var ally = sim.Spawn(0, new Vector2(120f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Zenitsu);
+            var d = TohnoShikiD.Of(shiki);
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            d.EnterSchizoRoute(sim, shiki);
+
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            sim.Rounds.BuyTimeRemaining = 0f;
+            var ev = sim.Rounds.TohnoMansionEvent;
+
+            Assert.IsNull(ev.FindHeartbeatPingSlot(shiki.Id), "Trigger Tohno must not get an ally heartbeat ping slot.");
+            Assert.IsNull(ev.FindHeartbeatPingSlot(enemy.Id), "Enemies must not get ally heartbeat ping slots.");
+            var hb = ev.FindHeartbeatPingSlot(ally.Id);
+            Assert.IsNotNull(hb, "Tohno's ally must have a heartbeat fog ping slot.");
+            Assert.IsFalse(hb.Active);
+
+            // Keep ally and enemy far apart in Fog of War so enemy does not see ally.
+            ally.Position = MapNavGrid.MansionCenter + TohnoMansionEventState.RoomAnchors[0].LocalPos;
+            enemy.Position = MapNavGrid.MansionCenter + TohnoMansionEventState.RoomAnchors[3].LocalPos;
+            Assert.IsFalse(sim.IsVisibleTo(ally, enemy), "Enemy must not see distant ally in Fog of War.");
+
+            // Advance until the ally's heartbeat triggers and emits CueAllyHeartbeatPing.
+            hb.Cooldown = 0.05f;
+            Vector2 snapOrigin = ally.Position;
+            SimTest.StepSeconds(sim, 0.12f);
+
+            Assert.IsTrue(hb.Active, "Heartbeat ping must activate when cooldown elapses.");
+            Assert.Less(Vector2.Distance(hb.Position, snapOrigin), 10f, "Heartbeat ping must freeze ally's position at trigger time.");
+
+            bool foundCue = false;
+            for (int i = 0; i < sim.Events.Count; i++)
+            {
+                var ce = sim.Events[i];
+                if (ce.Kind == SimEventKind.MansionCue && ce.SecondaryId == TohnoMansionEventState.CueAllyHeartbeatPing && ce.UnitId == ally.Id)
+                {
+                    foundCue = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(foundCue, "Triggering ally heartbeat ping must emit SimEventKind.MansionCue(CueAllyHeartbeatPing).");
+
+            // Move the real ally far away while the echo is active: echo stays frozen ("he was here") and live ally stays hidden!
+            ally.Position = snapOrigin + new Vector2(520f, 0f);
+            SimTest.StepSeconds(sim, 0.25f);
+            Assert.IsTrue(hb.Active);
+            Assert.Less(Vector2.Distance(hb.Position, snapOrigin), 10f, "Active heartbeat echo must NOT follow the moving ally.");
+            Assert.IsFalse(sim.IsVisibleTo(ally, enemy), "Active heartbeat echo must NOT reveal the live ally hero.");
+
+            // Snapshot round-trip preserves active heartbeat ping state cleanly.
+            var clone = new Simulation(nav: nav);
+            RoundTrip(sim, clone);
+            var cloneHb = clone.Rounds.TohnoMansionEvent.FindHeartbeatPingSlot(ally.Id);
+            Assert.IsNotNull(cloneHb);
+            Assert.IsTrue(cloneHb.Active);
+            Assert.AreEqual(hb.Position.X, cloneHb.Position.X, 1e-2f);
+            Assert.AreEqual(hb.Position.Y, cloneHb.Position.Y, 1e-2f);
+            Assert.AreEqual(hb.Elapsed, cloneHb.Elapsed, 1e-3f);
+            Assert.AreEqual(hb.Duration, cloneHb.Duration, 1e-3f);
+            Assert.AreEqual(hb.PoseHint, cloneHb.PoseHint);
+
+            // Stepping past duration cleanly clears the active echo and schedules the next cooldown.
+            SimTest.StepSeconds(sim, TohnoMansionEventState.HeartbeatPingDuration + 0.1f);
+            Assert.IsFalse(hb.Active, "Heartbeat echo must expire cleanly after HeartbeatPingDuration.");
+        }
+
+        [Test]
+        public void Round10Mansion_ForcedStartFromFreshOrEvolvedOrExhaustedTohno_DoesNotAutoEvolvePureNanaya()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            sim.Rounds.Enabled = true;
+
+            // Fresh Round-1 Tohno at 0/0 (SchizoRouteActive == false) launches Round 10 Mansion via F10.
+            var shiki = sim.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            sim.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var d = TohnoShikiD.Of(shiki);
+            var eyes = TohnoShikiCombo.Of(shiki);
+            Assert.IsFalse(d.SchizoRouteActive);
+            Assert.AreEqual(TohnoEvolution.None, d.Evolution);
+
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            sim.Rounds.BuyTimeRemaining = 0f;
+            SimTest.StepSeconds(sim, 1.0f);
+
+            Assert.IsTrue(sim.Rounds.TohnoMansionEvent.Active, "Mansion Event must remain active.");
+            Assert.IsFalse(sim.Rounds.TohnoMansionEvent.FinaleActive, "Mansion Event must not immediately enter defeat finale.");
+            Assert.AreEqual(TohnoEvolution.None, d.Evolution, "F10 Mansion start from 0/0 must NOT trigger Round-6 Pure Nanaya auto-evolution.");
+            Assert.IsFalse(d.IsPureNanayaAwakening, "Pure Nanaya awakening cutscene must not start on Mansion launch.");
+            Assert.IsTrue(d.SchizoRouteActive, "F10 Mansion start must place trigger Tohno onto Schizo Route.");
+            Assert.IsTrue(TohnoShikiCombo.IsLockedOn(shiki), "Trigger Tohno must have Mystic Eyes locked ON.");
+
+            // Re-launching from F10 after PureNanaya evolution + exhausted eyes must also reset cleanly without instant defeat.
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.PureNanaya, playAwakening: false);
+            eyes.PermanentVisionRadius = eyes.MinVisionRadius;
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            sim.Rounds.BuyTimeRemaining = 0f;
+            SimTest.StepSeconds(sim, 1.0f);
+
+            Assert.IsTrue(sim.Rounds.TohnoMansionEvent.Active);
+            Assert.IsFalse(sim.Rounds.TohnoMansionEvent.FinaleActive, "Exhausted eyes must be restored on F10 restart so finale doesn't instant-proc.");
+            Assert.AreEqual(TohnoEvolution.None, d.Evolution);
+            Assert.Greater(sim.GetUnitVision(shiki).MaxRadius, TohnoMansionEventState.DefaultVisionCap + 400f);
+        }
+
+        [Test]
+        public void Round10TohnoMansion_BlocksAllHeroCombosAndAllMasterUsage()
+        {
+            var sim = new Simulation(isAuthority: true, nav: cachedFuyukiNav);
+            var shiki = sim.Spawn(0, new Vector2(-5300f, 630f), 2000f, 340f, Loadouts.TohnoShiki);
+            var rin = sim.SpawnMaster(shiki, Loadouts.Rin);
+            rin.MasterUpgraded = true;
+            var allyHei = sim.Spawn(0, new Vector2(-5220f, 630f), 2000f, 340f, Loadouts.Hei);
+            var shiro = sim.SpawnMaster(allyHei, Loadouts.Shiro);
+            shiro.MasterUpgraded = true;
+            var enemyIkki = sim.Spawn(1, new Vector2(7280f, 4096f), 2000f, 340f, Loadouts.Ikki);
+            var kiritsugu = sim.SpawnMaster(enemyIkki, Loadouts.Kiritsugu);
+
+            sim.StartMatch(
+                team0Spawn: new Vector2(-5305f, 633f),
+                team1Spawn: new Vector2(7286f, 4096f),
+                startRoundImmediately: true,
+                buyTime: 0f,
+                zoneActivationDelay: RoundState.DefaultZoneActivationDelay,
+                zoneRngSeed: 54321u);
+
+            Assert.IsTrue(sim.GiveHeroRelic(allyHei));
+            Assert.IsTrue(sim.GiveHeroRelic(enemyIkki));
+            sim.SyncZelretchSword(rin);
+
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            sim.Rounds.BuyTimeRemaining = 0f;
+            Assert.IsTrue(sim.Rounds.TohnoMansionEvent.Active);
+
+            // 1. Hero G combos are completely blocked for every hero, while Tohno's D stance toggle & F Mystic Eyes stay allowed.
+            int heiComboIdx = SimTest.AbilityIndex<HeiCombo>(allyHei);
+            int ikkiComboIdx = SimTest.AbilityIndex<IkkiCombo>(enemyIkki);
+            int tohnoDIdx = SimTest.AbilityIndex<TohnoShikiD>(shiki);
+            int tohnoEyesIdx = SimTest.AbilityIndex<TohnoShikiCombo>(shiki);
+
+            Assert.IsTrue(sim.IsAbilityBlockedInDuel(allyHei, allyHei.Abilities[heiComboIdx]));
+            Assert.IsTrue(sim.IsAbilityBlockedInDuel(enemyIkki, enemyIkki.Abilities[ikkiComboIdx]));
+            Assert.IsFalse(allyHei.Abilities[heiComboIdx].CanUseInCurrentState(sim, allyHei));
+            Assert.IsFalse(enemyIkki.Abilities[ikkiComboIdx].CanUseInCurrentState(sim, enemyIkki));
+            Assert.IsFalse(sim.Apply(allyHei, Order.Cast(heiComboIdx, allyHei.Position)));
+            Assert.IsFalse(sim.Apply(enemyIkki, Order.Cast(ikkiComboIdx, enemyIkki.Position)));
+            Assert.IsFalse(sim.IsAbilityBlockedInDuel(shiki, shiki.Abilities[tohnoDIdx]), "Tohno stance swap D must remain usable.");
+            Assert.IsFalse(sim.IsAbilityBlockedInDuel(shiki, shiki.Abilities[tohnoEyesIdx]), "Tohno Mystic Eyes F must not be flagged as a G combo.");
+
+            // 2. All Masters (seals Q/W/E/D, active abilities F/R, Shirou Projection, direct/ForMaster orders, Master passive toggles, and Rin's ZelretchSword) are locked.
+            Unit[] allMasters = { rin, shiro, kiritsugu };
+            for (int m = 0; m < allMasters.Length; m++)
+            {
+                var master = allMasters[m];
+                for (int a = 0; a < master.Abilities.Count; a++)
+                {
+                    var ab = sim.ActiveForm(master, a);
+                    if (ab is MasterAbilityBase)
+                    {
+                        Assert.IsTrue(sim.IsMasterAbilityLockedInDuel(master, ab), $"{master.Loadout} ability {a} must be locked during Round 10 Mansion.");
+                        Assert.IsFalse(ab.CanUseInCurrentState(sim, master), $"{master.Loadout} ability {a} must not be usable during Round 10 Mansion.");
+                    }
+                }
+                Assert.IsFalse(sim.Apply(master, Order.Cast(0, shiki.Position)), $"Direct Master order on {master.Loadout} must be rejected.");
+                Assert.IsFalse(MasterCore.Activate(sim, master, 5f, shiki.Position), $"MasterCore.Activate must refuse to manifest {master.Loadout} in Mansion.");
+            }
+            Assert.IsFalse(sim.Apply(shiki, Order.Cast(0, shiki.Position).WithMaster(true)), "ForMaster seal order must be rejected in Mansion.");
+            Assert.IsFalse(sim.Apply(enemyIkki, Order.Cast(4, shiki.Position).WithMaster(true)), "ForMaster F order must be rejected in Mansion.");
+            Assert.IsFalse(sim.ToggleMasterPassive(shiki), "Rin Master passive toggle must be blocked during Mansion.");
+            Assert.IsFalse(sim.SelectMasterRoute(allyHei, (int)ShiroRoute.Fate), "Shirou route switch must be blocked during Mansion.");
+
+            var proj = ShiroProjection.Of(shiro);
+            Assert.IsNotNull(proj);
+            Assert.IsFalse(proj.CanStartProjection(sim, shiro, ItemId.BlinkDagger, out _), "Shirou Projection must be blocked during Mansion.");
+
+            int zelSlot = shiki.FindItemSlot(ItemId.ZelretchSword);
+            Assert.GreaterOrEqual(zelSlot, 0, "Rin hero should carry non-projected ZelretchSword.");
+            Assert.IsTrue(sim.IsItemLockedInDuel(shiki, shiki.Inventory[zelSlot]), "Rin's non-projected ZelretchSword must be locked during Mansion.");
+            Assert.IsFalse(sim.Apply(shiki, Order.UseItem(zelSlot, shiki.Position)), "Using Rin's ZelretchSword must be rejected during Mansion.");
+
+            // 3. Ending the Round 10 Mansion Event unlocks combos, Masters, and Rin's ZelretchSword on Round 11.
+            sim.Rounds.TohnoMansionEvent.EndActive();
+            Assert.IsFalse(sim.IsAbilityBlockedInDuel(allyHei, allyHei.Abilities[heiComboIdx]));
+            Assert.IsFalse(sim.IsMasterAbilityLockedInDuel(rin, rin.Abilities[0]));
+            Assert.IsFalse(sim.IsItemLockedInDuel(shiki, shiki.Inventory[zelSlot]));
+        }
+
+        [Test]
+        public void Round10TohnoMansion_NoDashPassesThroughMansionWalls()
+        {
+            var nav = cachedFuyukiNav;
+            // Solid South Wing Cross Wall sits at ly ∈ [-1664, -1600] along lx = 2200 (between x=1664 and door at x=2816).
+            float wallSouthY = MapNavGrid.MansionCenter.Y + MapNavGrid.MansionSouthWingWallY;
+            Vector2 southSide = new Vector2(MapNavGrid.MansionCenter.X + 2200f, wallSouthY - 190f);
+            Vector2 northSide = new Vector2(MapNavGrid.MansionCenter.X + 2200f, wallSouthY + 310f);
+            Assert.IsTrue(nav.IsWalkablePoint(southSide.X, southSide.Y), "South test point must be walkable inside Mansion");
+            Assert.IsTrue(nav.IsWalkablePoint(northSide.X, northSide.Y), "North test point must be walkable inside Mansion");
+            Assert.IsFalse(nav.TraceDashSegment(southSide, northSide, out _), "Mansion interior wall must block TraceDashSegment");
+
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            sim.Rounds.Enabled = true;
+
+            var shiki = sim.Spawn(0, southSide, 2000f, 340f, Loadouts.TohnoShiki);
+            var bruno = sim.Spawn(0, southSide + new Vector2(96f, 0f), 2000f, 340f, Loadouts.Bruno);
+            var ricardo = sim.Spawn(1, southSide + new Vector2(192f, 0f), 2000f, 340f, Loadouts.Ricardo);
+            var rohan = sim.Spawn(1, southSide + new Vector2(288f, 0f), 2000f, 340f, Loadouts.Rohan);
+            var hei = sim.Spawn(0, southSide + new Vector2(-96f, 0f), 2000f, 340f, Loadouts.Hei);
+            sim.StartMatch(southSide, southSide + new Vector2(192f, 0f), startRoundImmediately: true, buyTime: 0f);
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            sim.Rounds.BuyTimeRemaining = 0f;
+            Assert.IsTrue(sim.Rounds.TohnoMansionEvent.Active);
+            Assert.IsTrue(sim.AreDashesBlockedByBuildings(shiki));
+
+            // 1. StartDash PassThroughAndSettle (Bruno E) is downgraded to Stop and halts south of the wall.
+            bruno.Position = southSide;
+            int brunoE = SimTest.AbilityIndex<BrunoE>(bruno);
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(brunoE, northSide)));
+            SimTest.StepSeconds(sim, 0.70f);
+            Assert.Less(bruno.Position.Y, wallSouthY + 1f, "PassThroughAndSettle StartDash (Bruno E) must not cross a Mansion wall");
+
+            // 2. Rohan's Eraser terrain bypass must NOT allow dashes to cross Mansion walls either.
+            rohan.Position = southSide;
+            rohan.TalentMask |= (ushort)(1 << RohanTalents.WriteStory);
+            var story = RohanStoryAbility.Of(rohan);
+            Assert.IsNotNull(story);
+            Assert.IsTrue(story.HandleDrawStroke(sim, rohan, southSide, RohanStoryAbility.OpEraseStart));
+            Assert.IsTrue(story.HandleDrawStroke(sim, rohan, northSide, RohanStoryAbility.OpEraseMove));
+            Assert.IsTrue(story.HandleDrawStroke(sim, rohan, northSide, RohanStoryAbility.OpLift));
+            var directDash = DashParams.Default(60f);
+            directDash.Duration = 0.50f;
+            directDash.TerrainMode = DashTerrainMode.Stop;
+            sim.StartDash(rohan, null, northSide, 2000f, directDash);
+            SimTest.StepSeconds(sim, 0.45f);
+            Assert.Less(rohan.Position.Y, wallSouthY + 1f, "Dashes must not pass Mansion walls even over Rohan's Eraser stroke");
+
+            // 3. TohnoShikiR custom leap must stop at Mansion walls instead of leaping over them.
+            shiki.Position = southSide;
+            int shikiR = SimTest.AbilityIndex<TohnoShikiR>(shiki);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(shikiR, northSide)));
+            SimTest.StepSeconds(sim, 2.00f);
+            Assert.Less(shiki.Position.Y, wallSouthY + 1f, "TohnoShikiR leap must not pass through Mansion walls");
+
+            // 4. RicardoE custom PointDash must stop at Mansion walls.
+            ricardo.Position = southSide;
+            ricardo.TalentMask |= (ushort)(1 << RicardoTalents.BrushItOff);
+            int ricardoE = SimTest.AbilityIndex<RicardoE>(ricardo);
+            Assert.IsTrue(sim.Apply(ricardo, Order.Cast(ricardoE, northSide)));
+            SimTest.StepSeconds(sim, 1.00f);
+            Assert.Less(ricardo.Position.Y, wallSouthY + 1f, "RicardoE point dash must not pass through Mansion walls");
+
+            // 5. HeiW airborne grapple/glide must stop at Mansion walls instead of gliding over them.
+            hei.Position = southSide;
+            var heiW = HeiW.Of(hei);
+            Assert.IsNotNull(heiW);
+            heiW.ResumeAirGlide(sim, hei, heightAboveGround: 220f, velXY: new Vector2(0f, 1400f), velZ: 120f,
+                zoneHint: MapNavGrid.ZoneMansion, compHint: 0);
+            SimTest.StepSeconds(sim, 0.80f);
+            Assert.Less(hei.Position.Y, wallSouthY + 1f, "HeiW airborne glide must not pass through Mansion walls");
+        }
+
+        [Test]
+        public void Round10Mansion_DisablesTohnoSchizophreniaVisionsAndStackTicks_AndRoundTrips()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            sim.Rounds.Enabled = true;
+
+            var shiki = sim.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var ally = sim.Spawn(0, new Vector2(120f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Zenitsu);
+            var d = TohnoShikiD.Of(shiki);
+
+            // Enter 3rd route beforehand with high Nanaya stacks, active vision, buff modifier, and elapsed passive timer.
+            sim.StartRound();
+            sim.Rounds.BuyTimeRemaining = 0f;
+            d.TohnoStacks = 55;
+            d.NanayaBaseStacks = 85;
+            d.EnterSchizoRoute(sim, shiki);
+            d.SchizoPassiveNanayaElapsed = 12f;
+            Assert.IsTrue(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.Heartbeat, forceSandbox: true));
+            Assert.IsTrue(d.Schizophrenia.IsActive);
+            Assert.IsNotNull(TohnoSchizoRouteModifier.Of(shiki));
+            Assert.IsTrue(sim.TryGetResourceBar(shiki, out _));
+            Assert.IsTrue(sim.TryGetLocalIllusionState(shiki, out _));
+
+            // Reaching Round 10 Mansion Event immediately shuts off personal Schizophrenia, clears active vision/HUD/buff,
+            // and leaves ally contagious illusion slots untouched.
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            sim.Rounds.BuyTimeRemaining = 0f;
+            var ev = sim.Rounds.TohnoMansionEvent;
+            Assert.IsTrue(ev.Active);
+            Assert.IsTrue(d.MansionEventReached, "Entering Round 10 Mansion Event must set MansionEventReached.");
+            Assert.IsFalse(d.Schizophrenia.AutoTriggersEnabled, "Schizophrenia auto-triggers must turn off on Mansion Event.");
+            Assert.IsFalse(d.Schizophrenia.IsActive, "Any active Schizophrenia vision must clear on Mansion Event entry.");
+            Assert.IsNull(TohnoSchizoRouteModifier.Of(shiki), "Round 10 chance/passive-timer buff must clear once Mansion Event begins.");
+            Assert.IsFalse(sim.TryGetResourceBar(shiki, out _), "Nanaya/Tohno personality bar must hide in Mansion Event.");
+            Assert.IsFalse(sim.TryGetLocalIllusionState(shiki, out _), "Ambient Schizophrenia illusion state must turn off for Tohno in Mansion Event.");
+            Assert.IsFalse(((ILocalIllusionAbility)d).TryGetLocalIllusionState(shiki, out _));
+            Assert.AreEqual(0f, d.SchizoPassiveNanayaElapsed, 1e-4f);
+            Assert.IsNotNull(ev.FindIllusionSlot(ally.Id), "Tohno's ally must still keep their Mansion contagious illusion slot.");
+
+            int nanayaAtStart = d.NanayaStacks(shiki);
+            int tohnoAtStart = d.TohnoStacks;
+            float baseCdAtStart = d.EffectiveSchizoPassiveBaseCooldown;
+
+            // Non-sandbox vision & BigBob triggers must be rejected during Mansion Event.
+            Assert.IsFalse(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.PhantomNanaya, ignoreAloneCheck: true, forceSandbox: false));
+            Assert.IsFalse(d.Schizophrenia.TryStartVision(sim, shiki, d, TohnoSchizoKind.AnemiaAttack, ignoreAloneCheck: true, forceSandbox: false));
+            Assert.IsFalse(d.Schizophrenia.TryStartInvisibleBigBob(sim, shiki, d, forceSandbox: false));
+
+            // Step 25 s (past normal 3.5..6 s vision trigger CD, 1 s Mystic Eyes Tohno tick, and 15 s passive Tohno tick)
+            // plus cast skills and deal damage: zero visions spawn and zero Nanaya/Tohno stacks tick.
+            int qIdx = SimTest.AbilityIndex<TohnoShikiQ>(shiki);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(qIdx, shiki.Position + new Vector2(0f, 300f))));
+            sim.ApplyDamage(shiki, enemy, 1500f, bypassInvulnerability: true);
+            for (int i = 0; i < 50; i++)
+            {
+                SimTest.StepSeconds(sim, 0.5f);
+                Assert.IsFalse(d.Schizophrenia.IsActive, $"No Schizophrenia vision may spawn during Mansion Event (t={(i + 1) * 0.5f:0.0} s).");
+                Assert.IsFalse(d.Schizophrenia.HasActiveFakeSquashes);
+                Assert.IsFalse(d.Schizophrenia.HasActiveBigBob);
+            }
+            Assert.AreEqual(nanayaAtStart, d.NanayaStacks(shiki), "Nanaya stacks must not tick during Mansion Event.");
+            Assert.AreEqual(tohnoAtStart, d.TohnoStacks, "Tohno stacks must not tick during Mansion Event.");
+            Assert.AreEqual(0f, d.SchizoPassiveNanayaElapsed, 1e-4f, "Passive Nanaya timer must stay at 0.");
+            Assert.AreEqual(baseCdAtStart, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f, "Damage in Mansion Event must not touch Schizo passive CD.");
+
+            // Snapshot round-trip preserves MansionEventReached and suppressed client-side illusion/bar state.
+            var clone = new Simulation(nav: nav);
+            RoundTrip(sim, clone);
+            var cloneShiki = clone.GetUnit(shiki.Id);
+            var cloneD = TohnoShikiD.Of(cloneShiki);
+            Assert.IsTrue(cloneD.MansionEventReached);
+            Assert.IsFalse(clone.TryGetLocalIllusionState(cloneShiki, out _));
+            Assert.IsFalse(clone.TryGetResourceBar(cloneShiki, out _));
+
+            // Even if Mansion Event is force-ended without evolving (winner = -1) into a capture-zone round,
+            // MansionEventReached keeps Schizophrenia and passive Nanaya ticks permanently disabled.
+            sim.EndRound(-1, RoundEndReason.Forced);
+            sim.StartRound();
+            sim.Rounds.HasCaptureZone = true;
+            sim.Rounds.ZoneCenter = Vector2.Zero;
+            sim.Rounds.BuyTimeRemaining = 0f;
+            sim.Rounds.ZoneActivationRemaining = 0f;
+            Assert.IsTrue(sim.Rounds.IsCaptureZoneActive);
+            Assert.AreEqual(TohnoEvolution.None, d.Evolution);
+            SimTest.StepSeconds(sim, 15.0f);
+            Assert.IsFalse(d.Schizophrenia.IsActive, "Schizophrenia must stay disabled even after Mansion Event exits.");
+            Assert.AreEqual(nanayaAtStart, d.NanayaStacks(shiki), "Passive Nanaya timer must stay disabled after Mansion Event.");
+            Assert.AreEqual(0f, d.SchizoPassiveNanayaElapsed, 1e-4f);
+        }
+
         static byte[] WriteBytes(Simulation src)
         {
             using var ms = new MemoryStream();

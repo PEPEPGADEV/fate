@@ -208,7 +208,7 @@ namespace Fbt.Core
                 if (AutoHeal && u.Health < u.MaxHealth && !u.IsStunned
                     && (u.LastDamagedTick < 0 || (sim.Tick - u.LastDamagedTick) * Simulation.TickDt >= AutoHealDelay - 1e-4f))
                 {
-                    sim.Heal(u, u.MaxHealth);
+                    sim.Heal(u, u.MaxHealth, bypassInterceptors: true);
                 }
             }
         }

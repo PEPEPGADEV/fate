@@ -58,6 +58,9 @@ namespace Fbt.View
                 var refMat = Resources.Load<Material>(refMaterialResourcePath);
                 if (refMat != null && refMat.shader != null)
                     return refMat.shader;
+                var refShader = Resources.Load<Shader>(refMaterialResourcePath);
+                if (refShader != null)
+                    return refShader;
             }
             if (!string.IsNullOrEmpty(shaderName))
             {

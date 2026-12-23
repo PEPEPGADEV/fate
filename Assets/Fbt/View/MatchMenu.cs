@@ -848,6 +848,7 @@ namespace Fbt.View
             if (LobbyShown) HideShowcaseTooltip();
             else if (tooltip != null) tooltip.style.display = DisplayStyle.None;
             if (show) InvalidateDrawerCaches();
+            else voidMapPanel?.Hide();
         }
 
         internal void DisposeStage(Camera cam)

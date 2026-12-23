@@ -634,7 +634,7 @@ namespace Fbt.Core
             }
             if (sim.IsMasterAbilityLockedInDuel(caster, this))
             {
-                rejectReason = "ЗАБЛОКИРОВАНО (ДУЭЛЬ)";
+                rejectReason = sim.Rounds.TohnoMansionEvent.Active ? "ЗАБЛОКИРОВАНО (ПОМЕСТЬЕ)" : "ЗАБЛОКИРОВАНО (ДУЭЛЬ)";
                 return false;
             }
             if (caster.MasterState == MasterState.Downed)

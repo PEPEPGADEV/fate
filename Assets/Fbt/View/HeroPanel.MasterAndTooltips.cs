@@ -108,8 +108,10 @@ namespace Fbt.View
             }
             HudChrome.SetClass(masterCard, "master-active", inMaster);
             bool duelPreFight = world != null && world.Rounds.Duel.IsPreFight;
+            bool mansionMasterLocked = world != null && world.Rounds.TohnoMansionEvent.Active;
+            bool masterBlocked = duelPreFight || mansionMasterLocked;
             bool duelOwnMaster = world != null && world.IsDuelistOwnMasterInDuel(master);
-            bool downed = master.MasterState == MasterState.Downed || duelPreFight || (inMaster && !ownHero.IsAlive);
+            bool downed = master.MasterState == MasterState.Downed || masterBlocked || (inMaster && !ownHero.IsAlive);
             HudChrome.SetClass(masterCard, "downed", downed);
             masterFrame?.SetColors(
                 inMaster ? HudTheme.Crimson : HudTheme.FrameEdge,
@@ -122,7 +124,8 @@ namespace Fbt.View
             if (masterCardSkillsFogged != fogged) nextTooltipRefresh = 0f;
             masterCardSkillsFogged = fogged;
             var look = fogged ? HeroVisual.For(cardUnit.Loadout) : HeroVisual.For(cardUnit);
-            var tex = look.PortraitTexture;
+            bool cardDisguised = inMaster && cardUnit == this.ownHero && ownHeroIllusionDisguiseIcon != null;
+            var tex = cardDisguised ? ownHeroIllusionDisguiseIcon : look.PortraitTexture;
             if (tex != shownCardPortrait && masterCardArt != null)
             {
                 shownCardPortrait = tex;
@@ -140,7 +143,7 @@ namespace Fbt.View
             bool benchSupport = inMaster && world != null && world.IsBenchedInDuel(ownHero);
             string st = inMaster
                 ? (benchSupport ? "ПОМОЩЬ" : !ownHero.IsAlive ? "ПОГИБ" : ownHero.IsStunned ? "СТАН" : "СЛУГА")
-                : (duelPreFight ? "БЛОК"
+                : (masterBlocked ? "БЛОК"
                     : duelOwnMaster ? "F / R"
                     : master.MasterState == MasterState.Downed ? "ПАЛ"
                     : master.MasterState == MasterState.LenLastStand ? "СОН"
@@ -253,6 +256,12 @@ namespace Fbt.View
                             var targetUnit = masterCardUnit;
                             if (targetUnit != null && this.world != null && ms.AbilityIndex < targetUnit.Abilities.Count)
                             {
+                                if (targetUnit.Kind == UnitKind.Master && this.world.Rounds.TohnoMansionEvent.Active)
+                                {
+                                    e.StopPropagation();
+                                    NotifySlotRejected(-1, "МАСТЕРА ЗАБЛОКИРОВАНЫ");
+                                    return;
+                                }
                                 var active = this.world.ActiveForm(targetUnit, ms.AbilityIndex);
                                 var baseAb = targetUnit.Abilities[ms.AbilityIndex];
                                 var tog = active is IRightClickToggleAbility tA && tA.CanRightClickToggle(targetUnit) ? tA
@@ -281,6 +290,12 @@ namespace Fbt.View
                             return;
                         }
                         var curMaster = this.world != null && cardHero != null ? this.world.GetMaster(cardHero) : null;
+                        if (curMaster != null && this.world != null && this.world.Rounds.TohnoMansionEvent.Active)
+                        {
+                            GameAudioManager.PlayUiClick();
+                            NotifySlotRejected(-1, "МАСТЕРА ЗАБЛОКИРОВАНЫ");
+                            return;
+                        }
                         if (curMaster != null && ms.AbilityIndex < curMaster.Abilities.Count
                             && curMaster.Abilities[ms.AbilityIndex] is MasterProvisionPassive prov
                             && curMaster.MasterUpgraded)
@@ -326,14 +341,19 @@ namespace Fbt.View
                 }
             }
 
+            Texture2D quickDisguiseIcon = showingHero && cardUnit == ownHero && cardUnit.IsAlive
+                ? ownHeroIllusionDisguiseIcon
+                : null;
+
             for (int i = 0; i < masterSlots.Count; i++)
             {
                 var ms = masterSlots[i];
                 if (ms.AbilityIndex >= cardUnit.Abilities.Count) continue;
                 var look = AbilityVisual.ForSlot(world, cardUnit, ms.AbilityIndex, out var ab);
-                if (look?.IconTexture != ms.ShownIcon)
+                var quickIcon = quickDisguiseIcon != null ? quickDisguiseIcon : look?.IconTexture;
+                if (quickIcon != ms.ShownIcon)
                 {
-                    ms.ShownIcon = look?.IconTexture;
+                    ms.ShownIcon = quickIcon;
                     ms.Root.style.backgroundImage = ms.ShownIcon != null
                         ? new StyleBackground(ms.ShownIcon)
                         : new StyleBackground(StyleKeyword.None);

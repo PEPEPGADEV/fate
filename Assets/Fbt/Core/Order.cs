@@ -50,14 +50,17 @@ namespace Fbt.Core
 
         public static Order None => default;
         public static Order Move(Vector2 point) => new Order(OrderKind.Move, point, -1);
-        /// <summary>First-person direct movement carrying camera yaw in <see cref="Angle"/> (marked via <see cref="AbilityIndex"/> = 1, or 2 when jumping).</summary>
-        public static Order MoveFacing(Vector2 point, float yawRad, bool jump = false) =>
-            new Order(OrderKind.Move, point, jump ? 2 : 1, -1, yawRad);
-        // Resolve a released movement key at the server's current position, including after buffering.
-        public static Order StandFacing(float yawRad, bool jump = false) =>
-            new Order(OrderKind.Move, default, jump ? 4 : 3, -1, yawRad);
-        internal bool IsStandFacing => Kind == OrderKind.Move && (AbilityIndex == 3 || AbilityIndex == 4);
+        /// <summary>First-person direct movement carrying camera yaw in <see cref="Angle"/> (AbilityIndex: 1=walk, 2=jump, 5=crouch, 6=sprint).</summary>
+        public static Order MoveFacing(Vector2 point, float yawRad, bool jump = false, bool crouch = false, bool sprint = false) =>
+            new Order(OrderKind.Move, point, jump ? 2 : (crouch ? 5 : (sprint ? 6 : 1)), -1, yawRad);
+        // Resolve a released movement key at the server's current position, including after buffering (3=stand, 4=jump, 7=crouch).
+        public static Order StandFacing(float yawRad, bool jump = false, bool crouch = false) =>
+            new Order(OrderKind.Move, default, jump ? 4 : (crouch ? 7 : 3), -1, yawRad);
+        internal bool IsStandFacing => Kind == OrderKind.Move && (AbilityIndex == 3 || AbilityIndex == 4 || AbilityIndex == 7);
+        internal bool HasFirstPersonFacing => Kind == OrderKind.Move && AbilityIndex >= 1 && AbilityIndex <= 7;
         internal bool RequestsJump => Kind == OrderKind.Move && (AbilityIndex == 2 || AbilityIndex == 4);
+        internal bool RequestsCrouch => Kind == OrderKind.Move && (AbilityIndex == 5 || AbilityIndex == 7);
+        internal bool RequestsSprint => Kind == OrderKind.Move && AbilityIndex == 6;
         internal bool IsExplicitAttackCommand => Kind == OrderKind.AttackMove && (TargetUnitId < 0 || AbilityIndex == 1);
         public static Order AttackMove(Vector2 point) => new Order(OrderKind.AttackMove, point, -1);
         public static Order AttackUnit(int unitId, Vector2 point, bool fromAttackCommand = false) =>

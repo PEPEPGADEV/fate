@@ -85,8 +85,10 @@ Shader "Fbt/Map/FuyukiBuilding"
             Varyings Vert(Attributes v)
             {
                 Varyings o;
-                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
-                o.positionCS = TransformWorldToHClip(o.positionWS);
+                float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
+                FbtApplyBuildingMadnessWarp(posWS);
+                o.positionWS = posWS;
+                o.positionCS = TransformWorldToHClip(posWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.uv0 = TRANSFORM_TEX(v.uv0, _BaseMap);
                 o.fogFactor = ComputeFogFactor(o.positionCS.z);
@@ -138,6 +140,8 @@ Shader "Fbt/Map/FuyukiBuilding"
                 nWS = TransformTangentToWorld(nTS, half3x3(i.tangentWS.xyz, bitangent, i.normalWS.xyz));
                 #endif
 
+                float madWet = smoothstep(0.25, 0.85, _FbtMadnessParams.x);
+                smoothness = max(smoothness, (half)(0.34 * madWet));
                 return FbtLitPBR(i.positionCS, i.positionWS, nWS, albedo, metallic, smoothness, emission, 1.0h, i.fogFactor);
             }
             ENDHLSL
@@ -158,6 +162,36 @@ Shader "Fbt/Map/FuyukiBuilding"
             #pragma multi_compile_local _ _ALPHATEST_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+            float _FbtMapTime;
+            float _FbtMapTimeActive;
+            float4 _FbtMadnessParams;
+            float4 _FbtMadnessHeroPos;
+            float FbtMapTimeShadow() { return _FbtMapTimeActive > 0.5 ? _FbtMapTime : _Time.y; }
+            void FbtApplyBuildingMadnessWarpShadow(inout float3 posWS)
+            {
+                float mad = _FbtMadnessParams.x;
+                if (mad <= 0.24) return;
+                float leanStrength = smoothstep(0.24, 0.94, mad);
+                float upperH = smoothstep(2.6, 12.2, posWS.y);
+                float spireH = smoothstep(5.5, 17.0, posWS.y);
+                float2 toHero = _FbtMadnessHeroPos.xz - posWS.xz;
+                float distXZ = length(toHero);
+                float ringMask = smoothstep(2.4, 6.8, distXZ) * (1.0 - smoothstep(44.0, 74.0, distXZ));
+                float mask = leanStrength * upperH * ringMask;
+                if (mask <= 0.001) return;
+                float t = FbtMapTimeShadow();
+                float2 dir = toHero / max(distXZ, 0.001);
+                float2 perp = float2(-dir.y, dir.x);
+                float cantA = sin(posWS.x * 0.16 + posWS.z * 0.11 + t * 0.42);
+                float cantB = cos(posWS.x * 0.12 - posWS.z * 0.17 - t * 0.35);
+                float breath = sin(t * 0.68 + posWS.x * 0.14 - posWS.z * 0.15);
+                float highMad = smoothstep(0.48, 0.98, mad);
+                float inwardLean = (1.02 + 0.46 * highMad) + 0.34 * breath;
+                float sideTwist = (0.64 + 0.42 * highMad) * cantA + 0.30 * cantB;
+                posWS.xz += dir * (mask * inwardLean) + perp * (mask * sideTwist);
+                posWS.xz += float2(cantB, -cantA) * (leanStrength * spireH * ringMask * (0.42 + 0.36 * highMad));
+                posWS.y += mask * (0.24 + 0.40 * highMad) * (0.45 + 0.55 * sin(t * 0.82 + distXZ * 0.22 + cantA));
+            }
 
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
 
@@ -196,6 +230,7 @@ Shader "Fbt/Map/FuyukiBuilding"
             {
                 Varyings o;
                 float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
+                FbtApplyBuildingMadnessWarpShadow(posWS);
                 float3 nrmWS = TransformObjectToWorldNormal(v.normalOS);
                 #if _CASTING_PUNCTUAL_LIGHT_SHADOW
                 float3 dir = normalize(_LightPosition - posWS);

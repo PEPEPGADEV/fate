@@ -46,6 +46,8 @@ namespace Fbt.View
             bool SuppressesMatchMusic => false;
             bool SuppressesDeathRecap => false;
             bool IsPassiveHeroMusic => false;
+            bool LocksOwnCameraOnHero => false;
+            bool HidesOwnAllHud => false;
             /// <summary>A basic attack has just begun to show: its clip (0 = attack_1, 1 = attack_2) runs at <paramref name="pace"/>.</summary>
             void OnAttackStart(UnitViews owner, Unit unit, int variant, float pace) { }
         }
@@ -213,6 +215,8 @@ namespace Fbt.View
             public float RecoilPitch;
             public float RecoilYaw;
             public float RecoilRoll;
+            public ushort WarpSeq;
+            public Vector3 WarpForward;
         }
 
         /// <summary>Drawn own unit, or null before connecting.</summary>
@@ -226,6 +230,11 @@ namespace Fbt.View
         internal Vector3 FlightLookAhead { get; private set; }
         internal FirstPersonCameraState ActiveFirstPersonCamera;
         internal int FirstPersonHiddenUnitId { get; private set; } = -1;
+        internal void SetFirstPersonCamera(in FirstPersonCameraState state, int hiddenUnitId = -1)
+        {
+            ActiveFirstPersonCamera = state;
+            FirstPersonHiddenUnitId = hiddenUnitId;
+        }
         internal float FirstPersonHitmarkerAlpha { get; private set; }
         internal bool FirstPersonHitmarkerHeadshot { get; private set; }
         internal float FirstPersonHeadshotBannerAlpha { get; private set; }
@@ -233,6 +242,8 @@ namespace Fbt.View
         internal float FirstPersonLockedTargetDistance { get; private set; } = -1f;
         internal bool FirstPersonKnifeEquipped { get; private set; }
         internal bool SuppressesDeathRecap { get; private set; }
+        internal bool OwnLocksCameraOnHero { get; private set; }
+        internal bool OwnHidesAllHud { get; private set; }
 
         internal void SetHoveredUnit(int unitId, Color outlineColor)
         {
@@ -287,6 +298,7 @@ namespace Fbt.View
         internal Simulation ActiveWorld => boundClient?.World;
         internal Unit ActiveOwnUnit => boundClient?.OwnUnit;
         internal bool VoidBlackBackdropActive { get; private set; }
+        internal bool VoidMansionModeActive { get; private set; }
 
         internal struct IllusionCameraFocusState
         {
@@ -295,9 +307,73 @@ namespace Fbt.View
             public float ZoomScale;
             public float Weight;
             public float HeartbeatIntensity;
+            public float CameraOrbitYawDegrees;
+            public float SilhouetteBlend01;
+            public bool PullActive;
+            public Vector3 PullTargetPos;
+            public float PullStrength01;
+            public float SilhouetteSafeDist;
+            public bool MansionFlashbackActive;
+            public Vector3 MansionWorldPos;
+            public float MansionGroundY;
+            public System.Numerics.Vector2 MansionSimPos;
+            public bool HideMinimap;
+            public float WorldDerealization01;
+            public bool GlassesOffActive;
+            public bool BloodEclipseActive;
+            public float BloodEclipse01;
+            public float AnemiaIntensity01;
+            public float StreetBlackout01;
+            public Vector3 StreetBlackoutLampWorldPos;
+            public float StreetBlackoutSafeRadiusMeters;
+            public bool HasAmbientMinimapGhost;
+            public System.Numerics.Vector2 AmbientMinimapGhostPos;
+            public bool SnapAtmosphere;
         }
 
         internal IllusionCameraFocusState IllusionCameraFocus { get; private set; }
+        bool ambientMinimapGhostActive;
+        System.Numerics.Vector2 ambientMinimapGhostPos;
+        float ambientWorldLinesPulse;
+
+        internal void SetAmbientMinimapGhost(bool active, System.Numerics.Vector2 simPos)
+        {
+            ambientMinimapGhostActive = active;
+            ambientMinimapGhostPos = active ? simPos : default;
+        }
+
+        internal void SetAmbientWorldLinesPulse(float pulse01)
+        {
+            ambientWorldLinesPulse = Mathf.Clamp01(pulse01);
+        }
+
+        internal bool TryFindNearestVisibleHeroSilhouetteWorldPos(Vector3 fromWorld, out Vector3 nearestWorld)
+        {
+            nearestWorld = default;
+            var own = boundClient?.OwnUnit;
+            var world = boundClient?.World;
+            if (own == null || world == null) return false;
+            float bestSq = float.PositiveInfinity;
+            bool found = false;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                var u = entry.CurrentUnit;
+                if (u == null || !u.IsAlive || u == own || u.Kind != UnitKind.Hero) continue;
+                if (entry.HiddenByFog || entry.HiddenByCamo || entry.Transform == null) continue;
+                var p = entry.Transform.position;
+                float dx = p.x - fromWorld.x;
+                float dz = p.z - fromWorld.z;
+                float dSq = dx * dx + dz * dz;
+                if (dSq < bestSq)
+                {
+                    bestSq = dSq;
+                    nearestWorld = p;
+                    found = true;
+                }
+            }
+            return found;
+        }
 
         /// <summary>During Round 8 Duel fight, returns the allied Duelist's drawn transform when the local player is benched in the waiting room.</summary>
         internal Transform DuelistFocusTransform
@@ -409,6 +485,7 @@ namespace Fbt.View
             var viewer = world.GetUnit(boundClient.OwnUnitId);
             if (viewer == null || viewer.Id == caster.Id) return false;
             if (!LenSnowstorm.AreInSameArena(world, viewer, caster)) return true;
+            if (hidden && world.Rounds.TohnoMansionEvent.Active) return true;
             return hidden && viewer.Team != caster.Team && world.HasLenStealth(caster);
         }
 
@@ -578,6 +655,9 @@ namespace Fbt.View
         static GameObject ResolveSquashPrefab() =>
             cachedSquashPrefab != null ? cachedSquashPrefab : (cachedSquashPrefab = Resources.Load<GameObject>("Items/Squash"));
 
+        internal GameObject ResolveStrashilkaHunterModel() =>
+            FindTableModel("models/items/strashilka/bashenan_hei.vmdl");
+
         internal GameObject ResolveTohnoShikiModel(int form)
         {
             switch (form)
@@ -623,7 +703,7 @@ namespace Fbt.View
                 Loadouts.HeroDecoy => ResolveHeroPrefab(world?.GetMasterTargetHero(unit)?.Loadout),
                 Loadouts.WardObserver or Loadouts.WardSentry => FindTableModel("models/props_gameplay/default_ward.vmdl"),
                 Loadouts.StrashilkaMine => FindTableModel("models/props_gameplay/neutral_stash.vmdl"),
-                Loadouts.StrashilkaHunter => FindTableModel("models/items/strashilka/bashenan_hei.vmdl"),
+                Loadouts.StrashilkaHunter => ResolveStrashilkaHunterModel(),
                 Loadouts.Squash => ResolveSquashPrefab() ?? unitModel,
                 Loadouts.HitogamiRat => null,
                 Loadouts.Pepsiman => Resources.Load<GameObject>("Events/Pepsiman/pepsiman") ?? unitModel,
@@ -711,13 +791,21 @@ namespace Fbt.View
             SyncWorldPause(false);
             ClearHoveredUnit();
             ClearWorldAndOverlayFx(); HideShiroWorldVisuals(); ClearProjectilePoseTracks(); ClearSquashKatakana();
+            VoidBlackBackdropActive = false;
+            VoidMansionModeActive = false;
+            MapWorld.Current?.SetMansionVoidMode(false);
+            MapSky.Current?.SetLocalMadnessAtmosphere(0f, 0f, Vector3.zero);
+            ambientMinimapGhostActive = false;
             MapWorld.Current?.SetBackdropHidden(false);
+            HoverOutlineRenderFeature.ClearVoidMansionVeil();
             mapPropViews.Dispose();
             FogOfWarView.Clear();
             BaseZoneView.HideAll();
             DuelZoneView.HideAll();
             RinBoundedFieldView.HideAll();
             LenSnowArenaView.HideAll();
+            TohnoMansionEventView.HideAll();
+            TohnoMansionIllusionView.HideAll();
             RestoreEnvironmentAudioMuffle();
             Bind(null);
             VfxPlayer.UnitClockResolver = null;
@@ -735,6 +823,8 @@ namespace Fbt.View
             DuelZoneView.Dispose();
             RinBoundedFieldView.Dispose();
             LenSnowArenaView.Dispose();
+            TohnoMansionEventView.DisposeSharedAssets();
+            TohnoMansionIllusionView.DisposeSharedAssets();
             DisposeIkkiAfterimages();
             DisposeHeroTranslucentMaterials();
             DisposeSharedMangAssets();
@@ -756,6 +846,12 @@ namespace Fbt.View
             KiraWorldVfx.DisposeSharedAssets();
             KiraBtdCinematicView.DisposeSharedAssets();
             HoverOutlineRenderFeature.DisposeMysticEyesResources();
+            TohnoVoidEventView.DisposeSharedAssets();
+            TohnoSchizophreniaView.DisposeSharedAssets();
+            TohnoSchizoFuyukiDistricts.DisposeSharedAssets();
+            TohnoSchizoEventFxView.DisposeSharedAssets();
+            TrueTohnoTView.DisposeSharedAssets();
+            VoidMansionMapPanel.DisposeSharedAssets();
             ViewRuntimeUtils.DisposeSharedAssets();
             ReleasePrewarmedAudio();
             ResetPrecacheState();
@@ -796,6 +892,7 @@ namespace Fbt.View
                 if (entries[i].Transform != null && entries[i].Transform.gameObject.activeSelf)
                     entries[i].Transform.gameObject.SetActive(false);
                 CleanupTeterivBeerRig(i);
+                squashKatakanaVfx?.HideOwner(i);
             }
             Own = null;
             RouteCamera = null;
@@ -809,6 +906,8 @@ namespace Fbt.View
             FirstPersonLockedTargetDistance = -1f;
             FirstPersonKnifeEquipped = false;
             SuppressesDeathRecap = false;
+            OwnLocksCameraOnHero = false;
+            OwnHidesAllHud = false;
             BeginStatusFxFrame();
             if (client == null)
             {
@@ -818,7 +917,13 @@ namespace Fbt.View
                 HoverOutlineRenderFeature.ClearStatusEntries(); ClearGroundDecals();
                 HoverOutlineRenderFeature.ClearTranslucentEntries(); HoverOutlineRenderFeature.ClearSumiE();
                 HoverOutlineRenderFeature.ClearNoirAim();
-                MapWorld.Current?.SetBackdropHidden(false);
+                VoidBlackBackdropActive = false;
+            VoidMansionModeActive = false;
+            MapWorld.Current?.SetMansionVoidMode(false);
+            MapSky.Current?.SetLocalMadnessAtmosphere(0f, 0f, Vector3.zero);
+            ambientMinimapGhostActive = false;
+            MapWorld.Current?.SetBackdropHidden(false);
+            HoverOutlineRenderFeature.ClearVoidMansionVeil();
                 mapPropViews.SetBackdropHidden(false);
                 FogOfWarView.Clear();
                 BaseZoneView.HideAll();
@@ -826,6 +931,8 @@ namespace Fbt.View
                 DuelIntroTheaterView.CleanupAll();
                 RinBoundedFieldView.HideAll();
                 LenSnowArenaView.HideAll();
+                TohnoMansionEventView.HideAll();
+                TohnoMansionIllusionView.HideAll();
                 RestoreEnvironmentAudioMuffle();
                 indexedEventsWorld = null;
                 Bind(null);
@@ -881,6 +988,7 @@ namespace Fbt.View
             bool podiumActive = net.CurrentLobbyPhase == LobbyPhase.InMatch
                 && ((world.Rounds.Enabled && world.Rounds.MatchEnded) || (net.CanPreview && net.PreviewPodium));
             BuildUnitEventIndex(world);
+            Entry ownEntry = null;
             for (int i = 0; i < world.Units.Count; i++)
             {
                 var unit = world.Units[i];
@@ -928,6 +1036,7 @@ namespace Fbt.View
                     entries[i] = next;
                 }
                 var e = entries[i];
+                if (ownHeroUnit) ownEntry = e;
                 if (e.Animation != null && e.Animation.enabled == worldPaused) e.Animation.enabled = !worldPaused;
                 e.CurrentUnit = unit;
                 e.CurrentTimeScale = unit.TimeScale;
@@ -1035,10 +1144,13 @@ namespace Fbt.View
                 bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
                 bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward || unit.Kind == UnitKind.Objective) && !unit.IsAlive;
                 bool localVoidTrial = ownUnit != null && drawnWorld != null && drawnWorld.IsInVoidTrial(ownUnit);
-                bool hidden = localVoidTrial
-                    ? (podiumActive || unit.Id != ownUnit.Id)
-                    : (podiumActive || parkedMaster || despawnedCompanion || unit.IsHiddenFromMap
-                        || !IsUnitVisibleInView(drawnWorld, unit, ownUnit));
+                bool mansionFinale = drawnWorld != null && drawnWorld.Rounds.TohnoMansionEvent.Active && drawnWorld.Rounds.TohnoMansionEvent.FinaleActive;
+                bool hidden = mansionFinale
+                    ? true
+                    : (localVoidTrial
+                        ? (podiumActive || unit.Id != ownUnit.Id)
+                        : (podiumActive || parkedMaster || despawnedCompanion || unit.IsHiddenFromMap
+                            || !IsUnitVisibleInView(drawnWorld, unit, ownUnit)));
                 bool downedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed;
                 bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
                 bool camoShader = unit.IsCamouflaged && (ownUnit == null || sameTeam || drawnWorld.IsCamouflagedFrom(unit, ownUnit));
@@ -1178,11 +1290,18 @@ namespace Fbt.View
                         parkedMaster, despawnedCompanion, stopHiddenIdle, worldPaused);
                 }
 
-                if (localOwned && unit.Kind == UnitKind.Master && playerInput != null && playerInput.ControllingMaster
-                    && unit.MasterState == MasterState.Active && unit.MasterIsLenCat)
+                if (ownHeroUnit && e.LoadoutView?.LocksOwnCameraOnHero == true)
+                {
+                    OwnLocksCameraOnHero = true;
+                    Own = e.Transform;
+                }
+                else if (localOwned && unit.Kind == UnitKind.Master && playerInput != null && playerInput.ControllingMaster
+                    && unit.MasterState == MasterState.Active && unit.MasterIsLenCat && !OwnLocksCameraOnHero)
                     Own = e.Transform;
                 else if (ownHeroUnit && Own == null)
                     Own = e.Transform;
+                if (ownHeroUnit && e.LoadoutView?.HidesOwnAllHud == true)
+                    OwnHidesAllHud = true;
 
                 bool heraclesHidden = unit.Loadout == Loadouts.HeraclesSummon
                     && HeraclesCharge.Of(drawnWorld.GetUnit(unit.OwnerUnitId))?.Stage == HeraclesStage.Appear;
@@ -1289,14 +1408,40 @@ namespace Fbt.View
                 else e.Double?.Hide();
             }
             CommitSideCamera();
-            SyncIllusionCameraFocus(ownUnit);
+            SyncIllusionCameraFocus(world, ownUnit, ownEntry);
+            bool inMatchWorld = net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive;
             bool ownVoidTrial = ownUnit != null && world != null && world.IsInVoidTrial(ownUnit);
+            bool ownVoidInMansion = ownVoidTrial
+                && ((world.Nav != null && world.Nav.IsLoaded && world.Nav.ZoneId(ownUnit.Position.X, ownUnit.Position.Y) == MapNavGrid.ZoneMansion)
+                    || MapNavGrid.IsInsideMansionBounds(ownUnit.Position.X, ownUnit.Position.Y, 64f));
+            bool ownMansionFlashback = !ownVoidTrial && IllusionCameraFocus.MansionFlashbackActive;
+            bool mansionEventNocturnal = inMatchWorld && world != null && world.Rounds.TohnoMansionEvent.Active && !ownVoidTrial;
             VoidBlackBackdropActive = ownVoidTrial;
+            VoidMansionModeActive = ownVoidInMansion || ownMansionFlashback;
+            bool sideHasZoneBackdrop = ActiveSideCamera.Active && !string.IsNullOrEmpty(ActiveSideCamera.BackdropZone);
             bool blackBackdrop = (ActiveSideCamera.Active && ActiveSideCamera.BlackBackdrop) || ownVoidTrial;
-            MapWorld.Current?.SetBackdropHidden(blackBackdrop);
+            bool hideMapBackdrop = (ActiveSideCamera.Active && ActiveSideCamera.BlackBackdrop && !sideHasZoneBackdrop)
+                || (ownVoidTrial && !ownVoidInMansion);
+            MapWorld.Current?.SetBackdropHidden(hideMapBackdrop);
+            MapWorld.Current?.SetMansionVoidMode(ownVoidInMansion || ownMansionFlashback || mansionEventNocturnal || (sideHasZoneBackdrop && ActiveSideCamera.NocturnalBackdrop));
+            bool arenaForMadness = !ownVoidTrial && !ownMansionFlashback
+                && MapWorld.Current != null && string.Equals(MapWorld.Current.ShownZone, MapWorld.ArenaZone, System.StringComparison.Ordinal);
+            MapSky.Current?.SetLocalMadnessAtmosphere(
+                arenaForMadness ? IllusionCameraFocus.WorldDerealization01 : 0f,
+                arenaForMadness ? IllusionCameraFocus.BloodEclipse01 : 0f,
+                ownEntry != null && ownEntry.Transform != null ? ownEntry.Transform.position : Vector3.zero,
+                glassesOff01: arenaForMadness && IllusionCameraFocus.GlassesOffActive ? 1f : 0f,
+                worldLinesPulse01: arenaForMadness ? ambientWorldLinesPulse : 0f,
+                blackout01: arenaForMadness ? IllusionCameraFocus.StreetBlackout01 : 0f,
+                blackoutLampWorldPos: arenaForMadness ? IllusionCameraFocus.StreetBlackoutLampWorldPos : Vector3.zero,
+                blackoutLampRadiusMeters: arenaForMadness ? IllusionCameraFocus.StreetBlackoutSafeRadiusMeters : 0f,
+                snapDereal: arenaForMadness && IllusionCameraFocus.SnapAtmosphere);
             mapPropViews.SetBackdropHidden(blackBackdrop);
+            if (ownVoidInMansion && !ActiveFirstPersonCamera.Active)
+                RequestHeroStencilMask();
             if (blackBackdrop)
             {
+                HideAllSquashKatakana();
                 for (int i = 0; i < entries.Count; i++)
                     if (entries[i].Ring != null && entries[i].Ring.enabled)
                         entries[i].Ring.enabled = false;
@@ -1314,8 +1459,11 @@ namespace Fbt.View
             CommitBillyNoirAimFrame(world, ownUnit, worldPaused);
             SyncHoverOutline();
             CommitStatusFxFrame();
-            bool inMatchWorld = net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive;
             FogOfWarView.Update(world, ownUnit, this, inMatchWorld);
+            bool mansionAcoustic = !blackBackdrop && inMatchWorld && world != null
+                && world.Rounds.TohnoMansionEvent.Active && ownUnit != null && !ownVoidTrial;
+            ViewClock.MansionFoWAcousticActive = mansionAcoustic;
+            ViewClock.MansionFoWOwnTeam = mansionAcoustic ? ownUnit.Team : -1;
             if (blackBackdrop)
             {
                 EnemyVisionConeView.HideAll();
@@ -1324,6 +1472,10 @@ namespace Fbt.View
                 DuelIntroTheaterView.CleanupAll();
                 RinBoundedFieldView.HideAll();
                 LenSnowArenaView.HideAll();
+                TohnoMansionEventView.HideAll();
+                TohnoMansionIllusionView.HideAll();
+                if (ownVoidInMansion)
+                    TohnoMansionDoorController.StepActive(world, ownUnit, frameDt, ownOnly: true);
             }
             else
             {
@@ -1331,6 +1483,8 @@ namespace Fbt.View
                 DuelZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 RinBoundedFieldView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 LenSnowArenaView.Update(world, ownUnit, inMatchWorld, frameDt);
+                TohnoMansionEventView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+                TohnoMansionIllusionView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 TohnoMansionDoorController.StepActive(world, ownUnit, frameDt);
             }
             DuelIntroTheaterView.Update(world, inMatchWorld, frameDt, ownComboMusicPlaying);
@@ -1375,27 +1529,91 @@ namespace Fbt.View
             }
         }
 
-        void SyncIllusionCameraFocus(Unit ownUnit)
+        void SyncIllusionCameraFocus(Simulation world, Unit ownUnit, Entry ownEntry)
         {
-            if (ownUnit == null || !ownUnit.IsAlive)
+            if (world == null || ownUnit == null || !ownUnit.IsAlive)
             {
                 IllusionCameraFocus = default;
                 return;
             }
-            for (int i = 0; i < ownUnit.Abilities.Count; i++)
+            if (world.TryGetLocalIllusionState(ownUnit, out var st)
+                && (st.Active || st.SchizoRouteAmbient || st.SnapAtmosphere || Mathf.Abs(st.CameraOrbitYawDegrees) > 1f))
             {
-                if (ownUnit.Abilities[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(ownUnit, out var st) && st.Active)
+                if (!st.Active)
                 {
                     IllusionCameraFocus = new IllusionCameraFocusState
                     {
-                        Active = st.CameraFocusActive,
-                        Position = st.CameraFocusActive ? WorldScale.ToWorld(st.CameraFocusPos) : Vector3.zero,
-                        ZoomScale = st.CameraFocusZoom > 0.2f ? st.CameraFocusZoom : 1f,
-                        Weight = st.CameraFocusWeight,
-                        HeartbeatIntensity = st.HeartbeatIntensity01,
+                        CameraOrbitYawDegrees = st.CameraOrbitYawDegrees,
+                        WorldDerealization01 = st.WorldDerealization01,
+                        GlassesOffActive = st.GlassesOffActive,
+                        HasAmbientMinimapGhost = ambientMinimapGhostActive,
+                        AmbientMinimapGhostPos = ambientMinimapGhostPos,
+                        SnapAtmosphere = st.SnapAtmosphere,
                     };
                     return;
                 }
+                Vector3 mansionWorld = default;
+                float mansionGroundY = 0f;
+                var mansionSim = st.MansionVisualPos;
+                if (st.MansionFlashbackActive)
+                {
+                    var baseW = WorldScale.ToWorldFlat(st.MansionVisualPos);
+                    float smoothDx = 0f, smoothDz = 0f, jumpLift = 0f;
+                    if (ownEntry != null && ownEntry.Transform != null)
+                    {
+                        var rawW = WorldScale.ToWorldFlat(ownUnit.Position);
+                        var drawnPos = ownEntry.Transform.position;
+                        float dx = drawnPos.x - rawW.x;
+                        float dz = drawnPos.z - rawW.z;
+                        if (dx * dx + dz * dz < 4f)
+                        {
+                            smoothDx = dx;
+                            smoothDz = dz;
+                        }
+                        jumpLift = Mathf.Max(0f, drawnPos.y - WorldScale.GroundY(drawnPos.x, drawnPos.z));
+                    }
+                    float s = WorldScale.MetersPerUnit;
+                    float minX = (MapNavGrid.MansionCenter.X - (MapNavGrid.MansionHalfWidth - 180f)) * s;
+                    float maxX = (MapNavGrid.MansionCenter.X + (MapNavGrid.MansionHalfWidth - 180f)) * s;
+                    float minZ = (MapNavGrid.MansionCenter.Y - (MapNavGrid.MansionHalfDepth - 180f)) * s;
+                    float maxZ = (MapNavGrid.MansionCenter.Y + (MapNavGrid.MansionHalfDepth - 180f)) * s;
+                    float wx = Mathf.Clamp(baseW.x + smoothDx, minX, maxX);
+                    float wz = Mathf.Clamp(baseW.z + smoothDz, minZ, maxZ);
+                    mansionSim = new System.Numerics.Vector2(wx / s, wz / s);
+                    mansionGroundY = MapNavGrid.SampleMansionHeight(mansionSim.X, mansionSim.Y) * s;
+                    mansionWorld = new Vector3(wx, mansionGroundY + jumpLift, wz);
+                }
+                IllusionCameraFocus = new IllusionCameraFocusState
+                {
+                    Active = st.CameraFocusActive,
+                    Position = st.CameraFocusActive ? WorldScale.ToWorld(st.CameraFocusPos) : Vector3.zero,
+                    ZoomScale = st.CameraFocusZoom > 0.2f ? st.CameraFocusZoom : 1f,
+                    Weight = st.CameraFocusWeight,
+                    HeartbeatIntensity = st.HeartbeatIntensity01,
+                    CameraOrbitYawDegrees = st.CameraOrbitYawDegrees,
+                    SilhouetteBlend01 = st.SilhouetteBlend01,
+                    PullActive = st.CameraPullActive,
+                    PullTargetPos = st.CameraPullActive ? WorldScale.ToWorld(st.CameraPullTargetPos) : Vector3.zero,
+                    PullStrength01 = st.CameraPullStrength01,
+                    SilhouetteSafeDist = st.SilhouetteSafeDist,
+                    MansionFlashbackActive = st.MansionFlashbackActive,
+                    MansionWorldPos = mansionWorld,
+                    MansionGroundY = mansionGroundY,
+                    MansionSimPos = mansionSim,
+                    HideMinimap = st.HideMinimap,
+                    WorldDerealization01 = st.WorldDerealization01,
+                    GlassesOffActive = st.GlassesOffActive,
+                    BloodEclipseActive = st.BloodEclipseActive,
+                    BloodEclipse01 = st.BloodEclipse01,
+                    AnemiaIntensity01 = st.AnemiaIntensity01,
+                    StreetBlackout01 = st.StreetBlackout01,
+                    StreetBlackoutLampWorldPos = st.StreetBlackout01 > 0.005f ? WorldScale.ToWorld(st.StreetBlackoutLampPos) : Vector3.zero,
+                    StreetBlackoutSafeRadiusMeters = st.StreetBlackoutSafeRadius * WorldScale.MetersPerUnit,
+                    HasAmbientMinimapGhost = ambientMinimapGhostActive && !st.HideMinimap,
+                    AmbientMinimapGhostPos = ambientMinimapGhostPos,
+                    SnapAtmosphere = st.SnapAtmosphere,
+                };
+                return;
             }
             IllusionCameraFocus = default;
         }

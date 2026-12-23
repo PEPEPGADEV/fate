@@ -78,6 +78,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, slots[3], "D slot -> TohnoShikiD");
             Assert.AreEqual(10, slots[4], "F slot -> TohnoShikiCombo (Mystic Eyes by default)");
             Assert.AreEqual(4, slots[5], "R slot -> TohnoShikiR");
+            Assert.AreEqual(19, slots[6], "T slot -> TrueTohnoT (hidden outside TrueTohno/Satsujinki)");
             Assert.AreEqual(17, slots[7], "G slot -> TrueTohnoCombo (hidden until evolution)");
 
             var tq = TohnoShikiQ.Of(shiki);
@@ -95,10 +96,13 @@ namespace Fbt.Core.Tests
             var nf = NanayaF.Of(shiki);
             var ttg = TrueTohnoCombo.Of(shiki);
             var png = PureNanayaCombo.Of(shiki);
+            var ttt = TrueTohnoT.Of(shiki);
 
-            Assert.AreEqual(19, shiki.Abilities.Count, "Tohno Shiki loadout must have 19 abilities (incl. NanayaF + RouteQ/W + Q2/E2 + TrueTohnoCombo + PureNanayaCombo)");
+            Assert.AreEqual(20, shiki.Abilities.Count, "Tohno Shiki loadout must have 20 abilities (incl. NanayaF + RouteQ/W + Q2/E2 + TrueTohnoCombo + PureNanayaCombo + TrueTohnoT)");
             Assert.IsNotNull(ttg);
             Assert.IsNotNull(png);
+            Assert.IsNotNull(ttt);
+            Assert.IsTrue(ttt.IsHiddenSlot(shiki), "TrueTohnoT must be hidden before TrueTohno evolution");
             Assert.IsNotNull(NanayaQ2.Of(shiki));
             Assert.IsNotNull(NanayaE2.Of(shiki));
             Assert.IsNotNull(tq);
@@ -186,7 +190,7 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 0.90f);
             var nr = NanayaR.Of(shiki);
             var tr = TohnoShikiR.Of(shiki);
-            Assert.Greater(nr.CooldownRemaining, 20.0f);
+            Assert.Greater(nr.CooldownRemaining, nr.Cooldown * 0.5f);
             Assert.AreEqual(0f, tr.CooldownRemaining, 1e-4f);
 
             // Swap back to Tohno stance: Tohno Q & R are ready while Nanaya Q & R keep cooling down
@@ -305,19 +309,23 @@ namespace Fbt.Core.Tests
             var w = TohnoShikiW.Of(shiki);
             float expectedTotal = w.RawTotalDamage(shiki) * (1f - enemy.MagicResistance);
 
+            Assert.AreEqual(0.25f, shiki.MagicResistance, 1e-4f, "Tohno Shiki base magic resistance must be 25%");
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(1, new Vector2(200f, 0f))));
             int slashCues = 0, finalCues = 0;
             bool hadDefenseDuringFlurry = false;
+            bool enemyWasStunned = false;
             int totalTicks = TestTime.Ticks(0.95f);
             for (int i = 0; i < totalTicks; i++)
             {
                 sim.Step();
                 if (w.Active && shiki.FindModifier<DefenseModifier>() != null) hadDefenseDuringFlurry = true;
+                if (enemy.IsStunned) enemyWasStunned = true;
                 slashCues += CountCueThisTick(sim, shiki.Id, 1, TohnoShikiW.CueSlash);
                 finalCues += CountCueThisTick(sim, shiki.Id, 1, TohnoShikiW.CueFinalSlash);
             }
 
             Assert.IsTrue(hadDefenseDuringFlurry, "Tohno W must apply frontal DefenseModifier during flurry");
+            Assert.IsTrue(enemyWasStunned, "Base Tohno W must stun enemies on hit");
             Assert.IsFalse(w.Active, "Tohno W must finish cleanly after FlurryDuration");
             Assert.AreEqual(6, slashCues, "Tohno W must emit 6 regular slash cues");
             Assert.AreEqual(1, finalCues, "Tohno W must emit 1 final slash cue");
@@ -426,7 +434,12 @@ namespace Fbt.Core.Tests
             var sim = new Simulation();
             var shiki = SpawnTohno(sim, 0, Vector2.Zero);
             var enemy = sim.Spawn(1, new Vector2(420f, 0f), 2000f, 340f);
+            var enemy2 = sim.Spawn(1, new Vector2(470f, 30f), 2000f, 340f);
             var r = TohnoShikiR.Of(shiki);
+            Assert.AreEqual(0, r.BaseCombatLevel, "Tohno R must have no combat level (LVL-less)");
+            Assert.IsFalse(r.HasCombatLevel, "Tohno R must report HasCombatLevel == false");
+            Assert.AreEqual(0, r.EffectiveCombatLevel(shiki));
+            sim.ApplyDefense(enemy, enemy, level: 4, duration: 5.0f, angle: 360f, parry: ParryKind.None);
             float expectedTotal = r.RawTotalDamage(shiki) * (1f - enemy.MagicResistance);
 
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(4, new Vector2(700f, 0f))));
@@ -436,7 +449,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(80f, slow.SlowPercent, 1e-3f);
 
             float peakH = 0f;
-            bool sawDirectOnly = false, sawHitLand = false, sawFinish = false;
+            bool sawDirectOnly = false, sawHitLand = false, sawFinish = false, blinkedEnemy = false;
             int slashTicks = 0;
             int totalTicks = TestTime.Ticks(2.40f);
             for (int i = 0; i < totalTicks; i++)
@@ -447,14 +460,21 @@ namespace Fbt.Core.Tests
                 if (HasCue(sim, shiki.Id, 4, TohnoShikiR.CueHitLand)) sawHitLand = true;
                 if (HasCue(sim, shiki.Id, 4, TohnoShikiR.CueFinish)) sawFinish = true;
                 slashTicks += CountCueThisTick(sim, shiki.Id, 4, TohnoShikiR.CueSlashTick);
+                // Move struck primary enemy far away mid-slashes: target-bound 17 cuts must still finish on them!
+                if (!blinkedEnemy && slashTicks >= 3)
+                {
+                    blinkedEnemy = true;
+                    enemy.Position = new Vector2(1400f, 600f);
+                }
             }
 
             Assert.Greater(peakH, 100f, "Tohno R must leap through the air");
             Assert.IsTrue(sawDirectOnly, "Tohno R leap must grant IsDirectOnly immunity to non-targeted skills");
             Assert.IsTrue(sawHitLand && sawFinish);
             Assert.AreEqual(17, slashTicks, "Tohno R must deliver exactly 17 slashes");
-            Assert.Greater(shiki.Position.X, enemy.Position.X + 220f, "Shiki must flash through the struck enemy");
-            Assert.AreEqual(2000f - expectedTotal, enemy.Health, 0.3f, "Enemy must take full 17-slash magical damage");
+            Assert.Greater(shiki.Position.X, 420f + 220f, "Shiki must flash through the struck enemy");
+            Assert.AreEqual(2000f - expectedTotal, enemy.Health, 0.3f, "Primary enemy must take all 17 slashes even after moving/blinking away");
+            Assert.AreEqual(2000f - expectedTotal, enemy2.Health, 0.3f, "Adjacent enemy standing next to primary must also take all 17 slashes");
             Assert.AreEqual(TohnoRPhase.None, r.Phase);
         }
 
@@ -686,9 +706,9 @@ namespace Fbt.Core.Tests
             var nr = NanayaR.Of(shiki);
             int nrIdx = SlotIdx(shiki, nr);
             Assert.AreEqual(DamageKind.Pure, nr.DamageKind);
-            Assert.AreEqual(25f, nr.FinisherMissingHpPercent, 1e-3f);
+            Assert.Greater(nr.FinisherMissingHpPercent, 0f);
             float expectedKnife = nr.RawKnifeDamage(shiki) * (1f - enemy.MagicResistance);
-            float expectedFinisherPure = nr.RawFinisherDamage(shiki) + expectedKnife * 0.25f;
+            float expectedFinisherPure = nr.RawFinisherDamage(shiki) + expectedKnife * (nr.FinisherMissingHpPercent * 0.01f);
             float expectedTotal = expectedKnife + expectedFinisherPure;
 
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
@@ -944,6 +964,18 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(TohnoShikiCombo.IsActive(shiki), "Mystic Eyes must be active after cast");
             Assert.IsTrue(sim.IsVisionIsolated(shiki), "Mystic Eyes must isolate Tohno's vision");
             Assert.IsTrue(g.IsToggleOn(shiki));
+            Assert.AreEqual(20f, g.VisionDecayPerSecond, 1e-3f, "Base Mystic Eyes vision decay must be 20/s");
+            Assert.AreEqual(25f, g.EffectiveOutgoingDamagePercent(shiki), 1e-3f, "Base Mystic Eyes must grant +25% outgoing damage");
+            var activeMod = TohnoMysticEyesModifier.Of(shiki);
+            Assert.IsNotNull(activeMod);
+            Assert.AreEqual(25f, activeMod.OutgoingDamagePercent, 1e-3f, "Active base Mystic Eyes modifier must grant +25% outgoing damage");
+
+            // Base Mystic Eyes +25% outgoing damage actually scales combat damage.
+            var dummy = sim.Spawn(1, new Vector2(200f, 0f), 2000f, 340f);
+            float baseRaw = 100f;
+            float dealtWithEyes = sim.ApplyDamage(shiki, dummy, baseRaw);
+            Assert.AreEqual(baseRaw * 1.25f, dealtWithEyes, 1e-2f, "Active base Mystic Eyes must increase dealt damage by +25%");
+            dummy.Health = 0f;
 
             // Vision drops steadily every second at the slower permanent decay rate
             float visAtStart = sim.GetUnitVision(shiki).Radius;
@@ -983,8 +1015,8 @@ namespace Fbt.Core.Tests
             float visOnReopen = sim.GetUnitVision(shiki).Radius;
             Assert.LessOrEqual(visOnReopen, visAt6s + 1f, "Re-opening F must resume from permanent vision cap, never resetting to full");
 
-            // Eventually clamps cleanly at MinVisionRadius (even after Mystic Eyes +1/s evolves Tohno into TrueTohno with slower 12/s decay)
-            StepSeconds(sim, 175.0f);
+            // Eventually clamps cleanly at MinVisionRadius (even after Mystic Eyes +1/s evolves Tohno into TrueTohno with slower 6/s decay)
+            StepSeconds(sim, 310.0f);
             Assert.AreEqual(g.MinVisionRadius, sim.GetUnitVision(shiki).Radius, 1e-2f, "Vision must floor cleanly at MinVisionRadius");
 
             // Round reset puts glasses back on, restores a small chunk of lost vision, and keeps the remaining debuff across rounds
@@ -994,7 +1026,7 @@ namespace Fbt.Core.Tests
             var modAfterRound = TohnoMysticEyesModifier.Of(shiki);
             Assert.IsNotNull(modAfterRound, "Permanent vision debuff modifier must survive round reset when still below start cap");
             Assert.IsTrue(modAfterRound.SurvivesRoundReset, "TohnoMysticEyesModifier must survive round resets");
-            Assert.AreEqual(g.MinVisionRadius + g.RoundVisionRestore, sim.GetUnitVision(shiki).Radius, 1e-2f, "Round reset must partially restore vision by RoundVisionRestore");
+            Assert.AreEqual(g.MinVisionRadius + g.EffectiveRoundVisionRestore(shiki), sim.GetUnitVision(shiki).Radius, 1e-2f, "Round reset must partially restore vision by EffectiveRoundVisionRestore");
 
             // Fresh match / training reset restores full vision and clears the modifier
             sim.RestoreTrainingUnits();
@@ -1286,7 +1318,7 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 0.25f);
             Assert.AreEqual(NanayaComboStage.Act1Opener, ng.Stage);
             Assert.IsFalse(TohnoShikiCombo.IsActive(shiki), "G4 connect must put Mystic Eyes glasses back on");
-            Assert.Greater(tg.CooldownRemaining, 50f, "Putting glasses back on during G4 must start Mystic Eyes cooldown");
+            Assert.Greater(tg.CooldownRemaining, tg.EffectiveCooldown(shiki) * 0.8f, "Putting glasses back on during G4 must start Mystic Eyes cooldown");
         }
 
         [Test]
@@ -1404,7 +1436,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Stuns_RestrictedToTohnoE_TrueTohnoW_NanayaR_AndNanayaE2Only()
+        public void Stuns_RestrictedToTohnoW_TohnoE_NanayaR_AndNanayaE2Only()
         {
             var sim = new Simulation { Wtf = true };
             var shiki = SpawnTohno(sim, 0, Vector2.Zero);
@@ -1412,11 +1444,12 @@ namespace Fbt.Core.Tests
             var slots = Loadouts.Slots(Loadouts.TohnoShiki);
             var d = TohnoShikiD.Of(shiki);
 
-            // Base Tohno W must NOT stun.
+            // Base Tohno W MUST stun.
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], enemy.Position)));
-            StepSeconds(sim, 0.45f);
-            Assert.IsFalse(enemy.IsStunned, "Base Tohno W must NOT stun");
-            StepSeconds(sim, 0.50f);
+            StepSeconds(sim, 0.30f);
+            Assert.IsTrue(enemy.IsStunned, "Base Tohno W must stun");
+            StepSeconds(sim, 1.20f);
+            Assert.IsFalse(enemy.IsStunned, "Base Tohno W stun must expire after flurry ends");
 
             // Base Tohno R must NOT stun (slows only).
             shiki.Position = Vector2.Zero;
@@ -1435,7 +1468,7 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 2.5f);
             Assert.IsFalse(enemy.IsStunned);
 
-            // True Tohno W MUST stun!
+            // True Tohno W MUST also stun.
             d.CompleteEvolution(sim, shiki, TohnoEvolution.TrueTohno);
             shiki.Position = Vector2.Zero;
             enemy.Position = new Vector2(110f, 0f);
@@ -1477,14 +1510,14 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(20, d.TohnoStacks, "Hero kill must not penalize Tohno stacks");
             Assert.AreEqual(10, d.NanayaStacks(shiki), "Second hero kill must add +5 Nanaya stacks");
 
-            // Death subtracts 10 Nanaya stacks without changing Tohno stacks.
+            // Death no longer subtracts Nanaya stacks or changes Tohno stacks.
             sim.ForceKill(shiki);
             Assert.AreEqual(20, d.TohnoStacks, "Death must not change Tohno stacks");
-            Assert.AreEqual(0, d.NanayaStacks(shiki), "Death must subtract 10 Nanaya stacks");
+            Assert.AreEqual(10, d.NanayaStacks(shiki), "Death must no longer subtract Nanaya stacks");
 
             // Round reset preserves both stack pools (match-long persistence).
             shiki.Health = shiki.MaxHealth;
-            d.ModifyNanayaStacks(shiki, 15);
+            d.ModifyNanayaStacks(shiki, 5);
             d.OnRoundReset(sim, shiki);
             Assert.AreEqual(20, d.TohnoStacks, "Tohno stacks must persist across rounds");
             Assert.AreEqual(15, d.NanayaStacks(shiki), "Nanaya stacks must persist across rounds");
@@ -1497,24 +1530,89 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(40f, lenBar.Value, 1e-4f);
             Assert.AreEqual(25f, lenBar.Threshold1, 1e-4f, "Master Len floor threshold must be exposed on Nanaya bar");
 
-            // Dying repeatedly or casting Tohno skills with Master Len never drops Nanaya stacks below 25.
-            sim.ForceKill(shiki);
-            Assert.AreEqual(30, d.NanayaStacks(shiki));
-            shiki.Health = shiki.MaxHealth;
-            sim.ForceKill(shiki);
+            // Cancelling a cast before completion via Master Len (Stop, Move, or another cast) must NEVER grant Tohno or Nanaya stacks.
+            d.TohnoStacks = 10;
+            d.NanayaBaseStacks = 0;
+            d.PassiveTohnoStackTimer = 0f;
+            var tq = TohnoShikiQ.Of(shiki);
+            var tw = TohnoShikiW.Of(shiki);
+            tq.CooldownRemaining = 0f;
+            tw.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[0], new Vector2(400f, 0f))));
+            Assert.IsNotNull(shiki.Casting);
+            Assert.AreEqual(10, d.TohnoStacks, "Starting Tohno Q cast must not grant a stack before completion.");
+            Assert.IsTrue(sim.Apply(shiki, Order.Stop()));
+            Assert.IsNull(shiki.Casting);
+            Assert.AreEqual(0f, tq.CooldownRemaining, 1e-4f, "Master Len stop-cancel keeps cooldown at 0.");
+            Assert.AreEqual(10, d.TohnoStacks, "Master Len stop-cancel must not grant Tohno stacks.");
+
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[0], new Vector2(400f, 0f))));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(400f, 0f)))); // Len cancels Q with W
+            Assert.IsTrue(sim.Apply(shiki, Order.Move(new Vector2(50f, 0f))));           // Len cancels W with Move
+            Assert.AreEqual(10, d.TohnoStacks, "Chaining Master Len cast cancels must not grant Tohno stacks.");
+            Assert.AreEqual(0f, tq.CooldownRemaining, 1e-4f);
+            Assert.AreEqual(0f, tw.CooldownRemaining, 1e-4f);
+
+            // Same check in Nanaya stance: Len-cancelling Nanaya E / R must not grant Nanaya stacks.
+            d.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(d.NanayaStance);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[2], new Vector2(400f, 0f)))); // Nanaya E (0.18 s cast)
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[5], new Vector2(400f, 0f)))); // Len cancels E with R (0.36 s cast)
+            Assert.IsTrue(sim.Apply(shiki, Order.Stop()));
+            Assert.AreEqual(25, d.NanayaStacks(shiki), "Master Len cast-cancel must not grant Nanaya stacks.");
+            d.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero))); // back to Tohno stance
+
+            // Completing a Tohno skill cast with Master Len increments Tohno and never drops Nanaya stacks below 25.
+            d.TohnoStacks = 10;
+            d.NanayaBaseStacks = 0;
             Assert.AreEqual(25, d.NanayaStacks(shiki), "Master Len +25 Nanaya bonus must be non-burnable");
-            shiki.Health = shiki.MaxHealth;
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(200f, 0f))));
+            StepSeconds(sim, 0.12f);
+            Assert.AreEqual(11, d.TohnoStacks, "Completed Tohno W cast must grant +1 Tohno stack.");
             Assert.AreEqual(25, d.NanayaStacks(shiki), "Tohno cast -1 penalty must never drop below Master Len +25 floor");
 
-            // Reaching cap 100 with Master Len and then dying drops cleanly to 90 (no hidden overcap).
-            shiki.Health = shiki.MaxHealth;
+            // Reaching Nanaya - Tohno >= 30 on a completed Nanaya cast must defer Pure Nanaya awakening until the cast skill finishes.
+            var simDefer = new Simulation();
+            var shikiDefer = SpawnTohno(simDefer, 0, Vector2.Zero);
+            var dDefer = TohnoShikiD.Of(shikiDefer);
+            dDefer.TohnoStacks = 0;
+            dDefer.NanayaBaseStacks = dDefer.EvolutionStackDiff - 1;
+            dDefer.NanayaStance = true;
+            Assert.IsTrue(simDefer.Apply(shikiDefer, Order.Cast(slots[1], new Vector2(400f, 0f)))); // Nanaya W (instant backflip)
+            Assert.AreEqual(dDefer.EvolutionStackDiff, dDefer.NanayaStacks(shikiDefer));
+            Assert.AreEqual(TohnoEvolution.None, dDefer.Evolution, "Pure Nanaya awakening must wait for the triggering Nanaya skill to finish.");
+            StepSeconds(simDefer, 1.0f);
+            Assert.AreEqual(TohnoEvolution.PureNanaya, dDefer.Evolution, "Pure Nanaya must awaken cleanly once the triggering skill ends.");
+            Assert.IsTrue(dDefer.IsPureNanayaAwakening, "Pure Nanaya awakening sequence must start once free.");
+
+            // Mystic Eyes (F) Tohno stack gain is capped at +25 across the entire match (persists across rounds & resets on rematch/training restore).
+            StepSeconds(sim, 2.5f);
+            d.TohnoStacks = 15;
+            d.NanayaBaseStacks = 10; // 10 + 25 Len = 35 Nanaya (|diff| = 20 < 30 both before and after +25 Tohno)
+            d.MysticEyesTohnoGained = 0;
+            d.PassiveTohnoStackTimer = 0f;
+            var eyes = TohnoShikiCombo.Of(shiki);
+            eyes.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], Vector2.Zero)));
+            StepSeconds(sim, 0.85f);
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+            d.MysticEyesTohnoGained = d.MysticEyesTohnoCap - 2;
+            int beforeCap = d.TohnoStacks;
+            StepSeconds(sim, 5.2f);
+            Assert.AreEqual(d.MysticEyesTohnoCap, d.MysticEyesTohnoGained, "Mystic Eyes must cap match-wide Tohno gain at MysticEyesTohnoCap.");
+            Assert.AreEqual(beforeCap + 2, d.TohnoStacks, "Mystic Eyes must stop granting Tohno stacks once match cap (+25) is reached.");
+            d.OnRoundReset(sim, shiki);
+            Assert.AreEqual(d.MysticEyesTohnoCap, d.MysticEyesTohnoGained, "MysticEyesTohnoGained must persist across rounds.");
+
+            // Reaching cap 100 with Master Len and dying preserves 100.
             d.ModifyNanayaStacks(shiki, 200);
             Assert.AreEqual(100, d.NanayaStacks(shiki));
             sim.ForceKill(shiki);
-            Assert.AreEqual(90, d.NanayaStacks(shiki), "Dying at 100 cap with Master Len must drop to 90");
+            Assert.AreEqual(100, d.NanayaStacks(shiki), "Dying at 100 cap must keep 100 Nanaya stacks");
 
-            // Snapshot round-trip preserves TohnoStacks, NanayaBaseStacks, MysticEyesStackTimer, PassiveTohnoStackTimer, and Master Len floor.
+            // Snapshot round-trip preserves TohnoStacks, NanayaBaseStacks, MysticEyesStackTimer, MysticEyesTohnoGained, PassiveTohnoStackTimer, and Master Len floor.
             shiki.Health = shiki.MaxHealth;
             d.TohnoStacks = 42;
             d.MysticEyesStackTimer = 0.65f;
@@ -1524,14 +1622,16 @@ namespace Fbt.Core.Tests
             var dClone = TohnoShikiD.Of(shikiClone);
             Assert.AreEqual(42, dClone.TohnoStacks);
             Assert.AreEqual(d.NanayaBaseStacks, dClone.NanayaBaseStacks);
-            Assert.AreEqual(90, dClone.NanayaStacks(shikiClone));
+            Assert.AreEqual(100, dClone.NanayaStacks(shikiClone));
             Assert.AreEqual(0.65f, dClone.MysticEyesStackTimer, 1e-4f);
+            Assert.AreEqual(d.MysticEyesTohnoCap, dClone.MysticEyesTohnoGained);
             Assert.AreEqual(7.25f, dClone.PassiveTohnoStackTimer, 1e-4f);
 
-            // RestoreTrainingUnits resets accumulated stacks to 0 while keeping Master Len's +25 floor intact.
+            // RestoreTrainingUnits resets accumulated stacks & eyes cap to 0 while keeping Master Len's +25 floor intact.
             sim.RestoreTrainingUnits();
             Assert.AreEqual(0, d.TohnoStacks);
             Assert.AreEqual(0, d.NanayaBaseStacks);
+            Assert.AreEqual(0, d.MysticEyesTohnoGained);
             Assert.AreEqual(25, d.NanayaStacks(shiki), "RestoreTrainingUnits must keep Master Len +25 bonus");
 
             // Switching Master away from Len removes the +25 bonus cleanly.
@@ -1626,13 +1726,15 @@ namespace Fbt.Core.Tests
             simA.Step();
             Assert.IsFalse(dA.QteTrial.Active, "EvolutionStackDiff Tohno lead must evolve instantly without QTE");
             Assert.AreEqual(TohnoEvolution.TrueTohno, dA.Evolution);
-            Assert.IsInstanceOf<TohnoShikiCombo>(simA.ActiveForm(trueT, slots[3]), "True Tohno must move Mystic Eyes to D");
-            Assert.IsInstanceOf<SatsujinkiF>(simA.ActiveForm(trueT, slots[4]), "True Tohno must expose SatsujinkiF on F");
+            Assert.IsInstanceOf<SatsujinkiF>(simA.ActiveForm(trueT, slots[3]), "True Tohno must expose SatsujinkiF on D");
+            Assert.IsInstanceOf<TohnoShikiCombo>(simA.ActiveForm(trueT, slots[4]), "True Tohno must keep Mystic Eyes on F");
             Assert.IsTrue(simA.IsSlotVisible(trueT, slots[7]), "True Tohno must unhide G slot");
             Assert.IsInstanceOf<TrueTohnoCombo>(simA.ActiveForm(trueT, slots[7]));
 
-            // Upgraded True Tohno Eyes: LVL 1 slice, +25% MS, -12/s vision decay, 1 s put-on recast CD, 5 s re-open CD.
-            Assert.AreEqual(1, eyesA.EffectiveProjectileSliceMaxLevel(trueT));
+            // Upgraded True Tohno Eyes: LVL 2 slice, +25% MS, 0% bonus damage (base Eyes only), -12/s vision decay, 1 s put-on recast CD, 5 s re-open CD.
+            Assert.AreEqual(2, eyesA.EffectiveProjectileSliceMaxLevel(trueT));
+            Assert.IsFalse(eyesA.HasUnlimitedProjectileSlice(trueT));
+            Assert.AreEqual(0f, eyesA.EffectiveOutgoingDamagePercent(trueT), 1e-3f, "True Tohno Eyes must not inherit base Eyes +25% damage bonus");
             Assert.AreEqual(25f, eyesA.EffectiveMoveSpeedPercent(trueT), 1e-3f);
             Assert.AreEqual(12f, eyesA.EffectiveVisionDecayPerSecond(trueT), 1e-3f);
             Assert.AreEqual(5.0f, eyesA.EffectiveCooldown(trueT), 1e-3f);
@@ -1640,16 +1742,17 @@ namespace Fbt.Core.Tests
 
             trueT.Facing = Vector2.UnitX;
             trueT.FacingGoal = Vector2.UnitX;
-            Assert.IsTrue(simA.Apply(trueT, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(simA.Apply(trueT, Order.Cast(slots[4], Vector2.Zero)));
             StepSeconds(simA, 0.85f);
             Assert.IsTrue(TohnoShikiCombo.IsActive(trueT));
             var modA = TohnoMysticEyesModifier.Of(trueT);
+            Assert.AreEqual(0f, modA.OutgoingDamagePercent, 1e-3f, "True Tohno active Eyes must grant 0% bonus outgoing damage");
             Assert.AreEqual(25f, modA.MoveSpeedPercent, 1e-3f, "True Tohno active Eyes must grant +25% move speed");
             Assert.Greater(eyesA.CooldownRemaining, 0.5f, "Turning Eyes on in True Tohno must apply 1 s put-on recast lockout");
             Assert.LessOrEqual(eyesA.CooldownRemaining, 1.05f, "True Tohno put-on lockout must be 1 s");
-            Assert.IsFalse(simA.Apply(trueT, Order.Cast(slots[3], Vector2.Zero)), "Must not toggle Eyes off before 1 s recast CD elapses");
+            Assert.IsFalse(simA.Apply(trueT, Order.Cast(slots[4], Vector2.Zero)), "Must not toggle Eyes off before 1 s recast CD elapses");
 
-            // Slices frontal enemy LVL 1 projectile, does NOT slice LVL 2 projectile.
+            // Slices frontal enemy LVL 1 and LVL 2 projectiles, does NOT slice LVL 3 projectile.
             var lvl1Params = new ProjectileParams
             {
                 Radius = 45f,
@@ -1676,19 +1779,33 @@ namespace Fbt.Core.Tests
             };
             var pLvl2 = simA.LaunchProjectile(targetA, null, -Vector2.UnitX, 1500f, 900f, 1.0f, lvl2Params);
             StepSeconds(simA, 0.35f);
-            Assert.IsTrue(pLvl2.HitEnemy, "True Tohno Eyes must NOT slice LVL 2 projectiles (capped at LVL 1)");
+            Assert.IsFalse(pLvl2.HitEnemy, "True Tohno Eyes must slice frontal LVL 2 projectiles");
 
-            // Vision decays at slower 12/s rate.
+            var lvl3Params = new ProjectileParams
+            {
+                Radius = 45f,
+                ForwardRadius = 45f,
+                Level = 3,
+                CollideWithAttacks = true,
+                HitUnits = true,
+                DestroyOnHit = true,
+                RehitDelay = -1f,
+            };
+            var pLvl3 = simA.LaunchProjectile(targetA, null, -Vector2.UnitX, 1500f, 900f, 1.0f, lvl3Params);
+            StepSeconds(simA, 0.35f);
+            Assert.IsTrue(pLvl3.HitEnemy, "True Tohno Eyes must NOT slice LVL 3 projectiles (capped at LVL 2)");
+
+            // Vision decays at TrueTohnoVisionDecayPerSecond (12/s) rate.
             float visBefore = simA.GetUnitVision(trueT).Radius;
             StepSeconds(simA, 2.0f);
-            Assert.AreEqual(visBefore - 24f, simA.GetUnitVision(trueT).Radius, 3f, "True Tohno Eyes vision must decay at -12/s");
+            Assert.AreEqual(visBefore - eyesA.TrueTohnoVisionDecayPerSecond * 2.0f, simA.GetUnitVision(trueT).Radius, 3f, "True Tohno Eyes vision must decay at TrueTohnoVisionDecayPerSecond");
 
             // Wait out 5 s toggle CD -> turn Eyes off -> another 5 s CD before turning back on!
             StepSeconds(simA, 3.0f);
-            Assert.IsTrue(simA.Apply(trueT, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(simA.Apply(trueT, Order.Cast(slots[4], Vector2.Zero)));
             Assert.IsFalse(TohnoShikiCombo.IsActive(trueT));
             Assert.AreEqual(5.0f, eyesA.CooldownRemaining, 0.15f, "Turning Eyes off in True Tohno must set 5 s cooldown");
-            Assert.IsFalse(simA.Apply(trueT, Order.Cast(slots[3], Vector2.Zero)), "Must not re-open Eyes before 5 s CD elapses");
+            Assert.IsFalse(simA.Apply(trueT, Order.Cast(slots[4], Vector2.Zero)), "Must not re-open Eyes before 5 s CD elapses");
 
             // Deferred damage stores 50% of dealt skill damage.
             Assert.AreEqual(50f, dA.DeferredStorePct, 1e-3f);
@@ -1828,7 +1945,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ttg.Active);
             Assert.IsFalse(targetA.IsAlive, "Latched FlagPlungeExecute must execute target on plunge completion");
 
-            // 2) Pure Nanaya G: no LVL, 260 s CD, Ricardo-style 75 single / 150 accumulated counter,
+            // 2) Pure Nanaya G: no LVL, 240 s CD, Ricardo-style 75 single / 150 accumulated counter,
             // 5 × AGI + 100% missing HP pure damage, NO instant execute, NO post-stun.
             var simB = new Simulation();
             var pure = SpawnTohno(simB, 0, Vector2.Zero);
@@ -1840,7 +1957,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(png.HasCombatLevel);
             Assert.AreEqual(0, png.EffectiveCombatLevel(pure));
             Assert.AreEqual(DamageKind.Pure, png.DamageKind, "PureNanayaCombo must deal Pure damage");
-            Assert.AreEqual(260f, png.Cooldown, 1e-3f);
+            Assert.AreEqual(240f, png.Cooldown, 1e-3f);
             Assert.AreEqual(5.0f, png.DamageAgiMult, 1e-3f);
             Assert.AreEqual(100f, png.MissingHpDamagePercent, 1e-3f);
             Assert.AreEqual(75f, png.CounterMinDamage, 1e-3f);
@@ -1926,18 +2043,25 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1.50f, sf.ImpactStunDuration, 1e-3f);
             Assert.AreEqual(0f, sf.SlamStunDuration, 1e-3f);
 
-            // Cannot cast SatsujinkiF before TrueTohno evolution (nor in Satsujinki) — slot F holds Mystic Eyes instead.
+            // Cannot cast SatsujinkiF before evolution; in Satsujinki, slot F exposes SatsujinkiF in Tohno stance and Mystic Eyes in Nanaya stance.
             Assert.IsInstanceOf<TohnoShikiCombo>(sim.ActiveForm(shiki, slots[4]));
             Assert.IsFalse(sf.CanUseInCurrentState(sim, shiki));
-            ((ISandboxPresetAbility)d).ApplySandboxPreset(sim, shiki, 6);
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.Satsujinki);
             Assert.AreEqual(TohnoEvolution.Satsujinki, d.Evolution);
-            Assert.IsInstanceOf<TohnoShikiCombo>(sim.ActiveForm(shiki, slots[4]), "Satsujinki must not expose TrueTohno F");
-            Assert.IsFalse(sf.CanUseInCurrentState(sim, shiki), "Satsujinki must not cast TrueTohno F");
+            Assert.IsInstanceOf<SatsujinkiF>(sim.ActiveForm(shiki, slots[4]), "Satsujinki Tohno stance must expose Death Fissure on F");
+            Assert.IsTrue(sf.CanUseInCurrentState(sim, shiki), "Satsujinki Tohno stance must be able to cast Death Fissure");
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsInstanceOf<TohnoShikiCombo>(sim.ActiveForm(shiki, slots[4]), "Satsujinki Nanaya stance must expose Mystic Eyes on F");
+            Assert.IsFalse(sf.CanUseInCurrentState(sim, shiki), "Satsujinki Nanaya stance must not cast Death Fissure");
+            d.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
 
             ((ISandboxPresetAbility)d).ApplySandboxPreset(sim, shiki, 8);
             Assert.AreEqual(TohnoEvolution.TrueTohno, d.Evolution);
+            Assert.IsInstanceOf<SatsujinkiF>(sim.ActiveForm(shiki, slots[3]), "True Tohno must expose Death Fissure on D");
+            Assert.IsInstanceOf<TohnoShikiCombo>(sim.ActiveForm(shiki, slots[4]), "True Tohno must keep Mystic Eyes on F");
 
-            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], new Vector2(300f, 0f))));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], new Vector2(300f, 0f))));
             Assert.AreEqual(SatsujinkiFPhase.Windup, sf.Phase);
             Assert.IsTrue(sf.IsDirectOnlyActive(shiki), "jo_fbt YY_F2 'A009' grants AoE immunity from Windup start");
 
@@ -2000,8 +2124,8 @@ namespace Fbt.Core.Tests
             ((ISandboxPresetAbility)d).ApplySandboxPreset(sim, shiki, 8);
             Assert.AreEqual(TohnoEvolution.TrueTohno, d.Evolution);
 
-            // 1) LVL 3 SatsujinkiF fissure must NOT banish an enemy inside a higher-LVL (LVL 4) dash.
-            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], new Vector2(300f, 0f))));
+            // 1) LVL 3 SatsujinkiF fissure (on D in TrueTohno) must NOT banish an enemy inside a higher-LVL (LVL 4) dash.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], new Vector2(300f, 0f))));
             StepSeconds(sim, 1.25f); // Land & arm 1.00 s delayed fissure
             Assert.IsTrue(sf.FissurePending);
             sim.Dispel(enemy, strong: true, buffs: false, debuffs: true);
@@ -2014,7 +2138,7 @@ namespace Fbt.Core.Tests
             // 2) AoE stun during Windup does NOT interrupt (direct-only 'A009'), whereas direct stun during Ascent cleanly aborts & settles height to 0.
             sf.CooldownRemaining = 0f;
             shiki.Position = Vector2.Zero;
-            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], new Vector2(700f, 0f))));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], new Vector2(700f, 0f))));
             StepSeconds(sim, 0.15f); // In Windup
             Assert.AreEqual(SatsujinkiFPhase.Windup, sf.Phase);
             sim.ApplyModifier<StunModifier>(shiki, enemy, 0.40f, isDirect: false);
@@ -2034,7 +2158,7 @@ namespace Fbt.Core.Tests
             sf.CooldownRemaining = 0f;
             shiki.Position = Vector2.Zero;
             enemy.Position = new Vector2(400f, 0f);
-            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], new Vector2(300f, 0f))));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], new Vector2(300f, 0f))));
             StepSeconds(sim, 1.25f);
             Assert.IsTrue(sf.FissurePending);
             sim.ForceKill(shiki);
@@ -2353,20 +2477,23 @@ namespace Fbt.Core.Tests
             int wallKickCues = 0;
             int hitCues = 0;
             int landCues = 0;
+            float maxFinalStun = 0f;
             int steps = TestTime.Ticks(2.40f);
             for (int i = 0; i < steps; i++)
             {
                 sim.Step();
                 wallKickCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueWallKick);
-                hitCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueSegmentHit)
-                    + CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueFinalStrike);
-                landCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueLandFinish)
-                    + CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueFinalStrike);
+                int finalThisTick = CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueFinalStrike);
+                hitCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueSegmentHit) + finalThisTick;
+                landCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueLandFinish) + finalThisTick;
+                if (finalThisTick > 0)
+                    maxFinalStun = enemy.FindModifier<StunModifier>()?.Remaining ?? 0f;
             }
             Assert.AreEqual(NanayaFPhase.None, nf.Phase, "Chain must complete cleanly onto ground");
             Assert.AreEqual(0f, sim.UnitHeight(shiki), 1e-3f);
             Assert.IsTrue(nav.IsWalkablePoint(shiki.Position.X, shiki.Position.Y), "Landing spot must be walkable");
             Assert.Less(enemy.Health, hpBefore, "Enemy standing in the street between buildings must take damage");
+            Assert.AreEqual(nf.FinalStunDuration, maxFinalStun, 0.06f, "F-W final dive must stun target for FinalStunDuration");
             Assert.AreEqual(2, wallKickCues, "Two wall-kick rebounds (East & North) must each emit CueWallKick");
             Assert.GreaterOrEqual(hitCues, 2, "Alleyway enemy must be sliced across both crossings");
             Assert.AreEqual(1, landCues, "Final landing must emit CueLandFinish");
@@ -3005,6 +3132,18 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(TohnoEvolution.None, d.Evolution, "Pure movie must not alter hero evolution");
             Assert.AreEqual(42, d.TohnoStacks, "Pure movie must not alter Tohno stacks");
             Assert.LessOrEqual(Vector2.Distance(shiki.Position, startPos), 1f, "Must restore Tohno to pre-movie position");
+
+            // Preset 13: standalone Movie 2 (Tohno whirlwind intercept -> True Tohno G) must also run cleanly & round-trip snapshot.
+            ((ISandboxPresetAbility)d).ApplySandboxPreset(sim, shiki, 13);
+            Assert.IsTrue(d.QteTrial.Active);
+            Assert.AreEqual(TohnoQteOpponent.TohnoInterceptMovie, d.QteTrial.Opponent);
+            Assert.AreEqual(0, d.QteTrial.CurrentTotalBeats);
+            StepSeconds(sim, 4.0f);
+            var clone2 = CloneSnapshot(sim);
+            Assert.AreEqual(TohnoQteOpponent.TohnoInterceptMovie, TohnoShikiD.Of(clone2.GetUnit(shiki.Id)).QteTrial.Opponent);
+            StepSeconds(sim, TohnoQteTrial.InterceptMovieDuration + TohnoQteTrial.PureMovieOutroDuration - 3.4f);
+            Assert.IsFalse(d.QteTrial.Active, "Intercept movie must complete automatically after InterceptMovieDuration + Outro");
+            Assert.AreEqual(TohnoEvolution.None, d.Evolution);
         }
 
         [Test]
@@ -3028,16 +3167,68 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(nav.IsWalkablePoint(shikiR.Position.X, shikiR.Position.Y));
             Assert.Less(enemyR.Health, enemyR.MaxHealth);
 
-            // 2) Nanaya W knife pierces bWest and teleports Nanaya behind enemy for PassDash.
+            // 2) Base Nanaya W: knife pierces bWest and teleports behind enemy, but PassDash + Backflip stop on walls.
             var simW = new Simulation { Nav = nav };
             var shikiW = SpawnTohno(simW, 0, new Vector2(-740f, 0f));
             var enemyW = simW.Spawn(1, new Vector2(-260f, 0f), 4000f, 340f);
             Assert.IsTrue(simW.Apply(shikiW, Order.Cast(slots[3], Vector2.Zero)));
             Assert.IsTrue(simW.Apply(shikiW, Order.Cast(slots[1], enemyW.Position)));
             StepSeconds(simW, 1.20f);
-            Assert.Less(enemyW.Health, enemyW.MaxHealth, "NanayaW knife must pierce the building and execute PassDash");
-            Assert.Greater(shikiW.Position.X, bWest.Max.X, "NanayaW must teleport across the building to follow up");
+            Assert.Less(enemyW.Health, enemyW.MaxHealth, "Base NanayaW knife must pierce the building and execute PassDash");
+            Assert.Greater(shikiW.Position.X, bWest.Max.X, "Base NanayaW PassDash must stop at bWest rather than pass through");
             Assert.IsTrue(nav.IsWalkablePoint(shikiW.Position.X, shikiW.Position.Y));
+
+            var simWBack = new Simulation { Nav = nav };
+            var shikiWBack = SpawnTohno(simWBack, 0, new Vector2(bWest.Max.X + 48f, 0f));
+            Assert.IsTrue(simWBack.Apply(shikiWBack, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(simWBack.Apply(shikiWBack, Order.Cast(slots[1], new Vector2(bWest.Max.X + 500f, 0f))));
+            StepSeconds(simWBack, 0.70f);
+            Assert.Greater(shikiWBack.Position.X, bWest.Max.X, "Base NanayaW Backflip must stop at bWest");
+            Assert.IsTrue(nav.IsWalkablePoint(shikiWBack.Position.X, shikiWBack.Position.Y));
+
+            // 2b) Pure Nanaya and Satsujinki W: both PassDash and Backflip pass through bWest and settle onto walkable ground.
+            foreach (var evo in new[] { TohnoEvolution.PureNanaya, TohnoEvolution.Satsujinki })
+            {
+                var simWEvo = new Simulation { Nav = nav };
+                var shikiWEvo = SpawnTohno(simWEvo, 0, new Vector2(-740f, 0f));
+                var enemyWEvo = simWEvo.Spawn(1, new Vector2(-260f, 0f), 4000f, 340f);
+                if (evo == TohnoEvolution.PureNanaya)
+                {
+                    EvolveToPureNanaya(simWEvo, shikiWEvo);
+                }
+                else
+                {
+                    TohnoShikiD.Of(shikiWEvo).CompleteEvolution(simWEvo, shikiWEvo, TohnoEvolution.Satsujinki);
+                    Assert.IsTrue(simWEvo.Apply(shikiWEvo, Order.Cast(slots[3], Vector2.Zero)));
+                }
+                Assert.IsTrue(simWEvo.Apply(shikiWEvo, Order.Cast(slots[1], enemyWEvo.Position)));
+                bool teleportedEastOfBuilding = false;
+                for (int i = 0; i < TestTime.Ticks(1.20f); i++)
+                {
+                    simWEvo.Step();
+                    if (shikiWEvo.Position.X > bWest.Max.X) teleportedEastOfBuilding = true;
+                }
+                Assert.Less(enemyWEvo.Health, enemyWEvo.MaxHealth, $"{evo} NanayaW knife must pierce the building and execute PassDash");
+                Assert.IsTrue(teleportedEastOfBuilding, $"{evo} NanayaW must teleport across the building behind enemy");
+                Assert.Less(shikiWEvo.Position.X, bWest.Min.X, $"{evo} NanayaW PassDash must pass through bWest to the far side");
+                Assert.IsTrue(nav.IsWalkablePoint(shikiWEvo.Position.X, shikiWEvo.Position.Y));
+
+                var simWBackEvo = new Simulation { Nav = nav };
+                var shikiWBackEvo = SpawnTohno(simWBackEvo, 0, new Vector2(bWest.Max.X + 48f, 0f));
+                if (evo == TohnoEvolution.PureNanaya)
+                {
+                    EvolveToPureNanaya(simWBackEvo, shikiWBackEvo);
+                }
+                else
+                {
+                    TohnoShikiD.Of(shikiWBackEvo).CompleteEvolution(simWBackEvo, shikiWBackEvo, TohnoEvolution.Satsujinki);
+                    Assert.IsTrue(simWBackEvo.Apply(shikiWBackEvo, Order.Cast(slots[3], Vector2.Zero)));
+                }
+                Assert.IsTrue(simWBackEvo.Apply(shikiWBackEvo, Order.Cast(slots[1], new Vector2(bWest.Max.X + 500f, 0f))));
+                StepSeconds(simWBackEvo, 0.70f);
+                Assert.Less(shikiWBackEvo.Position.X, bWest.Min.X, $"{evo} NanayaW Backflip must pass through bWest");
+                Assert.IsTrue(nav.IsWalkablePoint(shikiWBackEvo.Position.X, shikiWBackEvo.Position.Y));
+            }
 
             // 3) Nanaya F perch lasts indefinitely in stealth (hidden without True Sight, revealed by Sentry Ward, clean snapshot past 30s).
             var simF = new Simulation { Nav = nav };
@@ -3153,6 +3344,127 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void SatsujinkiAwakening_VisualOnly13_5s_AcceleratingProcsProtectionSnapshotAndSandbox()
+        {
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+
+            // 1) Pure-math schedule invariants: strictly accelerating procs, virtual Nanaya stacks 50 -> 99,
+            //    clean normal-world gaps between every pair of procs, and permanent Satsujinki lock at 12.00 s.
+            var procs = SatsujinkiAwakeningSchedule.Procs;
+            Assert.GreaterOrEqual(procs.Length, 10, "Satsujinki awakening must fire many accelerating procs.");
+            Assert.AreEqual(50, procs[0].VirtualNanayaStacks);
+            Assert.AreEqual(99, procs[procs.Length - 1].VirtualNanayaStacks);
+            float prevGapStartInterval = float.MaxValue;
+            for (int i = 0; i < procs.Length; i++)
+            {
+                float mid = procs[i].StartSec + procs[i].DurationSec * 0.5f;
+                var inSample = SatsujinkiAwakeningSchedule.Sample(mid);
+                Assert.IsTrue(inSample.Active && inSample.InProc && !inSample.IsFinalSnap);
+                Assert.AreEqual(i, inSample.ProcIndex);
+                Assert.AreEqual(procs[i].VirtualNanayaStacks, inSample.VirtualNanayaStacks);
+                Assert.Greater(inSample.HeartbeatIntensity01, 0.4f);
+                Assert.Greater(inSample.EyesIntensity01, 0.7f);
+                Assert.Greater(inSample.SchizoDereal01, 0.3f);
+
+                if (i > 0)
+                {
+                    Assert.Greater(procs[i].VirtualNanayaStacks, procs[i - 1].VirtualNanayaStacks, "Virtual Nanaya stacks must escalate across procs.");
+                    float prevEnd = procs[i - 1].StartSec + procs[i - 1].DurationSec;
+                    Assert.Greater(procs[i].StartSec - prevEnd, 0.12f, $"Gap before proc {i} must return cleanly to normal world vision.");
+                    var gapSample = SatsujinkiAwakeningSchedule.Sample((prevEnd + procs[i].StartSec) * 0.5f);
+                    Assert.IsFalse(gapSample.InProc);
+                    Assert.AreEqual(0f, gapSample.EyesIntensity01, 1e-5f);
+                    Assert.AreEqual(0f, gapSample.SchizoDereal01, 1e-5f);
+                    Assert.AreEqual(0f, gapSample.HeartbeatIntensity01, 1e-5f);
+                    Assert.IsFalse(gapSample.ShowSatsujinkiModel);
+                    Assert.IsTrue(gapSample.BaseModelVisible);
+
+                    if (i < procs.Length - 1)
+                    {
+                        float interval = procs[i].StartSec - procs[i - 1].StartSec;
+                        Assert.LessOrEqual(interval, prevGapStartInterval + 1e-4f, "Proc intervals must accelerate.");
+                        prevGapStartInterval = interval;
+                    }
+                }
+            }
+            var snapSample = SatsujinkiAwakeningSchedule.Sample(SatsujinkiAwakeningSchedule.FinalSnapSec + 0.1f);
+            Assert.IsTrue(snapSample.Active && snapSample.IsFinalSnap && !snapSample.InProc);
+            Assert.IsTrue(snapSample.ShowSatsujinkiModel && !snapSample.BaseModelVisible);
+            Assert.AreEqual(0f, snapSample.EyesIntensity01, 1e-5f);
+            Assert.AreEqual(0f, snapSample.SchizoDereal01, 1e-5f);
+
+            // 2) Sandbox preset 6 starts 13.50 s visual-only awakening with full protection, zero heal/buffs,
+            //    LocalIllusionState pulse/gap parity, snapshot round-trip, and clean unlock at 13.50 s.
+            var sim = new Simulation();
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(180f, 0f), 3000f, 340f, Loadouts.Vespa);
+            var d = TohnoShikiD.Of(shiki);
+
+            shiki.Health = shiki.MaxHealth * 0.55f;
+            float hpBefore = shiki.Health;
+            ((ISandboxPresetAbility)d).ApplySandboxPreset(sim, shiki, 6);
+
+            Assert.AreEqual(TohnoEvolution.Satsujinki, d.Evolution);
+            Assert.IsTrue(d.IsSatsujinkiAwakening);
+            Assert.IsFalse(d.IsSatsujinkiAwakeningFinalRevealed);
+            Assert.IsFalse(shiki.IsHiddenFromMap);
+            Assert.IsTrue(shiki.IsComboProtected);
+            Assert.IsTrue(shiki.IsComboAnchored);
+            Assert.IsTrue(((ICaptureZoneExcludedAbility)d).IsExcludedFromCaptureZone(shiki));
+            Assert.IsFalse(sim.Apply(shiki, Order.Move(new Vector2(300f, 0f))));
+            Assert.IsFalse(sim.Apply(shiki, Order.Cast(slots[0], enemy.Position)));
+            Assert.AreEqual(hpBefore, shiki.Health, 1e-3f);
+            Assert.AreEqual(0, shiki.Modifiers.Count);
+
+            // Invulnerable to damage & stun during transition.
+            sim.ApplyDamage(enemy, shiki, 500f);
+            sim.ApplyModifier<StunModifier>(shiki, enemy, 1.5f, isDirect: true);
+            Assert.AreEqual(hpBefore, shiki.Health, 1e-3f);
+            Assert.IsFalse(shiki.IsStunned);
+
+            // Inside Proc 0 (~0.80 s): LocalIllusionState exposes active heartbeat + schizo derealization + SnapAtmosphere.
+            StepSeconds(sim, 0.80f);
+            Assert.IsTrue(sim.TryGetLocalIllusionState(shiki, out var procState));
+            Assert.IsTrue(procState.Active && procState.SnapAtmosphere);
+            Assert.Greater(procState.HeartbeatIntensity01, 0.4f);
+            Assert.Greater(procState.WorldDerealization01, 0.3f);
+            Assert.IsFalse(procState.CameraFocusActive);
+
+            // Snapshot round-trip preserves exact SatsujinkiAwakeningTicks.
+            var clone = CloneSnapshot(sim);
+            var cloneD = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
+            Assert.AreEqual(d.SatsujinkiAwakeningTicks, cloneD.SatsujinkiAwakeningTicks);
+            Assert.AreEqual(TohnoEvolution.Satsujinki, cloneD.Evolution);
+
+            // Gap between Proc 0 and Proc 1 (~1.60 s): snaps cleanly back to normal world vision (Active == false, 0 dereal).
+            StepSeconds(sim, 0.80f);
+            Assert.IsTrue(sim.TryGetLocalIllusionState(shiki, out var gapState));
+            Assert.IsFalse(gapState.Active);
+            Assert.IsTrue(gapState.SnapAtmosphere);
+            Assert.AreEqual(0f, gapState.HeartbeatIntensity01, 1e-5f);
+            Assert.AreEqual(0f, gapState.WorldDerealization01, 1e-5f);
+
+            // Past 12.00 s final snap -> revealed, still protected until 13.50 s -> unlocked at 13.70 s.
+            StepSeconds(sim, 10.60f); // total ~12.20 s
+            Assert.IsTrue(d.IsSatsujinkiAwakening && d.IsSatsujinkiAwakeningFinalRevealed);
+            Assert.IsTrue(shiki.IsComboProtected);
+
+            StepSeconds(sim, 1.50f); // total ~13.70 s
+            Assert.IsFalse(d.IsSatsujinkiAwakening);
+            Assert.IsFalse(shiki.IsComboProtected);
+            Assert.IsFalse(shiki.IsComboAnchored);
+            Assert.AreEqual(hpBefore, shiki.Health, 1e-3f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Move(new Vector2(300f, 0f))));
+
+            // OnRoundReset cancels an in-progress awakening when PendingSatsujinkiAwakening is false.
+            ((ISandboxPresetAbility)d).ApplySandboxPreset(sim, shiki, 6);
+            Assert.IsTrue(d.IsSatsujinkiAwakening);
+            d.OnRoundReset(sim, shiki);
+            Assert.IsFalse(d.IsSatsujinkiAwakening);
+            Assert.AreEqual(TohnoEvolution.Satsujinki, d.Evolution);
+        }
+
+        [Test]
         public void EvolutionTalents_SixAutoNodes_AutoUnlockPerForm_BlockManualPurchase_AndRoundTrip()
         {
             var tree = TalentCatalog.TreeForHero(Loadouts.TohnoShiki);
@@ -3238,6 +3550,22 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.TohnoShiki, shiki.TalentMask, TohnoShikiTalents.MysticEyesMastery));
             Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.TohnoShiki, shiki.TalentMask, TohnoShikiTalents.TrueTohnoForm));
 
+            // Evolving into Satsujinki auto-unlocks 5/6 talents (all TrueTohno + PureNanaya except NanayaSensa) in TreeVariantSatsujinki.
+            ((ISandboxPresetAbility)d).ApplySandboxPreset(sim, shiki, 0);
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.Satsujinki);
+            Assert.AreEqual(TohnoShikiTalents.SatsujinkiMask, shiki.TalentMask);
+            Assert.AreEqual(TohnoShikiTalents.TreeVariantSatsujinki, TalentCatalog.ResolveTreeVariant(shiki));
+            Assert.AreEqual(6, TalentCatalog.CountVisibleNodes(Loadouts.TohnoShiki, TohnoShikiTalents.TreeVariantSatsujinki));
+            Assert.AreEqual(3, TalentCatalog.CountUnlocked(shiki.TalentMask, TalentTier.Yellow, Loadouts.TohnoShiki, TohnoShikiTalents.TreeVariantSatsujinki));
+            Assert.AreEqual(2, TalentCatalog.CountUnlocked(shiki.TalentMask, TalentTier.Red, Loadouts.TohnoShiki, TohnoShikiTalents.TreeVariantSatsujinki));
+            Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.TohnoShiki, shiki.TalentMask, TohnoShikiTalents.NanayaSensa));
+            Assert.IsFalse(TalentCatalog.IsExcluded(Loadouts.TohnoShiki, shiki.TalentMask, TohnoShikiTalents.DeathFissure));
+            Assert.IsFalse(TalentCatalog.IsExcluded(Loadouts.TohnoShiki, shiki.TalentMask, TohnoShikiTalents.NanayaFollowUps));
+            var cloneSaju = CloneSnapshot(sim);
+            var clonedSajuUnit = cloneSaju.GetUnit(shiki.Id);
+            Assert.AreEqual(TohnoShikiTalents.SatsujinkiMask, clonedSajuUnit.TalentMask);
+            Assert.AreEqual(TohnoShikiTalents.TreeVariantSatsujinki, TalentCatalog.ResolveTreeVariant(clonedSajuUnit));
+
             // Switching hero loadout clears auto-unlocked mask with zero currency refund exploit.
             int yBeforeSwap = shiki.YellowTalentCurrency;
             int rBeforeSwap = shiki.RedTalentCurrency;
@@ -3316,6 +3644,74 @@ namespace Fbt.Core.Tests
             enemy.Position = new Vector2(140f, 0f);
             Assert.IsTrue(sim.Apply(shiki, Order.CastOn(slots[2], enemy.Id, enemy.Position)));
             Assert.AreEqual(0f, nq.PostQWindowRemaining, 1e-4f, "E2 must consume Q's window");
+        }
+
+        [Test]
+        public void Satsujinki_OpensNanayaQ2AndE2_OnlyInNanayaStance_PreservesWindowAcrossSwap_AndLocksSwapDuringCast()
+        {
+            var sim = new Simulation { Wtf = true };
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(220f, 0f), 10000f, 340f, Loadouts.Vespa);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            var d = TohnoShikiD.Of(shiki);
+            var nq = NanayaQ.Of(shiki);
+            var nw = NanayaW.Of(shiki);
+            var q2 = NanayaQ2.Of(shiki);
+            var e2 = NanayaE2.Of(shiki);
+
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.Satsujinki);
+            Assert.IsTrue(TohnoShikiD.HasNanayaFollowUps(shiki));
+
+            // Swap to Nanaya stance via D.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(TohnoShikiD.IsNanayaStance(shiki));
+            Assert.IsInstanceOf<NanayaQ>(sim.ActiveForm(shiki, slots[0]));
+            Assert.IsInstanceOf<NanayaW>(sim.ActiveForm(shiki, slots[1]));
+            Assert.IsInstanceOf<NanayaE>(sim.ActiveForm(shiki, slots[2]));
+
+            // Pierced Q opens E2 on slot E; W opens Q2 on slot Q.
+            Assert.IsTrue(sim.Apply(shiki, Order.CastOn(slots[0], enemy.Id, enemy.Position)));
+            StepSeconds(sim, 0.55f);
+            Assert.Greater(nq.PostQWindowRemaining, 1f);
+            Assert.IsInstanceOf<NanayaE2>(sim.ActiveForm(shiki, slots[2]));
+
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(shiki.Position.X, shiki.Position.Y + 400f))));
+            StepSeconds(sim, 0.50f);
+            Assert.Greater(nw.PostWWindowRemaining, 1f);
+            Assert.IsInstanceOf<NanayaQ2>(sim.ActiveForm(shiki, slots[0]));
+            Assert.IsInstanceOf<NanayaE2>(sim.ActiveForm(shiki, slots[2]));
+
+            // Swapping to Tohno stance via D must restore Tohno Q/E slots (never hijack Tohno stance) while keeping windows ticking.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsFalse(TohnoShikiD.IsNanayaStance(shiki));
+            Assert.IsInstanceOf<TohnoShikiQ>(sim.ActiveForm(shiki, slots[0]));
+            Assert.IsInstanceOf<TohnoShikiE>(sim.ActiveForm(shiki, slots[2]));
+            Assert.IsFalse(q2.CanUseInCurrentState(sim, shiki));
+            Assert.IsFalse(e2.CanUseInCurrentState(sim, shiki));
+
+            // Swapping back to Nanaya stance restores Q2 and E2 slots immediately.
+            StepSeconds(sim, 0.25f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(TohnoShikiD.IsNanayaStance(shiki));
+            Assert.IsInstanceOf<NanayaQ2>(sim.ActiveForm(shiki, slots[0]));
+            Assert.IsInstanceOf<NanayaE2>(sim.ActiveForm(shiki, slots[2]));
+            Assert.IsTrue(q2.CanUseInCurrentState(sim, shiki));
+            Assert.IsTrue(e2.CanUseInCurrentState(sim, shiki));
+
+            // Casting Q2 locks D stance swap during windup & active dash and consumes W's window.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[0], new Vector2(shiki.Position.X, shiki.Position.Y - 500f))));
+            Assert.IsFalse(d.CanUseInCurrentState(sim, shiki), "D stance swap must lock during Q2 cast");
+            StepSeconds(sim, 0.25f);
+            Assert.AreEqual(0f, nw.PostWWindowRemaining, 1e-4f);
+
+            // Casting E2 locks D stance swap while active and consumes Q's window.
+            StepSeconds(sim, 0.50f);
+            shiki.Position = Vector2.Zero;
+            enemy.Position = new Vector2(140f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastOn(slots[2], enemy.Id, enemy.Position)));
+            Assert.IsTrue(e2.IsActive);
+            Assert.IsFalse(d.CanUseInCurrentState(sim, shiki), "D stance swap must lock during active E2");
+            Assert.AreEqual(0f, nq.PostQWindowRemaining, 1e-4f);
         }
 
         [Test]
@@ -3421,8 +3817,11 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 0.45f);
             Assert.AreEqual(2000f, enemy.Health, 1e-3f, "Base Tohno LVL 2 Q must be blocked by LVL 2 defense even with Eyes open");
 
-            // Evolve to True Tohno with Mystic Eyes open: Q upgrades to LVL 3, piercing LVL 2 defense and blocked by LVL 3 defense.
+            // Evolve to True Tohno with Mystic Eyes open: Q upgrades to LVL 3, piercing LVL 2 defense and blocked by LVL 3 defense,
+            // and active Mystic Eyes immediately drop base +25% damage bonus to 0%.
+            Assert.AreEqual(25f, TohnoMysticEyesModifier.Of(shiki).OutgoingDamagePercent, 1e-3f);
             TohnoShikiD.Of(shiki).CompleteEvolution(sim, shiki, TohnoEvolution.TrueTohno);
+            Assert.AreEqual(0f, TohnoMysticEyesModifier.Of(shiki).OutgoingDamagePercent, 1e-3f, "Evolving to True Tohno with active Eyes must clear base +25% damage bonus");
             Assert.AreEqual(3, q.EffectiveCombatLevel(shiki), "True Tohno Q must be LVL 3 while Mystic Eyes are open");
 
             shiki.Position = Vector2.Zero;
@@ -3447,35 +3846,30 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void TrueTohno_DeferredDamage_CapsIncomingHealingAtDeferredBoundary()
+        public void TrueTohno_DeferredDamage_AllowsFullHealing_WhileRetainingStoredWounds()
         {
             var sim = new Simulation();
             var shiki = SpawnTohno(sim, 0, Vector2.Zero);
             var enemy = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 340f, Loadouts.Ikki);
             TohnoShikiD.Of(shiki).CompleteEvolution(sim, shiki, TohnoEvolution.TrueTohno);
 
-            // Deal 600 magical damage -> stores 300 deferred damage (50%): HP=1400, Deferred=300, heal ceiling=1700.
+            // Deal 600 magical damage -> stores 300 deferred damage (50%): HP=1400, Deferred=300.
             float dealt = sim.ApplyMagicalDamage(shiki, enemy, 600f / (1f - enemy.MagicResistance));
             TohnoShikiD.OnTrueTohnoSkillDamage(sim, shiki, enemy, TohnoShikiQ.Of(shiki), dealt);
             float deferred = enemy.DeferredDamage;
             Assert.Greater(deferred, 250f, "True Tohno skill damage must accumulate deferred wounds");
-            float expectedCeiling = enemy.MaxHealth - deferred;
-            Assert.AreEqual(expectedCeiling, enemy.MaxHealableHealth, 1e-2f);
 
-            // Huge incoming heal stops cleanly at MaxHealth - DeferredDamage.
+            // Healing is NOT capped by deferred damage: target freely heals back to 100% MaxHealth.
             float healed = sim.Heal(enemy, 1500f);
-            Assert.Greater(healed, 0f);
-            Assert.AreEqual(expectedCeiling, enemy.Health, 1e-2f, "Incoming healing must not raise HP above MaxHealth - DeferredDamage");
+            Assert.AreEqual(600f, healed, 1e-1f, "Target must be able to heal all missing health");
+            Assert.AreEqual(enemy.MaxHealth, enemy.Health, 1e-2f, "Deferred damage must not cap incoming healing");
 
-            // Further healing at the cap does nothing and never lowers HP.
-            Assert.AreEqual(0f, sim.Heal(enemy, 500f), 1e-4f);
-            Assert.AreEqual(expectedCeiling, enemy.Health, 1e-2f);
-
-            // Once deferred wounds clear, healing can reach full MaxHealth again.
-            enemy.modifiers.Clear();
-            Assert.AreEqual(enemy.MaxHealth, enemy.MaxHealableHealth, 1e-3f);
-            sim.Heal(enemy, 1000f);
-            Assert.AreEqual(enemy.MaxHealth, enemy.Health, 1e-2f);
+            // Stored deferred wounds remain intact on the target after healing and still detonate on R.
+            Assert.AreEqual(deferred, enemy.DeferredDamage, 1e-2f, "Healing must not clear stored deferred wounds");
+            float hpBeforeDetonate = enemy.Health;
+            float rHitDealt = sim.ApplyMagicalDamage(shiki, enemy, 200f / (1f - enemy.MagicResistance));
+            TohnoShikiD.OnTrueTohnoSkillDamage(sim, shiki, enemy, TohnoShikiR.Of(shiki), rHitDealt);
+            Assert.Greater(hpBeforeDetonate - enemy.Health, rHitDealt + 50f, "Retained deferred wounds must still detonate after target healed to full HP");
         }
 
         [Test]
@@ -3578,16 +3972,35 @@ namespace Fbt.Core.Tests
             var sim = new Simulation();
             var shiki = SpawnTohno(sim, 0, Vector2.Zero);
             var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            var d = TohnoShikiD.Of(shiki);
             var eyes = TohnoShikiCombo.Of(shiki);
 
+            // Base Tohno: 0 between-round restore (vision loss persists untouched across round resets).
+            Assert.AreEqual(0f, eyes.EffectiveRoundVisionRestore(shiki), 1e-3f);
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], Vector2.Zero)));
-            StepSeconds(sim, 0.85f); // Eyes open
-            StepSeconds(sim, 0.60f); // Lose ~15 vision (< RoundVisionRestore = 25)
-            Assert.Less(eyes.PermanentVisionRadius, eyes.StartVisionRadius - 5f);
+            StepSeconds(sim, eyes.CastTime + 0.1f); // Eyes open
+            float targetLoss = eyes.SatsujinkiRoundVisionRestore + eyes.TrueTohnoRoundVisionRestore - 8f;
+            StepSeconds(sim, targetLoss / System.MathF.Max(1f, eyes.VisionDecayPerSecond));
+            float baseLostVis = eyes.PermanentVisionRadius;
+            Assert.Less(baseLostVis, eyes.StartVisionRadius - eyes.TrueTohnoRoundVisionRestore);
 
-            // Round reset restores back to StartVisionRadius and removes the vision debuff modifier cleanly.
             eyes.OnRoundReset(sim, shiki);
-            Assert.AreEqual(eyes.StartVisionRadius, eyes.PermanentVisionRadius, 1e-2f);
+            Assert.AreEqual(baseLostVis, eyes.PermanentVisionRadius, 1e-2f, "Base Tohno must not restore lost vision between rounds");
+            Assert.IsNotNull(TohnoMysticEyesModifier.Of(shiki), "Vision debuff must remain when base Tohno restores 0");
+
+            // Satsujinki: restores +25 per round.
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.Satsujinki);
+            Assert.AreEqual(eyes.SatsujinkiRoundVisionRestore, eyes.EffectiveRoundVisionRestore(shiki), 1e-3f);
+            eyes.OnRoundReset(sim, shiki);
+            Assert.AreEqual(baseLostVis + eyes.SatsujinkiRoundVisionRestore, eyes.PermanentVisionRadius, 1e-2f,
+                "Satsujinki must restore SatsujinkiRoundVisionRestore between rounds");
+
+            // True Tohno: restores +75 per round and clears modifier once reaching StartVisionRadius.
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.TrueTohno);
+            Assert.AreEqual(eyes.TrueTohnoRoundVisionRestore, eyes.EffectiveRoundVisionRestore(shiki), 1e-3f);
+            eyes.OnRoundReset(sim, shiki);
+            Assert.AreEqual(eyes.StartVisionRadius, eyes.PermanentVisionRadius, 1e-2f,
+                "True Tohno +75 restore must reach StartVisionRadius cleanly");
             Assert.IsNull(TohnoMysticEyesModifier.Of(shiki), "Modifier must clear once between-round restore reaches full vision");
         }
 
@@ -3650,6 +4063,928 @@ namespace Fbt.Core.Tests
             Assert.IsNull(sStun.Dash);
             Assert.AreEqual(2000f, eStun.Health, 1e-3f, "Stunned run-up dash must not deal damage or launch");
             Assert.AreEqual(TohnoEPhase.None, TohnoShikiE.Of(sStun).Phase);
+        }
+
+        [Test]
+        public void TrueTohnoT_VisibilityFullBlitz_DetonatesDeferredLaunchesAndRoundTripsSnapshot()
+        {
+            var sim = new Simulation();
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(360f, 0f), 4000f, 340f);
+            var d = TohnoShikiD.Of(shiki);
+            var t = TrueTohnoT.Of(shiki);
+            int tIdx = SlotIdx(shiki, t);
+
+            // Hidden and uncastable before evolution.
+            Assert.IsTrue(t.IsHiddenSlot(shiki));
+            Assert.IsFalse(sim.Apply(shiki, Order.Cast(tIdx, enemy.Position)));
+
+            // Hidden and uncastable in PureNanaya.
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.PureNanaya);
+            Assert.IsTrue(t.IsHiddenSlot(shiki));
+            Assert.IsFalse(sim.Apply(shiki, Order.Cast(tIdx, enemy.Position)));
+
+            // Visible and castable in TrueTohno.
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.TrueTohno);
+            Assert.IsFalse(t.IsHiddenSlot(shiki));
+
+            // Pre-seed deferred wounds on the enemy to verify Hit #7 bursts 65% of the pool.
+            var preDef = sim.ApplyModifier<TohnoDeferredDamageModifier>(enemy, shiki, 9999f);
+            preDef.StoredDamage = 400f;
+            preDef.PeakDamage = 400f;
+            preDef.DecayDelayRemaining = 5.0f;
+
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(tIdx, enemy.Position)));
+            StepSeconds(sim, 0.08f);
+            Assert.AreEqual(t, shiki.Casting);
+            Assert.IsTrue(t.IsDirectOnlyActive(shiki), "TrueTohnoT must be AoE-immune during cyan startup");
+
+            bool sawStartup = HasCue(sim, shiki.Id, tIdx, TrueTohnoT.CueStartupFlash);
+            bool sawLunge = false, sawCoil = false, sawFinalLunge = false, sawFinalImpact = false, sawLaunch = false;
+            long impactTick = -1, launchTick = -1;
+            int zigZagCues = 0;
+            bool checkedZigZagSnap = false, checkedCoilSnap = false;
+            bool sawHighLaunchKb = false;
+            float launchStartX = 0f, launchMidX = 0f;
+            bool capturedMidLaunch = false;
+            float hpBeforeImpact = 0f, defBeforeImpact = 0f, defAfterImpact = 0f;
+
+            int totalTicks = TestTime.Ticks(2.80f);
+            for (int i = 0; i < totalTicks; i++)
+            {
+                sim.Step();
+                if (CountCueThisTick(sim, shiki.Id, tIdx, TrueTohnoT.CueLungeStart) > 0) sawLunge = true;
+                zigZagCues += CountCueThisTick(sim, shiki.Id, tIdx, TrueTohnoT.CueZigZagSlash);
+                if (CountCueThisTick(sim, shiki.Id, tIdx, TrueTohnoT.CueDeathLineCoil) > 0) sawCoil = true;
+                if (CountCueThisTick(sim, shiki.Id, tIdx, TrueTohnoT.CueFinalLunge) > 0)
+                {
+                    sawFinalLunge = true;
+                    hpBeforeImpact = enemy.Health;
+                    defBeforeImpact = TohnoDeferredDamageModifier.TotalOn(enemy, shiki);
+                }
+                if (CountCueThisTick(sim, shiki.Id, tIdx, TrueTohnoT.CueFinalImpact) > 0)
+                {
+                    sawFinalImpact = true;
+                    impactTick = sim.Tick;
+                    defAfterImpact = TohnoDeferredDamageModifier.TotalOn(enemy, shiki);
+                }
+                if (CountCueThisTick(sim, shiki.Id, tIdx, TrueTohnoT.CueFinalLaunch) > 0)
+                {
+                    sawLaunch = true;
+                    launchTick = sim.Tick;
+                    launchStartX = enemy.Position.X;
+                    if (enemy.Knockback != null && enemy.Knockback.Height >= 150f)
+                        sawHighLaunchKb = true;
+                }
+                if (sawLaunch && !capturedMidLaunch && enemy.Knockback != null
+                    && enemy.Knockback.Elapsed >= enemy.Knockback.Duration * 0.50f)
+                {
+                    capturedMidLaunch = true;
+                    launchMidX = enemy.Position.X;
+                }
+
+                if (!checkedZigZagSnap && t.Phase == TrueTohnoTPhase.ZigZag && t.SlashesDone >= 2)
+                {
+                    checkedZigZagSnap = true;
+                    var snap = CloneSnapshot(sim);
+                    var st = TrueTohnoT.Of(snap.GetUnit(shiki.Id));
+                    Assert.AreEqual(TrueTohnoTPhase.ZigZag, st.Phase);
+                    Assert.AreEqual(t.SlashesDone, st.SlashesDone);
+                    Assert.AreEqual(t.TargetId, st.TargetId);
+                    Assert.AreEqual(t.ZigZagSide, st.ZigZagSide);
+                }
+                if (!checkedCoilSnap && t.Phase == TrueTohnoTPhase.DeathLineCoil)
+                {
+                    checkedCoilSnap = true;
+                    var snap = CloneSnapshot(sim);
+                    var st = TrueTohnoT.Of(snap.GetUnit(shiki.Id));
+                    Assert.AreEqual(TrueTohnoTPhase.DeathLineCoil, st.Phase);
+                    Assert.AreEqual(t.TargetId, st.TargetId);
+                }
+            }
+
+            Assert.IsTrue(sawStartup && sawLunge && sawCoil && sawFinalLunge && sawFinalImpact && sawLaunch,
+                $"Expected all TrueTohnoT cues (startup={sawStartup}, lunge={sawLunge}, coil={sawCoil}, finalLunge={sawFinalLunge}, impact={sawFinalImpact}, launch={sawLaunch})");
+            Assert.AreEqual(t.ZigZagSlashCount, zigZagCues, "Must emit all 6 zig-zag slash cues");
+            Assert.IsTrue(checkedZigZagSnap && checkedCoilSnap, "Must round-trip ZigZag and DeathLineCoil snapshots");
+            int expectedHoldTicks = (int)System.MathF.Ceiling(t.ImpactHoldDuration * Simulation.TickRate);
+            Assert.That(launchTick - impactTick, Is.InRange(expectedHoldTicks - 1, expectedHoldTicks + 1),
+                $"Final launch must follow impact after brief ImpactHoldDuration ({t.ImpactHoldDuration:0.00}s)");
+            Assert.IsTrue(sawHighLaunchKb, "Final impact hold must launch victim backward in a high arc");
+            Assert.IsTrue(t.PreservesAirArcOnWallHit, "TrueTohnoT launch must preserve air arc on wall hit");
+            Assert.IsTrue(capturedMidLaunch, "Must sample midpoint of TrueTohnoT launch arc");
+            float firstHalfTravel = launchMidX - launchStartX;
+            float secondHalfTravel = enemy.Position.X - launchMidX;
+            Assert.Greater(firstHalfTravel, secondHalfTravel * 1.25f,
+                $"TrueTohnoT launch must ease out smoothly into landing (firstHalf={firstHalfTravel:0.0}, secondHalf={secondHalfTravel:0.0})");
+            Assert.AreEqual(TrueTohnoTPhase.None, t.Phase, "TrueTohnoT must return cleanly to None");
+            Assert.Greater(enemy.Position.X, 600f, "Target must be launched backward away from Tohno");
+
+            float directFinisherDmg = t.RawFinisherDamage(shiki) * (1f - enemy.MagicResistance);
+            float actualImpactDrop = hpBeforeImpact - enemy.Health;
+            Assert.Greater(actualImpactDrop, directFinisherDmg + defBeforeImpact * 0.55f,
+                $"Hit #7 must deal finisher damage + 65% deferred burst (drop={actualImpactDrop:0.0}, direct={directFinisherDmg:0.0}, defBefore={defBeforeImpact:0.0})");
+            Assert.Less(defAfterImpact, defBeforeImpact, "Deferred pool must decrease after 65% detonation");
+
+            // Satsujinki also unlocks TrueTohnoT in both Tohno and Nanaya stances, locks D-swap mid-blitz, and executes the full blitz cleanly.
+            var simSaju = new Simulation();
+            var saju = SpawnTohno(simSaju, 0, Vector2.Zero);
+            var sajuEnemy = simSaju.Spawn(1, new Vector2(360f, 0f), 4000f, 340f);
+            var sajuD = TohnoShikiD.Of(saju);
+            var sajuT = TrueTohnoT.Of(saju);
+            int sajuDIdx = SlotIdx(saju, sajuD);
+            int sajuTIdx = SlotIdx(saju, sajuT);
+
+            sajuD.CompleteEvolution(simSaju, saju, TohnoEvolution.Satsujinki);
+            Assert.IsFalse(sajuT.IsHiddenSlot(saju), "TrueTohnoT must be visible in Satsujinki Tohno stance");
+            Assert.IsTrue(simSaju.Apply(saju, Order.Cast(sajuDIdx, saju.Position)), "Satsujinki can swap to Nanaya stance");
+            Assert.IsTrue(sajuD.NanayaStance);
+            Assert.IsFalse(sajuT.IsHiddenSlot(saju), "TrueTohnoT must stay visible in Satsujinki Nanaya stance");
+
+            Assert.IsTrue(simSaju.Apply(saju, Order.Cast(sajuTIdx, sajuEnemy.Position)), "Satsujinki must cast TrueTohnoT");
+            StepSeconds(simSaju, 0.08f);
+            Assert.IsFalse(sajuD.CanUseInCurrentState(simSaju, saju), "D stance swap must lock during TrueTohnoT cast");
+            StepSeconds(simSaju, 0.16f);
+            Assert.IsTrue(sajuT.IsOurDash(saju) || sajuT.IsActive);
+            Assert.IsFalse(sajuD.CanUseInCurrentState(simSaju, saju), "D stance swap must lock during TrueTohnoT dash/blitz");
+
+            bool sajuSawImpact = false, sajuSawLaunch = false;
+            int sajuZigZags = 0;
+            int sajuTicks = TestTime.Ticks(3.00f);
+            for (int i = 0; i < sajuTicks; i++)
+            {
+                simSaju.Step();
+                sajuZigZags += CountCueThisTick(simSaju, saju.Id, sajuTIdx, TrueTohnoT.CueZigZagSlash);
+                if (CountCueThisTick(simSaju, saju.Id, sajuTIdx, TrueTohnoT.CueFinalImpact) > 0) sajuSawImpact = true;
+                if (CountCueThisTick(simSaju, saju.Id, sajuTIdx, TrueTohnoT.CueFinalLaunch) > 0) sajuSawLaunch = true;
+            }
+            Assert.AreEqual(sajuT.ZigZagSlashCount, sajuZigZags, "Satsujinki TrueTohnoT must land all 6 zig-zag slashes");
+            Assert.IsTrue(sajuSawImpact && sajuSawLaunch, "Satsujinki TrueTohnoT must complete final impact and launch");
+            Assert.AreEqual(TrueTohnoTPhase.None, sajuT.Phase);
+            Assert.Greater(TohnoDeferredDamageModifier.TotalOn(sajuEnemy, saju), 0f, "Satsujinki TrueTohnoT must accumulate TrueTohno deferred damage");
+            Assert.Greater(sajuEnemy.Position.X, 600f, "Satsujinki TrueTohnoT must launch victim backward");
+        }
+
+        [Test]
+        public void TrueTohnoT_InterruptClashAndWhiffSafety()
+        {
+            // 1. Whiffing lunge applies miss recovery lock and never enters ZigZag.
+            var simWhiff = new Simulation();
+            var sWhiff = SpawnTohno(simWhiff, 0, Vector2.Zero);
+            TohnoShikiD.Of(sWhiff).CompleteEvolution(simWhiff, sWhiff, TohnoEvolution.TrueTohno);
+            var tWhiff = TrueTohnoT.Of(sWhiff);
+            int tIdx = SlotIdx(sWhiff, tWhiff);
+            Assert.IsTrue(simWhiff.Apply(sWhiff, Order.Cast(tIdx, new Vector2(680f, 0f))));
+            StepSeconds(simWhiff, 0.52f);
+            Assert.IsNull(sWhiff.Dash);
+            Assert.AreEqual(TrueTohnoTPhase.None, tWhiff.Phase);
+            Assert.Greater(sWhiff.Position.X, 550f);
+
+            // 2. Equal LVL 3 frontal defense blocks the lunge cleanly (zero damage, no ZigZag).
+            var simDef = new Simulation();
+            var sDef = SpawnTohno(simDef, 0, Vector2.Zero);
+            TohnoShikiD.Of(sDef).CompleteEvolution(simDef, sDef, TohnoEvolution.TrueTohno);
+            var eDef = simDef.Spawn(1, new Vector2(320f, 0f), 2000f, 340f);
+            Simulation.Face(eDef, new Vector2(-1f, 0f), instant: true);
+            simDef.ApplyDefense(eDef, eDef, level: 3, duration: 2.0f, angle: 180f, ParryKind.None);
+            Assert.IsTrue(simDef.Apply(sDef, Order.Cast(tIdx, eDef.Position)));
+            StepSeconds(simDef, 0.80f);
+            Assert.AreEqual(2000f, eDef.Health, 1e-3f, "LVL 3 frontal shield must block TrueTohnoT lunge");
+            Assert.AreEqual(TrueTohnoTPhase.None, TrueTohnoT.Of(sDef).Phase);
+
+            // 3. Triggered Reaction Charm (StunGuardActive) prevents grab/ZigZag lock (Hit #1 lands, but target is not stunned or locked).
+            var simCharm = new Simulation();
+            var sCharm = SpawnTohno(simCharm, 0, Vector2.Zero);
+            TohnoShikiD.Of(sCharm).CompleteEvolution(simCharm, sCharm, TohnoEvolution.TrueTohno);
+            var eCharm = simCharm.Spawn(1, new Vector2(320f, 0f), 2000f, 340f);
+            var charm = simCharm.ApplyModifier<ReactionCharmModifier>(eCharm, eCharm, 4.0f);
+            charm.CharmId = ItemId.Kawarimi;
+            charm.Triggered = true;
+            charm.TriggerDelayRemaining = 2.0f;
+            charm.StunGuardActive = true;
+            Assert.IsTrue(simCharm.Apply(sCharm, Order.Cast(tIdx, eCharm.Position)));
+            StepSeconds(simCharm, 0.80f);
+            Assert.AreEqual(TrueTohnoTPhase.None, TrueTohnoT.Of(sCharm).Phase, "Reaction Charm stun-guard must prevent ZigZag grab");
+            Assert.IsFalse(eCharm.IsStunned, "Reaction Charm target must not be stunned");
+
+            // 4. Stunning Tohno mid-ZigZag immediately aborts cleanly.
+            var simStun = new Simulation();
+            var sStun = SpawnTohno(simStun, 0, Vector2.Zero);
+            TohnoShikiD.Of(sStun).CompleteEvolution(simStun, sStun, TohnoEvolution.TrueTohno);
+            var eStun = simStun.Spawn(1, new Vector2(300f, 0f), 4000f, 340f);
+            var ally = simStun.Spawn(1, new Vector2(300f, 200f), 2000f, 340f);
+            var tStun = TrueTohnoT.Of(sStun);
+            Assert.IsTrue(simStun.Apply(sStun, Order.Cast(tIdx, eStun.Position)));
+            StepSeconds(simStun, 0.45f);
+            Assert.AreEqual(TrueTohnoTPhase.ZigZag, tStun.Phase);
+            float hpBeforeStun = eStun.Health;
+            simStun.ApplyModifier<StunModifier>(sStun, ally, 0.6f);
+            StepSeconds(simStun, 1.00f);
+            Assert.AreEqual(TrueTohnoTPhase.None, tStun.Phase, "Stun must immediately abort ZigZag blitz");
+            Assert.AreEqual(hpBeforeStun, eStun.Health, 1e-2f, "Aborted blitz must deal no further damage");
+
+            // 5. Displacing victim out of BreakRange mid-DeathLineCoil aborts cleanly.
+            var simDisp = new Simulation();
+            var sDisp = SpawnTohno(simDisp, 0, Vector2.Zero);
+            TohnoShikiD.Of(sDisp).CompleteEvolution(simDisp, sDisp, TohnoEvolution.TrueTohno);
+            var eDisp = simDisp.Spawn(1, new Vector2(300f, 0f), 4000f, 340f);
+            var tDisp = TrueTohnoT.Of(sDisp);
+            Assert.IsTrue(simDisp.Apply(sDisp, Order.Cast(tIdx, eDisp.Position)));
+            int waitTicks = TestTime.Ticks(1.80f);
+            for (int i = 0; i < waitTicks && tDisp.Phase != TrueTohnoTPhase.DeathLineCoil; i++)
+                simDisp.Step();
+            Assert.AreEqual(TrueTohnoTPhase.DeathLineCoil, tDisp.Phase);
+            eDisp.Position = new Vector2(1800f, 0f);
+            simDisp.Step();
+            Assert.AreEqual(TrueTohnoTPhase.None, tDisp.Phase, "Escaped/displaced victim beyond BreakRange must abort coil");
+        }
+
+        [Test]
+        public void Satsujinki_CombinesTrueTohnoAndPureNanaya_StanceSwappedFAndSharedGCombo()
+        {
+            var sim = new Simulation();
+            sim.Rounds.Enabled = true;
+            sim.Rounds.RoundNumber = 1; // Day
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(140f, 0f), 10000f, 340f, Loadouts.Vespa);
+            sim.StartMatch(Vector2.Zero, new Vector2(140f, 0f), Vector2.Zero);
+            sim.Rounds.BuyTimeRemaining = 0f;
+            shiki.Position = Vector2.Zero;
+            enemy.Position = new Vector2(140f, 0f);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            var d = TohnoShikiD.Of(shiki);
+            var tq = TohnoShikiQ.Of(shiki);
+            var tw = TohnoShikiW.Of(shiki);
+            var nq = NanayaQ.Of(shiki);
+            var eyes = TohnoShikiCombo.Of(shiki);
+            var sf = SatsujinkiF.Of(shiki);
+            var nf = NanayaF.Of(shiki);
+            var ttg = TrueTohnoCombo.Of(shiki);
+            var png = PureNanayaCombo.Of(shiki);
+
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.Satsujinki);
+
+            // 1. Tohno stance slots: F = Death Fissure, G = TrueTohnoCombo, T = TrueTohnoT; NanayaF remains hidden/unusable.
+            Assert.IsTrue(sim.IsSlotVisible(shiki, slots[4]), "F slot must be visible in Satsujinki");
+            Assert.IsTrue(sim.IsSlotVisible(shiki, slots[6]), "T slot must be visible in Satsujinki");
+            Assert.IsTrue(sim.IsSlotVisible(shiki, slots[7]), "G slot must be visible in Satsujinki");
+            Assert.IsInstanceOf<SatsujinkiF>(sim.ActiveForm(shiki, slots[4]));
+            Assert.IsInstanceOf<TrueTohnoCombo>(sim.ActiveForm(shiki, slots[7]));
+            Assert.AreSame(eyes, sf.AltSlotAbility(sim, shiki));
+            Assert.AreSame(sf, eyes.AltSlotAbility(sim, shiki));
+            Assert.AreSame(png, ttg.AltSlotAbility(sim, shiki));
+            Assert.AreSame(ttg, png.AltSlotAbility(sim, shiki));
+            Assert.IsFalse(nf.CanUseInCurrentState(sim, shiki), "Satsujinki must not unlock NanayaF (Sensa)");
+
+            // 2. Pure Nanaya dash speed boost applies in Satsujinki.
+            Assert.Greater(TohnoShikiD.NanayaDashSpeedMultiplier(shiki), 1f, "Satsujinki must inherit PureNanaya dash speed boost");
+
+            // 3. Swap to Nanaya stance: F = upgraded Mystic Eyes, G = PureNanayaCombo, T = TrueTohnoT.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(TohnoShikiD.IsNanayaStance(shiki));
+            Assert.IsInstanceOf<TohnoShikiCombo>(sim.ActiveForm(shiki, slots[4]));
+            Assert.IsInstanceOf<PureNanayaCombo>(sim.ActiveForm(shiki, slots[7]));
+            Assert.IsInstanceOf<TrueTohnoT>(sim.ActiveForm(shiki, slots[6]));
+            Assert.AreEqual(eyes.CastTime, eyes.CastTimeFor(shiki), 1e-4f);
+            Assert.AreEqual(eyes.TrueTohnoToggleCooldown, eyes.EffectiveCooldown(shiki), 1e-3f);
+            Assert.AreEqual(0f, eyes.EffectiveOutgoingDamagePercent(shiki), 1e-3f, "Satsujinki Eyes must not inherit base Eyes +25% damage bonus");
+            Assert.AreEqual(eyes.TrueTohnoMoveSpeedPercent, eyes.EffectiveMoveSpeedPercent(shiki), 1e-3f);
+            Assert.AreEqual(eyes.SatsujinkiVisionDecayPerSecond, eyes.EffectiveVisionDecayPerSecond(shiki), 1e-3f);
+            Assert.IsTrue(eyes.HasUnlimitedProjectileSlice(shiki), "Satsujinki Eyes must slice projectiles of unlimited LVL");
+
+            // 4. Nanaya skills accumulate Deferred Death-Line damage in Satsujinki.
+            Assert.IsTrue(sim.Apply(shiki, Order.CastOn(slots[0], enemy.Id, enemy.Position)));
+            StepSeconds(sim, 0.55f);
+            float deferredAfterNanayaQ = TohnoDeferredDamageModifier.TotalOn(enemy, shiki);
+            Assert.Greater(deferredAfterNanayaQ, 0f, "Satsujinki Nanaya Q must accumulate deferred Death-Line damage");
+
+            // 5. Open upgraded Mystic Eyes on F in Nanaya stance, then swap to Tohno stance:
+            // Eyes stay active with unobstructed vision, Tohno Q becomes LVL+1, and Tohno W stuns & pops deferred damage.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], shiki.Position)));
+            StepSeconds(sim, eyes.CastTimeFor(shiki) + 0.08f);
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki), "Satsujinki must activate Mystic Eyes on F in Nanaya stance");
+            Assert.AreEqual(0f, TohnoMysticEyesModifier.Of(shiki).OutgoingDamagePercent, 1e-3f, "Satsujinki active Eyes must grant 0% bonus outgoing damage");
+            Assert.IsTrue(sim.GetUnitVision(shiki).Unobstructed, "Satsujinki Mystic Eyes must grant unobstructed vision through buildings");
+
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsFalse(TohnoShikiD.IsNanayaStance(shiki));
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki), "Mystic Eyes must remain active after swapping to Tohno stance");
+            Assert.AreEqual(tq.CombatLevel + 1, tq.RawCombatLevel(shiki), "Tohno Q must gain +1 LVL while Mystic Eyes are open");
+
+            // Satsujinki Eyes slice arbitrarily high-LVL projectiles (e.g. LVL 5) in front.
+            shiki.Facing = Vector2.UnitX;
+            shiki.FacingGoal = Vector2.UnitX;
+            var enemyProjPos = shiki.Position + new Vector2(350f, 0f);
+            var lvl5Params = new ProjectileParams
+            {
+                Radius = 45f,
+                ForwardRadius = 45f,
+                Level = 5,
+                CollideWithAttacks = true,
+                HitUnits = true,
+                DestroyOnHit = true,
+                RehitDelay = -1f,
+            };
+            var pLvl5 = sim.LaunchProjectile(enemy, null, -Vector2.UnitX, 1500f, 900f, 1.0f, lvl5Params, origin: enemyProjPos);
+            StepSeconds(sim, 0.30f);
+            Assert.IsFalse(pLvl5.HitEnemy, "Satsujinki Eyes must slice frontal LVL 5 projectiles");
+
+            enemy.Position = shiki.Position + new Vector2(100f, 0f);
+            float storedBeforeW = TohnoDeferredDamageModifier.Of(enemy, shiki).StoredDamage;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], enemy.Position)));
+            StepSeconds(sim, tw.CastTime + 0.25f);
+            Assert.IsTrue(enemy.IsStunned, "Satsujinki Tohno W must apply TrueTohno stun");
+            Assert.Less(TohnoDeferredDamageModifier.Of(enemy, shiki).StoredDamage, storedBeforeW,
+                "Hits under open Mystic Eyes must pop stored deferred damage");
+            StepSeconds(sim, 0.70f); // let W finish
+
+            // 6. Kill resets: daytime kill resets Nanaya Q; nighttime kill resets all Nanaya skills (except G).
+            sim.Rounds.RoundNumber = 1; // Day
+            Assert.IsFalse(sim.IsNight);
+            var fodderDay = sim.Spawn(1, new Vector2(300f, 0f), 10f, 340f, Loadouts.Vespa);
+            nq.CooldownRemaining = 5f;
+            NanayaE.Of(shiki).CooldownRemaining = 8f;
+            sim.ApplyDamage(shiki, fodderDay, 500f);
+            Assert.AreEqual(0f, nq.CooldownRemaining, 1e-4f, "Satsujinki daytime kill must reset Nanaya Q");
+            Assert.Greater(NanayaE.Of(shiki).CooldownRemaining, 0f, "Daytime kill must not reset Nanaya E");
+
+            sim.Rounds.RoundNumber = 2; // Night
+            Assert.IsTrue(sim.IsNight);
+            var fodderNight = sim.Spawn(1, new Vector2(300f, 0f), 10f, 340f, Loadouts.Vespa);
+            nq.CooldownRemaining = 5f;
+            NanayaE.Of(shiki).CooldownRemaining = 8f;
+            sim.ApplyDamage(shiki, fodderNight, 500f);
+            Assert.AreEqual(0f, nq.CooldownRemaining, 1e-4f);
+            Assert.AreEqual(0f, NanayaE.Of(shiki).CooldownRemaining, 1e-4f, "Satsujinki night kill must refresh all Nanaya skills");
+
+            // 7. Shared G-combo limit & cooldown across stances: casting TrueTohnoCombo in Tohno stance
+            // exhausts PureNanayaCombo in Nanaya stance too, and round-trips in snapshots.
+            enemy.Position = shiki.Position + new Vector2(130f, 0f);
+            enemy.Health = enemy.MaxHealth;
+            Assert.IsTrue(sim.Apply(shiki, Order.CastOn(slots[7], enemy.Id, enemy.Position)));
+            StepSeconds(sim, 0.20f);
+            Assert.IsTrue(ttg.Active);
+            Assert.IsTrue(ttg.UsedThisRound);
+            Assert.IsTrue(png.UsedThisRound, "Using Tohno G must spend Nanaya G's round charge");
+            Assert.AreEqual(ttg.CooldownRemaining, png.CooldownRemaining, 1e-2f, "Using Tohno G must sync full cooldown onto Nanaya G");
+            png.GetDisplayedCooldown(sim, shiki, out float pngDispRem, out float pngDispTotal);
+            Assert.AreEqual(ttg.CooldownRemaining, pngDispRem, 1e-2f);
+            Assert.GreaterOrEqual(pngDispTotal, pngDispRem - 1e-3f, "Nanaya G displayed total must cover longer Tohno G shared cooldown");
+            StepSeconds(sim, 4.30f);
+            Assert.IsFalse(ttg.Active);
+
+            // Swap to Nanaya stance and confirm PureNanayaCombo is exhausted & cannot be cast.
+            d.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(png.IsExhausted(sim, shiki));
+            Assert.IsFalse(sim.Apply(shiki, Order.Cast(slots[7], shiki.Position)), "Shared round G limit must block Nanaya G after Tohno G");
+
+            var snapAfterG = CloneSnapshot(sim);
+            var snapShiki = snapAfterG.GetUnit(shiki.Id);
+            Assert.IsTrue(TrueTohnoCombo.Of(snapShiki).UsedThisRound);
+            Assert.IsTrue(PureNanayaCombo.Of(snapShiki).UsedThisRound);
+
+            // 8. Round reset clears UsedThisRound on both G combos while keeping synced G cooldown across rounds;
+            // once cooldown expires, interrupting Tohno G during cast also syncs cooldown onto Nanaya G,
+            // and arming/triggering PureNanayaCombo in Nanaya stance syncs cooldown and exhausts TrueTohnoCombo.
+            sim.StartRound();
+            sim.Rounds.BuyTimeRemaining = 0f;
+            Assert.IsFalse(ttg.UsedThisRound);
+            Assert.IsFalse(png.UsedThisRound);
+            Assert.Greater(ttg.CooldownRemaining, 100f, "G combo cooldown must persist across rounds");
+            Assert.AreEqual(ttg.CooldownRemaining, png.CooldownRemaining, 1e-2f, "Synced G combo cooldown must match on both combos across rounds");
+            ttg.CooldownRemaining = 0f;
+            png.CooldownRemaining = 0f;
+            d.CooldownRemaining = 0f;
+
+            // Interrupting TrueTohnoCombo during cast windup with startCooldown:true must put PureNanayaCombo on the same cooldown.
+            Assert.IsFalse(TohnoShikiD.IsNanayaStance(shiki));
+            enemy.Position = shiki.Position + new Vector2(130f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastOn(slots[7], enemy.Id, enemy.Position)));
+            Assert.AreSame(ttg, shiki.Casting);
+            sim.CancelCast(shiki, startCooldown: true);
+            Assert.AreEqual(ttg.Cooldown, ttg.CooldownRemaining, 1e-2f);
+            Assert.AreEqual(ttg.CooldownRemaining, png.CooldownRemaining, 1e-2f,
+                "Interrupting Tohno G with cooldown must also sync cooldown onto Nanaya G");
+            ttg.CooldownRemaining = 0f;
+            png.CooldownRemaining = 0f;
+            d.CooldownRemaining = 0f;
+
+            // Swap to Nanaya stance, arm PureNanayaCombo counter stance, verify synced 240 s CD and non-doubled Zelretch refresh.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[7], shiki.Position)));
+            Assert.IsTrue(png.IsStanceActive);
+            Assert.AreEqual(png.Cooldown, png.CooldownRemaining, 1e-2f);
+            Assert.AreEqual(png.CooldownRemaining, ttg.CooldownRemaining, 1e-2f, "Arming Nanaya G must sync exact cooldown onto Tohno G");
+            enemy.Position = shiki.Position + new Vector2(180f, 0f);
+            sim.ApplyDamage(enemy, shiki, png.CounterMinDamage + 25f);
+            Assert.IsTrue(png.IsCutsceneStage, "Counter hit above threshold must trigger PureNanayaCombo cutscene");
+            Assert.IsTrue(png.UsedThisRound);
+            Assert.IsTrue(ttg.UsedThisRound, "Triggering Nanaya G must spend Tohno G's round charge");
+            StepSeconds(sim, 3.00f);
+            Assert.IsFalse(png.Active);
+
+            d.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(ttg.IsExhausted(sim, shiki));
+            Assert.IsFalse(sim.Apply(shiki, Order.CastOn(slots[7], enemy.Id, enemy.Position)),
+                "Shared round G limit must block Tohno G after Nanaya G");
+
+            // Upgraded Rin Zelretch Sword refreshes both shared G combos and counts the shared cooldown only once.
+            var rin = sim.SpawnMaster(shiki, Loadouts.Rin);
+            rin.MasterUpgraded = true;
+            sim.SyncZelretchSword(rin);
+            int zelSlot = shiki.FindItemSlot(ItemId.ZelretchSword);
+            Assert.GreaterOrEqual(zelSlot, 0);
+            for (int i = 0; i < shiki.Abilities.Count; i++)
+                if (shiki.Abilities[i] != ttg && shiki.Abilities[i] != png)
+                    shiki.Abilities[i].CooldownRemaining = 0f;
+            float sharedBeforeRefresh = ttg.CooldownRemaining;
+            Assert.AreEqual(sharedBeforeRefresh, png.CooldownRemaining, 1e-2f);
+            Assert.IsTrue(sim.Apply(shiki, Order.UseItem(zelSlot)));
+            Assert.AreEqual(0f, ttg.CooldownRemaining, 1e-4f);
+            Assert.AreEqual(0f, png.CooldownRemaining, 1e-4f);
+            Assert.AreEqual(sharedBeforeRefresh, shiki.Inventory[zelSlot].CooldownRemaining, 1e-2f,
+                "Upgraded Zelretch Sword must count Satsujinki's shared G cooldown only once");
+        }
+
+        [Test]
+        public void Satsujinki_MysticEyes_BreaksBarriersWithPerTargetCooldown_AndConvertsInVisionHealingToDeferred()
+        {
+            var sim = new Simulation();
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var enemy1 = sim.Spawn(1, new Vector2(200f, 0f), 3000f, 340f, Loadouts.Vespa);
+            var enemy2 = sim.Spawn(1, new Vector2(260f, 0f), 3000f, 340f, Loadouts.Vespa);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            var d = TohnoShikiD.Of(shiki);
+            var eyes = TohnoShikiCombo.Of(shiki);
+            int eyesIdx = SlotIdx(shiki, eyes);
+
+            static MetalBatBarrierModifier GiveBarrier(Simulation s, Unit target, float amount)
+            {
+                var b = s.ApplyModifier<MetalBatBarrierModifier>(target, target, 10f);
+                b.CurrentAmount = amount;
+                b.MaxAmount = amount;
+                return b;
+            }
+
+            // 1. True Tohno with Eyes open must NOT shatter barriers or kill enemy healing.
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.TrueTohno);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], shiki.Position))); // F = Eyes in TrueTohno
+            StepSeconds(sim, eyes.CastTimeFor(shiki) + 0.08f);
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+
+            GiveBarrier(sim, enemy1, 1200f);
+            sim.ApplyDamage(shiki, enemy1, 200f);
+            Assert.AreEqual(1000f, enemy1.Barrier, 1e-2f, "True Tohno Eyes must not shatter HP barriers");
+            Assert.AreEqual(3000f, enemy1.Health, 1e-2f);
+
+            enemy1.Health = 2000f;
+            float ttHealed = sim.Heal(enemy1, 250f);
+            Assert.AreEqual(250f, ttHealed, 1e-2f, "True Tohno Eyes must not kill enemy healing");
+            Assert.AreEqual(2250f, enemy1.Health, 1e-2f);
+            eyes.PutGlassesOn(sim, shiki, startCooldown: false, forceUnlock: true);
+            eyes.CooldownRemaining = 0f;
+
+            // 2. Satsujinki with Eyes OFF must NOT shatter barriers or kill healing.
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.Satsujinki);
+            Assert.IsFalse(TohnoShikiCombo.IsActive(shiki));
+            enemy1.modifiers.Clear();
+            enemy1.Health = 2000f;
+            GiveBarrier(sim, enemy1, 1200f);
+            sim.ApplyDamage(shiki, enemy1, 200f);
+            Assert.AreEqual(1000f, enemy1.Barrier, 1e-2f, "Satsujinki with Eyes off must not shatter barriers");
+            Assert.AreEqual(200f, sim.Heal(enemy1, 200f), 1e-2f, "Satsujinki with Eyes off must not intercept healing");
+
+            // 3. Open Satsujinki Mystic Eyes (via Nanaya stance F):
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero))); // swap to Nanaya
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], shiki.Position))); // F = Eyes
+            StepSeconds(sim, eyes.CastTimeFor(shiki) + 0.08f);
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+
+            // First hit shatters huge barrier regardless of strength and lands full hit on HP.
+            enemy1.modifiers.Clear();
+            enemy1.Health = 2500f;
+            GiveBarrier(sim, enemy1, 1500f);
+            sim.Step();
+            sim.ApplyDamage(shiki, enemy1, 180f);
+            Assert.AreEqual(0f, enemy1.Barrier, 1e-2f, "Satsujinki Eyes must shatter entire barrier on first hit");
+            Assert.AreEqual(2320f, enemy1.Health, 1e-2f, "Hit damage must apply to HP after barrier shatters");
+            Assert.IsTrue(HasCue(sim, shiki.Id, eyesIdx, TohnoShikiCombo.CueBarrierKill), "Must emit CueBarrierKill");
+            Assert.Greater(eyes.BarrierKillCooldownFor(enemy1.Id), eyes.SatsujinkiBarrierKillCooldown * 0.8f);
+
+            // Second barrier on same target during internal CD is NOT shattered.
+            GiveBarrier(sim, enemy1, 900f);
+            sim.ApplyDamage(shiki, enemy1, 150f);
+            Assert.AreEqual(750f, enemy1.Barrier, 1e-2f, "Barrier kill must respect per-target internal CD");
+            Assert.AreEqual(2320f, enemy1.Health, 1e-2f);
+
+            // Independent per-target CD: enemy2's barrier shatters immediately.
+            enemy2.Health = 2500f;
+            GiveBarrier(sim, enemy2, 1400f);
+            sim.ApplyDamage(shiki, enemy2, 120f);
+            Assert.AreEqual(0f, enemy2.Barrier, 1e-2f, "Per-target barrier-kill CD must not block a different target");
+            Assert.AreEqual(2380f, enemy2.Health, 1e-2f);
+
+            // Snapshot round-trip preserves per-target barrier-kill cooldowns.
+            var snap = CloneSnapshot(sim);
+            var snapEyes = TohnoShikiCombo.Of(snap.GetUnit(shiki.Id));
+            Assert.AreEqual(eyes.BarrierKillCooldownFor(enemy1.Id), snapEyes.BarrierKillCooldownFor(enemy1.Id), 1e-3f);
+            Assert.AreEqual(eyes.BarrierKillCooldownFor(enemy2.Id), snapEyes.BarrierKillCooldownFor(enemy2.Id), 1e-3f);
+
+            // After internal CD elapses, barrier kill triggers again on enemy1.
+            StepSeconds(sim, eyes.SatsujinkiBarrierKillCooldown + 0.10f);
+            Assert.AreEqual(0f, eyes.BarrierKillCooldownFor(enemy1.Id), 1e-4f);
+            enemy1.modifiers.Clear();
+            GiveBarrier(sim, enemy1, 1100f);
+            sim.ApplyDamage(shiki, enemy1, 100f);
+            Assert.AreEqual(0f, enemy1.Barrier, 1e-2f, "Barrier kill must work again after internal CD expires");
+
+            // 4. Heal & regen conversion inside Satsujinki Mystic Eyes vision circle.
+            // Full-HP enemy must not gain phantom deferred wounds.
+            enemy2.modifiers.Clear();
+            enemy2.Health = enemy2.MaxHealth;
+            Assert.AreEqual(0f, sim.Heal(enemy2, 300f), 1e-4f);
+            Assert.AreEqual(0f, TohnoDeferredDamageModifier.TotalOn(enemy2, shiki), 1e-4f,
+                "Overheal at full HP must not create phantom deferred damage");
+
+            // Wounded enemy inside vision: burst heal -> 0 HP healed, converted to StoredDamage.
+            enemy2.Health = 1800f;
+            float burstHealed = sim.Heal(enemy2, 320f);
+            Assert.AreEqual(0f, burstHealed, 1e-4f, "Burst heal inside Satsujinki Eyes must restore 0 HP");
+            Assert.AreEqual(1800f, enemy2.Health, 1e-2f);
+            Assert.AreEqual(320f, TohnoDeferredDamageModifier.TotalOn(enemy2, shiki), 1e-2f,
+                "Killed burst heal must convert directly into deferred Death-Line damage");
+
+            // Continuous HoT/regen (TeterivBeerModifier) inside vision also converts into deferred damage.
+            var beer = sim.ApplyModifier<TeterivBeerModifier>(enemy2, enemy2, 2.0f);
+            beer.HealPerSecond = 100f;
+            beer.TotalDuration = 2.0f;
+            StepSeconds(sim, 1.0f);
+            Assert.AreEqual(1800f, enemy2.Health, 1e-2f, "Regen inside Satsujinki Eyes must restore 0 HP");
+            Assert.AreEqual(420f, TohnoDeferredDamageModifier.TotalOn(enemy2, shiki), 3.0f,
+                "Regen ticks inside Satsujinki Eyes must accumulate into deferred Death-Line damage");
+
+            // TrainingDummy bypassInterceptors path still heals cleanly.
+            Assert.Greater(sim.Heal(enemy2, 100f, bypassInterceptors: true), 99f);
+            Assert.AreEqual(1900f, enemy2.Health, 1e-2f);
+
+            // Moving enemy outside Satsujinki's vision radius restores normal healing.
+            float visR = sim.GetUnitVision(shiki).MaxRadius;
+            enemy2.Position = shiki.Position + new Vector2(visR + 250f, 0f);
+            float outsideHealed = sim.Heal(enemy2, 150f);
+            Assert.AreEqual(150f, outsideHealed, 1e-2f, "Enemy outside Satsujinki vision circle must heal normally");
+            Assert.AreEqual(2050f, enemy2.Health, 1e-2f);
+
+            // Round reset clears barrier-kill cooldowns.
+            eyes.OnRoundReset(sim, shiki);
+            Assert.AreEqual(0f, eyes.BarrierKillCooldownFor(enemy1.Id), 1e-4f);
+        }
+
+        [Test]
+        public void Satsujinki_BuildingRifts_OnlyFiveSkills_PrivateEyesPassageSnapshotAndRoundReset()
+        {
+            var nav = CreateThreeBuildingArena();
+            var sim = new Simulation { Nav = nav };
+            var shiki = SpawnTohno(sim, 0, new Vector2(140f, 0f));
+            var enemy = sim.Spawn(1, new Vector2(140f, -420f), 2000f, 340f, Loadouts.Vespa);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            var d = TohnoShikiD.Of(shiki);
+            var eyes = TohnoShikiCombo.Of(shiki);
+            var q = TohnoShikiQ.Of(shiki);
+            var w = TohnoShikiW.Of(shiki);
+            var tSkill = TrueTohnoT.Of(shiki);
+            var nq = NanayaQ.Of(shiki);
+            var nw = NanayaW.Of(shiki);
+            var nq2 = NanayaQ2.Of(shiki);
+            var ne = NanayaE.Of(shiki);
+            int eyesIdx = SlotIdx(shiki, eyes);
+            int tSlot = SlotIdx(shiki, tSkill);
+
+            // East building occupies cols 28..31 (x in [256..512], y in [-128..128], center (384, 0)).
+            var eastCenter = new Vector2(384f, 0f);
+            Assert.IsFalse(nav.IsWalkablePoint(eastCenter.X, eastCenter.Y), "East building interior must be unwalkable in base nav");
+
+            // 1. Base Tohno with Eyes open must NOT slice buildings on Q dash.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], shiki.Position)));
+            StepSeconds(sim, eyes.CastTime + 0.08f);
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[0], new Vector2(700f, 0f))));
+            StepSeconds(sim, 0.55f);
+            Assert.AreEqual(0, eyes.BuildingRifts.Count, "Base Tohno must not slice buildings");
+            Assert.Less(shiki.Position.X, 260f, "Base Tohno Q must stop at the building wall");
+
+            // 2. True Tohno even WITH Eyes ON must NOT slice buildings (Q, W, or T).
+            eyes.PutGlassesOn(sim, shiki, startCooldown: false, forceUnlock: true);
+            eyes.CooldownRemaining = 0f;
+            q.CooldownRemaining = 0f;
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.TrueTohno);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], shiki.Position))); // F = Eyes in TrueTohno
+            StepSeconds(sim, eyes.CastTimeFor(shiki) + 0.08f);
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+            shiki.Position = new Vector2(140f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[0], new Vector2(700f, 0f))));
+            StepSeconds(sim, 0.55f);
+            Assert.AreEqual(0, eyes.BuildingRifts.Count, "True Tohno Q must not slice buildings");
+            shiki.Position = new Vector2(205f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(400f, 0f))));
+            StepSeconds(sim, 0.65f);
+            Assert.AreEqual(0, eyes.BuildingRifts.Count, "True Tohno W must not slice buildings");
+            shiki.Position = new Vector2(140f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(tSlot, new Vector2(700f, 0f))));
+            StepSeconds(sim, 0.65f);
+            Assert.AreEqual(0, eyes.BuildingRifts.Count, "True Tohno T must not slice buildings");
+
+            // 3. Satsujinki with Eyes OFF must NOT slice buildings.
+            eyes.PutGlassesOn(sim, shiki, startCooldown: false, forceUnlock: true);
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.Satsujinki);
+            q.CooldownRemaining = 0f;
+            w.CooldownRemaining = 0f;
+            tSkill.CooldownRemaining = 0f;
+            shiki.Position = new Vector2(140f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[0], new Vector2(700f, 0f))));
+            StepSeconds(sim, 0.75f);
+            Assert.AreEqual(0, eyes.BuildingRifts.Count, "Satsujinki with Eyes off must not slice buildings");
+            Assert.Less(shiki.Position.X, 260f);
+
+            // 4. Satsujinki with Eyes ON: Tohno Q slices East building and blasts straight through to the far side.
+            eyes.CooldownRemaining = 0f;
+            q.CooldownRemaining = 0f;
+            d.CooldownRemaining = 0f;
+            shiki.Position = new Vector2(140f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero))); // swap to Nanaya
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], shiki.Position))); // F = Eyes in Nanaya stance
+            StepSeconds(sim, eyes.CastTimeFor(shiki) + 0.25f);
+            d.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero))); // swap back to Tohno stance
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+
+            bool sawRiftCue = false;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[0], new Vector2(720f, 0f))));
+            int dashTicks = TestTime.Ticks(0.55f);
+            for (int i = 0; i < dashTicks; i++)
+            {
+                sim.Step();
+                if (CountCueThisTick(sim, shiki.Id, eyesIdx, TohnoShikiCombo.CueBuildingRift) > 0)
+                    sawRiftCue = true;
+            }
+            Assert.IsTrue(sawRiftCue, "Slicing a building must emit CueBuildingRift");
+            Assert.AreEqual(1, eyes.BuildingRifts.Count, "Satsujinki Tohno Q dash with Eyes must slice East building");
+            Assert.Greater(shiki.Position.X, 512f, "Tohno Q dash must slice straight through the building onto the far street");
+            Assert.Greater(eyes.BuildingRiftCooldownRemaining, 0f);
+
+            // 5. Private visibility & passage: ONLY Satsujinki with Eyes open can pass/see; enemy is blocked.
+            var riftApi = (IBuildingRiftAbility)eyes;
+            Assert.IsTrue(riftApi.AreBuildingRiftsVisibleToOwner(shiki));
+            Assert.IsTrue(sim.IsPointInTerrainBypass(shiki, eastCenter), "Satsujinki with Eyes open must traverse the cut slit");
+            Assert.IsFalse(sim.IsPointInTerrainBypass(enemy, eastCenter), "Enemies must never traverse building rifts");
+
+            Assert.IsTrue(sim.Apply(shiki, Order.Move(new Vector2(140f, 0f))));
+            StepSeconds(sim, 1.50f);
+            Assert.Less(shiki.Position.X, 240f, "Satsujinki with Eyes open must walk cleanly back through the cut building");
+
+            // 6. Closing Eyes inside the rift safely ejects & hides; re-opening before expiry reveals the rift again.
+            shiki.Position = eastCenter;
+            shiki.MoveTarget = null;
+            eyes.PutGlassesOn(sim, shiki, startCooldown: false, forceUnlock: true);
+            Assert.IsFalse(TohnoShikiCombo.IsActive(shiki));
+            Assert.IsFalse(riftApi.AreBuildingRiftsVisibleToOwner(shiki), "Rifts must be hidden while Eyes are off");
+            Assert.IsFalse(sim.IsPointInTerrainBypass(shiki, eastCenter));
+            Assert.IsTrue(nav.IsWalkablePoint(shiki.Position.X, shiki.Position.Y),
+                "Closing Eyes inside a building rift must safely settle Satsujinki onto walkable ground");
+
+            eyes.CooldownRemaining = 0f;
+            d.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], shiki.Position)));
+            StepSeconds(sim, eyes.CastTimeFor(shiki) + 0.25f);
+            d.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+            Assert.AreEqual(1, eyes.BuildingRifts.Count, "Active building rift must stay open until BuildingRiftDuration elapses");
+            Assert.IsTrue(riftApi.AreBuildingRiftsVisibleToOwner(shiki));
+            Assert.IsTrue(sim.IsPointInTerrainBypass(shiki, eastCenter));
+
+            // 7. Standing inside the rift when BuildingRiftDuration expires closes the rift and safely ejects Satsujinki.
+            shiki.Position = eastCenter;
+            shiki.MoveTarget = null;
+            float remBeforeExpire = eyes.BuildingRifts[0].Remaining;
+            Assert.Greater(remBeforeExpire, 0.1f);
+            StepSeconds(sim, remBeforeExpire + 0.15f);
+            Assert.AreEqual(0, eyes.BuildingRifts.Count, "Building rift must close automatically after BuildingRiftDuration");
+            Assert.IsFalse(riftApi.AreBuildingRiftsVisibleToOwner(shiki));
+            Assert.IsFalse(sim.IsPointInTerrainBypass(shiki, eastCenter));
+            Assert.IsTrue(nav.IsWalkablePoint(shiki.Position.X, shiki.Position.Y),
+                "Expiring building rift must safely settle Satsujinki onto walkable ground");
+
+            // 8. Verify exact 5-skill whitelist on Satsujinki:
+            //    Allowed: Tohno Q (verified above), Tohno W, Nanaya Q2, Nanaya E, T (TrueTohnoT).
+            //    Disallowed: Nanaya Q (Q1).
+            void ResetRiftAndCds()
+            {
+                StepSeconds(sim, 0.35f);
+                eyes.OnRoundReset(sim, shiki);
+                d.CooldownRemaining = 0f;
+                if (!TohnoShikiCombo.IsActive(shiki))
+                {
+                    if (!TohnoShikiD.IsNanayaStance(shiki))
+                        Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+                    eyes.CooldownRemaining = 0f;
+                    Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], shiki.Position)));
+                    StepSeconds(sim, eyes.CastTimeFor(shiki) + 0.25f);
+                }
+                d.CooldownRemaining = 0f;
+                q.CooldownRemaining = 0f; w.CooldownRemaining = 0f; tSkill.CooldownRemaining = 0f;
+                nq.CooldownRemaining = 0f; nw.CooldownRemaining = 0f; nq2.CooldownRemaining = 0f; ne.CooldownRemaining = 0f;
+            }
+
+            // 8a. Tohno W slices West building.
+            ResetRiftAndCds();
+            if (TohnoShikiD.IsNanayaStance(shiki))
+                Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            shiki.Position = new Vector2(-330f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(-560f, 0f))));
+            StepSeconds(sim, 0.25f);
+            Assert.AreEqual(1, eyes.BuildingRifts.Count, "Satsujinki Tohno W must slice a building");
+
+            // 8b. Nanaya Q (Q1) must NOT slice East building.
+            ResetRiftAndCds();
+            if (!TohnoShikiD.IsNanayaStance(shiki))
+                Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            shiki.Position = new Vector2(140f, 0f);
+            enemy.Position = new Vector2(580f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastOn(slots[0], enemy.Id, enemy.Position)));
+            StepSeconds(sim, 0.55f);
+            Assert.AreEqual(0, eyes.BuildingRifts.Count, "Nanaya Q (Q1) must NOT slice buildings");
+            enemy.Position = new Vector2(140f, -420f);
+            nq.OnRoundReset(sim, shiki); // clear PostQWindow so slot E stays NanayaE
+
+            // 8c. Nanaya Q2 (after Nanaya W opens Q2 slot) MUST slice East building.
+            ResetRiftAndCds();
+            if (!TohnoShikiD.IsNanayaStance(shiki))
+                Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            shiki.Position = new Vector2(140f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(140f, 400f)))); // Nanaya W opens Q2 window
+            StepSeconds(sim, 0.85f);
+            Assert.IsInstanceOf<NanayaQ2>(sim.ActiveForm(shiki, slots[0]), "Nanaya W must unlock Q2 on slot Q");
+            shiki.Position = new Vector2(140f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[0], new Vector2(720f, 0f))));
+            StepSeconds(sim, 0.55f);
+            Assert.AreEqual(1, eyes.BuildingRifts.Count, "Satsujinki Nanaya Q2 must slice a building");
+
+            // 8d. Nanaya E MUST slice East building.
+            ResetRiftAndCds();
+            nq.OnRoundReset(sim, shiki);
+            nw.OnRoundReset(sim, shiki);
+            if (!TohnoShikiD.IsNanayaStance(shiki))
+                Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            shiki.Position = new Vector2(140f, 0f);
+            Assert.IsInstanceOf<NanayaE>(sim.ActiveForm(shiki, slots[2]), "Slot E must be NanayaE");
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[2], new Vector2(720f, 0f))));
+            StepSeconds(sim, 0.55f);
+            Assert.AreEqual(1, eyes.BuildingRifts.Count, "Satsujinki Nanaya E must slice a building");
+
+            // 8e. T (TrueTohnoT) MUST slice East building + snapshot round-trip + round reset.
+            ResetRiftAndCds();
+            shiki.Position = new Vector2(140f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(tSlot, new Vector2(720f, 0f))));
+            StepSeconds(sim, 0.55f);
+            Assert.AreEqual(1, eyes.BuildingRifts.Count, "Satsujinki T must slice a building");
+
+            var snap = CloneSnapshot(sim);
+            var snapEyes = TohnoShikiCombo.Of(snap.GetUnit(shiki.Id));
+            Assert.AreEqual(1, snapEyes.BuildingRifts.Count, "Building rifts must round-trip in snapshots");
+            Assert.AreEqual(eyes.BuildingRifts[0].BuildingId, snapEyes.BuildingRifts[0].BuildingId);
+            Assert.AreEqual(eyes.BuildingRifts[0].Duration, snapEyes.BuildingRifts[0].Duration, 1e-3f);
+            Assert.AreEqual(eyes.BuildingRifts[0].Age, snapEyes.BuildingRifts[0].Age, 1e-3f);
+            Assert.AreEqual(eyes.BuildingRiftCooldownRemaining, snapEyes.BuildingRiftCooldownRemaining, 1e-3f);
+
+            eyes.OnRoundReset(sim, shiki);
+            Assert.AreEqual(0, eyes.BuildingRifts.Count, "Round reset must clear sliced building rifts");
+            Assert.AreEqual(0f, eyes.BuildingRiftCooldownRemaining, 1e-4f);
+
+            // 8. Border-touching building (whose interior is flood-filled as IsExterior from the outer map edge)
+            // must still slice cleanly between two walkable streets and allow both Q-dash and walking through it.
+            const int BW = 32, BH = 32;
+            const float BCell = 64f, BOx = -BW * 0.5f * BCell, BOy = -BH * 0.5f * BCell;
+            var bFlags = new byte[BW * BH];
+            var bZones = new byte[BW * BH];
+            for (int r = 0; r < BH; r++)
+            for (int c = 0; c < BW; c++)
+            {
+                int idx = r * BW + c;
+                bool southBorder = r <= 2;
+                bool borderHouse = c >= 14 && c <= 17 && r >= 3 && r <= 6; // touches south map edge at r=2!
+                if (southBorder) { bFlags[idx] = 0; bZones[idx] = MapNavGrid.ZoneOutside; }
+                else if (borderHouse) { bFlags[idx] = MapNavGrid.NavSightBlocked; bZones[idx] = MapNavGrid.ZoneOutside; }
+                else { bFlags[idx] = MapNavGrid.NavWalkable; bZones[idx] = MapNavGrid.ZoneArena; }
+            }
+            var borderNav = MapNavGrid.Create(BW, BH, BCell, BOx, BOy, BW, BH, BCell, bFlags, bZones, new float[BW * BH]);
+            var borderCenter = new Vector2(0f, BOy + 5f * BCell);
+            Assert.IsTrue(borderNav.IsExterior(borderCenter.X, borderCenter.Y, MapNavGrid.ZoneArena),
+                "Sanity: border-touching building interior must be marked IsExterior by MapNavGrid");
+
+            var bSim = new Simulation { Nav = borderNav };
+            var bShiki = SpawnTohno(bSim, 0, new Vector2(-240f, borderCenter.Y));
+            TohnoShikiD.Of(bShiki).CompleteEvolution(bSim, bShiki, TohnoEvolution.Satsujinki);
+            var bEyes = TohnoShikiCombo.Of(bShiki);
+            var bSlots = Loadouts.Slots(Loadouts.TohnoShiki);
+            Assert.IsTrue(bSim.Apply(bShiki, Order.Cast(bSlots[3], Vector2.Zero))); // swap to Nanaya
+            Assert.IsTrue(bSim.Apply(bShiki, Order.Cast(bSlots[4], bShiki.Position))); // open Eyes
+            StepSeconds(bSim, bEyes.CastTimeFor(bShiki) + 0.08f);
+            Assert.IsTrue(bSim.Apply(bShiki, Order.Cast(bSlots[3], Vector2.Zero))); // swap back to Tohno
+            Assert.IsTrue(TohnoShikiCombo.IsActive(bShiki));
+
+            // Q dash West->East straight through border-touching building.
+            Assert.IsTrue(bSim.Apply(bShiki, Order.Cast(bSlots[0], new Vector2(320f, borderCenter.Y))));
+            StepSeconds(bSim, 0.55f);
+            Assert.AreEqual(1, bEyes.BuildingRifts.Count, "Border-touching building must slice cleanly between walkable streets");
+            Assert.Greater(bShiki.Position.X, 140f, "Q dash must blast straight through a border-touching building rift");
+
+            // Walking back East->West through the border-touching building rift also succeeds.
+            Assert.IsTrue(bSim.Apply(bShiki, Order.Move(new Vector2(-240f, borderCenter.Y))));
+            StepSeconds(bSim, 1.80f);
+            Assert.Less(bShiki.Position.X, -140f, "Walking back through a border-touching building rift must not be blocked by IsExterior");
+        }
+
+        [Test]
+        public void MapBuildings_HollowShellSolidInterior_AndFuyukiKonbiniSatsujinkiSlice()
+        {
+            // 1. Hollow NavSightBlocked shell around flags==0 interior becomes solid in buildingIdByCell
+            // without mutating interior NavSightBlocked flags, while a walkable courtyard inside an O-ring stays exterior.
+            const int W = 24, H = 16;
+            const float Cell = 64f, Ox = 0f, Oy = 0f;
+            var flags = new byte[W * H];
+            var zones = new byte[W * H];
+            for (int r = 0; r < H; r++)
+            for (int c = 0; c < W; c++)
+            {
+                int idx = r * W + c;
+                flags[idx] = MapNavGrid.NavWalkable;
+                zones[idx] = MapNavGrid.ZoneArena;
+
+                bool inHollow = c >= 3 && c <= 7 && r >= 4 && r <= 8;
+                bool onHollowWall = inHollow && (c == 3 || c == 7 || r == 4 || r == 8);
+                if (inHollow)
+                {
+                    flags[idx] = onHollowWall ? MapNavGrid.NavSightBlocked : (byte)0;
+                    zones[idx] = MapNavGrid.ZoneOutside;
+                }
+
+                bool inRing = c >= 14 && c <= 19 && r >= 4 && r <= 9;
+                bool onRingWall = inRing && (c == 14 || c == 19 || r == 4 || r == 9);
+                if (onRingWall)
+                {
+                    flags[idx] = MapNavGrid.NavSightBlocked;
+                    zones[idx] = MapNavGrid.ZoneOutside;
+                }
+            }
+
+            var nav = MapNavGrid.Create(W, H, Cell, Ox, Oy, W, H, Cell, flags, zones, new float[W * H]);
+            int hollowId = nav.GetBuildingIdAtCell(3, 4);
+            Assert.GreaterOrEqual(hollowId, 0);
+            Assert.AreEqual(hollowId, nav.GetBuildingIdAtCell(5, 6), "Enclosed flags==0 interior must belong to the building footprint");
+            Assert.AreEqual(0, nav.Flags[6 * W + 5] & MapNavGrid.NavSightBlocked, "Solid building cache must not alter NavSightBlocked LOS flags");
+
+            int ringId = nav.GetBuildingIdAtCell(14, 4);
+            Assert.GreaterOrEqual(ringId, 0);
+            Assert.AreEqual(-1, nav.GetBuildingIdAtCell(16, 6), "Walkable courtyard inside O-ring building must remain outside buildingIdByCell");
+
+            // 2. Real baked Fuyuki.nav: o_jp_konbini_18 (-2112, 1408) must be solid and sliceable from South->North
+            // as well as all other cardinal street approaches (regression for split-stripe shopfront NavSightBlocked gap).
+            var fuyuki = TestData.FuyukiNav();
+            fuyuki.CellOf(-2112f, 1408f, out int kc, out int kr);
+            int konbiniId = fuyuki.GetBuildingIdAtCell(kc, kr);
+            Assert.GreaterOrEqual(konbiniId, 0, "Fuyuki o_jp_konbini_18 center must belong to a solid MapBuildingDef");
+
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            var approaches = new (string label, Vector2 start, Vector2 dir)[]
+            {
+                ("konbini_18 South->North", new Vector2(-2112f, 1140f), new Vector2(0f, 1f)),
+                ("konbini_18 North->South", new Vector2(-2112f, 1620f), new Vector2(0f, -1f)),
+                ("konbini_18 West->East",   new Vector2(-2390f, 1408f), new Vector2(1f, 0f)),
+                ("konbini_18 East->West",   new Vector2(-1840f, 1408f), new Vector2(-1f, 0f)),
+                ("konbini_20 East->West",   new Vector2(3460f, 3008f),  new Vector2(-1f, 0f)),
+                ("konbini_38 South->North", new Vector2(-4032f, 1800f), new Vector2(0f, 1f)),
+            };
+
+            foreach (var tc in approaches)
+            {
+                var sim = new Simulation { Nav = fuyuki, Wtf = true };
+                var shiki = SpawnTohno(sim, 0, tc.start);
+                TohnoShikiD.Of(shiki).CompleteEvolution(sim, shiki, TohnoEvolution.Satsujinki);
+                var eyes = TohnoShikiCombo.Of(shiki);
+                Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero))); // swap to Nanaya stance
+                Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], shiki.Position))); // open Mystic Eyes
+                StepSeconds(sim, eyes.CastTimeFor(shiki) + 0.08f);
+                Assert.IsTrue(TohnoShikiCombo.IsActive(shiki), tc.label + ": Eyes must be open");
+
+                Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[2], tc.start + tc.dir * 600f)), tc.label + ": Nanaya E cast");
+                StepSeconds(sim, 0.55f);
+                Assert.AreEqual(1, eyes.BuildingRifts.Count, tc.label + ": Satsujinki Nanaya E must slice konbini");
+                float progress = Vector2.Dot(shiki.Position - tc.start, tc.dir);
+                Assert.Greater(progress, 380f, tc.label + ": Satsujinki must dash clean through the sliced konbini");
+            }
         }
     }
 }

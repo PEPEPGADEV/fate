@@ -226,11 +226,14 @@ namespace Fbt.View
             return wasActive;
         }
 
+        bool IsMansionEventActive => (net?.Client?.World ?? lastWorld)?.Rounds.TohnoMansionEvent.Active == true;
+
         public bool SendQuickPing(MapPingKind kind, Num.Vector2 simPos, int targetUnitId = -1) =>
-            net != null && net.SendMapPing(kind, simPos, targetUnitId);
+            !IsMansionEventActive && net != null && net.SendMapPing(kind, simPos, targetUnitId);
 
         public void BeginMouseGesture(Vector2 anchorPanelPos, Num.Vector2 simPos, int targetUnitId = -1)
         {
+            if (IsMansionEventActive) return;
             gestureActive = true;
             gestureUsesKey = false;
             gestureKeyBind = InputBind.Empty;
@@ -245,6 +248,7 @@ namespace Fbt.View
 
         public void BeginKeyGesture(InputBind bind, Vector2 anchorPanelPos, Num.Vector2 simPos, int targetUnitId = -1)
         {
+            if (IsMansionEventActive) return;
             if (bind.UsesWheel)
             {
                 SendQuickPing(MapPingKind.Normal, simPos, targetUnitId);
@@ -332,6 +336,13 @@ namespace Fbt.View
                 ClearPings();
                 lastWorld = world;
                 prevMatchSeq = matchSeq;
+            }
+
+            if (world.Rounds.TohnoMansionEvent.Active)
+            {
+                if (gestureActive) CancelGesture();
+                if (activePings.Count > 0 || hadWorldGeometry) ClearPings();
+                return;
             }
 
             float dt = Time.unscaledDeltaTime;
@@ -525,6 +536,7 @@ namespace Fbt.View
 
         void OnPingReceived(MapPingBroadcast msg)
         {
+            if (IsMansionEventActive) return;
             var kind = msg.Kind <= (byte)MapPingKind.Missing ? (MapPingKind)msg.Kind : MapPingKind.Normal;
             if (activePings.Count >= MaxActivePings)
                 activePings.RemoveAt(0);

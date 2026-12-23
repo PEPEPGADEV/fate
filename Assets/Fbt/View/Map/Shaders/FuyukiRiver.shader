@@ -85,18 +85,58 @@ Shader "Fbt/Map/FuyukiRiver"
 
                 float2 p = i.worldXZ;
                 float t = FbtMapTime();
-                float2 drift = _Flow * t;
-                float broad = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, (p - drift * 0.5) / 34.0).r;
-                float fine = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, (p - drift) / 3.1).r;
+                float mad = _FbtMadnessParams.x;
+                float eclipse = _FbtMadnessParams.z;
+                float revBlend = smoothstep(0.18, 0.65, mad);
+
+                float2 driftDown = _Flow * t;
+                float broad = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, (p - driftDown * 0.5) / 34.0).r;
+                float fine = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, (p - driftDown) / 3.1).r;
+                float ripple = Threads(p - driftDown, 1.0 / 30.0, 0.007, float2(0.0, t * 0.006));
+                ripple = max(ripple, 0.75 * Threads(p - driftDown * 1.5 + float2(4.7, 1.3), 1.0 / 17.0, 0.006, float2(t * 0.008, 0.0)));
+                float patches = SAMPLE_TEXTURE2D_LOD(_NoiseSoft, sampler_NoiseSoft, (p - driftDown * 0.8) / 21.0 + float2(0.13, 0.57), 1.0).r;
+                ripple *= smoothstep(0.5, 0.64, patches);
+
+                if (revBlend > 0.01)
+                {
+                    // On 3rd route (55+), the Fuyuki river slows and flows BACKWARDS upstream.
+                    float2 driftUp = -_Flow * (t * 0.62);
+                    float broadUp = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, (p - driftUp * 0.5) / 34.0).r;
+                    float fineUp = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, (p - driftUp) / 3.1).r;
+                    float rippleUp = Threads(p - driftUp, 1.0 / 28.0, 0.008, float2(0.0, -t * 0.007));
+                    rippleUp = max(rippleUp, 0.80 * Threads(p - driftUp * 1.4 + float2(4.7, 1.3), 1.0 / 16.0, 0.007, float2(-t * 0.009, 0.0)));
+                    broad = lerp(broad, broadUp, revBlend);
+                    fine = lerp(fine, fineUp, revBlend);
+                    ripple = lerp(ripple, rippleUp, revBlend);
+                }
 
                 float depthShare = smoothstep(0.0, _DepthRange, thickness);
-                half3 color = lerp(_Shallow.rgb, _Deep.rgb, (half)(depthShare * (0.75 + 0.5 * broad)));
-                color *= (half)(0.93 + 0.14 * smoothstep(0.3, 0.7, broad));
+                half3 shallowCol = _Shallow.rgb;
+                half3 deepCol = _Deep.rgb;
+                half3 lineCol = _LineColor.rgb;
+                half3 foamCol = _FoamColor.rgb;
+                half3 waterEmission = half3(0.0h, 0.0h, 0.0h);
+                float rippleVis = ripple;
+                if (mad > 0.01 || eclipse > 0.01)
+                {
+                    // Pitch-dark nocturnal obsidian mirror river flowing backwards upstream with sparse, delicate ruby current veins
+                    // and cool moonlit reflections (keeping 85%+ deep liquid ink — never noisy red lava soup).
+                    float darkWater = saturate(smoothstep(0.10, 0.68, mad) * 0.96 + eclipse * 0.65);
+                    float bloodVeins = saturate(smoothstep(0.40, 0.92, mad) * 0.78 + eclipse * 0.95);
+                    shallowCol = lerp(shallowCol, lerp(half3(0.016h, 0.028h, 0.056h), half3(0.022h, 0.012h, 0.032h), (half)bloodVeins), (half)darkWater);
+                    deepCol = lerp(deepCol, lerp(half3(0.005h, 0.010h, 0.024h), half3(0.008h, 0.004h, 0.014h), (half)bloodVeins), (half)darkWater);
+                    lineCol = lerp(lineCol, lerp(half3(0.18h, 0.28h, 0.48h), half3(0.32h, 0.024h, 0.056h), (half)bloodVeins), (half)darkWater);
+                    foamCol = lerp(foamCol, lerp(half3(0.12h, 0.16h, 0.24h), half3(0.18h, 0.032h, 0.058h), (half)(bloodVeins * 0.65)), (half)(darkWater * 0.92));
+                    float sparseMask = smoothstep(0.54, 0.86, broad);
+                    rippleVis = lerp(ripple, ripple * sparseMask * 0.62, darkWater);
+                    float sharpRipple = smoothstep(0.55, 0.95, ripple) * sparseMask;
+                    float moonGlint = smoothstep(0.64, 0.94, broad) * smoothstep(0.50, 0.86, fine);
+                    waterEmission = half3(0.28h, 0.012h, 0.036h) * (half)(sharpRipple * bloodVeins * 0.44)
+                        + half3(0.050h, 0.082h, 0.155h) * (half)(moonGlint * darkWater * 0.42);
+                }
 
-                float ripple = Threads(p - drift, 1.0 / 30.0, 0.007, float2(0.0, t * 0.006));
-                ripple = max(ripple, 0.75 * Threads(p - drift * 1.5 + float2(4.7, 1.3), 1.0 / 17.0, 0.006, float2(t * 0.008, 0.0)));
-                float patches = SAMPLE_TEXTURE2D_LOD(_NoiseSoft, sampler_NoiseSoft, (p - drift * 0.8) / 21.0 + float2(0.13, 0.57), 1.0).r;
-                ripple *= smoothstep(0.5, 0.64, patches);
+                half3 color = lerp(shallowCol, deepCol, (half)(depthShare * (0.75 + 0.5 * broad)));
+                color *= (half)(0.93 + 0.14 * smoothstep(0.3, 0.7, broad));
 
                 float breath = 0.75 + 0.25 * sin(t * 1.3 + broad * 12.0);
                 float edge = thickness / max(_FoamWidth * breath, 0.001);
@@ -104,8 +144,8 @@ Shader "Fbt/Map/FuyukiRiver"
                 float second = smoothstep(1.5, 1.9, edge) * (1.0 - smoothstep(2.1, 2.6, edge)) * smoothstep(0.5, 0.62, fine);
                 foam = saturate(foam + 0.6 * second);
 
-                color = lerp(color, _LineColor.rgb, (half)(ripple * 0.5));
-                color = lerp(color, _FoamColor.rgb, (half)foam);
+                color = lerp(color, lineCol, (half)(rippleVis * 0.58));
+                color = lerp(color, foamCol, (half)foam);
                 half alpha = lerp(lerp(0.72h, (half)_Opacity, (half)depthShare), 1.0h, (half)foam);
 
                 float a = p.x * 2.3 + p.y * 0.7 + t * 1.1;
@@ -114,7 +154,7 @@ Shader "Fbt/Map/FuyukiRiver"
                 float3 waveWS = normalize(float3((cos(a) * 0.045 + (fine - 0.5) * 0.08) * calm, 1.0, -cos(b) * 0.045 * calm));
                 half smoothness = (half)(1.0 - lerp(0.16, 0.6, foam));
 
-                return FbtLitPBR(i.positionCS, i.positionWS, waveWS, color, 0.0h, smoothness, half3(0.0h, 0.0h, 0.0h), alpha, i.fogFactor);
+                return FbtLitPBR(i.positionCS, i.positionWS, waveWS, color, 0.0h, smoothness, waterEmission, alpha, i.fogFactor);
             }
             ENDHLSL
         }

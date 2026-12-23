@@ -606,6 +606,23 @@
                                 </ui:VisualElement>
                             </ui:VisualElement>
                             <ui:VisualElement class="drawer-card">
+                                <ui:VisualElement class="drawer-card-head">
+                                    <ui:Label text="РАУНД 10 · ПОМЕСТЬЕ ТОНО" class="drawer-title" />
+                                    <ui:Label name="event-mansion-status" text="НЕ АКТИВЕН" class="drawer-meta-pill" tooltip="Текущая стадия ивента «Поместье Тоно»" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row">
+                                    <ui:Button name="event-mansion-start-btn" text="С БРИФИНГОМ" class="drawer-accent" tooltip="Запустить ивент 10-го раунда «Поместье Тоно» с экраном брифинга" />
+                                    <ui:Button name="event-mansion-quick-btn" text="БЫСТРЫЙ СТАРТ" tooltip="Запустить ивент 10-го раунда «Поместье Тоно» сразу без брифинга" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row">
+                                    <ui:Button name="event-mansion-skip-btn" text="ПРОП. ЭТАП" tooltip="Пропустить текущую задержку (брифинг / закупка / переход к пожару / финал)" />
+                                    <ui:Button name="event-mansion-briefing-btn" text="БРИФИНГ" tooltip="Показать стартовый брифинг «Поместья Тоно» без паузы" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
+                                    <ui:Button name="event-mansion-encyclopedia-btn" text="ЭНЦИКЛОПЕДИЯ" tooltip="Открыть «Поместье Тоно» в энциклопедии ивентов" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
+                            <ui:VisualElement class="drawer-card">
                                 <ui:Label text="СПРАВОЧНИК ИВЕНТОВ" class="drawer-title" />
                                 <ui:Label text="Новые ивентовые раунды для теста добавляются в эту вкладку и в Энциклопедию ивентов слева сверху." class="drawer-hint" />
                             </ui:VisualElement>

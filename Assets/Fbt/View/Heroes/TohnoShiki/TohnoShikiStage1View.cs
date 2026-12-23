@@ -251,14 +251,14 @@ namespace Fbt.View
             {
                 if (ev.SecondaryId == TohnoShikiD.CueEvolveSatsujinki)
                 {
+                    if (TohnoShikiD.IsSatsujinkiAwakeningActive(unit))
+                        return true;
                     if (!hidden)
                     {
                         var wave = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.50f, casterWorld + Vector3.up * 0.12f, fwd, destroyImmediate: true);
                         if (wave != null) { wave.Scale = 1.15f; wave.SetTint(CrimsonTint); wave.BindClock(unit.Id, 2.0f); wave.TimeScale = 2.0f; }
                         var circle = owner.SpawnTimed(MdxCastCircle, unit, -1, null, 0.48f, casterWorld + Vector3.up * 0.08f, fwd, destroyImmediate: true);
                         if (circle != null) { circle.Scale = 1.35f; circle.SetTint(CrimsonTint); circle.BindClock(unit.Id, 1.8f); circle.TimeScale = 1.8f; }
-                        var cut = owner.SpawnTimed(MdxDeathLineCutRed, unit, -1, null, 0.42f, casterWorld + Vector3.up * 0.90f, fwd, destroyImmediate: true);
-                        if (cut != null) { cut.Scale = 2.35f; cut.BindClock(unit.Id, 1.5f); cut.TimeScale = 1.5f; }
                         UnitViews.PlaySound(e, SfxFlash, 1.00f);
                         UnitViews.PlaySound(e, SfxDeathLineSlice, 0.95f);
                     }
@@ -380,7 +380,8 @@ namespace Fbt.View
                             lastDeferredPopFxTime = now;
                             float yawJitter = ((deferredPopToggle & 1) == 0 ? 18f : -18f);
                             var cutRot = fwd * Quaternion.Euler(0f, yawJitter, 0f);
-                            var cut = owner.SpawnTimed(MdxDeathLineCut, unit, -1, null, 0.26f, cutPos, cutRot, destroyImmediate: true);
+                            string popMdx = TohnoShikiD.IsSatsujinki(unit) ? MdxDeathLineCutRed : MdxDeathLineCut;
+                            var cut = owner.SpawnTimed(popMdx, unit, -1, null, 0.26f, cutPos, cutRot, destroyImmediate: true);
                             if (cut != null)
                             {
                                 cut.Scale = 1.05f;

@@ -171,6 +171,9 @@ namespace Fbt.View
         int shownSnowSlot;
         bool backdropHidden;
         readonly List<Renderer> hiddenBackdropRenderers = new List<Renderer>(512);
+        bool mansionVoidMode;
+        readonly List<Renderer> hiddenMansionVoidRenderers = new List<Renderer>(4);
+        readonly List<(Light Light, float OrigIntensity)> dimmedMansionVoidLights = new List<(Light, float)>(32);
 
         public MapNavGrid Nav => nav;
         public MapMetadata Metadata => metadata;
@@ -228,6 +231,7 @@ namespace Fbt.View
 
         void OnDisable()
         {
+            SetMansionVoidMode(false);
             SetBackdropHidden(false);
             RestoreAllOccluders();
             ClearGrappleObstacles();
@@ -240,6 +244,7 @@ namespace Fbt.View
 
         void OnDestroy()
         {
+            SetMansionVoidMode(false);
             SetBackdropHidden(false);
             RestoreAllOccluders();
             foreach (var copy in fadedCopies.Values)
@@ -247,6 +252,55 @@ namespace Fbt.View
                 if (copy != null) Destroy(copy);
             }
             fadedCopies.Clear();
+        }
+
+        internal void SetMansionVoidMode(bool active)
+        {
+            if (active == mansionVoidMode) return;
+            mansionVoidMode = active;
+            if (active)
+            {
+                hiddenMansionVoidRenderers.Clear();
+                dimmedMansionVoidLights.Clear();
+                if (extraZones.TryGetValue(MansionZone, out var mansionRoot) && mansionRoot != null)
+                {
+                    var rends = mansionRoot.GetComponentsInChildren<Renderer>(includeInactive: true);
+                    for (int i = 0; i < rends.Length; i++)
+                    {
+                        var r = rends[i];
+                        if (r != null && r.enabled
+                            && (string.Equals(r.gameObject.name, "m_mansion_sun_patch", StringComparison.Ordinal)
+                                || string.Equals(r.gameObject.name, "m_mansion_fire_ember", StringComparison.Ordinal)))
+                        {
+                            r.enabled = false;
+                            hiddenMansionVoidRenderers.Add(r);
+                        }
+                    }
+                    var lights = mansionRoot.GetComponentsInChildren<Light>(includeInactive: true);
+                    for (int i = 0; i < lights.Length; i++)
+                    {
+                        var l = lights[i];
+                        if (l == null) continue;
+                        dimmedMansionVoidLights.Add((l, l.intensity));
+                        l.intensity *= 0.10f;
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < hiddenMansionVoidRenderers.Count; i++)
+                {
+                    var r = hiddenMansionVoidRenderers[i];
+                    if (r != null) r.enabled = true;
+                }
+                hiddenMansionVoidRenderers.Clear();
+                for (int i = 0; i < dimmedMansionVoidLights.Count; i++)
+                {
+                    var (l, orig) = dimmedMansionVoidLights[i];
+                    if (l != null) l.intensity = orig;
+                }
+                dimmedMansionVoidLights.Clear();
+            }
         }
 
         internal void SetBackdropHidden(bool hide)
@@ -1003,6 +1057,7 @@ namespace Fbt.View
                 if (mr == null || !mr.enabled || !mr.gameObject.activeSelf) continue;
                 string nm = mr.gameObject.name;
                 var role = mr.GetComponent<MapSurfaceRole>();
+                bool explicitOcc = role != null && role.IsOccluder;
                 bool isOcc = role != null ? role.IsOccluder : (nm.StartsWith("o_", StringComparison.Ordinal) && !IsExcludedOccluderName(nm));
                 if (!isOcc) continue;
 
@@ -1012,7 +1067,7 @@ namespace Fbt.View
                 var wb = mr.bounds;
                 if (wb.size.sqrMagnitude < 1e-4f)
                     wb = TransformMeshBounds(mr.transform.localToWorldMatrix, mf.sharedMesh.bounds);
-                if (wb.size.y < MinOccluderHeightMeters) continue;
+                if (!explicitOcc && wb.size.y < MinOccluderHeightMeters) continue;
                 if (checkWalk)
                 {
                     var simCenter = WorldScale.ToSim(wb.center);

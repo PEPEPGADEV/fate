@@ -185,6 +185,8 @@ namespace Fbt.Core
 
             var visited = new byte[count];
             var queue = new int[count];
+            var localState = Array.Empty<byte>();
+            var localQueue = Array.Empty<int>();
             var compCells = new List<int>(64);
             var edgeCells = new List<Vector2>(32);
             var exitRing1 = new HashSet<int>();
@@ -235,6 +237,100 @@ namespace Fbt.Core
                 // Exclude tiny 1-cell-thin wall strips and stray slivers; keep all real buildings/structures (>= 2x2).
                 if (compCells.Count < 4 || bw < 2 || bh < 2) continue;
 
+                // Absorb strictly enclosed unwalkable interior cells (e.g. hollow building shells whose perimeter
+                // is NavSightBlocked while interior cells have flags == 0) so buildingIdByCell is solid without
+                // altering NavSightBlocked LOS flags or swallowing walkable/tree courtyards.
+                int lw = bw + 2;
+                int lh = bh + 2;
+                int localCount = lw * lh;
+                if (localState.Length < localCount) localState = new byte[localCount];
+                else Array.Clear(localState, 0, localCount);
+                if (localQueue.Length < localCount) localQueue = new int[localCount];
+
+                for (int i = 0; i < compCells.Count; i++)
+                {
+                    int idx = compCells[i];
+                    int lc = (idx % Width) - minC + 1;
+                    int lr = (idx / Width) - minR + 1;
+                    localState[lr * lw + lc] = 1;
+                }
+
+                if (bw >= 3 && bh >= 3)
+                {
+                    int lqh = 0, lqt = 0;
+                    for (int lc = 0; lc < lw; lc++)
+                    {
+                        int top = lc;
+                        int bot = (lh - 1) * lw + lc;
+                        localState[top] = 2;
+                        localQueue[lqt++] = top;
+                        localState[bot] = 2;
+                        localQueue[lqt++] = bot;
+                    }
+                    for (int lr = 1; lr < lh - 1; lr++)
+                    {
+                        int left = lr * lw;
+                        int right = left + (lw - 1);
+                        localState[left] = 2;
+                        localQueue[lqt++] = left;
+                        localState[right] = 2;
+                        localQueue[lqt++] = right;
+                    }
+                    for (int r = minR; r <= maxR; r++)
+                    {
+                        int rowOff = r * Width;
+                        int lRowOff = (r - minR + 1) * lw;
+                        for (int c = minC; c <= maxC; c++)
+                        {
+                            int lIdx = lRowOff + (c - minC + 1);
+                            if (localState[lIdx] != 0) continue;
+                            byte f = flags[rowOff + c];
+                            if ((f & (NavWalkable | NavDashPassable | NavTree)) != 0)
+                            {
+                                localState[lIdx] = 2;
+                                localQueue[lqt++] = lIdx;
+                            }
+                        }
+                    }
+
+                    while (lqh < lqt)
+                    {
+                        int cur = localQueue[lqh++];
+                        int lc = cur % lw;
+                        int lr = cur / lw;
+                        for (int d = 0; d < 4; d++)
+                        {
+                            int nlc = lc + StepDirs[d].Dx;
+                            int nlr = lr + StepDirs[d].Dy;
+                            if ((uint)nlc >= (uint)lw || (uint)nlr >= (uint)lh) continue;
+                            int nlIdx = nlr * lw + nlc;
+                            if (localState[nlIdx] != 0) continue;
+                            localState[nlIdx] = 2;
+                            localQueue[lqt++] = nlIdx;
+                        }
+                    }
+
+                    for (int r = minR; r <= maxR; r++)
+                    {
+                        int rowOff = r * Width;
+                        int lRowOff = (r - minR + 1) * lw;
+                        for (int c = minC; c <= maxC; c++)
+                        {
+                            int lIdx = lRowOff + (c - minC + 1);
+                            if (localState[lIdx] != 0) continue;
+                            int idx = rowOff + c;
+                            if (visited[idx] != 0 || (flags[idx] & (NavWalkable | NavDashPassable | NavTree | NavSightBlocked)) != 0)
+                            {
+                                localState[lIdx] = 2;
+                                continue;
+                            }
+                            visited[idx] = 1;
+                            localState[lIdx] = 1;
+                            compCells.Add(idx);
+                        }
+                    }
+                }
+
                 zoneCounts.Clear();
                 exitRing1.Clear();
                 exitRing2.Clear();
@@ -245,20 +341,18 @@ namespace Fbt.Core
                     int idx = compCells[i];
                     int c = idx % Width;
                     int r = idx / Width;
+                    int lc = c - minC + 1;
+                    int lr = r - minR + 1;
                     bool isEdge = false;
                     for (int d = 0; d < 4; d++)
                     {
-                        int nc = c + StepDirs[d].Dx;
-                        int nr = r + StepDirs[d].Dy;
-                        if ((uint)nc >= (uint)Width || (uint)nr >= (uint)Height)
+                        int nlc = lc + StepDirs[d].Dx;
+                        int nlr = lr + StepDirs[d].Dy;
+                        if (localState[nlr * lw + nlc] != 1)
                         {
                             isEdge = true;
-                            continue;
+                            break;
                         }
-                        int ni = nr * Width + nc;
-                        byte nfl = flags[ni];
-                        if ((nfl & NavSightBlocked) == 0 || (nfl & NavWalkable) != 0)
-                            isEdge = true;
                     }
                     if (!isEdge) continue;
 

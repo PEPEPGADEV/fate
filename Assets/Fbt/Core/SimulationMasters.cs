@@ -36,24 +36,28 @@ namespace Fbt.Core
             Rounds.Duel.IsFighting && master != null && master.Kind == UnitKind.Master
             && GetHero(master) is Unit owner && Rounds.Duel.IsDuelist(owner);
 
-        /// <summary>True when <paramref name="ability"/> on <paramref name="master"/> is blocked by Duel rules (all abilities during pre-fight; Q/W/E/D seals on the duelist's own Master during Fighting).</summary>
+        /// <summary>
+        /// True when <paramref name="ability"/> on <paramref name="master"/> is blocked by round-event rules
+        /// (all abilities during Duel pre-fight, combat freeze, or Round 10 Tohno Mansion Event; Q/W/E/D seals on the duelist's own Master during Duel Fighting).
+        /// </summary>
         public bool IsMasterAbilityLockedInDuel(Unit master, Ability ability)
         {
             if (master == null || master.Kind != UnitKind.Master) return false;
-            if (Rounds.Duel.IsPreFight) return true;
+            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || Rounds.TohnoMansionEvent.Active) return true;
             if (IsDuelistOwnMasterInDuel(master) && ability is MasterAbilityBase mb && mb.IsCommonSeal)
                 return true;
             return false;
         }
 
         /// <summary>
-        /// True when <paramref name="item"/> is locked during the Round 8/16 Duel event:
-        /// Master Rin's passive Zelretch's Sword (non-projected) and inventory/projected Big Bob
-        /// (<see cref="ItemId.BigBob"/>; only the Pig Merchant's auto-spawned Duel Big Bob is allowed in the arena).
+        /// True when <paramref name="item"/> is locked by an active round event:
+        /// Master Rin's passive Zelretch's Sword (non-projected) during Round 8/16 Duel or Round 10 Tohno Mansion Event,
+        /// and inventory/projected Big Bob (<see cref="ItemId.BigBob"/>) during Round 8/16 Duel.
         /// </summary>
         public bool IsItemLockedInDuel(Unit unit, ItemSlot item) =>
-            Rounds.Duel.IsActive && !item.IsEmpty
-            && ((item.Id == ItemId.ZelretchSword && !item.Projected) || item.Id == ItemId.BigBob);
+            !item.IsEmpty
+            && ((Rounds.Duel.IsActive && ((item.Id == ItemId.ZelretchSword && !item.Projected) || item.Id == ItemId.BigBob))
+                || (Rounds.TohnoMansionEvent.Active && item.Id == ItemId.ZelretchSword && !item.Projected));
 
         /// <summary>True when <paramref name="unit"/> is a non-dueling ally waiting in the Round 8 Duel lobby (not currently intruding via Tag-In).</summary>
         public bool IsBenchedInDuel(Unit unit) => Rounds.Duel.IsBenchedHero(unit);
@@ -92,7 +96,7 @@ namespace Fbt.Core
 
         public bool ToggleMasterPassive(Unit hero)
         {
-            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || Rounds.TohnoMansionEvent.Active) return false;
             var master = GetMaster(hero);
             if (master == null || master.Loadout != Loadouts.Rin || !master.MasterUpgraded) return false;
             var prov = MasterProvisionPassive.Of(master);

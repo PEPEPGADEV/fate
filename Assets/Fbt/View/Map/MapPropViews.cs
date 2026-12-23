@@ -137,6 +137,7 @@ namespace Fbt.View
         readonly Dictionary<int, FlyingPropView> flying = new Dictionary<int, FlyingPropView>(16);
         readonly Dictionary<int, TempPropView> tempViews = new Dictionary<int, TempPropView>(32);
         readonly List<int> deadIds = new List<int>(16);
+        readonly MapBuildingRiftView buildingRiftView = new MapBuildingRiftView();
         MaterialPropertyBlock treeTintBlock;
         bool lastClutterVisible;
         string lastShownZone;
@@ -284,6 +285,7 @@ namespace Fbt.View
             if (hidden)
             {
                 if (chairIllusionShown) RestoreFromChairIllusion();
+                buildingRiftView.HideForBackdrop();
                 if (rootGo != null && rootGo.activeSelf) rootGo.SetActive(false);
                 foreach (var view in flying.Values)
                 {
@@ -541,6 +543,7 @@ namespace Fbt.View
             float debrisDt = worldPaused ? 0f : Mathf.Min(0.05f, Time.deltaTime) * ownWorld.GlobalTimeScale;
             StepDebris(debrisDt, inArena: true);
             SyncChairIllusion(map, ownWorld, ownUnit, activeZone);
+            buildingRiftView.Sync(map, ownWorld, ownUnit, activeZone);
 
             // 4. Proximity indicators & cold silver-chrome rim highlights for heroes that bat interactive props.
             float batReach = 0f;
@@ -1012,6 +1015,7 @@ namespace Fbt.View
 
         public void Dispose()
         {
+            buildingRiftView.Dispose();
             DisposeChairIllusion();
             ClearFlyingOnly();
             DisposeDebrisAssets();

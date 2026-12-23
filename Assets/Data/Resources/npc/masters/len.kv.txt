@@ -18,7 +18,7 @@
 			"upgraded_manifest_duration"                  "25"
 			"len_spawn_distance"                          "200"
 			"len_active_vision"                           "800"
-			"dash_agi_multiplier"                       "3"
+			"dash_agi_multiplier"                       "1"
 			"clone_agi_multiplier"                      "1.5"
 			"second_dash_combat_level"                  "2"
 			"dash_distance"                             "500"

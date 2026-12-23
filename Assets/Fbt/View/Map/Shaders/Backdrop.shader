@@ -47,6 +47,12 @@ Shader "Fbt/Map/Backdrop"
                 float2 outside = max(max(_InnerRect.xy - i.worldXZ, i.worldXZ - _InnerRect.zw), float2(0.0, 0.0));
                 float away = length(outside);
                 half3 col = lerp(_NearColor.rgb, _FarColor.rgb, (half)smoothstep(0.0, _FadeMeters, away));
+                float mad = saturate(_FbtMadnessParams.x + _FbtMadnessParams.z * 0.65);
+                if (mad > 0.01)
+                {
+                    half3 nightVoid = lerp(half3(0.018h, 0.022h, 0.040h), half3(0.012h, 0.006h, 0.020h), (half)smoothstep(0.45, 0.95, mad));
+                    col = lerp(col, nightVoid, (half)smoothstep(0.08, 0.72, mad));
+                }
                 col = MixFog(col, i.fogFactor);
                 return half4(col, 1.0h);
             }

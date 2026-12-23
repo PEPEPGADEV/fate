@@ -538,6 +538,7 @@ namespace Fbt.View
         {
             var unit = ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
             if (!showBars || !ShouldShowUnit(unit, drawnSim, own?.Team ?? -1)
+                || ShouldHideBarForLocalIllusion(own, unit)
                 || (unit.Loadout == Loadouts.Squash && SquashAbility.Of(unit) is SquashAbility privSq && privSq.IsPrivateHallucination
                     && (own == null || own.Id != privSq.PrivateTargetUnitId || !Simulation.RevealsInvisibleStalkers(own))))
             {
@@ -624,18 +625,10 @@ namespace Fbt.View
                 return;
             }
 
-            bool found = false;
             LocalIllusionState illState = default;
-            var abs = own.Abilities;
-            for (int i = 0; i < abs.Count; i++)
-            {
-                if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(own, out illState)
-                    && illState.Active && illState.HasPhantomUnit)
-                {
-                    found = true;
-                    break;
-                }
-            }
+            bool found = world != null
+                && world.TryGetLocalIllusionState(own, out illState)
+                && illState.Active && illState.HasPhantomUnit;
 
             if (!found)
             {
@@ -658,6 +651,11 @@ namespace Fbt.View
             var bar = phantomIllusionBar ??= CreateBar();
             SetDisplay(bar.Anchor, DisplayStyle.Flex);
             var localPt = container != null ? container.WorldToLocal(panelPt) : panelPt;
+            if (illState.PhantomUnitGlitch)
+            {
+                float jitterX = ((int)(Time.unscaledTime * 54f) & 1) == 0 ? -5.5f : 5.5f;
+                localPt.x += jitterX;
+            }
             if (float.IsNaN(bar.ShownPos.x)
                 || Mathf.Abs(localPt.x - bar.ShownPos.x) >= 0.25f
                 || Mathf.Abs(localPt.y - bar.ShownPos.y) >= 0.25f)
@@ -689,6 +687,8 @@ namespace Fbt.View
 
             string displayName = mimicked != null ? ResolveDisplayName(simForMimic, mimicked) : "НАНАЯ";
             if (string.IsNullOrEmpty(displayName)) displayName = "ВРАГ";
+            if (illState.PhantomUnitGlitch)
+                displayName = ((int)(Time.unscaledTime * 22f) & 1) == 0 ? "???" : "НАНАЯ";
             float maxHp = mimicked != null && mimicked.MaxHealth > 1f ? mimicked.MaxHealth : 2000f;
             float hp = mimicked != null && mimicked.IsAlive ? Mathf.Clamp(mimicked.Health, 1f, maxHp) : maxHp;
             float frac = Mathf.Clamp01(hp / maxHp);
@@ -708,8 +708,37 @@ namespace Fbt.View
             }
             SetDisplay(bar.HeaderRow, DisplayStyle.Flex);
             SetDisplay(bar.BadgesRow, DisplayStyle.None);
+
             SetDisplay(bar.StunTrack, DisplayStyle.None);
-            SetDisplay(bar.SubTrack, DisplayStyle.None);
+
+            // Show authentic hero cast bar (sub-cast) during FakeGank engage windup so the fake lunge feels 100% real!
+            if (illState.PhantomUnitCastProgress01 > 0.01f && !illState.PhantomUnitGlitch)
+            {
+                float castPct = Mathf.Clamp01(illState.PhantomUnitCastProgress01);
+                SetDisplay(bar.SubTrack, DisplayStyle.Flex);
+                if (bar.SubStyle != 1)
+                {
+                    bar.SubStyle = 1;
+                    HudChrome.SetClass(bar.SubFill, "sub-cast", true);
+                    HudChrome.SetClass(bar.SubFill, "sub-charge", false);
+                    HudChrome.SetClass(bar.SubFill, "sub-overcharge", false);
+                    HudChrome.SetClass(bar.SubFill, "sub-ward", false);
+                    HudChrome.SetClass(bar.SubFill, "sub-spirit", false);
+                    HudChrome.SetClass(bar.SubFill, "sub-vengeance", false);
+                    HudChrome.SetClass(bar.SubFill, "sub-barrier", false);
+                    HudChrome.SetClass(bar.SubFill, "sub-ink", false);
+                }
+                if (bar.SubFill != null && Mathf.Abs(bar.ShownSubFraction - castPct) > 0.005f)
+                {
+                    bar.ShownSubFraction = castPct;
+                    bar.SubFill.style.scale = new Scale(new Vector2(castPct, 1f));
+                }
+            }
+            else
+            {
+                SetDisplay(bar.SubTrack, DisplayStyle.None);
+                bar.ShownSubFraction = -1f;
+            }
 
             if (!Mathf.Approximately(bar.ShownMaxHp, maxHp))
             {
@@ -719,6 +748,23 @@ namespace Fbt.View
             bar.ShownFraction = frac;
             bar.DamageTrail = frac;
             bar.HealthBar.SetFill(frac, frac, 0f, 0f, 0f);
+        }
+
+        static bool ShouldHideBarForLocalIllusion(Unit own, Unit target)
+        {
+            if (own == null || !own.IsAlive || target == null) return false;
+            var abs = own.Abilities;
+            for (int i = 0; i < abs.Count; i++)
+            {
+                if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(own, out var state) && state.Active)
+                {
+                    if (state.MansionFlashbackActive)
+                        return true;
+                    if (state.SilhouetteBlend01 > 0.35f && target != own && target.Kind == UnitKind.Hero)
+                        return true;
+                }
+            }
+            return false;
         }
 
         static bool IsLocallyDisguisedAsHostile(Unit own, int targetUnitId)
@@ -993,9 +1039,57 @@ namespace Fbt.View
             return vis.ShortName ?? vis.Name ?? "";
         }
 
+        static readonly string[] IllusionGlitchNames = { "РАЗРЕЗАТЬ", "НАНАЯ", "???" };
+        static readonly string[] ParanoiaGlitchNames = { "17 КУСКОВ", "РАЗРЕЗАТЬ", "УБЕЙ" };
+
+        static bool TryResolveIllusionNameGlitch(Unit own, Unit target, out string glitchedName)
+        {
+            glitchedName = null;
+            if (!Application.isPlaying || own == null || target == null || target == own || target.Kind != UnitKind.Hero)
+                return false;
+            var abs = own.Abilities;
+            for (int i = 0; i < abs.Count; i++)
+            {
+                if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(own, out var st))
+                {
+                    if (st.Active && st.HostileDisguiseUnitId == target.Id)
+                    {
+                        // During Ally Paranoia, aggressively glitch the disguised ally's nameplate to intrusive kill thoughts.
+                        float now = Time.unscaledTime;
+                        float phase = now % 1.45f;
+                        if (phase < 0.58f)
+                        {
+                            int pick = Mathf.Abs(Mathf.FloorToInt(now / 1.45f) + target.Id) % ParanoiaGlitchNames.Length;
+                            glitchedName = ParanoiaGlitchNames[pick];
+                            return true;
+                        }
+                        return false;
+                    }
+                    if (own.Casting != null || own.Dash != null || own.IsStunned)
+                        return false;
+                    if (st.MadnessLevel01 >= 0.50f && !st.MansionFlashbackActive)
+                    {
+                        float now = Time.unscaledTime;
+                        float period = Mathf.Lerp(19.0f, 12.5f, Mathf.Clamp01((st.MadnessLevel01 - 0.50f) / 0.50f));
+                        float phase = (now + target.Id * 5.37f) % period;
+                        if (phase < 0.32f)
+                        {
+                            int pick = Mathf.Abs(Mathf.FloorToInt(now / period) + target.Id) % IllusionGlitchNames.Length;
+                            glitchedName = IllusionGlitchNames[pick];
+                            return true;
+                        }
+                        return false;
+                    }
+                }
+            }
+            return false;
+        }
+
         static void UpdateHeaderAndHealth(Bar bar, Simulation sim, Unit own, Unit unit, float dt, bool showNumbers, bool isEnemy)
         {
             string displayName = ResolveDisplayName(sim, unit);
+            if (!string.IsNullOrEmpty(displayName) && TryResolveIllusionNameGlitch(own, unit, out var glitchName))
+                displayName = glitchName;
             bool hasName = !string.IsNullOrEmpty(displayName);
             if (hasName)
             {

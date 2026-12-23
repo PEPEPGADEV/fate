@@ -230,12 +230,16 @@ namespace Fbt.Tools
             var sightBlockedArena = new byte[ncells];
             var sightBlockedAotk = new byte[ncells];
             var sightBlockedUbw = new byte[ncells];
+            var sightCellMask = new ushort[ncells];
+            var sightCellMinZ = new float[ncells];
+            var sightCellMaxZ = new float[ncells];
+            var sightTouched = new List<int>(256);
             foreach (var mf in arenaSightMeshes)
-                RasterizeSightBlockers(mf, ox, oy, navW, navH, cell, hw, hh, hgrid, sightBlockedArena);
+                RasterizeSightBlockers(mf, ox, oy, navW, navH, cell, hw, hh, hgrid, sightBlockedArena, sightCellMask, sightCellMinZ, sightCellMaxZ, sightTouched);
             foreach (var mf in aotkSightMeshes)
-                RasterizeSightBlockers(mf, ox, oy, navW, navH, cell, hw, hh, hgrid, sightBlockedAotk);
+                RasterizeSightBlockers(mf, ox, oy, navW, navH, cell, hw, hh, hgrid, sightBlockedAotk, sightCellMask, sightCellMinZ, sightCellMaxZ, sightTouched);
             foreach (var mf in ubwSightMeshes)
-                RasterizeSightBlockers(mf, ox, oy, navW, navH, cell, hw, hh, hgrid, sightBlockedUbw);
+                RasterizeSightBlockers(mf, ox, oy, navW, navH, cell, hw, hh, hgrid, sightBlockedUbw, sightCellMask, sightCellMinZ, sightCellMaxZ, sightTouched);
 
             var zones = new byte[ncells];
             var flags = new byte[ncells];

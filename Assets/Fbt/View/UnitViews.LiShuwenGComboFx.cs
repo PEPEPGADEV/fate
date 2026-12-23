@@ -44,6 +44,7 @@ namespace Fbt.View
         float sumiEIntensity, sumiECrimsonTint, sumiEVignette, sumiEFlash;
         float sumiEStampZesshou, sumiEStampMouko, sumiEStampKouhaizan, sumiEPhase, sumiEEmbers;
         Vector4 sumiEAnim, sumiEInk;
+        bool sumiECoolPalette;
 
         static Texture2D LoadLiShuwenSumiEKanji()
         {
@@ -76,6 +77,7 @@ namespace Fbt.View
                 sumiEEmbers = p >= 0.67f ? Mathf.Lerp(1.15f, 0.55f, (p - 0.67f) / 0.33f) : 0f;
                 sumiEAnim = new Vector4(-1f, -1f, -1f, 0f);
                 sumiEInk = new Vector4(-1f, 0f, 0.38f, 0f);
+                sumiECoolPalette = false;
                 return;
             }
 
@@ -101,6 +103,7 @@ namespace Fbt.View
                 sumiEEmbers = p < 0.59f ? Mathf.Lerp(0.85f, 1.25f, p / 0.59f) : Mathf.Lerp(0.85f, 0.38f, (p - 0.59f) / 0.41f);
                 sumiEAnim = new Vector4(-1f, -1f, -1f, 0f);
                 sumiEInk = new Vector4(-1f, 0f, p < 0.59f ? 0.48f : Mathf.Lerp(0.82f, 0.92f, (p - 0.59f) / 0.41f), 0f);
+                sumiECoolPalette = false;
                 return;
             }
 
@@ -123,6 +126,7 @@ namespace Fbt.View
                 sumiEEmbers = Mathf.Lerp(0.34f, 0.16f, combo.StageProgress);
                 sumiEAnim = new Vector4(-1f, -1f, -1f, 0f);
                 sumiEInk = new Vector4(-1f, 0f, 0.96f, 0f);
+                sumiECoolPalette = false;
                 return;
             }
 
@@ -171,6 +175,46 @@ namespace Fbt.View
             sumiEEmbers = elapsed < 1.10f ? (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((elapsed - 0.80f) / 0.30f))) * 0.92f : 0f;
             sumiEAnim = new Vector4(zAge, mAge, kAge, bleed);
             sumiEInk = new Vector4(inkExpAge, silFade, 0f, 0f);
+            sumiECoolPalette = false;
+        }
+
+        internal void QueueCinematicScreenFx(
+            IReadOnlyList<Renderer> maskRenderers,
+            float impactIntensity,
+            float impactInvert,
+            float gradeTint,
+            float vignette,
+            float flash,
+            float bgDark,
+            float embers,
+            float inkExplosionAge,
+            float phase,
+            bool coolPalette = false)
+        {
+            if (sumiEScreenPending) return;
+            sumiERendererScratch.Clear();
+            if (maskRenderers != null && (impactIntensity > 0.001f || bgDark > 0.55f))
+            {
+                for (int i = 0; i < maskRenderers.Count; i++)
+                {
+                    var r = maskRenderers[i];
+                    if (r != null && r.enabled && r.gameObject.activeInHierarchy)
+                        sumiERendererScratch.Add(r);
+                }
+            }
+            sumiEScreenPending = true;
+            sumiEIntensity = Mathf.Clamp01(impactIntensity);
+            sumiECrimsonTint = Mathf.Clamp01(gradeTint);
+            sumiEVignette = Mathf.Clamp01(vignette);
+            sumiEFlash = Mathf.Clamp01(flash);
+            sumiEStampZesshou = 0f;
+            sumiEStampMouko = 0f;
+            sumiEStampKouhaizan = 0f;
+            sumiEPhase = phase;
+            sumiEEmbers = Mathf.Clamp01(embers);
+            sumiEAnim = new Vector4(-1f, -1f, -1f, 0f);
+            sumiEInk = new Vector4(inkExplosionAge, 0f, Mathf.Clamp01(bgDark), Mathf.Clamp01(impactInvert));
+            sumiECoolPalette = coolPalette;
         }
 
         void QueueMangaImpactScreenFx(
@@ -215,6 +259,7 @@ namespace Fbt.View
             sumiEEmbers = Mathf.Clamp01(embers);
             sumiEAnim = new Vector4(-1f, -1f, -1f, 0f);
             sumiEInk = new Vector4(inkExplosionAge, 0f, Mathf.Clamp01(bgDark), Mathf.Clamp01(impactInvert));
+            sumiECoolPalette = false;
         }
 
         static void CollectSilhouetteRenderers(Entry e, List<Renderer> output)
@@ -319,7 +364,8 @@ namespace Fbt.View
                     sumiEPhase,
                     sumiEEmbers,
                     sumiEAnim,
-                    sumiEInk);
+                    sumiEInk,
+                    sumiECoolPalette);
                 sumiEScreenPending = false;
             }
             else
@@ -339,6 +385,7 @@ namespace Fbt.View
             sumiEFrozenVictims.Clear();
             sumiEScreenPending = false;
             sumiEScreenActive = false;
+            sumiECoolPalette = false;
             if (HoverOutlineRenderFeature.HasSumiE)
                 HoverOutlineRenderFeature.ClearSumiE();
         }

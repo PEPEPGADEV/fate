@@ -47,6 +47,9 @@ namespace Fbt.Net
         GiveBigPepsiCan = 33,
         ApplyHeroSandboxExtraPreset = 34,
         TeleportToMansion = 35,
+        StartMansionBriefing = 36,
+        StartMansionQuick = 37,
+        SkipMansionTimer = 38,
     }
 
     /// <summary>Reliable sandbox tool action sent by clients in host-enabled Multiplayer Test Mode (strictly rejected when TestMode is off).</summary>
@@ -322,6 +325,16 @@ namespace Fbt.Net
                     if (!server.Rounds.PepsimanRace.IsActive) return false;
                     server.SkipPepsimanStartDelay();
                     return true;
+                case TestActionKind.StartMansionBriefing:
+                    if (!server.Rounds.Enabled) return false;
+                    server.StartTohnoMansionEventRound(showBriefing: true);
+                    return true;
+                case TestActionKind.StartMansionQuick:
+                    if (!server.Rounds.Enabled) return false;
+                    server.StartTohnoMansionEventRound(showBriefing: false);
+                    return true;
+                case TestActionKind.SkipMansionTimer:
+                    return server.SkipTohnoMansionTimer();
                 case TestActionKind.GiveBigPepsiCan:
                     return target != null && server.GiveBigPepsiCanForTesting(target);
                 case TestActionKind.DuelGold20kAll:

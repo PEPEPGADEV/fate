@@ -10,6 +10,14 @@ float _MapNightShare;
 float _FbtMapTime;
 float _FbtMapTimeActive;
 
+// Strictly local-only Fuyuki madness uniforms (all zero when inactive -> zero cost for all other heroes).
+// _FbtMadnessParams: x = derealization01, y = glassesOff01, z = bloodEclipse01, w = worldLinesPulse01
+// _FbtMadnessHeroPos: xyz = local hero world pos (m), w = streetBlackout01
+// _FbtMadnessLampPos: xyz = safe blackout streetlamp world pos (m), w = safe lamp radius (m)
+float4 _FbtMadnessParams;
+float4 _FbtMadnessHeroPos;
+float4 _FbtMadnessLampPos;
+
 TEXTURE2D(_FbtFowTex);
 SAMPLER(sampler_FbtFowTex);
 float4 _FbtFowBounds;
@@ -74,6 +82,197 @@ void FbtDitherFadeClip(float2 positionCS, float fadeAlpha)
     clip(fadeAlpha - (bayer[idx] + 0.03125));
 }
 
+void FbtApplyBuildingMadnessWarp(inout float3 posWS)
+{
+    float mad = _FbtMadnessParams.x;
+    if (mad <= 0.24) return;
+
+    // Progressive Caligari / Tsukihime non-Euclidean architectural distortion:
+    // ground stories & street-level bases (y <= 2.6 m) stay 100% locked so shopfronts, curbs, and collisions
+    // never separate or desync, while upper towers visibly lean inward, shear at surreal angles, and breathe.
+    // Strictly continuous smooth waves across posWS (shared by Building, Shopfront & Tinted) guarantee zero tears.
+    float leanStrength = smoothstep(0.24, 0.94, mad);
+    float upperH = smoothstep(2.6, 12.2, posWS.y);
+    float spireH = smoothstep(5.5, 17.0, posWS.y);
+    float2 toHero = _FbtMadnessHeroPos.xz - posWS.xz;
+    float distXZ = length(toHero);
+    float ringMask = smoothstep(2.4, 6.8, distXZ) * (1.0 - smoothstep(44.0, 74.0, distXZ));
+    float mask = leanStrength * upperH * ringMask;
+    if (mask <= 0.001) return;
+
+    float t = FbtMapTime();
+    float2 dir = toHero / max(distXZ, 0.001);
+    float2 perp = float2(-dir.y, dir.x);
+    float cantA = sin(posWS.x * 0.16 + posWS.z * 0.11 + t * 0.42);
+    float cantB = cos(posWS.x * 0.12 - posWS.z * 0.17 - t * 0.35);
+    float breath = sin(t * 0.68 + posWS.x * 0.14 - posWS.z * 0.15);
+    float highMad = smoothstep(0.48, 0.98, mad);
+
+    float inwardLean = (1.02 + 0.46 * highMad) + 0.34 * breath;
+    float sideTwist = (0.64 + 0.42 * highMad) * cantA + 0.30 * cantB;
+    posWS.xz += dir * (mask * inwardLean) + perp * (mask * sideTwist);
+    posWS.xz += float2(cantB, -cantA) * (leanStrength * spireH * ringMask * (0.42 + 0.36 * highMad));
+    posWS.y += mask * (0.24 + 0.40 * highMad) * (0.45 + 0.55 * sin(t * 0.82 + distXZ * 0.22 + cantA));
+}
+
+float FbtWorldDeathLines(float3 posWS, float3 nWS, float strength)
+{
+    if (strength <= 0.005) return 0.0;
+    float2 heroDelta = posWS.xz - _FbtMadnessHeroPos.xz;
+    float dist = length(heroDelta);
+    float radMask = 1.0 - smoothstep(4.5, 16.5, dist);
+    if (radMask <= 0.001) return 0.0;
+
+    float t = FbtMapTime();
+    float2 uv = abs(nWS.y) > 0.55
+        ? posWS.xz * 0.72
+        : (abs(nWS.x) > abs(nWS.z) ? posWS.zy * 0.80 : posWS.xy * 0.80);
+    // Sharp, jagged Tsukihime fracture warp (angular triangular folds instead of soft noodles).
+    float f1 = abs(frac(uv.x * 0.65 + uv.y * 0.41 + t * 0.04) - 0.5) * 2.0 - 0.5;
+    float f2 = abs(frac(uv.y * 0.73 - uv.x * 0.37 - t * 0.03) - 0.5) * 2.0 - 0.5;
+    float j1 = sin(uv.y * 4.3 + uv.x * 2.1) * 0.14 + f1 * 0.42;
+    float j2 = cos(uv.x * 4.7 - uv.y * 2.6) * 0.14 + f2 * 0.38;
+    float d1 = abs(frac(uv.x * 0.46 + j1) - 0.5);
+    float d2 = abs(frac(uv.y * 0.42 + j2 + uv.x * 0.28) - 0.5);
+    float aa = max(fwidth(uv.x) + fwidth(uv.y), 0.003) * 0.28;
+    float line1 = 1.0 - smoothstep(0.0042, 0.0042 + aa + 0.0065, d1);
+    float line2 = 1.0 - smoothstep(0.0038, 0.0038 + aa + 0.0060, d2);
+    float pocket = smoothstep(0.24, 0.72, sin(posWS.x * 0.35 + posWS.z * 0.29) * 0.5 + 0.5 + cos(posWS.y * 0.52 - posWS.x * 0.23) * 0.28);
+    return saturate(max(line1, line2 * 0.88)) * pocket * radMask * strength;
+}
+
+void FbtApplyWorldMadness(float3 posWS, float3 nWS, inout half3 albedo, inout half3 emission)
+{
+    float dereal = _FbtMadnessParams.x;
+    float glassesOff = _FbtMadnessParams.y;
+    float eclipse = _FbtMadnessParams.z;
+    float linesPulse = _FbtMadnessParams.w;
+    float blackout = _FbtMadnessHeroPos.w;
+    if (dereal <= 0.001 && glassesOff <= 0.001 && eclipse <= 0.001 && linesPulse <= 0.001 && blackout <= 0.001)
+        return;
+
+    float t = FbtMapTime();
+    float2 heroDelta = posWS.xz - _FbtMadnessHeroPos.xz;
+    float heroDist = length(heroDelta);
+    float emMax = max(emission.r, max(emission.g, emission.b));
+    float madWorld = saturate(dereal + eclipse * 0.45);
+
+    // 1. Corrupt apartment/shop window emissions ONLY on vertical facades (abs(nWS.y) < 0.35),
+    //    never on horizontal rivers/water/roads! As Fuyuki turns nocturnal, ~44% of windows black out
+    //    into an empty ghost city, ~32% buzz cold hospital-cyan, and ~24% glow ominous pulsing crimson.
+    if (abs(nWS.y) < 0.35 && emMax > 0.03 && madWorld > 0.10)
+    {
+        float winMix = smoothstep(0.10, 0.56, madWorld);
+        float3 winCell = floor(posWS * float3(0.88, 0.74, 0.88));
+        float winHash = frac(sin(dot(winCell, float3(127.1, 311.7, 74.7))) * 43758.5453);
+        float winFlick = 0.68 + 0.32 * sin(t * (3.4 + winHash * 9.5) + winHash * 40.0);
+        float redThreshold = lerp(0.82, 0.64, smoothstep(0.24, 0.86, madWorld));
+        half3 corruptedEm;
+        if (winHash < lerp(0.36, 0.50, madWorld))
+        {
+            // Dead blacked-out apartment window
+            corruptedEm = emission * 0.04h;
+        }
+        else if (winHash >= redThreshold)
+        {
+            // Ominous pulsing crimson watch behind an isolated night window
+            float pulse = 0.60 + 0.40 * sin(t * (1.8 + winHash * 3.1) + winHash * 19.0);
+            half mag = max((half)emMax, 0.56h);
+            corruptedEm = half3(1.88h, 0.032h, 0.088h) * (mag * (half)(0.78 + 0.46 * pulse));
+        }
+        else
+        {
+            // Cold spectral moonlight / fluorescent hospital cyan window
+            corruptedEm = half3(0.38h, 0.66h, 1.05h) * (half)(max(emMax, 0.24) * 0.72 * winFlick);
+        }
+        emission = lerp(emission, corruptedEm, (half)winMix);
+    }
+
+    // 2. Glasses-ON Distorted Nocturnal Fuyuki material shift:
+    //    harmonizes with real MapSky nocturnal lighting (never muddying shadows!), preserving luminous
+    //    crimson reds AND cold nocturnal cyan accents while staining facades & distant plazas with damp ink.
+    if (dereal > 0.01 && glassesOff < 0.5)
+    {
+        half lum = dot(albedo, half3(0.299h, 0.587h, 0.114h));
+        float redDom = saturate((albedo.r - max(albedo.g, albedo.b)) * 3.0);
+        float redPreserve = redDom * smoothstep(0.14, 0.56, dereal);
+        float highMad = smoothstep(0.45, 0.96, dereal);
+
+        // Drain warm daytime pastels into crisp moonlit indigo-slate (preserving vivid reds like Fuyuki bridge!).
+        half3 moonSlate = lum * lerp(half3(0.70h, 0.78h, 0.94h), half3(0.64h, 0.68h, 0.88h), (half)highMad);
+        albedo = lerp(albedo, moonSlate, (half)(dereal * 0.70 * (1.0 - redPreserve * 0.92)));
+        albedo = lerp(albedo, half3(albedo.r * 1.24h, albedo.g * 0.34h, albedo.b * 0.44h), (half)(redPreserve * 0.80));
+
+        // Large-scale world-space dampness & ink/blood stains (2-6 m organic features visible from 56 deg).
+        float stainWarp = sin(posWS.x * 0.28 + cos(posWS.z * 0.24) * 1.5) * cos(posWS.z * 0.31 - sin(posWS.x * 0.21) * 1.3);
+        float stainField = 0.5 + 0.5 * sin(posWS.x * 0.44 + posWS.z * 0.36 + stainWarp * 2.1);
+        float darkBlotch = smoothstep(0.66, 0.93, stainField);
+
+        if (abs(nWS.y) < 0.48)
+        {
+            // Vertical walls & facades: dark rain-ink streaks dripping from twisted rooflines + subtle crimson-violet moon rim.
+            float streak = 0.5 + 0.5 * sin(posWS.x * 1.8 + posWS.z * 2.0 + sin(posWS.y * 0.52) * 1.5);
+            float drip = smoothstep(0.58, 0.90, streak) * saturate(0.35 + 0.65 * smoothstep(0.5, 6.5, posWS.y));
+            float wallRot = saturate(drip * 0.68 + darkBlotch * 0.38) * smoothstep(0.16, 0.78, dereal);
+            half3 grimeCol = lerp(half3(0.055h, 0.068h, 0.105h), half3(0.15h, 0.018h, 0.042h), (half)highMad);
+            albedo = lerp(albedo, grimeCol, (half)(wallRot * 0.60));
+
+            // Faint uncanny blood-moon architectural edge glow along tall distorted upper walls (> 4 m) at high madness.
+            if (highMad > 0.05 && posWS.y > 3.2)
+            {
+                float upperEdge = smoothstep(3.2, 11.0, posWS.y) * smoothstep(0.50, 0.92, streak);
+                float breathe = 0.75 + 0.25 * sin(t * 1.3 + posWS.x * 0.19 - posWS.z * 0.17);
+                emission += half3(0.14h, 0.012h, 0.045h) * (half)(upperEdge * highMad * breathe * 0.45);
+            }
+        }
+        else
+        {
+            // Streets, rooftops & plazas: wet obsidian shadows + scattered dark-blood smears outside 2.8 m hero footing.
+            float outsideFoot = smoothstep(2.6, 5.8, heroDist);
+            float smearAmt = darkBlotch * smoothstep(0.26, 0.80, dereal) * outsideFoot;
+            half3 streetStain = lerp(half3(0.045h, 0.054h, 0.082h), half3(0.16h, 0.014h, 0.030h), (half)highMad);
+            albedo = lerp(albedo, streetStain, (half)(smearAmt * 0.52));
+
+            // Subtle creeping fracture veins along distant rooftops/pavements at peak madness (75+).
+            if (highMad > 0.12 && outsideFoot > 0.15)
+            {
+                float vWave = sin(posWS.x * 0.85 + sin(posWS.z * 0.55 + t * 0.35) * 1.6);
+                float vCrack = 1.0 - smoothstep(0.0, 0.08, abs(vWave));
+                float vPocket = smoothstep(0.55, 0.88, stainField);
+                emission += half3(0.22h, 0.008h, 0.028h) * (half)(vCrack * vPocket * highMad * outsideFoot * 0.42);
+            }
+        }
+    }
+
+    // 3. Glasses-OFF spectral base cooling (MysticEyes.shader renders the unified high-res 3D Death Lines & Points of Death
+    //    without conflicting double-lines); keep brief world-space fracture flashes exclusively for 85+ glasses-ON crack breakthroughs.
+    if (glassesOff > 0.01)
+    {
+        half lum = dot(albedo, half3(0.299h, 0.587h, 0.114h));
+        albedo = lerp(albedo, lum * half3(0.70h, 0.76h, 0.90h), (half)(glassesOff * 0.38));
+    }
+    else if (linesPulse > 0.01)
+    {
+        float lines = FbtWorldDeathLines(posWS, nWS, linesPulse * 0.92);
+        albedo *= (half)lerp(1.0, 0.22, lines);
+        emission += half3(1.18h, 0.015h, 0.044h) * (half)lines;
+    }
+
+    // 4. StreetBlackout: plunges the block into heavy darkness except one lonely golden streetlamp sanctuary pool.
+    if (blackout > 0.005)
+    {
+        float safeR = max(_FbtMadnessLampPos.w, 1.8);
+        float lampDist = length(posWS.xz - _FbtMadnessLampPos.xz);
+        float inPool = 1.0 - smoothstep(safeR * 0.72, safeR * 2.15, lampDist);
+        float darkAmt = blackout * (1.0 - inPool);
+        albedo *= (half)lerp(1.0, 0.12, darkAmt);
+        emission *= (half)lerp(1.0, 0.08, darkAmt);
+        float poolGlow = blackout * inPool;
+        albedo *= (half)lerp(1.0, 1.28, poolGlow);
+        emission += half3(0.26h, 0.18h, 0.075h) * (half)(poolGlow * smoothstep(0.30, 0.90, nWS.y));
+    }
+}
+
 half4 FbtLitPBR(
     float4 positionCS,
     float3 positionWS,
@@ -87,6 +286,7 @@ half4 FbtLitPBR(
 {
     float fowVis = FbtFogVisibility(positionWS);
     half3 nWS = NormalizeNormalPerPixel(normalWS);
+    FbtApplyWorldMadness(positionWS, (float3)nWS, albedo, emission);
     float2 screenUV = GetNormalizedScreenSpaceUV(positionCS);
 #if defined(_MAIN_LIGHT_SHADOWS_SCREEN) && !defined(_SURFACE_TYPE_TRANSPARENT)
     float4 shadowCoord = float4(screenUV, positionCS.z, 1.0);
@@ -161,6 +361,7 @@ half4 FbtLitMatte(
     float fogFactor)
 {
     half3 nWS = (half3)NormalizeNormalPerPixel(normalWS);
+    FbtApplyWorldMadness(posWS, (float3)nWS, albedo, emission);
     float2 screenUV = GetNormalizedScreenSpaceUV(posCS);
 #if defined(_MAIN_LIGHT_SHADOWS_SCREEN) && !defined(_SURFACE_TYPE_TRANSPARENT)
     float4 shadowCoord = float4(screenUV, posCS.z, 1.0);

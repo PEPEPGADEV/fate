@@ -35,7 +35,8 @@ namespace Fbt.View
             TrueTohnoCombo combo,
             Vector3 groundAnchor,
             Vector3 fwd,
-            bool isParticipant)
+            bool isParticipant,
+            bool isSaju = false)
         {
             if (!isParticipant || combo == null || !combo.Active)
                 return;
@@ -44,6 +45,7 @@ namespace Fbt.View
             float stageElapsed = combo.StageElapsed;
             float total = combo.TotalElapsed;
             float baseAngleRad = Mathf.Atan2(fwd.z, fwd.x);
+            Vector3 left = new Vector3(-fwd.z, 0f, fwd.x);
             Vector3 casterRushed = groundAnchor + fwd * (TrueTohnoCombo.RushDistWc3 * Wc3ToMeters);
 
             float aoaDeg;
@@ -104,28 +106,34 @@ namespace Fbt.View
             else if (stage == TrueTohnoComboStage.CloseupRaise)
             {
                 // Cut 3 (2.30..3.20 s, war3map.j:60511-60539): tight close-up ("This is--") pulling out to overhead knife glint.
-                // Z adapted cleanly to 1.95 m model height so face is centered at 2.30 s and raised knife + star stay inside frame.
+                // In 1111_37 (1.46..1.90 s) Satsujinki turns 90° toward -left (Rot +82°..+94°), looking straight into the lens
+                // while raising his reverse-grip Geoset_3 knife overhead from his execute position beside the downed victim.
                 cutId = 3;
-                float u = Mathf.Clamp01(stageElapsed / 0.75f);
-                anchor = casterRushed - fwd * (3f * Wc3ToMeters);
+                float u = Mathf.Clamp01(stageElapsed / (isSaju ? 0.42f : 0.75f));
+                anchor = isSaju
+                    ? casterRushed + fwd * TrueTohnoGComboView.SajuExecuteFwdMeters + left * TrueTohnoGComboView.SajuExecuteLeftMeters
+                    : casterRushed - fwd * (3f * Wc3ToMeters);
                 aoaDeg = 355f;
-                distWc3 = Mathf.Lerp(192f, 235f, u);
-                hFovDeg = Mathf.Lerp(46f, 80f, u);
-                zWc3 = Mathf.Lerp(248f, 290f, u);
-                rotOffsetDeg = 270f;
-                rollDeg = Mathf.Lerp(0f, 8f, u);
+                distWc3 = Mathf.Lerp(192f, isSaju ? 272f : 235f, u);
+                hFovDeg = Mathf.Lerp(46f, isSaju ? 84f : 80f, u);
+                zWc3 = Mathf.Lerp(isSaju ? 214f : 248f, isSaju ? 260f : 290f, u);
+                rotOffsetDeg = isSaju ? Mathf.Lerp(82f, 94f, u) : 270f;
+                rollDeg = Mathf.Lerp(0f, isSaju ? -7f : 8f, u);
             }
             else
             {
-                // Cut 4 (3.20..4.20 s, war3map.j:60574-60595): exact WC3 horizontal AoA 0°, Dist 350, hFoV 90°, Rot +270°,
-                // framing Shiki's plunge crouch + DeathAnimVE (2.75) + kuriyamaq (1.75) without crowding the lens.
+                // Cut 4 (3.20..4.20 s, war3map.j:60574-60595): horizontal execution shot.
+                // On Satsujinki (2222_38), Rot +95° places the camera on -left looking across the downed victim directly into
+                // Satsujinki's face and his plunging reverse-grip blade driving dead-center into the victim's chest.
                 cutId = 4;
-                anchor = casterRushed - fwd * (30f * Wc3ToMeters);
-                aoaDeg = 0f;
-                distWc3 = 350f;
-                hFovDeg = 90f;
-                zWc3 = 105f;
-                rotOffsetDeg = 270f;
+                anchor = isSaju
+                    ? casterRushed + fwd * 0.42f + left * 0.44f
+                    : casterRushed - fwd * (30f * Wc3ToMeters);
+                aoaDeg = isSaju ? 352f : 0f;
+                distWc3 = isSaju ? 295f : 350f;
+                hFovDeg = isSaju ? 86f : 90f;
+                zWc3 = isSaju ? 92f : 105f;
+                rotOffsetDeg = isSaju ? 95f : 270f;
                 rollDeg = 0f;
             }
 

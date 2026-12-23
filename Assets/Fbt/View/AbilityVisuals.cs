@@ -325,6 +325,7 @@ namespace Fbt.View
                 Core.TohnoShikiCombo _ => TohnoShikiCombo,
                 Core.NanayaCombo _ => NanayaCombo,
                 Core.TrueTohnoCombo _ => TrueTohnoCombo,
+                Core.TrueTohnoT _ => TrueTohnoT,
                 Core.PureNanayaCombo _ => PureNanayaCombo,
                 IkkiBookDash b => b.Name == IkkiBookDash.Q ? IkkiRQ : b.Name == IkkiBookDash.W ? IkkiRW : IkkiRE,
                 SealDelayedTeleport _ => SealQ,
@@ -389,6 +390,8 @@ namespace Fbt.View
                 return RohanEmpoweredQ;
             if (ability is Core.TohnoShikiD)
             {
+                if (Core.TohnoShikiD.IsSatsujinki(caster))
+                    return Core.TohnoShikiD.IsNanayaStance(caster) ? TohnoShikiDSatsujinkiNanaya : TohnoShikiDSatsujinki;
                 if (Core.TohnoShikiD.IsPureNanaya(caster)) return TohnoShikiDPureNanaya;
                 if (Core.TohnoShikiD.IsNanayaStance(caster)) return TohnoShikiDNanaya;
             }

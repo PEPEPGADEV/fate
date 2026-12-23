@@ -43,6 +43,7 @@ namespace Fbt.View
             public float TremorAmp, OuterRimAlpha, Seed, Elapsed, Duration, Phase;
             public Color ColorTop, ColorBottom, OuterRimColor;
             public Glyph GlyphKind;
+            public int OwnerUnitId = -1;
             public bool Active;
         }
 
@@ -193,7 +194,8 @@ namespace Fbt.View
             float outerRimAlpha = 0.95f,
             float gravity = 0f,
             float drag = 1.4f,
-            float startProgress = 0f)
+            float startProgress = 0f,
+            int ownerUnitId = -1)
         {
             if (!EnsureAssets()) return;
             var item = Acquire();
@@ -212,12 +214,13 @@ namespace Fbt.View
             item.Duration = Mathf.Max(0.12f, duration);
             item.Elapsed = Mathf.Clamp01(startProgress) * item.Duration;
             item.Phase = item.Elapsed;
+            item.OwnerUnitId = ownerUnitId;
             item.Active = true;
             item.Obj.SetActive(true);
         }
 
         /// <summary>Iconic floating deep royal-blue &amp; indigo ゴゴゴ menacing aura rising around Bruno / Stand (or custom palette).</summary>
-        public void SpawnMenacingAura(Vector3 center, float radius = 0.85f, int count = 4, float scale = 1f, Palette? paletteOverride = null)
+        public void SpawnMenacingAura(Vector3 center, float radius = 0.85f, int count = 4, float scale = 1f, Palette? paletteOverride = null, int ownerUnitId = -1)
         {
             for (int i = 0; i < count; i++)
             {
@@ -232,7 +235,7 @@ namespace Fbt.View
                     palette: pal,
                     size: sz, duration: 1.25f + NextRand01() * 0.45f, tiltDeg: tilt,
                     tremorAmp: 0.026f * scale, outerRimAlpha: (i % 3) == 0 ? 0f : 0.95f,
-                    gravity: 0f, drag: 0.8f);
+                    gravity: 0f, drag: 0.8f, ownerUnitId: ownerUnitId);
             }
         }
 
@@ -316,6 +319,7 @@ namespace Fbt.View
                 if (item.Elapsed >= item.Duration)
                 {
                     item.Active = false;
+                    item.OwnerUnitId = -1;
                     item.Obj.SetActive(false);
                     continue;
                 }
@@ -360,6 +364,31 @@ namespace Fbt.View
                 item.Block.SetFloat(IdAlpha, alpha);
                 item.Block.SetFloat(IdProgress, p);
                 item.Renderer.SetPropertyBlock(item.Block);
+            }
+        }
+
+        public void HideOwner(int ownerUnitId)
+        {
+            if (ownerUnitId < 0) return;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var item = pool[i];
+                if (!item.Active || item.OwnerUnitId != ownerUnitId) continue;
+                item.Active = false;
+                item.OwnerUnitId = -1;
+                if (item.Obj != null) item.Obj.SetActive(false);
+            }
+        }
+
+        public void HideAll()
+        {
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var item = pool[i];
+                if (!item.Active) continue;
+                item.Active = false;
+                item.OwnerUnitId = -1;
+                if (item.Obj != null) item.Obj.SetActive(false);
             }
         }
 

@@ -33,9 +33,9 @@ namespace Fbt.Core
         public float MaxFollowLeash { get; private set; } = 560f;
 
         public float InitialStunDuration { get; private set; } = 0.30f;
-        public float Strike1DamageMult { get; private set; } = 1.00f;
-        public float Strike2DamageMult { get; private set; } = 1.00f;
-        public float Strike3DamageMult { get; private set; } = 1.20f;
+        public float Strike1DamageMult { get; private set; } = 1.15f;
+        public float Strike2DamageMult { get; private set; } = 1.15f;
+        public float Strike3DamageMult { get; private set; } = 1.35f;
         public float StrikeStunDuration { get; private set; } = 0.48f;
         public float Strike3StunDuration { get; private set; } = 0.35f;
         public float Knockback1Distance { get; private set; } = 180f;
@@ -75,9 +75,9 @@ namespace Fbt.Core
                 CasterOffset = Math.Max(40f, Kv1.Float(values, "caster_offset", 130f)),
                 Step3LungeDistance = Math.Max(20f, Kv1.Float(values, "step3_lunge_distance", 125f)),
                 InitialStunDuration = Math.Max(0f, Kv1.Float(values, "initial_stun_duration", 0.30f)),
-                Strike1DamageMult = Math.Max(0f, Kv1.Float(values, "strike1_damage_mult", 1.00f)),
-                Strike2DamageMult = Math.Max(0f, Kv1.Float(values, "strike2_damage_mult", 1.00f)),
-                Strike3DamageMult = Math.Max(0f, Kv1.Float(values, "strike3_damage_mult", 1.20f)),
+                Strike1DamageMult = Math.Max(0f, Kv1.Float(values, "strike1_damage_mult", 1.15f)),
+                Strike2DamageMult = Math.Max(0f, Kv1.Float(values, "strike2_damage_mult", 1.15f)),
+                Strike3DamageMult = Math.Max(0f, Kv1.Float(values, "strike3_damage_mult", 1.35f)),
                 StrikeStunDuration = Math.Max(0f, Kv1.Float(values, "strike_stun_duration", 0.48f)),
                 Strike3StunDuration = Math.Max(0f, Kv1.Float(values, "strike3_stun_duration", 0.35f)),
                 Knockback1Distance = Math.Max(0f, Kv1.Float(values, "knockback1_distance", 180f)),
@@ -101,6 +101,8 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool SuppressesDefaultCastClip(Unit caster) => true;
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            TohnoShikiD.IsPureNanaya(caster) ? null : caster?.FindAbility<TohnoShikiE>();
 
         public float RawStrike1Damage(Unit caster) => (caster?.Agility ?? 0f) * Strike1DamageMult;
         public float RawStrike2Damage(Unit caster) => (caster?.Agility ?? 0f) * Strike2DamageMult;
@@ -112,7 +114,8 @@ namespace Fbt.Core
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
             var nq = NanayaQ.Of(caster);
-            if (nq != null && nq.PostQWindowRemaining > 1e-4f && TohnoShikiD.IsPureNanaya(caster))
+            if (nq != null && nq.PostQWindowRemaining > 1e-4f
+                && TohnoShikiD.HasNanayaFollowUps(caster) && TohnoShikiD.IsNanayaStance(caster))
             {
                 remainingSeconds = nq.PostQWindowRemaining;
                 return Math.Clamp(nq.PostQWindowRemaining / Math.Max(0.1f, nq.PostQWindowDuration), 0f, 1f);
@@ -123,7 +126,8 @@ namespace Fbt.Core
 
         public override bool CanUseInCurrentState(Simulation sim, Unit caster)
         {
-            if (caster == null || !caster.IsAlive || !TohnoShikiD.IsPureNanaya(caster))
+            if (caster == null || !caster.IsAlive
+                || !TohnoShikiD.HasNanayaFollowUps(caster) || !TohnoShikiD.IsNanayaStance(caster))
                 return false;
             var nq = NanayaQ.Of(caster);
             if (nq == null || nq.PostQWindowRemaining <= 1e-4f)
@@ -143,7 +147,8 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             var enemy = target.Unit;
-            if (sim == null || caster == null || !caster.IsAlive || !TohnoShikiD.IsPureNanaya(caster))
+            if (sim == null || caster == null || !caster.IsAlive
+                || !TohnoShikiD.HasNanayaFollowUps(caster) || !TohnoShikiD.IsNanayaStance(caster))
                 return;
             if (enemy == null || !enemy.IsAlive || !sim.CanHitEnemy(caster, enemy, isDirect: true))
                 return;
@@ -279,6 +284,8 @@ namespace Fbt.Core
             {
                 float dealt = sim.ApplyMagicalDamage(caster, target, rawDamage, isDirect: true);
                 countered = rawDamage > 0f && sim.WasHitCountered(caster, target, dealt);
+                if (!countered && dealt > 0f)
+                    TohnoShikiD.OnTrueTohnoSkillDamage(sim, caster, target, this, dealt);
                 if (!countered && target.IsAlive)
                 {
                     if (stunDur > 0f)

@@ -794,7 +794,7 @@ namespace Fbt.Core.Tests
             Run(0.3);
             Assert.IsFalse(len.MasterIsLenCat, "Transformed to human Len after pounce");
             Assert.AreEqual(LenDashStage.Pause, LenCatDash.Of(len).Stage);
-            Assert.Less(enemy.Health, 4000f, "Cat pounce dealt 3 * AGI damage");
+            Assert.Less(enemy.Health, 4000f, "Cat pounce dealt 1 * AGI damage");
 
             float hpAfterPounce = enemy.Health;
             Run(0.65); // 0.5s pause + 0.1s Trap1 spawn + hit
@@ -1154,6 +1154,180 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(hero, Order.Move(new Vector2(200f, 0f)).WithMaster()),
                 "Normal move must cancel ShiroProjection despite MasterCastFacingLocked");
             Assert.IsNull(shiro.Casting);
+        }
+
+        void StartSnowstormBetween(Unit casterHero, Unit lenMaster, Unit enemyHero)
+        {
+            lenMaster.MasterUpgraded = true;
+            var orb = LenSleepOrb.Of(lenMaster);
+            var storm = LenSnowstorm.Of(lenMaster);
+            Assert.IsNotNull(orb);
+            Assert.IsNotNull(storm);
+            storm.CooldownRemaining = 0f;
+            var mark = sim.ApplyModifier<LenSleepMarkModifier>(enemyHero, lenMaster, 5f);
+            Assert.IsNotNull(mark);
+            mark.ViewerTeam = (sbyte)lenMaster.Team;
+            int rSlot = SimTest.AbilityIndex<LenSleepOrb>(lenMaster);
+            Assert.IsTrue(sim.Apply(casterHero, Order.CastOn(rSlot, enemyHero.Id, enemyHero.Position).WithMaster()),
+                "LenSnowstorm recast must cast on marked enemy");
+            Assert.AreEqual(LenSnowstormStage.Intro, storm.Stage);
+            Run(storm.IntroDuration + 0.1);
+            Assert.AreEqual(LenSnowstormStage.Active, storm.Stage);
+        }
+
+        [Test]
+        public void LenSnowstorm_RoundEndDuringActiveStorm_KeepsHeroesAtSpawn_AndTimerEndReturnsRevivePendingDuelist()
+        {
+            var spawn0 = new Vector2(-4000f, 0f);
+            var spawn1 = new Vector2(4000f, 0f);
+            var (h0, len0) = SpawnPair(Loadouts.Ikki, Loadouts.Len, team: 0, x: spawn0.X, y: spawn0.Y);
+            var (h1, len1) = SpawnPair(Loadouts.Ikki, Loadouts.Len, team: 1, x: spawn1.X, y: spawn1.Y);
+            sim.StartMatch(spawn0, spawn1, captureZoneCenter: Vector2.Zero, startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 0f);
+
+            // Case 1: len0 (master after h0) pulls h1 from mid-map; h1 dies and round ends on the same tick.
+            var mid0 = new Vector2(-300f, 200f);
+            var mid1 = new Vector2(300f, 200f);
+            h0.Position = mid0;
+            h1.Position = mid1;
+            StartSnowstormBetween(h0, len0, h1);
+            var storm0 = LenSnowstorm.Of(len0);
+            Assert.AreEqual(LenSnowstormStage.Active, storm0.Stage);
+
+            sim.ForceKill(h1);
+            sim.EndRound(0, RoundEndReason.Elimination);
+            sim.Step(); // Starts next round via PendingNextRound.
+
+            Assert.AreEqual(LenSnowstormStage.None, storm0.Stage, "Snowstorm must close on round end");
+            Assert.Less(Vector2.Distance(h0.Position, spawn0), 300f, "Surviving Len owner must stay at team 0 spawn, not HeroReturnPos");
+            Assert.Less(Vector2.Distance(h1.Position, spawn1), 300f, "Killed enemy must respawn at team 1 spawn, not EnemyReturnPos");
+
+            // Case 2: len1 (master ID > both h0 and h1) pulls h0; round ends while both duelists are alive.
+            h0.Position = mid0;
+            h1.Position = mid1;
+            StartSnowstormBetween(h1, len1, h0);
+            var storm1 = LenSnowstorm.Of(len1);
+            sim.EndRound(-1, RoundEndReason.TimeoutDraw);
+            sim.Step();
+
+            Assert.AreEqual(LenSnowstormStage.None, storm1.Stage);
+            Assert.Less(Vector2.Distance(h0.Position, spawn0), 300f, "Enemy pulled by higher-ID Len must stay at team 0 spawn");
+            Assert.Less(Vector2.Distance(h1.Position, spawn1), 300f, "Higher-ID Len owner must stay at team 1 spawn");
+
+            // Case 3: enemy with pending revive (DanteClock) dies right before the 20s snowstorm expires.
+            h0.Position = mid0;
+            h1.Position = mid1;
+            StartSnowstormBetween(h0, len0, h1);
+            Run(storm0.StormDuration - 0.5);
+            Assert.AreEqual(LenSnowstormStage.Active, storm0.Stage);
+            Assert.IsTrue(sim.TryAddItem(h1, ItemId.DanteClock));
+            int clockSlot = h1.FindItemSlot(ItemId.DanteClock);
+            Assert.IsTrue(sim.Apply(h1, Order.UseItem(clockSlot, h1.Position)));
+            Assert.IsTrue(h1.RoundRevivePending);
+
+            sim.ForceKill(h1, preventRevive: false);
+            Assert.IsFalse(h1.IsAlive);
+            Assert.IsTrue(h1.RoundRevivePending);
+
+            Run(0.75); // Storm timer expires while h1 is dead waiting for DanteClock revive.
+            Assert.AreEqual(LenSnowstormStage.None, storm0.Stage);
+            Assert.Less(Vector2.Distance(h1.Position, mid1), 350f, "Dead revive-pending duelist must return from snow arena before reviving");
+
+            Run(ItemCatalog.DanteClockDuration);
+            Assert.IsTrue(h1.IsAlive, "DanteClock must revive enemy");
+            Assert.Less(Vector2.Distance(h1.Position, mid1), 350f, "Revived duelist must wake up in Fuyuki, not stuck in ZoneSnow");
+        }
+
+        [Test]
+        public void LenSnowstorm_SuspendsCaptureZone_WhenOpposingTeamHasNoLiveHeroOutside_AndRoundTripsSnapshots()
+        {
+            var spawn0 = new Vector2(-4000f, 0f);
+            var spawn1 = new Vector2(4000f, 0f);
+            var (h0a, len0) = SpawnPair(Loadouts.Ikki, Loadouts.Len, team: 0, x: spawn0.X, y: spawn0.Y);
+            var (h0b, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 0, x: spawn0.X - 100f, y: spawn0.Y);
+            var (h1a, len1) = SpawnPair(Loadouts.Ikki, Loadouts.Len, team: 1, x: spawn1.X, y: spawn1.Y);
+            var (h1b, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: spawn1.X + 100f, y: spawn1.Y);
+            sim.StartMatch(spawn0, spawn1, captureZoneCenter: Vector2.Zero, startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 0f);
+
+            // 2v2 with both enemies alive: Len pulls h1a, h0b stands in zone, h1b is alive outside -> capture works.
+            h0a.Position = new Vector2(-1800f, 0f);
+            h1a.Position = new Vector2(-1500f, 0f);
+            h0b.Position = Vector2.Zero;
+            h1b.Position = new Vector2(2600f, 0f);
+
+            StartSnowstormBetween(h0a, len0, h1a);
+            Assert.IsFalse(sim.Rounds.ZoneCaptureSuspended, "Capture must stay enabled while another live enemy remains outside");
+            Assert.IsTrue(sim.Rounds.IsCaptureZoneActive);
+            float progBefore = sim.Rounds.ZoneProgress0;
+            Run(1.0);
+            Assert.Greater(sim.Rounds.ZoneProgress0, progBefore + 0.5f, "Teammate must capture while a 2nd enemy is alive outside");
+
+            // Kill the 2nd enemy outside during the storm -> last enemy is isolated in Len arena -> capture suspends.
+            sim.ForceKill(h1b);
+            Run(0.1);
+            Assert.IsTrue(sim.Rounds.ZoneCaptureSuspended, "Capture must suspend when no live enemies remain outside Len arena");
+            Assert.IsFalse(sim.Rounds.IsCaptureZoneActive);
+            float progPaused = sim.Rounds.ZoneProgress0;
+            Run(2.0);
+            Assert.AreEqual(progPaused, sim.Rounds.ZoneProgress0, 1e-4f, "Teammate must NOT gain capture progress while last enemy is in Len arena");
+
+            // Snapshot round-trip preserves ZoneCaptureSuspended bit identically.
+            var bytes = SimTest.Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            SimTest.Restore(mirror, bytes);
+            Assert.IsTrue(mirror.Rounds.ZoneCaptureSuspended);
+            Assert.IsFalse(mirror.Rounds.IsCaptureZoneActive);
+            CollectionAssert.AreEqual(bytes, SimTest.Snapshot(mirror));
+
+            // Once Len's snowstorm ends, capture resumes from saved progress.
+            var storm0 = LenSnowstorm.Of(len0);
+            Run(storm0.StormRemaining + 0.2);
+            Assert.AreEqual(LenSnowstormStage.None, storm0.Stage);
+            Assert.IsFalse(sim.Rounds.ZoneCaptureSuspended);
+            Assert.IsTrue(sim.Rounds.IsCaptureZoneActive);
+            Run(1.0);
+            Assert.Greater(sim.Rounds.ZoneProgress0, progPaused + 0.5f, "Capture must resume after snowstorm ends");
+
+            // Anti-abuse: sole surviving Team 1 hero (h1a with Master Len) pulls one of two live Team 0 heroes into own arena.
+            // Team 0 still has h0b alive outside -> capture must NOT be suspended!
+            h0a.Position = new Vector2(-1800f, 0f);
+            h1a.Position = new Vector2(-1500f, 0f);
+            h0b.Position = Vector2.Zero;
+            StartSnowstormBetween(h1a, len1, h0a);
+            Assert.IsFalse(sim.Rounds.ZoneCaptureSuspended, "Outnumbered Len pulling 1 of 2 enemies must not freeze enemy zone capture");
+            Assert.IsTrue(sim.Rounds.IsCaptureZoneActive);
+            float progAntiAbuse = sim.Rounds.ZoneProgress0;
+            Run(1.0);
+            Assert.Greater(sim.Rounds.ZoneProgress0, progAntiAbuse + 0.5f);
+        }
+
+        [Test]
+        public void LenSnowstorm_BlockedDuringRound10MansionAndPepsimanRace()
+        {
+            var nav = TestData.FuyukiNav();
+            sim = new Simulation(nav: nav);
+            sim.Rounds.Enabled = true;
+
+            var shiki = sim.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var len0 = sim.SpawnMaster(shiki, Loadouts.Len);
+            len0.MasterUpgraded = true;
+            var enemy = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 340f, Loadouts.Ikki);
+
+            var d = TohnoShikiD.Of(shiki);
+            d.TohnoStacks = 50; d.NanayaBaseStacks = 50; d.EnterSchizoRoute(sim, shiki);
+
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            sim.Rounds.BuyTimeRemaining = 0f;
+            var mark1 = sim.ApplyModifier<LenSleepMarkModifier>(enemy, len0, 10f, bypassInvulnerability: true);
+            mark1.ViewerTeam = (sbyte)len0.Team;
+            var storm = LenSnowstorm.Of(len0);
+            Assert.IsFalse(storm.CanCast(sim, len0), "Len Snowstorm must be blocked during Round 10 Mansion Event.");
+            Assert.IsFalse(storm.CanTarget(sim, len0, CastTarget.On(enemy)));
+
+            sim.StartPepsimanEventRound(showBriefing: false);
+            sim.SkipPepsimanStartDelay();
+            var mark2 = sim.ApplyModifier<LenSleepMarkModifier>(enemy, len0, 10f, bypassInvulnerability: true);
+            mark2.ViewerTeam = (sbyte)len0.Team;
+            Assert.IsFalse(storm.CanCast(sim, len0), "Len Snowstorm must be blocked during Round 12 Pepsiman Race.");
         }
     }
 }

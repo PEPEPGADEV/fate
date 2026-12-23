@@ -11,6 +11,7 @@ namespace Fbt.View
         {
             TohnoShikiTalents.TreeVariantTrueTohno => "ИСТИННЫЙ ТОНО",
             TohnoShikiTalents.TreeVariantPureNanaya => "ЧИСТЫЙ НАНАЯ",
+            TohnoShikiTalents.TreeVariantSatsujinki => "САЦУДЗИНКИ",
             _ => "ТОНО ШИКИ",
         };
 
@@ -18,6 +19,7 @@ namespace Fbt.View
         {
             TohnoShikiTalents.TreeVariantTrueTohno => "ИСТИННЫЙ ТОНО · ОЧКИ",
             TohnoShikiTalents.TreeVariantPureNanaya => "ЧИСТЫЙ НАНАЯ · НОЖ",
+            TohnoShikiTalents.TreeVariantSatsujinki => "САЦУДЗИНКИ · ОЧКИ И НОЖ",
             _ => "АВТО · ЭВОЛЮЦИЯ",
         };
 
@@ -27,6 +29,8 @@ namespace Fbt.View
                 "Очки Тоно: все таланты формы «Истинный Тоно» открыты. Наведите или нажмите на часть эмблемы для просмотра.",
             TohnoShikiTalents.TreeVariantPureNanaya =>
                 "Нож Нанаи: все таланты формы «Чистый Наная» открыты. Наведите или нажмите на часть эмблемы для просмотра.",
+            TohnoShikiTalents.TreeVariantSatsujinki =>
+                "Сацудзинки: объединены «Истинный Тоно» и «Чистый Наная» (на F в стойке Нанаи — усиленные Мистические глаза вместо «Сэнсы»).",
             _ => preview
                 ? "У Тоно нет обычных покупаемых талантов: ветка Очков (слева) и ветка Ножа (справа) открываются целиком при эволюции. Наведите или нажмите для просмотра."
                 : "Очки слева — «Истинный Тоно», Нож справа — «Чистый Наная». При эволюции выбранная ветка открывается автоматически.",
@@ -36,8 +40,8 @@ namespace Fbt.View
         {
             title = node.Index switch
             {
-                TohnoShikiTalents.DeathFissure => "Разлом Смерти (F)",
-                TohnoShikiTalents.MysticEyesMastery => "Глаза без оков (D и W)",
+                TohnoShikiTalents.DeathFissure => "Разлом Смерти (D)",
+                TohnoShikiTalents.MysticEyesMastery => "Глаза без оков (F)",
                 TohnoShikiTalents.NanayaFollowUps => "Приёмы продолжения (E2 и Q2)",
                 TohnoShikiTalents.NanayaSensa => "Сэнса · Цепь рикошетов (F)",
                 TohnoShikiTalents.TrueTohnoForm => "Истинный Тоно",
@@ -67,8 +71,8 @@ namespace Fbt.View
             var f = SatsujinkiF.FromData();
             float voidSec = MathF.Max(0f, f.BanishDuration);
             return DescriptionBlocks.Create()
-                .AbilityIcon("F", "Hud/tohno_f2", "Сёмчхо · Пхальчжун")
-                .Summary("Открывает на F «Разлом Смерти» — прыжок с оглушением при приземлении, расколом земли, изгнанием врагов и сокрушительным сбросом рядом с Тоно.")
+                .AbilityIcon("D", "Hud/tohno_f2", "Сёмчхо · Пхальчжун")
+                .Summary("Открывает «Разлом Смерти» (на D у Истинного Тоно и на F в стойке Тоно у Сацудзинки) — прыжок с оглушением при приземлении, расколом земли, изгнанием врагов и сокрушительным сбросом рядом с Тоно.")
                 .Stat("Урон падения", DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(f.SlamDamageMult, "0.##")} × ЛОВ", isPure: false))
                 .Stat("Дальность и зона", $"прыжок {DescriptionBlocks.Val(DescriptionBlocks.Num(f.MaxRange, "0"))} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(f.FissureRadius, "0"))} {DescriptionBlocks.Muted($"· LVL {f.CombatLevel}")}")
                 .Stat("Контроль", $"оглушение при попадании {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.ImpactStunDuration, "0.##"))} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(voidSec, "0.#"))} пустоты + {DescriptionBlocks.Val(DescriptionBlocks.Sec(f.DropDuration, "0.#"))} падения {DescriptionBlocks.Muted($"(разлом через {DescriptionBlocks.Sec(f.FissureDelay, "0.##")})")}")
@@ -81,40 +85,45 @@ namespace Fbt.View
         static string BuildTohnoMysticEyesMasteryDesc()
         {
             var eyes = TohnoShikiCombo.FromData();
-            var w = TohnoShikiW.FromData();
             var q = TohnoShikiQ.FromData();
             float boostedAngle = Math.Clamp(eyes.ProjectileSliceAngle + eyes.TohnoDomSliceAngleBonus, 30f, 360f);
             int sliceLvl = Math.Max(eyes.ProjectileSliceMaxLevel, eyes.TrueTohnoSliceMaxLevel);
+            string cdDiff = MathF.Abs(eyes.Cooldown - eyes.TrueTohnoToggleCooldown) > 0.05f
+                ? $" {DescriptionBlocks.Muted($"(вместо {DescriptionBlocks.Sec(eyes.Cooldown, "0")})")}"
+                : "";
             return DescriptionBlocks.Create()
-                .AbilityIcon("D", "Hud/tohno_eyes", "Мистические глаза")
-                .AbilityIcon("W", "Hud/tohno_w", "Сёмчхо · Пхальхвагён")
-                .Summary("Переносит Мистические глаза с F на D, усиливает их боевые параметры и добавляет оглушение каждому удару серии W.")
-                .Stat("Переключение D", $"надеть через {DescriptionBlocks.Val(DescriptionBlocks.Sec(eyes.RecastCooldown, "0.##"))} · снятие {DescriptionBlocks.Val(DescriptionBlocks.Sec(eyes.TrueTohnoToggleCooldown, "0.##"))} {DescriptionBlocks.Muted($"(вместо {DescriptionBlocks.Sec(eyes.Cooldown, "0")})")}")
-                .Stat("Усиление глаз", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(eyes.TrueTohnoMoveSpeedPercent, "0")}%")} скорости · срез снарядов до {DescriptionBlocks.Guard($"LVL {sliceLvl}")} ({DescriptionBlocks.Num(boostedAngle, "0")}°)")
-                .Stat("Износ обзора", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(eyes.TrueTohnoVisionDecayPerSecond, "0")}/с")} {DescriptionBlocks.Muted($"(вместо −{DescriptionBlocks.Num(eyes.VisionDecayPerSecond, "0")}/с · +{DescriptionBlocks.Num(eyes.RoundVisionRestore, "0")} за раунд)")}")
+                .AbilityIcon("F", "Hud/tohno_eyes", "Мистические глаза")
+                .Summary("Усиливает Мистические глаза на F: ускоряет героя, снижает износ зрения, открывает обзор сквозь здания и повышает боевой уровень Q (у Сацудзинки переключаются на F в стойке Нанаи).")
+                .Stat("Переключение F", $"надеть через {DescriptionBlocks.Val(DescriptionBlocks.Sec(eyes.RecastCooldown, "0.##"))} · снятие {DescriptionBlocks.Val(DescriptionBlocks.Sec(eyes.TrueTohnoToggleCooldown, "0.##"))}{cdDiff}")
+                .Stat("Усиление глаз", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(eyes.TrueTohnoMoveSpeedPercent, "0")}%")} скорости {DescriptionBlocks.Muted("(без бонуса урона базовых глаз)")} · срез снарядов до {DescriptionBlocks.Guard($"LVL {sliceLvl}")} {DescriptionBlocks.Muted("(у Сацудзинки — любого LVL)")} ({DescriptionBlocks.Num(boostedAngle, "0")}°)")
+                .Stat("Износ обзора", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(eyes.TrueTohnoVisionDecayPerSecond, "0")}/с")} {DescriptionBlocks.Muted($"(у Сацудзинки −{DescriptionBlocks.Num(eyes.SatsujinkiVisionDecayPerSecond, "0")}/с, вместо −{DescriptionBlocks.Num(eyes.VisionDecayPerSecond, "0")}/с)")} · восстановление {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(eyes.TrueTohnoRoundVisionRestore, "0")}")} за раунд {DescriptionBlocks.Muted($"(у Сацудзинки +{DescriptionBlocks.Num(eyes.SatsujinkiRoundVisionRestore, "0")})")}")
                 .TalentPoints("yellow", "УСИЛЕНИЯ СПОСОБНОСТЕЙ", "Hud/tohno_eyes",
-                    $"Глаза дают {DescriptionBlocks.Guard("истинное зрение сквозь здания")} без экранных помех и поднимают Q до {DescriptionBlocks.Guard($"LVL {q.CombatLevel + 1}")}.",
-                    $"Серия W: каждый из {w.SlashCount} ударов оглушает на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.HitStunDuration, "0.##"))}, последний — на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.FinalStunDuration, "0.##"))}.")
+                    $"Глаза дают {DescriptionBlocks.Guard("истинное зрение сквозь здания")} без экранных помех и поднимают Q до {DescriptionBlocks.Guard($"LVL {q.CombatLevel + 1}")}.")
                 .ToString();
         }
 
         static string BuildTrueTohnoFormDesc()
         {
             var d = TohnoShikiD.FromData();
+            var t = TrueTohnoT.FromData();
             var g = TrueTohnoCombo.FromData();
             int storePct = (int)MathF.Round(d.DeferredStorePct);
             int popPct = (int)MathF.Round(d.DeferredPopHitRatio * 100f);
+            int tBurstPct = (int)MathF.Round(t.DeferredDetonatePercent);
             int execPct = (int)MathF.Round(g.ExecuteHpPercent);
             return DescriptionBlocks.Create()
                 .AbilityIcon("D", "Hud/tohno_d", "Форма Тоно")
+                .AbilityIcon("T", "Hud/true_tohno_t", "Рассечение линий")
                 .AbilityIcon("G", "Hud/true_tohno_combo", "Смертельный выпад")
-                .Summary($"Навсегда закрепляет стойку Тоно при перевесе {d.EvolutionStackDiff} очков или в {d.AutoEvolutionRound}-м раунде, наделяя умения отложенным уроном и открывая казнь на G.")
+                .Summary($"Навсегда закрепляет стойку Тоно при перевесе {d.EvolutionStackDiff} очков или в {d.AutoEvolutionRound}-м раунде, наделяя умения отложенным уроном и открывая приёмы T и G.")
                 .Stat("Отложенный урон", $"{DescriptionBlocks.Accent($"+{storePct}%")} от урона способностей · угасание через {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.DeferredDecayDelay, "0.#"))} ({DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.DeferredDecayPctPerSec, "0.#")}%/с")})")
+                .Stat("Приём T", $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(t.ZigZagSlashCount * t.ZigZagDamageMult + t.FinisherDamageMult, "0.##")} × ЛОВ", isPure: false)} · взрывает {DescriptionBlocks.Accent($"{tBurstPct}%")} запаса · LVL {t.CombatLevel}")
                 .Stat("Казнь G", $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(g.DamageAgiMult, "0.##")} × ЛОВ", isPure: true)} + весь запас · казнь ниже {DescriptionBlocks.Ctrl($"{execPct}%")} эфф. здоровья")
                 .TalentPoints("red", "ИСТИННЫЙ ТОНО", "Hud/true_tohno_combo",
-                    $"Отложенный урон нельзя развеять, и он снижает потолок лечения цели; удары R или при открытых глазах (D) добирают до {DescriptionBlocks.Val($"{popPct}%")} урона удара из запаса.",
+                    $"Отложенный урон нельзя развеять, и лечение цели его не снимает; удары R или при открытых глазах (F) добирают до {DescriptionBlocks.Val($"{popPct}%")} урона удара из запаса.",
+                    $"T («Рассечение линий смерти»): рывок LVL {t.CombatLevel} ({DescriptionBlocks.Val(DescriptionBlocks.Num(t.DashDistance, "0"))}) с {t.ZigZagSlashCount} сквозными разрезами и финальным алым крестом, взрывающим {tBurstPct}% отложенного урона.",
                     $"G («Смертельный выпад»): направленный в цель приём без LVL (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(g.CastRange, "0"))}, раз за раунд).",
-                    "Автоматически открывает оба жёлтых таланта Очков — F («Разлом Смерти»), усиленные глаза на D и оглушение на W.")
+                    "Автоматически открывает оба жёлтых таланта Очков — D («Разлом Смерти») и усиленные глаза на F.")
                 .ToString();
         }
 
@@ -129,7 +138,7 @@ namespace Fbt.View
             return DescriptionBlocks.Create()
                 .AbilityIcon("E", "Hud/nanaya_e2", "Тройной выпад (E2)")
                 .AbilityIcon("Q", "Hud/nanaya_q2", "Восходящий удар (Q2)")
-                .Summary("Открывает два приёма продолжения в форме «Чистый Наная»: после Q доступна E2, а после W — Q2.")
+                .Summary("Открывает два приёма продолжения в формах «Чистый Наная» и «Сацудзинки» (в стойке Нанаи): после Q доступна E2, а после W — Q2.")
                 .Stat("Окна продолжений", $"Q → E2: {DescriptionBlocks.Val(DescriptionBlocks.Sec(nq.PostQWindowDuration, "0.#"))} · W → Q2: {DescriptionBlocks.Val(DescriptionBlocks.Sec(nw.PostWWindowDuration, "0.#"))}")
                 .TalentPoints("yellow", "ПРИЁМЫ ПРОДОЛЖЕНИЯ", "Hud/nanaya_q2",
                     $"После {DescriptionBlocks.Val("Q")} — {DescriptionBlocks.Accent("E2 («Тройной выпад»)")}: ближний перехват ({DescriptionBlocks.Val(DescriptionBlocks.Num(e2.CastRange, "0"))}, LVL {e2.CombatLevel}) на 3 удара ({DescriptionBlocks.Num(e2Total, "0.##")} × ЛОВ маг.) с оглушением {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e2.StrikeStunDuration, "0.##"))} / {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e2.Strike3StunDuration, "0.##"))} и отбрасыванием.",
@@ -148,7 +157,7 @@ namespace Fbt.View
                 .Stat("Чистый урон", $"отскок {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(f.BaseDamageMult, "0.##")} × ЛОВ", isPure: true)} · финал {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(f.FinalDamageMult, "0.##")} → {DescriptionBlocks.Num(maxFinal, "0.##")} × ЛОВ", isPure: true)}")
                 .TalentPoints("yellow", "НА ЗДАНИИ", "Hud/nanaya_f",
                     "Бессрочная невидимость на здании; можно метнуть нож R прямо с высоты.",
-                    $"{DescriptionBlocks.Val("Q")} добавляет стены в маршрут ({DescriptionBlocks.Num(f.BounceRange, "0")}), {DescriptionBlocks.Val("W")} запускает пикирующую серию с нарастающим чистым уроном.")
+                    $"{DescriptionBlocks.Val("Q")} добавляет стены в маршрут ({DescriptionBlocks.Num(f.BounceRange, "0")}), {DescriptionBlocks.Val("W")} запускает пикирующую серию с нарастающим чистым уроном и оглушением {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.FinalStunDuration, "0.##"))} на финальном выпаде.")
                 .ToString();
         }
 
@@ -162,7 +171,7 @@ namespace Fbt.View
                 .AbilityIcon("D", "Hud/tohno_d", "Форма Нанаи")
                 .AbilityIcon("G", "Hud/pure_nanaya_combo", "Кёкся · Наная")
                 .Summary($"Навсегда закрепляет стойку Нанаи при перевесе {d.EvolutionStackDiff} очков или в {d.AutoEvolutionRound}-м раунде (через пробуждение {DescriptionBlocks.Sec(TohnoShikiD.AwakeningTotalDuration, "0.#")}), ускоряет рывки и открывает контрстойку на G.")
-                .Stat("Ускорение", $"{DescriptionBlocks.Guard($"+{dashPct}%")} к скорости рывков Q, прохода W, E, Q2 и F")
+                .Stat("Ускорение и W", $"{DescriptionBlocks.Guard($"+{dashPct}%")} к скорости рывков Q, прохода W, E, Q2 и F · отскок и проход {DescriptionBlocks.Val("W")} проходят сквозь здания")
                 .Stat("Сброс за убийство", $"всегда сбрасывает {DescriptionBlocks.Val("Q")} · ночью сбрасывает {DescriptionBlocks.Guard("все умения, кроме G")}")
                 .Stat("Контрстойка G", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(g.StanceDuration, "0.##"))} · порог {DescriptionBlocks.Val($"≥ {DescriptionBlocks.Num(g.CounterMinDamage, "0")}")} за удар или {DescriptionBlocks.Val($"≥ {DescriptionBlocks.Num(g.CounterAccumulatedDamage, "0")}")} суммарно")
                 .TalentPoints("red", "ЧИСТЫЙ НАНАЯ", "Hud/pure_nanaya_combo",
