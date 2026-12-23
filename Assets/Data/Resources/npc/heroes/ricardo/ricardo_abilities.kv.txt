@@ -39,7 +39,7 @@
 		"AbilityValues"
 		{
 			"custom_cast_time" "0.05"
-			"custom_cooldown" "28.0"
+			"custom_cooldown" "50.0"
 			"overload_duration" "8.0"
 			"magic_resist_bonus" "0.15"
 			"cooldown_rate" "2.0"

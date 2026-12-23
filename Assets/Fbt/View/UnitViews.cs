@@ -1315,7 +1315,7 @@ namespace Fbt.View
                         heroActing = ShowHei(e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit, unitSpeed);
                         break;
                     case Loadouts.Billy:
-                        heroActing = ShowBilly(e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit, lenStealthEnemy);
+                        heroActing = ShowBilly(e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit);
                         break;
                     case Loadouts.Ricardo:
                         heroActing = ShowRicardo(e, i, drawnWorld, unit, false, hidden, ownHeroUnit, ownUnit, lenStealthEnemy);
@@ -1461,7 +1461,7 @@ namespace Fbt.View
                 bool visualHidden = hidden || e.MeshHidden;
                 if (loadout == Loadouts.Ikki)
                 {
-                    ShowPassive(e, unit, false, visualHidden, hideRing: lenStealthEnemy);
+                    ShowPassive(e, unit, false, visualHidden);
                     ShowIkkiCombatBoost(e, i, unit, visualHidden);
                     ShowIkkiSwordRibbon(e, drawnWorld, unit, visualHidden);
                 }

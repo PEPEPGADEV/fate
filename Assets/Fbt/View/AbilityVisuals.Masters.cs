@@ -255,11 +255,11 @@ namespace Fbt.View
             bool upgraded = u?.MasterUpgraded == true;
             float msBonus = upgraded ? LenPassiveModifier.UpgradedMoveSpeedBonus : LenPassiveModifier.BaseMoveSpeedBonus;
             var b = DescriptionBlocks.Create()
-                .Summary("Ускоряет героя, позволяет безопасно отменять подготовку способностей и скрывает его телеграфы от врагов.")
+                .Summary("Ускоряет героя, позволяет безопасно отменять подготовку способностей и усиливает скрытность в тумане войны.")
                 .Stat("Печати", $"{DescriptionBlocks.Val($"{MasterCore.DefaultMaxMana(Loadouts.Len)}")} макс. {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.Len), "0")}")}")
                 .Stat("Скорость героя", $"{(upgraded ? DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(msBonus, "0")}") : DescriptionBlocks.Val($"+{DescriptionBlocks.Num(msBonus, "0")}"))} {DescriptionBlocks.Muted("· предел")} {DescriptionBlocks.Val(DescriptionBlocks.Num(LenPassiveModifier.HeroMoveSpeedCap, "0"))}")
                 .Stat("Отмена", "движение или другая способность отменяют обычную подготовку без перезарядки")
-                .Stat("Скрытность", "скрывает вражеские предупреждения и телеграфы героя, убирает самораскрытие в тумане войны и делает глобальные звуки локальными");
+                .Stat("Скрытность", "убирает самораскрытие героя в тумане войны и делает глобальные звуки локальными");
 
             if (upgraded)
             {
@@ -504,7 +504,7 @@ namespace Fbt.View
                 if (d.Swap != null)
                 {
                     b.Recast("F → F · ПОДМЕНА ЛЕН",
-                        $"Оставляет приманку героя на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.Swap.DecoyDuration, "0.#"))}, прерывает его действие и переносит героя к кошке с невидимостью на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(d.Swap.InvisibilityDuration, "0.#"))}.",
+                        $"Оставляет приманку героя на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.Swap.DecoyDuration, "0.#"))}, прерывает его действие и переносит героя к кошке (до {DescriptionBlocks.Val(DescriptionBlocks.Num(d.Swap.MaxRange, "0"))} от героя) с невидимостью на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(d.Swap.InvisibilityDuration, "0.#"))}.",
                         "Hud/len_f2");
                 }
             }
@@ -561,7 +561,7 @@ namespace Fbt.View
         {
             Icon = "Hud/len_f2",
             Title = "Подмена Лен",
-            RejectReason = (_, own, caster, _) =>
+            RejectReason = (_, own, caster, active) =>
             {
                 if (caster == null || caster.MasterState != MasterState.Active || !caster.MasterIsLenCat)
                     return "ТОЛЬКО В КОШКЕ";
@@ -570,6 +570,8 @@ namespace Fbt.View
                 if (own != null && (own.IsAnchored || own.IsComboProtected)) return "ГЕРОЙ ЗАКРЕПЛЁН";
                 if (own != null && (own.Dash != null || own.LockRemaining > 0f || own.HasActionBlocker || own.HasOrderBlockingAbility))
                     return "ГЕРОЙ ЗАНЯТ";
+                if (active is LenSwap swap && !swap.IsWithinRange(caster, own))
+                    return "СЛИШКОМ ДАЛЕКО";
                 return null;
             },
             DescribeWithUnit = DescribeLenSwap,
@@ -580,10 +582,11 @@ namespace Fbt.View
             if (!(a is LenSwap s)) return null;
             return DescriptionBlocks.Create()
                 .Summary("Оставляет на месте героя приманку, прерывает его текущее действие и переносит героя на место кошки с невидимостью.")
+                .Stat("Дальность", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(s.MaxRange, "0"))} от героя")
                 .Stat("Приманка", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(s.DecoyDuration, "0.#"))} {DescriptionBlocks.Muted("(повторяет бег или подготовку способности)")}")
                 .Stat("Невидимость", DescriptionBlocks.Guard(DescriptionBlocks.Sec(s.InvisibilityDuration, "0.#")))
                 .Stat("Исход приманки", $"если приманка выжила, на её месте на {DescriptionBlocks.Val(DescriptionBlocks.Sec(MasterCore.LenLastStandDuration, "0.#"))} проявляется Лен в «Последнем сне» с текущим HP")
-                .Note("Недоступно, пока герой оглушён, в рывке или закреплён.")
+                .Note("Недоступно, пока герой оглушён, в рывке, закреплён или дальше предельной дистанции от кошки.")
                 .ToString();
         }
 

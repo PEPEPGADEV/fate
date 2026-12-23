@@ -228,7 +228,7 @@ namespace Fbt.View
                     else if (masterLoadout == Loadouts.Len)
                     {
                         pNode.Tags.Add(new CodexTag("+25 (+50 с улучшением) к скорости · предел 700", CodexTagKind.Synergy));
-                        pNode.Tags.Add(new CodexTag("Скрывает телеграфы, самораскрытие и глобальные звуки", CodexTagKind.Synergy));
+                        pNode.Tags.Add(new CodexTag("Убирает самораскрытие в тумане и локализует глобальные звуки", CodexTagKind.Synergy));
                         pNode.Tags.Add(new CodexTag("Улучшение: скрыт от Observer Ward и зоны, ½ Sentry Ward и Даста прозрения", CodexTagKind.Upgrade));
                         pNode.Tags.Add(new CodexTag("Последний сон (1.5 с): защита от урона по площади", CodexTagKind.Synergy));
                     }

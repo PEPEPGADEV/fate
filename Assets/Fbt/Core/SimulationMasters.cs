@@ -283,7 +283,7 @@ namespace Fbt.Core
         public bool HasLenOrderCancel(Unit unit) =>
             unit != null && unit.Kind == UnitKind.Hero && GetMaster(unit)?.Loadout == Loadouts.Len;
 
-        /// <summary>True when a hero's paired Master is Len, suppressing enemy warning telegraphs, FoW self-reveals, and global skill sounds.</summary>
+        /// <summary>True when a hero's paired Master is Len, suppressing FoW self-reveals and localizing global skill sounds.</summary>
         public bool HasLenStealth(Unit unit) => HasLenOrderCancel(unit);
 
         /// <summary>True when a hero's paired Master is upgraded Len, hiding the hero from enemy Observer Wards and Capture Zone sight and halving Sentry True Sight &amp; Dust duration.</summary>

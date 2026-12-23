@@ -71,7 +71,7 @@ namespace Fbt.Core
         public const int DefaultAutoEvolutionRound = 10;
         public const int DefaultMysticEyesTohnoCap = 25;
         public const int SchizoRouteMinStacks = 50;
-        public const float DefaultSchizoPassiveBaseInterval = 45f;
+        public const float DefaultSchizoPassiveBaseInterval = 60f;
         public const float DefaultSchizoPassiveMaxBaseInterval = 90f;
         public const float DefaultSchizoPassiveMinInterval = 5f;
         public const float DefaultSchizoPassiveRoundReduction = 5f;
@@ -80,7 +80,7 @@ namespace Fbt.Core
         public const float DefaultSchizoPassiveDamageBase = 1100f;
         public const float DefaultSchizoPassiveDamagePerRound = 100f;
         public const float DefaultSchizoPassiveDamageBonusCd = 5f;
-        public const float BaseMansionChancePercent = 25.0f;
+        public const float BaseMansionChancePercent = 35.0f;
         public const int MaxRoundDiffBonusRounds = 6;
         public const float ChancePerRoundDiffPercent = 2.5f;
         public const float ChancePerSchizoRoundPercent = 2.5f;
@@ -154,7 +154,7 @@ namespace Fbt.Core
         public bool SchizoRouteActive { get; internal set; }
         /// <summary>True once Tohno enters the Round 10 Mansion Event: disables his personal Schizophrenia visions, ambient madness, and personality stack ticks.</summary>
         public bool MansionEventReached { get; internal set; }
-        /// <summary>Match-persistent base cooldown (starts at 45 s, +5 s per kill or round damage threshold, max 90 s) for passive +1 Nanaya in Schizophrenia route.</summary>
+        /// <summary>Match-persistent base cooldown (starts at 60 s, +5 s per kill or round damage threshold, max 90 s) for passive +1 Nanaya in Schizophrenia route.</summary>
         public float SchizoPassiveBaseCooldown { get; internal set; }
         /// <summary>Accumulated effective seconds toward the next passive +1 Nanaya stack in Schizophrenia route (ticks outside Buy Phase, Void Trial, Duel, and Mansion Event; persists across rounds).</summary>
         public float SchizoPassiveNanayaElapsed { get; internal set; }

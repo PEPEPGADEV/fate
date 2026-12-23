@@ -1038,10 +1038,9 @@ and `+1` Seal. Empowered Seals (`Unit.MasterEmpowered`) reduce Q/W/E/D Seal cost
 - `5` max Seals (`90` s restore). **Provision**: Move, AttackMove and Cast orders cancel
   ordinary non-combo hero casts without starting cooldown (`Simulation.HasLenOrderCancel`,
   refunding `ZenitsuChargedDash` / `ZenitsuF` charge to `ZenitsuD`); `Simulation.HasLenStealth`
-  hides enemy-only telegraphs (`ZenitsuF` warning route beams, `EnemyVisionConeView` for
-  `LiShuwenQ`, `IkkiD` radius ring), suppresses `Unit.RevealsOwnerToEnemies` FoW/map reveals
-  (`VespaCombo`, `LiShuwenCombo`), and localizes global hero audio (`VespaCombo`,
-  `LiShuwenCombo`, `IkkiCombo` OST) into 3D FoW-gated audio; lethal damage on an
+  suppresses `Unit.RevealsOwnerToEnemies` FoW/map reveals (`VespaCombo`, `LiShuwenCombo`)
+  and localizes global hero audio (`VespaCombo`, `LiShuwenCombo`, `IkkiCombo` OST) into 3D
+  FoW-gated audio (does not hide enemy skill telegraphs); lethal damage on an
   active Len triggers `1.5` s **Last Dream** (`MasterState.LenLastStand`: `spell14` at
   `0.6×`, `Unit.IsDirectOnly`, stun/displacement immune, Common Seals usable; returns to
   `MasterState.Parked` unless hit by direct unit-target damage).
@@ -1055,7 +1054,7 @@ and `+1` Seal. Empowered Seals (`Unit.MasterEmpowered`) reduce Q/W/E/D Seal cost
   `640` speed leaving up to `3` stationary `1.5` s `len_clone` traps (`r = 128`,
   `1.5 × AGI` magical + `1.5` s stun) that launch and re-lift victims along `LenJuggleModifier`
   (`speed = 1000 / 2.17`, `0.9` s parabolic arc, `+130` height).
-- **Upgraded F while active — Len's Swap** (`LenSwap`, `5` s cooldown): blocked while hero
+- **Upgraded F while active — Len's Swap** (`LenSwap`, `5` s cooldown, `2000` max range from hero): blocked while hero
   is stunned, locked or in a combo/sequence; spawns a `3.0` s targetable `Loadouts.HeroDecoy`
   at the hero (continuing an interrupted cast pose with cooldown or walking `2000` ahead),
   teleports the hero to the cat with `1.5` s `InvisibleModifier`, parks the cat, and if the
@@ -1140,7 +1139,7 @@ STR-scaling melee brawler (`72` STR / `42` AGI / `30` INT / `2100` HP / `320` MS
   `RicardoTalents.RelentlessBrawler` adds `0.15 × STR` to each Q and W hit. `RicardoTalents.LongGrudge` extends Marks by `8` s and maximum-stack decay by `3` s.
   `RicardoTalents.CrushingImpact` adds `35%` wall damage and `0.25` s wall stun on Q, E and G.
 - **Yellow Talents (8..11)** (`RicardoTalents`, unrestricted): `RicardoTalents.Vengeance` (enemy stun/cast-interrupt grants `+2` stacks + Mark on `6` s ICD/target; `+15%` skill damage (`+5% → +20%`) & `2×` Bleed stacks vs marked targets), `RicardoTalents.DontResist` (Q chains up to `5` hits: `3` base / `4` at `5+` stacks / `5` at `10` stacks), `RicardoTalents.BrushItOff` (`0.5%` max HP/s constant regen at any HP + point-cast wall-crossing E with `8.0` s CD), `RicardoTalents.StrictRules` (round-start rule + activation time picker via `StrictRulesPanel` / `MatchActionKind.SelectRoundRule`, open during buy phase and the first `15` s of round combat (`RicardoTalents.StrictRulePickWindow`), with a minimum `10` s activation delay (`RicardoTalents.StrictRuleMinActivationSeconds`) from both round start and mid-round selection time; while dead in an active round match, Ricardo can queue/change next round's rule via `RoundRuleViewState.PickingForNextRound`; unrestricted pick window in sandbox; 5 rules: No Master, No Combo, No Beer, No Standing Still `> 3` s excluding forced inactivity, casts and displacement, No Pigs; active `15` s measured from round combat start, once/round cap, stays enforced even if Ricardo dies mid-round; enemy violator gets `10` s unremovable Mark + fog reveal + `-15` all stats / `-15%` MR via `RicardoStrictRulePenaltyModifier` plus a one-time `OrderKind.AttackMove` (A) blink to the violator up to `700` u (`RicardoTalents.StrictRuleBlinkRange`), ally gets same without Mark/blink, Ricardo loses all stacks + `3` s stun + debuff).
-- **Red Talents (12..13, mutually exclusive)**: `RicardoTalents.TheFamily` (blocked if Ricardo has no allied hero via `TalentCatalog.TryGetUnavailableReason`; unlocks ally-targeted D `RicardoDFamily` «БРАТАААН!» guarding an ally for `1` s, teleporting to them on hit, pushing them `520` u toward Ricardo's old spot, taking the damage, and firing counter F at `10` stacks when non-DoT received damage is `>= 75`; `2×` ally stack gain; `10%` passive ally damage transfer in radius without altering stacks; `+20` STR while all living allies are in radius), `RicardoTalents.TheMiddle` (unlocks active D `RicardoDMiddle` «Tatoos Overload» granting `10` stacks, `+15` percentage points of magic resistance and `2×` CD tick speed via `RicardoTattooOverloadModifier` for `8` s followed by `5` s `RicardoTattooCrashModifier` `-30` all stats / `-30%` MR / `-50` MS; marks stack to `3`; previous round's top damage dealer to Ricardo starts next round with `3` permanent marks until consumed).
+- **Red Talents (12..13, mutually exclusive)**: `RicardoTalents.TheFamily` (blocked if Ricardo has no allied hero via `TalentCatalog.TryGetUnavailableReason`; unlocks ally-targeted D `RicardoDFamily` «БРАТАААН!» guarding an ally for `1` s, teleporting to them on hit, pushing them `520` u toward Ricardo's old spot, taking the damage, and firing counter F at `10` stacks when non-DoT received damage is `>= 75`; `2×` ally stack gain; `10%` passive ally damage transfer in radius without altering stacks; `+20` STR while all living allies are in radius), `RicardoTalents.TheMiddle` (unlocks active D `RicardoDMiddle` «Tatoos Overload», `50` s CD, granting `10` stacks, `+15` percentage points of magic resistance and `2×` CD tick speed via `RicardoTattooOverloadModifier` for `8` s followed by `25` s `RicardoTattooCrashModifier` `-20` all stats / `-30%` MR / `-50` MS; marks stack to `3`; previous round's top damage dealer to Ricardo starts next round with `3` permanent marks until consumed).
 
 ## Rohan (`Loadouts.Rohan`, `rohan_abilities.kv.txt`)
 

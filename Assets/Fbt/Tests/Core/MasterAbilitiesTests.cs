@@ -1100,12 +1100,20 @@ namespace Fbt.Core.Tests
             if (!len.MasterIsLenCat && len.MasterState == MasterState.Active)
                 Assert.AreSame(LenDream.Of(len), sim.ActiveForm(len, 4));
 
-            // Re-summon cat and verify LenSwap rejects when hero is teleport-locked without burning cat.
+            // Re-summon cat and verify LenSwap rejects when hero is teleport-locked or out of range without burning cat.
             MasterCore.ReturnToHolding(sim, len);
             Run(0.3); // Let Seal D ProtectionModifier expire before applying enemy debuff.
             len.Abilities[4].CooldownRemaining = 0f;
             Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
             Assert.IsTrue(len.MasterIsLenCat);
+            var swap = LenSwap.Of(len);
+            Assert.AreEqual(2000f, swap.MaxRange, 0.1f, "LenSwap should load max_range 2000 from len.kv.txt");
+            len.SnapPosition(hero.Position + new Vector2(swap.MaxRange + 50f, 0f));
+            Assert.IsFalse(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()), "LenSwap must reject when cat is beyond MaxRange");
+            Assert.IsTrue(len.MasterIsLenCat, "Out-of-range LenSwap must not consume cat");
+            Assert.AreEqual(0f, swap.CooldownRemaining, 1e-4f, "Out-of-range LenSwap must not start cooldown");
+            len.SnapPosition(hero.Position + new Vector2(swap.MaxRange - 1f, 0f));
+
             sim.ApplyModifier<TestTeleportLockModifier>(hero, enemy, 2f);
             Assert.IsTrue(hero.IsTeleportLocked);
             Assert.IsFalse(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()), "LenSwap must reject teleport-locked hero");

@@ -229,7 +229,7 @@ namespace Fbt.View
             }
         }
 
-        bool ShowBilly(Entry e, int entryIndex, Simulation world, Unit unit, bool hidden, bool ownHeroUnit, Unit ownUnit, bool lenStealthEnemy)
+        bool ShowBilly(Entry e, int entryIndex, Simulation world, Unit unit, bool hidden, bool ownHeroUnit, Unit ownUnit)
         {
             if (!(e.LoadoutView is BillyLoadoutView bv)) return false;
             bv.EnsureAttachments(e);
@@ -239,7 +239,7 @@ namespace Fbt.View
             bool invisibleToViewer = enemyViewer && (unit.IsHiddenFromMap
                 || (unit.IsInvisible && !world.HasTrueSight(unit, ownUnit.Team))
                 || world.IsCamouflagedFrom(unit, ownUnit.Team));
-            bool hideTelegraphCone = lenStealthEnemy || invisibleToViewer;
+            bool hideTelegraphCone = invisibleToViewer;
 
             // E Skedaddle: switch dash clip to skedaddle_shoot when D spent a bullet, and let landing play out smoothly
             if (alive && unit.Dash is DashState dash && (uint)dash.AbilityIndex < (uint)unit.Abilities.Count

@@ -702,7 +702,7 @@ namespace Fbt.View
             }
         }
 
-        void ShowPassive(Entry e, Unit unit, bool usePredicted, bool hidden, bool hideRing = false)
+        void ShowPassive(Entry e, Unit unit, bool usePredicted, bool hidden)
         {
             var passive = IkkiD.Of(unit);
             if (passive == null)
@@ -723,8 +723,8 @@ namespace Fbt.View
                 return;
             }
             float ringRadius = passive.EffectiveRadius(unit);
-            if (ik.PassiveRing != null && (hideRing || Mathf.Abs(ik.PassiveRingRadius - ringRadius) > 0.5f)) { ik.PassiveRing.Destroy(); ik.PassiveRing = null; }
-            if (!hideRing && SyncLoopEffect(ref ik.PassiveRing, true, AbilityVisual.IkkiDRingEffect, unit.Id, e.Transform.position, e.Transform.rotation))
+            if (ik.PassiveRing != null && Mathf.Abs(ik.PassiveRingRadius - ringRadius) > 0.5f) { ik.PassiveRing.Destroy(); ik.PassiveRing = null; }
+            if (SyncLoopEffect(ref ik.PassiveRing, true, AbilityVisual.IkkiDRingEffect, unit.Id, e.Transform.position, e.Transform.rotation))
             {
                 ik.PassiveRing.DisableDepthTest = true;
                 VfxPlayer.SetControlPointValue(ik.PassiveRing, 1, new Vector3(ringRadius, 0f, 0f));

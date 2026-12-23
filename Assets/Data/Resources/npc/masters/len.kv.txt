@@ -47,6 +47,7 @@
 			"decoy_duration"                            "3"
 			"custom_cooldown"                           "5"
 			"invisibility_duration"                     "1.5"
+			"max_range"                                 "2000"
 		}
 	}
 	// Cat Len's dash: native point cast so the engine turns her first. Not HIDDEN (orders to hidden

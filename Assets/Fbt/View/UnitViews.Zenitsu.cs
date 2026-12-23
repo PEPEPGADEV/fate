@@ -334,8 +334,7 @@ namespace Fbt.View
             var zk = EnsureZenitsu(e);
             const string root = "particles/main/heroes/zenitsu/";
             bool planning = unit.IsAlive && unit.Casting == f;
-            bool lenStealth = drawnWorld != null && drawnWorld.HasLenStealth(unit);
-            int shown = planning && !hidden && (own || (viewer != null && unit.Team != viewer.Team && !lenStealth)) ? f.Points.Count : 0;
+            int shown = planning && !hidden && (own || (viewer != null && unit.Team != viewer.Team)) ? f.Points.Count : 0;
             if (shown != zk.ShownRouteCount)
             {
                 if (shown < zk.ShownRouteCount)
@@ -393,7 +392,7 @@ namespace Fbt.View
                     var strike = SpawnTimed(root + "zenitsu_f/zenitsu_strike.vpcf", unit, -1, null, 3f, origin, Quaternion.identity);
                     strike?.SetControlPoint(1, origin + Vector3.up * 14f, Quaternion.identity);
                     PlayPositionalSound("Zenitsu/zenitsu_F_vfx", origin, unit.TimeScale, unit.Id);
-                    if (own || (viewer != null && !lenStealth && System.Numerics.Vector2.Distance(viewer.Position, f.StrikeOrigin) <= 1200f))
+                    if (own || (viewer != null && System.Numerics.Vector2.Distance(viewer.Position, f.StrikeOrigin) <= 1200f))
                         FollowCamera.Shake(12f, 1f);
                 }
             }

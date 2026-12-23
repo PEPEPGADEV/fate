@@ -32,14 +32,12 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-23)
 
+- **Ricardo `RicardoTalents.TheMiddle` D cooldown** (`ricardo_abilities.kv.txt`, `RicardoTalents.cs`, `PatchNotesPanel.cs`, `ABILITIES.md`):
+  increased `RicardoDMiddle` («Tatoos Overload») cooldown `28 → 50` s (`RicardoTalents.TheMiddleOverloadCooldown`, updated `0.6.22`).
+- **Master Len balance (`LenSwap` range cap & telegraphs)** (`len.kv.txt`, `MasterLen.cs`, `EnemyVisionConeView.cs`, `UnitViews.cs`, `UnitViews.Billy.cs`, `UnitViews.Ikki.cs`, `UnitViews.Zenitsu.cs`, `AbilityVisuals.Masters.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `MasterAbilitiesTests.cs`):
+  added `2000` `max_range` to `LenSwap` (`LenSwap.IsWithinRange`, hover circle, `"СЛИШКОМ ДАЛЕКО"`), stopped `Simulation.HasLenStealth` from hiding enemy skill telegraphs (kept FoW/audio stealth), archived `0.6.21`, opened `0.6.22`.
 - **Tohno 3rd-route bugfix pass** (`TohnoShikiD.cs`, `TohnoShikiCombo.cs`, `TohnoVoidTrial.cs`, `SatsujinkiF.cs`, `TohnoShikiModifiers.cs`, `TohnoSchizophrenia.cs`, `SimulationItems.cs`, `SimulationItems.Deployables.cs`, `AbilityRoles.cs`, `LocalIllusionOverlay.cs`, `TohnoVoidEventView.cs`, `TohnoShikiLoadoutView.cs`, `PlayerInput.cs`, `UnitBars.cs`, `HeroPanel.MasterAndTooltips.cs`):
   fixed Round 10 `ItemId.DanteClock` Mystic Eyes re-lock without vision refill, Void sequence-door cues, `TohnoSchizoKind.HostileAllies` `ReactionCharmModifier` retaliation & allied Master/Decoy/camouflage rules, `SatsujinkiF` equal-LVL dash clash + mid-air death settle + banish zone parity, `TohnoSchizoKind.SkillObsession` unready/passive guards, awakening muffle order, overlay/audio cleanup, non-owner tooltip/talent leaks, and `Simulation.RestoreTrainingUnits` from Mansion/Void.
-- **Schizophrenia `TohnoSchizoKind.HostileAllies` & Secret 3rd-Route Disguise** (`TohnoSchizophrenia.cs`, `TohnoDisguiseStacks.cs`, `TohnoVoidTrial.cs`, `DuelState.cs`, `TohnoMansionEventState.cs`, `ValencinaD.cs`, `PatchNotesPanel.cs`):
-  added `TohnoSchizoKind.HostileAllies`; removed Valencina auto-dodge; added `+100` MS, self heartbeat pings & BGM to Round 10 Mansion (+10% base chance); moved `TohnoShikiD.AutoEvolutionRound` to 10, hid 3rd-route HUD/tooltips from non-owners & Solo F10, added fake bars & AFK `Loadouts.HeroDecoy`.
-- **Satsujinki Tohno-stance Remake voiceover & `SatsujinkiF` wall-passing flight** (`TohnoShikiAudio.cs`, `TohnoShikiLoadoutView.cs`, `TohnoShikiRView.cs`, `TrueTohnoGComboView.cs`, `NanayaPostWView.cs`, `SatsujinkiF.cs`, `AbilityVisuals.TohnoShiki.cs`):
-  wired lossless 48 kHz Remake/MBTL voice lines for `TohnoEvolution.Satsujinki` Tohno stance (`TohnoShikiAudio.SajuTohno*`) and allowed `SatsujinkiF` flight over walls/buildings outside Round 10 Mansion.
-- **Tohno Mansion fire path-guided arrow & minimap** (`NavPathfinder.cs`, `TohnoMansionEventView.cs`, `HudMinimap.cs`, `GameHud.cs`, `MapNavGridTests.cs`):
-  routed Phase 2 fire guide arrow along `MapNavGrid.MansionSubGrid` A* (`NavPathfinder.TryComputeGuidePath`); re-enabled `HudMinimap` during Round 10 Mansion with locked `MapWorld.MansionZone`, personal-sight filtering (`Simulation.HidesOutOfSightAllies`), fire safe-zone ring, and live route overlay.
 
 ## Not committed
 

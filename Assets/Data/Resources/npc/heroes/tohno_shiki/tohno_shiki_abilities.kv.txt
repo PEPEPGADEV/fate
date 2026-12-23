@@ -125,7 +125,7 @@
 			"mystic_eyes_tohno_cap"		"25"
 			"passive_tohno_stack_interval"	"15.0"
 			"len_master_nanaya_bonus"	"25"
-			"schizo_passive_nanaya_base_cd"	"45.0"
+			"schizo_passive_nanaya_base_cd"	"60.0"
 			"schizo_passive_nanaya_max_cd"	"90.0"
 			"schizo_passive_nanaya_min_cd"	"5.0"
 			"schizo_passive_nanaya_round_reduction"	"5.0"

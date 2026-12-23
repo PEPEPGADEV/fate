@@ -93,7 +93,7 @@ namespace Fbt.Core
 
         // Red: The Middle ("Tatoos Overload")
         public const float TheMiddleOverloadDuration = 8.0f;
-        public const float TheMiddleOverloadCooldown = 28.0f;
+        public const float TheMiddleOverloadCooldown = 50.0f;
         public const float TheMiddleOverloadMrBonus = 0.15f;
         public const float TheMiddleOverloadCdRate = 2.0f;
         public const float TheMiddleCrashDuration = 25.0f;

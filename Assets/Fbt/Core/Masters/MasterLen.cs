@@ -593,9 +593,11 @@ namespace Fbt.Core
     {
         public const string Name = "player_support_len_swap";
         public const float DecoyMoveDistance = 2000f;
+        public const float DefaultMaxRange = 2000f;
 
         public float DecoyDuration { get; set; }
         public float InvisibilityDuration { get; set; }
+        public float MaxRange { get; set; } = DefaultMaxRange;
 
         public int DecoyUnitId { get; private set; } = -1;
         public float DecoyRemaining { get; private set; }
@@ -604,12 +606,19 @@ namespace Fbt.Core
         public int SwapEvent { get; private set; }
 
         public override bool RequiresHeroUnstunned => true;
+        public override bool CenterRangeOnOwnerHero => true;
+        public override float RangeHint => MaxRange;
+
+        public bool IsWithinRange(Unit caster, Unit hero) =>
+            MaxRange <= 0f || (caster != null && hero != null
+                && Vector2.DistanceSquared(hero.Position, caster.Position) <= MaxRange * MaxRange);
 
         public static LenSwap FromData() => new LenSwap
         {
             Cooldown = HeroData.Value(Name, "custom_cooldown"),
             DecoyDuration = HeroData.Value(Name, "decoy_duration"),
             InvisibilityDuration = HeroData.Value(Name, "invisibility_duration"),
+            MaxRange = HeroData.Value(Name, "max_range"),
         };
 
         public static LenSwap Of(Unit master)
@@ -623,6 +632,7 @@ namespace Fbt.Core
         protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
             caster.MasterUpgraded && caster.MasterState == MasterState.Active && caster.MasterIsLenCat
             && !caster.PreventsMasterReturn
+            && IsWithinRange(caster, hero)
             && !hero.IsStunned && hero.Dash == null && hero.LockRemaining <= 0f
             && !hero.IsComboAnchored && !hero.IsComboProtected
             && !hero.IsAnchored && !hero.IsTeleportLocked

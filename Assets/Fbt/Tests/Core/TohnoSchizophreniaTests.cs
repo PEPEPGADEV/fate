@@ -1927,8 +1927,8 @@ namespace Fbt.Core.Tests
             d.EnterSchizoRoute(sim, shiki);
 
             var ch0 = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
-            Assert.AreEqual(25.0f, ch0.BaseChancePct, 1e-4f);
-            Assert.AreEqual(25.0f, ch0.TotalChancePct, 1e-4f);
+            Assert.AreEqual(35.0f, ch0.BaseChancePct, 1e-4f);
+            Assert.AreEqual(35.0f, ch0.TotalChancePct, 1e-4f);
             Assert.AreEqual(0f, ch0.RoundDiffPct, 1e-4f);
             Assert.AreEqual(0f, ch0.SchizoRoundsPct, 1e-4f);
             Assert.AreEqual(0f, ch0.ShardPct, 1e-4f);
@@ -1941,34 +1941,35 @@ namespace Fbt.Core.Tests
             sim.Rounds.Team1Score = 0;
             Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).RoundDiffPct, 1e-4f);
 
-            // Trailing 0-4 -> 25% base + 4 * 2.5% = 35%; trailing 0-8 -> capped at 6 * 2.5% = 15% (+25% base = 40%).
+            // Trailing 0-4 -> 35% base + 4 * 2.5% = 45%; trailing 0-8 -> capped at 6 * 2.5% = 15% (+35% base = 50%).
             sim.Rounds.Team0Score = 0;
             sim.Rounds.Team1Score = 4;
-            Assert.AreEqual(35.0f, d.ComputeTohnoMansionEventChance(sim, shiki), 1e-4f);
+            Assert.AreEqual(10.0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).RoundDiffPct, 1e-4f);
+            Assert.AreEqual(45.0f, d.ComputeTohnoMansionEventChance(sim, shiki), 1e-4f);
             sim.Rounds.Team1Score = 8;
             var chTrail = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
-            Assert.AreEqual(40.0f, chTrail.TotalChancePct, 1e-4f);
+            Assert.AreEqual(50.0f, chTrail.TotalChancePct, 1e-4f);
             Assert.AreEqual(15.0f, chTrail.RoundDiffPct, 1e-4f);
 
-            // Rounds spent in 3rd route: +2.5% per round (4 rounds -> +10%, running total 50%).
+            // Rounds spent in 3rd route: +2.5% per round (4 rounds -> +10%, running total 60%).
             d.SchizoRoundsCount = 4;
             var chRounds = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(10.0f, chRounds.SchizoRoundsPct, 1e-4f);
-            Assert.AreEqual(50.0f, chRounds.TotalChancePct, 1e-4f);
+            Assert.AreEqual(60.0f, chRounds.TotalChancePct, 1e-4f);
 
-            // Memory shards: 10 * 1.75% = +17.5% (capped at 10; running total 67.5%).
+            // Memory shards: 10 * 1.75% = +17.5% (capped at 10; running total 77.5%).
             d.MemoryShardsCollected = 10;
             var chShards = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(17.5f, chShards.ShardPct, 1e-4f);
-            Assert.AreEqual(67.5f, chShards.TotalChancePct, 1e-4f);
+            Assert.AreEqual(77.5f, chShards.TotalChancePct, 1e-4f);
 
-            // Void Mansion escape (requires key -> Exit): +5% once (running total 72.5%).
+            // Void Mansion escape (requires key -> Exit): +5% once (running total 82.5%).
             d.MarkVoidMansionEscaped(sim, shiki);
             var chEsc = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(5.0f, chEsc.VoidEscapePct, 1e-4f);
-            Assert.AreEqual(72.5f, chEsc.TotalChancePct, 1e-4f);
+            Assert.AreEqual(82.5f, chEsc.TotalChancePct, 1e-4f);
 
-            // Brink of Madness: 79 -> +0%, 80 -> +5%, 89 -> +5%, 90 -> +10% (running total 82.5%).
+            // Brink of Madness: 79 -> +0%, 80 -> +5%, 89 -> +5%, 90 -> +10% (running total 92.5%).
             d.NanayaBaseStacks = 79;
             Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).MadnessPct, 1e-4f);
             d.NanayaBaseStacks = 80;
@@ -1978,27 +1979,27 @@ namespace Fbt.Core.Tests
             d.NanayaBaseStacks = 90;
             var chMad = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(10.0f, chMad.MadnessPct, 1e-4f);
-            Assert.AreEqual(82.5f, chMad.TotalChancePct, 1e-4f);
+            Assert.AreEqual(92.5f, chMad.TotalChancePct, 1e-4f);
 
-            // Low Mystic Eyes vision: 900 -> +0%, <900 -> +5% (running total 87.5%).
+            // Low Mystic Eyes vision: 900 -> +0%, <900 -> +5% (running total 97.5%).
             eyes.PermanentVisionRadius = 900f;
             Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).LowVisionPct, 1e-4f);
             eyes.PermanentVisionRadius = 899f;
             var chVis = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(5.0f, chVis.LowVisionPct, 1e-4f);
-            Assert.AreEqual(87.5f, chVis.TotalChancePct, 1e-4f);
+            Assert.AreEqual(97.5f, chVis.TotalChancePct, 1e-4f);
 
             var preRoundTrip = SimTest.RoundTrip(sim);
             var cloneShiki = preRoundTrip.GetUnit(shiki.Id);
             var cloneD = TohnoShikiD.Of(cloneShiki);
             var cloneChance = cloneD.ComputeTohnoMansionEventChanceBreakdown(preRoundTrip, cloneShiki);
             Assert.IsTrue(cloneD.VoidMansionEscaped, "VoidMansionEscaped must survive snapshot round-trip.");
-            Assert.AreEqual(25.0f, cloneChance.BaseChancePct, 1e-4f);
+            Assert.AreEqual(35.0f, cloneChance.BaseChancePct, 1e-4f);
             Assert.AreEqual(10.0f, cloneChance.SchizoRoundsPct, 1e-4f);
             Assert.AreEqual(17.5f, cloneChance.ShardPct, 1e-4f);
             Assert.AreEqual(5.0f, cloneChance.VoidEscapePct, 1e-4f);
             Assert.AreEqual(5.0f, cloneChance.LowVisionPct, 1e-4f);
-            Assert.AreEqual(87.5f, cloneChance.TotalChancePct, 1e-4f);
+            Assert.AreEqual(97.5f, cloneChance.TotalChancePct, 1e-4f);
 
             // 3. Round 10 Mansion Event stub starts cleanly, teleports heroes into ZoneMansion, opens briefing, and round-trips snapshots.
             sim.StartTohnoMansionEventRound(showBriefing: true);
@@ -2984,22 +2985,14 @@ namespace Fbt.Core.Tests
             d.TohnoStacks = 50;
             d.NanayaBaseStacks = 50;
             d.EnterSchizoRoute(sim, shiki);
-            // Force strictly 0% Mansion chance on Round 10 (leading score, 0 Schizo rounds, 0 shards, not escaped, 50 stacks, >= 900 vision).
-            sim.Rounds.Team0Score = 5;
-            sim.Rounds.Team1Score = 2;
-            d.SchizoRoundsCount = 0;
-            d.SchizoLastCountedRound = TohnoMansionEventState.EventRound;
-            d.MemoryShardsCollected = 0;
-            d.VoidMansionEscaped = false;
+            // Round 10 Mansion miss fallback auto-evolves into Pure Nanaya without Buy-Phase freeze and resets Mystic Eyes vision debuff.
             eyes.PermanentVisionRadius = 1100f;
             StepSeconds(sim, 0.05f);
             Assert.IsNotNull(TohnoMysticEyesModifier.Of(shiki));
 
-            sim.Rounds.RoundNumber = TohnoMansionEventState.EventRound - 1;
-            sim.StartRound();
+            sim.Rounds.RoundNumber = TohnoMansionEventState.EventRound;
+            sim.NotifyRound10MansionEventMissed();
 
-            Assert.AreEqual(TohnoMansionEventState.EventRound, sim.Rounds.RoundNumber);
-            Assert.IsFalse(sim.Rounds.TohnoMansionEvent.Active, "0% Mansion chance must not start Round 10 Mansion Event.");
             Assert.AreEqual(TohnoEvolution.PureNanaya, d.Evolution,
                 "Missing Round 10 Mansion Event must end the Schizophrenic route into Pure Nanaya.");
             Assert.IsFalse(d.IsPureNanayaAwakening, "Round 10 miss evolution must not freeze Tohno during Buy Phase.");
@@ -3032,22 +3025,16 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(dM.MansionEventReached, "Forced end of Round 10 Mansion preserves MansionEventReached for subsequent rounds.");
             Assert.IsFalse(TohnoShikiCombo.IsLockedOn(shikiM), "Ending Round 10 Mansion must unlock Mystic Eyes.");
 
-            // Re-enter Mansion and test RestartRound() when Round 10 chance is 0% -> must unlock Mystic Eyes & evolve to PureNanaya!
+            // Re-enter Mansion and test RestartRound() onto a non-Round-10 round -> must clear MansionEventReached & unlock Mystic Eyes (no softlock).
             simMansion.StartTohnoMansionEventRound(showBriefing: false);
             Assert.IsTrue(dM.MansionEventReached);
             Assert.IsTrue(TohnoShikiCombo.IsLockedOn(shikiM));
-            simMansion.Rounds.Team0Score = 5;
-            simMansion.Rounds.Team1Score = 2;
-            dM.SchizoRoundsCount = 0;
-            dM.SchizoLastCountedRound = TohnoMansionEventState.EventRound;
-            dM.MemoryShardsCollected = 0;
-            dM.VoidMansionEscaped = false;
-            TohnoShikiCombo.Of(shikiM).PermanentVisionRadius = 1100f;
+
+            simMansion.Rounds.RoundNumber = TohnoMansionEventState.EventRound - 1;
             simMansion.RestartRound();
             Assert.IsFalse(simMansion.Rounds.TohnoMansionEvent.Active);
+            Assert.IsFalse(dM.MansionEventReached, "RestartRound during Mansion must clear MansionEventReached.");
             Assert.IsFalse(TohnoShikiCombo.IsLockedOn(shikiM), "RestartRound during Round 10 Mansion must unlock Mystic Eyes.");
-            Assert.AreEqual(TohnoEvolution.PureNanaya, dM.Evolution,
-                "RestartRound during Round 10 Mansion must clear MansionEventReached so a re-rolled miss evolves to PureNanaya.");
 
             // 2. Double-QTE EndActiveVision cleanup, 0.12 s QTE grace exposure, ZoneSnow isolation, and Duel fight vision block.
             var simVis = new Simulation(nav: nav);

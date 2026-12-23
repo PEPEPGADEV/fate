@@ -123,7 +123,7 @@ namespace Fbt.Core
             triggerUnitId = bestUnit.Id;
             chancePct = bestChance;
             rollPct = roll;
-            return roll < bestChance;
+            return bestChance >= 100f || roll < bestChance;
         }
 
         /// <summary>
