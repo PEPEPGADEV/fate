@@ -937,7 +937,7 @@ namespace Fbt.View
                     break;
                 case KiraQ _:
                     node.Tags.Add(new CodexTag($"Выпад стенда на ходу · заряды контакта (до 2 от Q, макс. {KiraContactBombModifier.MaxStacks})", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Минирует разрушаемые объекты · пинает пузыри E", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Клик по объекту карты ведёт стенда точно к нему · пинает пузыри E", CodexTagKind.Synergy));
                     break;
                 case KiraW _:
                     node.Tags.Add(new CodexTag("До 3 зарядов · рикошет от стен · сигнал вблизи 140", CodexTagKind.Synergy));
@@ -948,27 +948,28 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Проявляется для врагов ближе 320 · пинается Q и подрывается D", CodexTagKind.Combo));
                     break;
                 case KiraD kd:
-                    node.Tags.Add(new CodexTag($"До 5 мин (шаг {kd.MinMineSpacing:0}) · векторное отбрасывание и прыжок без самоурона", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Цепной рикошет мин (+15% за звено) · накладывает «Тепловую метку»", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"До 5 мин (шаг {kd.MinMineSpacing:0}) · удержание D — вектор · Alt+D — прыжок (КД {kd.BlastJumpCooldown:0.#} с) или притяжка", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Ручная серия подрывов (+15% за звено, до {KiraD.MaxManualChainStacks}×) · «Тепловая метка»", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("В полёте от взрыва запрещает ходьбу и останавливает рывки (без оглушения)", CodexTagKind.Neutral));
                     break;
                 case KiraF _:
-                    node.Tags.Add(new CodexTag("Автономная бомба (10 с) · приоритет по «Тепловой метке»", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Повторное F — отзыв (−5 с перезарядки) · контроль замедляет левую руку Киры", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Автономная бомба (11 с) · приоритет по «Тепловой метке»", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Повторное F — досрочный отзыв · контроль замедляет левую руку Киры", CodexTagKind.Neutral));
                     break;
-                case KiraR _:
-                    node.Tags.Add(new CodexTag("Рывок стенда с захватом → 5 ударов + взрывной запуск в мины", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag("Накладывает +2 заряда «Первой бомбы»", CodexTagKind.Synergy));
+                case KiraR kr:
+                    node.Tags.Add(new CodexTag("Рывок стенда с захватом → 10 ударов + взрывной финал", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Накладывает +{kr.AppliedContactStacks} заряд «Первой бомбы»", CodexTagKind.Synergy));
                     break;
                 case KiraT _:
-                    node.Tags.Add(new CodexTag("Захват и 3 взрыва в воздухе + 4-й направленный запуск", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag("Запускает жертву по выбранному вектору в расставленные мины", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Захват и 3 ручных направленных взрыва (D / T · снимается сильным развеиванием)", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("Каждый взрыв запускает жертву в направлении курсора", CodexTagKind.Synergy));
                     break;
-                case KiraCombo _:
+                case KiraCombo kc:
                     node.RequiresRelic = true;
                     node.IsOncePerRound = true;
-                    node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
-                    node.Tags.Add(new CodexTag("Внедрение в союзника или себя (7 с) → откат мира на 4 с при атаке врага", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag("Неразвеиваемая 4-секундная петля эхо-взрывов и финальной детонации", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд · без возврата перезарядки", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag($"Тайное внедрение в героя на {kc.ImplantDuration:0.#} с → при гибели носителя откат боя к моменту применения", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Убийца: {kc.FatedBlastMaxHpPercent:0}% чистым ({kc.FatedBlastStunDuration:0.#} с оглуш.), соучастники (≥{kc.MinDoomDamagePercent:0}%): {kc.FatedAssistMaxHpPercent:0}% ({kc.FatedAssistStunDuration:0.#} с) · стенд и F отключены", CodexTagKind.Synergy));
                     break;
                 case TohnoShikiQ tq:
                     node.Tags.Add(new CodexTag($"С глазами: LVL {tq.CombatLevel + 1}", CodexTagKind.Synergy));

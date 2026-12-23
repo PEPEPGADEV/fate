@@ -177,7 +177,7 @@ namespace Fbt.View
                     .AbilityIcon("R2", "Hud/vespa_t2", "Harpoon Return")
                     .Summary("Усиливает наложение Тремора перед вызовом Tremor Burst у Harpoon Impalement (R) и Harpoon Return (R2).")
                     .Stat("Тремор R / R2", $"{DescriptionBlocks.Accent($"+{VespaTalents.HarpoonReverbBonusTremor}")} {DescriptionBlocks.Muted("(1 → 3 стака перед взрывом)")}")
-                    .Note("С талантом Gungnir mastery бонус действует на все поражённые цели возврата R2 и рывка D.")
+                    .Note("С талантом Gungnir mastery бонус действует на все поражённые цели возврата R2 (не действует на рывок D).")
                     .ToString(),
                 VespaTalents.MangMastery => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/vespa_mang", "Манг (望)")
@@ -188,8 +188,8 @@ namespace Fbt.View
                 VespaTalents.Relic => DescriptionBlocks.Create()
                     .AbilityIcon("R2", "Hud/vespa_t2", "Harpoon Return")
                     .Summary("Harpoon Return (R2) наносит дополнительный магический урон за каждый взорванный стак Тремора.")
-                    .Stat("Доп. урон R2", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(VespaTalents.RelicAgiPerTremor, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("за стак (0 → +0.2 × ЛОВ · до +2 × ЛОВ)")}")
-                    .Note("С талантом Gungnir mastery также срабатывает на всех поражённых целях возврата R2 и рывка D.")
+                    .Stat("Доп. урон R2", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(VespaTalents.RelicAgiPerTremor, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted($"за стак (0 → +{DescriptionBlocks.Num(VespaTalents.RelicAgiPerTremor, "0.##")} × ЛОВ · до +{DescriptionBlocks.Num(VespaTalents.RelicAgiPerTremor * 10f, "0.##")} × ЛОВ)")}")
+                    .Note("С талантом Gungnir mastery также срабатывает на всех поражённых целях возврата R2 (не действует на рывок D).")
                     .ToString(),
                 VespaTalents.ProtectionOfHeart => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/vespa_shin", "Shin (心)")
@@ -219,7 +219,7 @@ namespace Fbt.View
                     .Summary("Превращает Тремор в Tremor - Hemorrhage, накладывая Кровотечение, наказывающее врага за применение способностей.")
                     .TalentPoints("yellow", "TREMOR - HEMORRHAGE", "Hud/vespa_bleed",
                         $"Вместе с Тремором накладывает Кровотечение на {DescriptionBlocks.Val(DescriptionBlocks.Sec(VespaD.DefaultBleedDuration, "0.#"))} {DescriptionBlocks.Muted($"(до {VespaD.DefaultBleedMaxStacks} стаков, снимается развеиванием)")}.",
-                        $"Каждое применение способности целью наносит {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(VespaD.DefaultBleedAgiMultiplier, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("маг. урона за стак")} и снимает {DescriptionBlocks.Val(VespaD.DefaultBleedStackDecay.ToString())} стака.",
+                        $"Каждое применение способности целью наносит {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(VespaD.DefaultBleedAgiMultiplier, "0.###")} × ЛОВ")} {DescriptionBlocks.Muted("маг. урона за стак")} и снимает {DescriptionBlocks.Val(VespaD.DefaultBleedStackDecay.ToString())} стака.",
                         $"Tremor Burst дополнительно накладывает Кровотечение в размере {DescriptionBlocks.Val($"{DescriptionBlocks.Num(VespaD.DefaultBleedTremorBurstRatio * 100f, "0")}%")} от взорванных стаков Тремора.",
                         "Совместим с Waspsting в единый эффект Amplitude Entanglement.")
                     .ToString(),
@@ -253,7 +253,7 @@ namespace Fbt.View
                         $"Базовая перезарядка снижена до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(VespaTalents.GungnirBaseCooldown, "0.#"))} {DescriptionBlocks.Muted("(вместо 26\u00A0с)")}: {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(VespaTalents.GungnirHitCooldownReduction, "0.#")}")} за каждую поражённую цель броском, возвратом R2 и рывком D {DescriptionBlocks.Muted($"(мин. {DescriptionBlocks.Sec(VespaTalents.GungnirMinCooldown, "0.#")})")}.")
                     .TalentPoints("red", "R2 · HARPOON RETURN / D · GUNGNIR RUSH", "Hud/vespa_t2",
                         $"Возврат {DescriptionBlocks.Val("R2")} {DescriptionBlocks.Muted("(радиус 2000 · ширина 200)")} пробивает всех врагов с Tremor Burst и всеми бонусами талантов на R.",
-                        $"На {DescriptionBlocks.Val("D")} открывается {DescriptionBlocks.Accent("Gungnir Rush")} {DescriptionBlocks.Muted("(LVL 1 · радиус 2000 · ширина 240)")}: мгновенный рывок сквозь препятствия к летящему, воткнутому в землю или в цель гарпуну с прорезанием всех на пути, Tremor Burst и бонусами R.")
+                        $"На {DescriptionBlocks.Val("D")} открывается {DescriptionBlocks.Accent("Gungnir Rush")} {DescriptionBlocks.Muted("(LVL 1 · радиус 2000 · ширина 240)")}: мгновенный рывок сквозь препятствия к воткнутому в землю или в цель гарпуну (не к летящему) — {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(VespaTalents.GungnirDashDamageMultiplier, "0.##")} × ЛОВ")} и {DescriptionBlocks.Accent($"+{VespaTalents.GungnirDashTremorStacks}")} Тремора всем на пути, без Tremor Burst и бонусов талантов на R.")
                     .TalentPoints("red", "Q · CHAINCLEAVE", "Hud/vespa_q",
                         "Убирает повторное применение Q2 (Double Chaincleave).",
                         "Оставляет гарпун в первой поражённой цели (открывает рывок D и возврат R2).")
@@ -273,7 +273,7 @@ namespace Fbt.View
                         $"Каждый удар оглушает на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(VespaTalents.HwandoWSlashStun))}; Веспа преследует цель на дистанции до {DescriptionBlocks.Val(DescriptionBlocks.Num(VespaTalents.HwandoWFollowMaxDistance, "0"))}.")
                     .TalentPoints("red", "E · FLASHBURST BLADE", "Hud/vespa_e",
                         $"Больше не сбрасывает перезарядку от Q, W и R; подготовка {DescriptionBlocks.Val(DescriptionBlocks.Sec(VespaTalents.HwandoECastTime))} · КД {DescriptionBlocks.Val(DescriptionBlocks.Sec(VespaTalents.HwandoECooldown, "0.#"))} · {DescriptionBlocks.Val($"LVL {VespaTalents.HwandoECombatLevel}")}.",
-                        $"Удар мечом {DescriptionBlocks.Muted("(дуга 220° · радиус 360)")}: {DescriptionBlocks.Accent("1.35 × ЛОВ")}, {DescriptionBlocks.Accent("+1")} Тремора, оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(VespaTalents.HwandoEMeleeStun))} и отбрасывание на {DescriptionBlocks.Val(DescriptionBlocks.Num(VespaTalents.HwandoEMeleeKnockback, "0"))}.",
+                        $"Удар мечом {DescriptionBlocks.Muted("(дуга 220° · радиус 360)")}: {DescriptionBlocks.Accent("1.2 × ЛОВ")}, {DescriptionBlocks.Accent("+1")} Тремора, оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(VespaTalents.HwandoEMeleeStun))} и отбрасывание на {DescriptionBlocks.Val(DescriptionBlocks.Num(VespaTalents.HwandoEMeleeKnockback, "0"))}.",
                         $"Отдельно выпускает сквозную волну разреза {DescriptionBlocks.Muted($"(дальность {DescriptionBlocks.Num(VespaTalents.HwandoEWaveRange, "0")} · ширина {DescriptionBlocks.Num(VespaTalents.HwandoEWaveRadius * 2f, "0")})")}: {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(VespaTalents.HwandoEDamageMultiplier, "0.##")} × ЛОВ")} и {DescriptionBlocks.Accent($"+{VespaTalents.HwandoETremorStacks}")} Тремора {DescriptionBlocks.Muted("(вблизи попадают оба удара)")}.",
                         "Сразу даёт 3/3 стаков The Yellow Harpoon на 3\u00A0с, открывая E2.")
                     .TalentPoints("red", "E2 · YELLOW APIC STINGER", "Hud/vespa_e2",

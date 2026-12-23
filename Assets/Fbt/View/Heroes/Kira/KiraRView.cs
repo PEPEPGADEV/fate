@@ -579,7 +579,7 @@ namespace Fbt.View
                     KiraWorldVfx.DrawShockRing3D(palmPos, ringRot, Mathf.Lerp(0.95f, 0.24f, windT), 0.72f, rushPhase * 4f, ringCol, KiraWorldVfx.InkPlum);
                 }
 
-                // 3. Held victim hit-flinch + live forward motion wake + directional chevron launch guide!
+                // 3. Held victim hit-flinch + live forward motion wake.
                 if ((kiraR.Phase == KiraRPhase.Barrage || kiraR.Phase == KiraRPhase.Finisher)
                     && owner != null
                     && kiraR.VictimId >= 0
@@ -588,20 +588,6 @@ namespace Fbt.View
                     var ve = owner.entries[kiraR.VictimId];
                     if (ve?.Transform != null && ve.CurrentUnit != null && ve.CurrentUnit.IsAlive && !ve.HiddenByFog)
                     {
-                        var origin = kiraR.VictimPos;
-                        var end = origin + kiraR.BarrageDirection * kiraR.FinisherKnockbackDistance;
-                        if (world.Nav != null && world.Nav.IsLoaded && !world.Nav.TraceDashSegment(origin, end, out var safe))
-                            end = safe;
-                        Vector3 start = WorldScale.ToWorld(origin) + Vector3.up * 0.065f;
-                        Vector3 targetPos = WorldScale.ToWorld(end) + Vector3.up * 0.065f;
-                        if ((targetPos - start).sqrMagnitude > 0.04f)
-                        {
-                            bool fin = kiraR.Phase == KiraRPhase.Finisher;
-                            Color railGold = fin ? KiraWorldVfx.HdrCrimson : KiraWorldVfx.HdrBrightGold;
-                            railGold.a = fin ? 0.82f : 0.48f;
-                            KiraWorldVfx.DrawVectorRail(start, targetPos, width: fin ? 0.56f : 0.42f, phase: rushPhase * 1.4f, urgency: fin ? 1.0f : 0.42f, primary: railGold, secondary: KiraWorldVfx.HdrMagenta);
-                        }
-
                         if (kiraR.Phase == KiraRPhase.Barrage)
                         {
                             slidingNow = true;
@@ -802,7 +788,7 @@ namespace Fbt.View
                 if (u < 0.62f)
                 {
                     float skullAlpha = Mathf.Sin(Mathf.Clamp01(u / 0.62f) * Mathf.PI);
-                    KiraWorldVfx.DrawSkullSigil(b.Position + camBack * 0.42f, camRot, Mathf.Lerp(0.72f, 1.24f, easeOut), new Color(1.0f, 0.88f, 0.50f, skullAlpha * 0.92f));
+                    KiraWorldVfx.DrawSkullSigil(b.Position + camBack * 0.42f, camRot, Mathf.Lerp(0.76f, 1.28f, easeOut), new Color(1.14f, 1.06f, 0.94f, skullAlpha * 0.95f));
                 }
             }
         }

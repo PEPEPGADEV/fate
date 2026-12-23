@@ -81,6 +81,7 @@ namespace Fbt.Core
             float shockSlowDuration = 0f)
         {
             if (propId < 0 || caster == null || duration <= 0f) return;
+            if (FindDynamicProp(propId) is DynamicMapProp existingDp && existingDp.State == DynamicPropState.Broken) return;
 
             float clampedSlowPct = Math.Clamp(shockSlowPercent, 0f, 99f);
             float clampedSlowDur = MathF.Max(0f, shockSlowDuration);

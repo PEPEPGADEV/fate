@@ -28,6 +28,7 @@ virtual float EmpoweredAttackRange { get; }
 internal virtual bool HasActiveForm { get; }
 virtual bool HasCombatLevel { get; }
 internal virtual bool HasSnapshotState { get; }
+virtual bool HidesCastBarFromEnemies { get; }
 virtual bool IsCombo { get; }
 virtual bool IsInstantToggle { get; }
 virtual bool IsPassive { get; }
@@ -67,6 +68,7 @@ internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit 
 internal virtual bool BlocksTargetKnockback(Unit owner, Unit target)
 internal virtual bool CanAbsorbElectrifiedPropShock(Unit owner)
 virtual bool CanBypassCooldown(Unit caster)
+virtual bool CanBypassCooldownForSelfCast(Unit caster)
 protected internal virtual bool CanCast(Simulation sim, Unit caster)
 protected internal virtual bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
 internal virtual bool CanInterceptCast(Simulation sim, Unit caster)
@@ -1106,12 +1108,11 @@ const float ItemCastTurnToleranceCos = 0.98f
 const float MasterVisionRange = 1200f
 const int MaxEvents = 64
 const int MaxHeroGold = 10000000
+const int MaxPinnedWorldRewindCheckpoints = 8
 const int MaxPressLag = 24
-const int MaxRewindCheckpoints = 17
 const int MaxRewindTicks = 12
 const int MaxTemporaryDynamicProps = 96
 const float ObserverWardVisionRange = 1600f
-const int RewindCheckpointIntervalTicks = 15
 const int SharedDebuffTagBleed = 3
 const int SharedDebuffTagBurn = 2
 const int SharedDebuffTagMark = 4
@@ -1261,6 +1262,7 @@ internal void CancelAbilityShadow(Unit unit)
 void CancelCast(Unit unit, bool startCooldown)
 internal void CancelHeroActiveState(Unit hero, bool cancelCastWithCooldown)
 internal void CaptureModifierSource(Unit caster, Ability explicitSource, out ModifierSourceKind kind, out short index)
+bool CaptureWorldRewindCheckpoint(Unit owner, int abilityIndex)
 internal Vector2 ClampBlink(Vector2 from, Vector2 desired)
 internal Vector2 ClampFreePathToArena(Vector2 from, Vector2 desired)
 internal void CleanupActiveBigPepsiCansOnRoundReset()
@@ -1270,6 +1272,7 @@ internal void ClearDustTrueSightZones()
 internal void ClearHallucinationSquashesFor(int victimUnitId, bool bigBobOnly = false, bool regularOnly = false)
 internal void ClearPendingClashOutcomes()
 void ClearWorldRewindBuffer()
+void ClearWorldRewindCheckpoint(Unit owner, int abilityIndex)
 bool CombineItemSlots(Unit hero, int slotA, int slotB)
 void CompleteCast(Unit unit, bool notifyReaction = false)
 int ComputeGoldGain(Unit hero, int baseAmount)
@@ -1376,6 +1379,7 @@ internal bool IsKnockbackBlocked(Unit target, Unit attacker = null)
 internal bool IsMansionTriggerVictoryPending()
 bool IsMapPropAtOrigin(int propId)
 bool IsMapPropAvailable(int propId)
+bool IsMapPropIntact(int propId)
 bool IsMasterAbilityLockedInDuel(Unit master, Ability ability)
 bool IsPhysicallyInOwnBase(Unit hero)
 internal bool IsPointBlockedByDynamicObstacle(Unit mover, Vector2 point, float moverRadius)
@@ -1408,6 +1412,7 @@ internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, f
 internal void NotifyDuelMasterAbilityUsed(Unit casterMaster, MasterAbilityBase ability)
 internal void NotifyItemUsed(Unit caster, ItemId itemId = ItemId.None)
 internal void NotifyMansionEventEnded(int winner)
+internal void NotifyMapPropUnitImpact(int propId, Unit hitTarget, Vector2 impactPos, Vector2 travelDir)
 internal bool NotifyProjectileLostClash(Projectile losing, Projectile winningProjectile, Unit winningDasher, float contactT)
 internal void NotifyUnitStunned(Unit target, Unit caster, Modifier stunModifier)
 internal void OnPepsimanCanProjectileHit(Unit source, Projectile proj)
@@ -1447,7 +1452,7 @@ void RemoveTemporaryPropsInSnowSlot(int slot)
 internal Modifier RentPooledModifier(int modTypeId)
 internal Projectile RentProjectile()
 internal void RepelEnemyProjectiles(Unit caster, Vector2 center, float radius)
-bool RequestWorldRewind(Unit requester, int abilityIndex, float secondsBack, long referenceTick = -1)
+bool RequestWorldRewind(Unit requester, int abilityIndex, long referenceTick = -1)
 void ResetFirstRoundForMatchStart()
 internal void ResetMapProps()
 void ResetOncePerRound(Unit hero)
@@ -1546,6 +1551,7 @@ bool TryFindSynthesisSlots(Unit hero, ItemId resultId, out int slotA, out int sl
 bool TryGetElectrifiedProp(int propId, out ElectrifiedMapProp entry)
 bool TryGetEnemyVisionIsolation(int team, out float visionCap)
 bool TryGetItemCastOrigin(Unit unit, ItemId id, Vector2 targetPoint, out Vector2 origin)
+bool TryGetLiveMapPropPosition(int propId, out Vector2 position, out DynamicPropState state)
 bool TryGetLocalIllusionState(Unit unit, out LocalIllusionState state)
 bool TryGetMapPropInfo(int propId, out MapPropKind kind, out Vector2 position, out float radius, out bool isAirborne)
 bool TryGetPersonalTargetVisionMultiplier(Unit viewer, Unit target, out float multiplier)
@@ -1889,6 +1895,7 @@ public interface IItemProjectionAbility
 internal interface IKillListener
 public interface IKiraStandDashOwner
 public interface ILocalIllusionAbility
+internal interface IMapPropImpactListener
 public interface IMasterRouteAbility
 internal interface INonComboKnockbackGuardAbility
 internal interface IOutgoingDamageDeferrer
@@ -1910,6 +1917,7 @@ internal interface ISameTickStunGuardAbility
 public interface ISandboxPresetAbility
 public interface ISlotHighlightAbility
 internal interface ISpatialBarrierAbility
+public interface ISpecialActionAbility
 public interface ITargetConditionBarAbility
 public interface ITeamVisionSpotsAbility
 internal interface ITemporaryInventoryOrder
@@ -2190,6 +2198,7 @@ static readonly InputBind DefaultScoreboardBind
 static readonly InputBind DefaultSelectHeroBind
 static readonly InputBind DefaultSelectMasterBind
 static readonly InputBind DefaultSelfCastBind
+static readonly InputBind DefaultSeveredHandBind
 static readonly InputBind[] DefaultSlotBinds
 static readonly Key[] DefaultSlotKeys
 static readonly InputBind DefaultStopBind
@@ -2412,6 +2421,7 @@ internal static void GetOverheadStacks(Unit unit, Unit viewer, out int tremorSta
 internal static bool TryGetOverheadRippedPages(Unit unit, Unit viewer, out int stacks, out int maxStacks, out Texture2D icon, out int tier)
 internal static bool TryGetPersonalMark(Unit target, Unit viewer, out int stacks, out int required, out float remaining, out float duration)
 internal static bool TryGetTargetBlinkCooldown(Unit target, Unit viewer, Unit controlled, Simulation world, out float remaining, out float duration, out bool ready, out Texture2D icon)
+internal static bool TryGetTeamHostIcon(Unit unit, Unit viewer, out Texture2D icon, out float remaining, out float duration)
 ```
 
 ### IHudModal
@@ -2700,6 +2710,7 @@ internal bool TryFindNearestVisibleHeroSilhouetteWorldPos(Vector3 fromWorld, out
 internal bool TryGetDoubleOffset(int unitId, out Vector3 offset)
 internal bool TryGetDrawnSimPosition(int unitId, out Vector2 simPos)
 bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPosition)
+internal bool TryGetMapPropVisual(int propId, out Bounds worldBounds, out Vector3 topAnchor)
 internal bool TryGetPickCapsule(int unitId, Unit unit, out Vector3 bottom, out Vector3 top, out float radius)
 ```
 

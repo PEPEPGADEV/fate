@@ -1293,5 +1293,59 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(guard);
             Assert.AreEqual(1, guard.Level, "Guard Charm must remain LVL 1 under 2 Mang.");
         }
+
+        [Test]
+        public void GungnirRush_RequiresAnchoredHarpoon_SkipsBurstAndRTalents_AndRoundTripsSnapshot()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            v.WhiteTalentCurrency = 4;
+            v.RedTalentCurrency = 1;
+            Assert.IsTrue(sim.UnlockTalent(v, VespaTalents.GungnirMastery));
+            Assert.IsTrue(sim.UnlockTalent(v, VespaTalents.HarpoonOfReverberation));
+            Assert.IsTrue(sim.UnlockTalent(v, VespaTalents.Relic));
+
+            var target = Dummy(1, 600f, 0f, mr: 0f);
+            var t = VespaT.Of(v);
+            var td = VespaTDash.Of(v);
+            Assert.IsNotNull(t);
+            Assert.IsNotNull(td);
+            Assert.Less(td.DamageMultiplier, t.ReturnDamageMultiplier, "Gungnir Rush must deal less damage than Harpoon Return.");
+
+            // Throw R past target so it plants at 1500.
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(1500f, 0f))));
+            RunCeil(t.CastTime + 0.05);
+            Assert.AreEqual(VespaHarpoonState.FlyingOut, t.State);
+            Assert.IsFalse(v.Abilities[5].ActiveForm(sim, v) is VespaTDash, "D must not offer Gungnir Rush while harpoon is still flying out.");
+            Assert.IsFalse(sim.Apply(v, Order.Cast(5, Vector2.Zero)), "Gungnir Rush must be rejected while harpoon is flying out.");
+
+            // Wait until harpoon finishes traveling and plants in the ground.
+            Run(0.5);
+            Assert.AreEqual(VespaHarpoonState.Planted, t.State);
+            Assert.AreSame(td, v.Abilities[5].ActiveForm(sim, v), "D must switch to Gungnir Rush once harpoon is planted.");
+
+            // Clear any stun from the throw hit and pre-apply 3 Tremor stacks to verify D does NOT burst or scale with Relic/Reverberation.
+            target.modifiers.Clear();
+            target.Health = target.MaxHealth;
+            VespaD.ApplyTremor(sim, v, target, 3);
+            float cdBeforeDash = t.CooldownRemaining;
+            float hpBeforeDash = target.Health;
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(5, Vector2.Zero)), "Gungnir Rush must cast toward planted harpoon.");
+            Assert.AreEqual(VespaHarpoonState.DashingTo, t.State);
+
+            // Round-trip snapshot mid-dash.
+            var snap = Snapshot(sim);
+            var mirror = new Simulation();
+            Restore(mirror, snap);
+            Assert.AreEqual(VespaHarpoonState.DashingTo, VespaT.Of(mirror.GetUnit(v.Id)).State);
+
+            Run(0.5);
+            Assert.AreEqual(VespaHarpoonState.InHand, t.State, "Harpoon must return to hand after Gungnir Rush completes.");
+            float expectedDmg = v.Agility * td.DamageMultiplier;
+            Assert.AreEqual(expectedDmg, hpBeforeDash - target.Health, 1e-2f, "Gungnir Rush must deal only its own multiplier with no Relic bonus.");
+            Assert.IsFalse(target.IsStunned, "Gungnir Rush must not trigger Tremor Burst stun.");
+            Assert.AreEqual(3 + td.TremorStacks, TremorModifier.Of(target)?.Stacks, "Gungnir Rush must add only base Tremor stacks without Reverberation or Burst.");
+            Assert.Less(t.CooldownRemaining, cdBeforeDash - 0.5f, "Gungnir Rush hit must still reduce R cooldown.");
+        }
     }
 }

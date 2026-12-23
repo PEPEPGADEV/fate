@@ -24,6 +24,7 @@ namespace Fbt.View
             PropArmSubtle = 2,
             TouchWhiff = 3,
             LungeStart = 4,
+            PropArmAlly = 5,
         }
 
         struct ActiveBurst
@@ -237,8 +238,8 @@ namespace Fbt.View
 
                     if (isAlly || isSpectator)
                     {
-                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxSpark2, worldPos, kira, 0.58f);
-                        PushBurst(BurstKind.PropArmSubtle, worldPos, casterFwd, 0.34f);
+                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxSpark2, worldPos, kira, 0.62f);
+                        PushBurst(BurstKind.PropArmAlly, worldPos, casterFwd, 0.40f);
                         ribbons?.EmitBurstSparks(
                             worldPos + Vector3.up * 0.72f,
                             Vector3.up,
@@ -257,12 +258,30 @@ namespace Fbt.View
                     }
                     else if (ownUnit != null && kira != null && cuePosVisible)
                     {
+                        if (kira.HasTalent(KiraTalents.AlreadyTouched)
+                            && (world == null || !world.HasTrueSightAtPoint(ev.Position, ownUnit.Team)))
+                            return true;
                         float revealRadius = KiraQ.Of(kira)?.PropRevealRadius ?? 250f;
                         if (System.Numerics.Vector2.DistanceSquared(ownUnit.Position, ev.Position) <= revealRadius * revealRadius)
                         {
                             KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxSpark2, worldPos, kira, 0.34f, pitchScale: 1.24f);
                             PushBurst(BurstKind.PropArmSubtle, worldPos, casterFwd, 0.24f);
                         }
+                    }
+                    return true;
+                }
+
+                case KiraCue.AllyBombPlant:
+                {
+                    var world = owner?.boundClient?.World;
+                    var ownUnit = world != null && owner.boundClient != null ? world.GetUnit(owner.boundClient.OwnUnitId) : null;
+                    bool isAlly = ownUnit != null && kira != null && ownUnit.Team == kira.Team;
+                    bool isSpectator = ownUnit == null && cuePosVisible;
+                    if (isAlly || isSpectator)
+                    {
+                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxSpark2, worldPos, kira, 0.68f, pitchScale: 1.06f);
+                        PushBurst(BurstKind.PropArmAlly, worldPos, casterFwd, 0.42f);
+                        KiraWorldVfx.FlashLight(worldPos + Vector3.up * 0.9f, new Color(0.95f, 0.36f, 0.92f), 5.0f, 3.8f, 0.14f);
                     }
                     return true;
                 }
@@ -422,9 +441,20 @@ namespace Fbt.View
                         if (t < 0.72f)
                         {
                             float stampAlpha = Mathf.Sin(Mathf.Clamp01(t / 0.72f) * Mathf.PI);
-                            Color stampCol = Color.Lerp(KiraWorldVfx.HdrBrightGold, KiraWorldVfx.HdrMagenta, t * 0.55f);
-                            stampCol.a = stampAlpha * 0.92f;
-                            KiraWorldVfx.DrawSkullSigil(center + camRot * Vector3.back * 0.25f, camRot, Mathf.Lerp(0.45f, 0.84f, easeOut), stampCol);
+                            Color stampCol = Color.Lerp(new Color(1.22f, 1.16f, 1.04f, 1f), new Color(1.18f, 0.88f, 1.04f, 1f), t * 0.55f);
+                            stampCol.a = stampAlpha * 0.98f;
+                            Vector3 stampPos = center + KiraWorldVfx.ResolveCameraPullDir(center) * 0.55f;
+                            KiraWorldVfx.DrawGlowingBombMark(
+                                stampPos,
+                                camRot,
+                                Mathf.Lerp(0.62f, 1.00f, easeOut),
+                                stampCol,
+                                KiraWorldVfx.HdrBrightGold,
+                                KiraWorldVfx.HdrMagenta,
+                                pulse: 1f - t,
+                                phase: ambientPhase + t * 4f,
+                                auraScale: 1.58f,
+                                rimGlowStrength: 0.82f);
                         }
                         break;
                     }
@@ -434,6 +464,30 @@ namespace Fbt.View
                         Color cyan = KiraWorldVfx.HdrBubbleCyan;
                         cyan.a = inv * 0.90f;
                         KiraWorldVfx.DrawGlint(center + b.Forward * 0.25f, 1.35f * inv, cyan, roll: 18f, cover: 0.45f, contrast: KiraWorldVfx.InkIndigo);
+                        break;
+                    }
+
+                    case BurstKind.PropArmAlly:
+                    {
+                        Vector3 propAnchor = b.Position + Vector3.up * Mathf.Lerp(1.30f, 1.90f, easeOut);
+                        Vector3 toCam = KiraWorldVfx.ResolveCameraPullDir(propAnchor);
+                        float glintScale = 1.35f * Mathf.Sin(Mathf.PI * t);
+                        KiraWorldVfx.DrawGlint(propAnchor + toCam * 0.55f, glintScale, KiraWorldVfx.HdrBrightGold, roll: 20f + 50f * t, cover: 0.52f, contrast: KiraWorldVfx.InkPlum);
+                        if (t < 0.85f)
+                        {
+                            float stampAlpha = Mathf.Sin(Mathf.Clamp01(t / 0.85f) * Mathf.PI);
+                            KiraWorldVfx.DrawGlowingBombMark(
+                                propAnchor + toCam * 0.60f,
+                                camRot,
+                                Mathf.Lerp(0.62f, 0.98f, easeOut),
+                                new Color(1.18f, 1.12f, 0.98f, stampAlpha * 0.98f),
+                                KiraWorldVfx.HdrBrightGold,
+                                KiraWorldVfx.HdrMagenta,
+                                pulse: 1f - t,
+                                phase: ambientPhase + t * 3f,
+                                auraScale: 1.60f,
+                                rimGlowStrength: 0.82f);
+                        }
                         break;
                     }
 
@@ -456,7 +510,6 @@ namespace Fbt.View
         void DrawPrimedContactBombs(UnitViews owner, Simulation world, Unit kira, Unit ownUnit)
         {
             Quaternion camRot = KiraWorldVfx.CameraRotation;
-            Vector3 camBack = camRot * Vector3.back;
             Vector3 camRight = camRot * Vector3.right;
             Vector3 camUp = camRot * Vector3.up;
 
@@ -491,26 +544,49 @@ namespace Fbt.View
                     : WorldScale.ToWorld(victim.Position);
 
                 int stacks = Mathf.Clamp(bomb.Stacks, 1, KiraContactBombModifier.MaxStacks);
+                bool maxStacks = stacks >= KiraContactBombModifier.MaxStacks;
                 float endFade = Mathf.Clamp01(bomb.Remaining / 0.25f);
                 float pulseSpeed = 4.5f + stacks * 1.4f;
                 float pulse = 0.5f + 0.5f * Mathf.Sin(ambientPhase * pulseSpeed + victim.Id * 0.7f);
 
-                // High-contrast inked Killer Queen cat-skull medallion floating cleanly on the victim's torso.
-                Vector3 center = victimPos + Vector3.up * 1.18f + camBack * 0.62f;
-                Color skullTint = Color.Lerp(new Color(1.0f, 0.88f, 0.56f, 1f), new Color(1.0f, 0.52f, 0.92f, 1f), 0.25f + 0.30f * pulse);
-                skullTint.a = (0.86f + 0.14f * pulse) * endFade;
-                float skullSize = (0.56f + stacks * 0.04f) * (0.96f + 0.08f * pulse);
-                KiraWorldVfx.DrawSkullSigil(center, camRot, skullSize, skullTint);
+                // Luminous Killer Queen cat-eared skull bomb mark anchored clearly on the victim's torso without obscuring the hero.
+                Vector3 anchorBase = victimPos + Vector3.up * 1.16f;
+                Vector3 toCam = KiraWorldVfx.ResolveCameraPullDir(anchorBase);
+                Vector3 center = anchorBase + toCam * 0.72f;
+                Color skullTint = maxStacks
+                    ? Color.Lerp(new Color(1.16f, 1.00f, 0.90f, 1f), new Color(1.32f, 0.82f, 0.72f, 1f), 0.35f + 0.50f * pulse)
+                    : Color.Lerp(new Color(1.06f, 1.02f, 0.96f, 1f), new Color(1.20f, 1.14f, 1.00f, 1f), pulse);
+                skullTint.a = (0.95f + 0.05f * pulse) * endFade;
+                float skullSize = (0.76f + stacks * 0.05f) * (0.96f + 0.08f * pulse);
+                Color glowInner = maxStacks
+                    ? Color.Lerp(KiraWorldVfx.HdrBrightGold, KiraWorldVfx.HdrCrimson, 0.30f + 0.35f * pulse)
+                    : Color.Lerp(KiraWorldVfx.HdrGold, KiraWorldVfx.HdrBrightGold, pulse);
+                Color glowOuter = maxStacks ? KiraWorldVfx.HdrCrimson : KiraWorldVfx.HdrMagenta;
+                KiraWorldVfx.DrawGlowingBombMark(
+                    center,
+                    camRot,
+                    skullSize,
+                    skullTint,
+                    glowInner,
+                    glowOuter,
+                    pulse,
+                    ambientPhase + victim.Id * 0.7f,
+                    urgency: maxStacks ? 1f : (stacks > 1 ? 0.35f : 0f),
+                    auraScale: maxStacks ? 1.66f : 1.58f,
+                    rimGlowStrength: maxStacks ? 0.90f : (0.76f + stacks * 0.05f));
 
                 // Orbiting radiant diamond bomb-charge pips around the Killer Queen skull (1..3 stacks)!
                 float orbitSpeed = 2.6f + stacks * 0.9f;
+                float orbitRadius = skullSize * 0.56f;
                 for (int n = 0; n < stacks; n++)
                 {
                     float ang = ambientPhase * orbitSpeed + n * (Mathf.PI * 2f / stacks);
-                    Vector3 pipPos = center + (camRight * Mathf.Cos(ang) + camUp * Mathf.Sin(ang)) * 0.42f;
-                    Color pipCol = (n & 1) == 0 ? KiraWorldVfx.HdrBrightGold : KiraWorldVfx.HdrMagenta;
-                    pipCol.a = endFade * 0.96f;
-                    KiraWorldVfx.DrawGlint(pipPos, 0.32f + 0.08f * pulse, pipCol, roll: ang * Mathf.Rad2Deg, cover: 0.62f, contrast: KiraWorldVfx.InkPlum);
+                    Vector3 pipPos = center + (camRight * Mathf.Cos(ang) + camUp * Mathf.Sin(ang)) * orbitRadius + toCam * 0.04f;
+                    Color pipCol = maxStacks
+                        ? ((n & 1) == 0 ? KiraWorldVfx.HdrBrightGold : KiraWorldVfx.HdrCrimson)
+                        : ((n & 1) == 0 ? KiraWorldVfx.HdrBrightGold : KiraWorldVfx.HdrMagenta);
+                    pipCol.a = endFade * 0.98f;
+                    KiraWorldVfx.DrawGlint(pipPos, 0.36f + 0.08f * pulse, pipCol, roll: ang * Mathf.Rad2Deg, cover: 0.62f, contrast: KiraWorldVfx.InkPlum);
                 }
             }
         }

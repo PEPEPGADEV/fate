@@ -4,14 +4,14 @@ Snapshot of the project; history is in git. Last update: 2026-12-23.
 
 ## Where we are
 
-Steps 1–7 done: 13 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Billy the Kid
+Steps 1–7 done: 14 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Billy the Kid
 `Loadouts.Billy`, **Ricardo** `Loadouts.Ricardo` (`ItemId.RicardoRelic`, `StrictRulesPanel`, `TalentCatalog.RicardoTree`),
 **Hei** `Loadouts.Hei` (`HeiDaggerNetwork`, `ItemId.HeiRelic`, `TalentCatalog.HeiTree`), **Bruno Bucciarati**
 `Loadouts.Bruno` (`Loadouts.BrunoStand`, `ItemId.BrunoRelic`, `TalentCatalog.BrunoTree`), **Kishibe Rohan**
 `Loadouts.Rohan` (`Loadouts.RohanStand`, `CommandBookPanel`, `ItemId.RohanRelic`, `TalentCatalog.RohanTree`),
-**Valencina** `Loadouts.Valencina` (`ItemId.ValencinaRelic`, `TalentCatalog.ValencinaTree`, `TalentVisuals.ValencinaSwords.cs`), and
-**Tohno Shiki** `Loadouts.TohnoShiki` — no personal relic, 6-node evolution tree `TalentCatalog.TohnoShikiTree`) + sandbox
-**Yoshikage Kira** `Loadouts.Kira` (`Loadouts.KiraStand`, `Loadouts.SheerHeartAttack`, `ItemId.KiraRelic`, `TalentCatalog.KiraTree`); 12 relic-bearing playable Servants + sandbox Kira have 14-node custom emblem trees via
+**Valencina** `Loadouts.Valencina` (`ItemId.ValencinaRelic`, `TalentCatalog.ValencinaTree`, `TalentVisuals.ValencinaSwords.cs`),
+**Tohno Shiki** `Loadouts.TohnoShiki` — no personal relic, 6-node evolution tree `TalentCatalog.TohnoShikiTree`, and
+**Yoshikage Kira** `Loadouts.Kira` — `Loadouts.KiraStand`, `Loadouts.SheerHeartAttack`, `ItemId.KiraRelic`, `TalentCatalog.KiraTree`); 13 relic-bearing playable Servants have 14-node custom emblem trees via
 `TalentCatalog`/`TalentTreePanel`/`TalentVisual`,
 batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`,
 `MapNavGrid.DynamicProps.cs`, `MapPropViews`, `CaptureZoneEditorWindow`, `MapNightLight`), 5 Masters & Seals (`Loadouts`,
@@ -32,12 +32,12 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-23)
 
-- **Tohno Schizophrenia tuning & Mansion Event disable** (`TohnoShikiD.cs`, `TohnoSchizophrenia.cs`, `TohnoSchizophreniaPlacement.cs`, `Squash.cs`, `SimulationOrders.cs`, `TohnoSchizophreniaView.cs`, `LocalIllusionOverlay.cs`, `HudModifiers.cs`, `tohno_shiki_abilities.kv.txt`, `DuelEventTests.cs`, `TohnoSchizophreniaTests.cs`):
+- **Satsujinki release prep & `origin/main` merge (`0.6.21`)** (`ViewRuntimeUtils.cs`, `TohnoQteActor.cs`, `TohnoQteArenaView.cs`, `UnitViews.Precache.cs`, `PatchNotesPanel.cs`, `PatchNotesPanel.Archive.cs`, `Modifier.cs`, `FollowCamera.cs`, `UnitViews.cs`):
+  added `Resources.Load<Shader>` fallback in `ViewRuntimeUtils.ResolveShader` + Tohno shader precache for standalone builds, merged `origin/main` (playable `Loadouts.Kira` `0.6.19`, `0.6.20` Kira/Vespa/LeiHeng/Ricardo balance, 60 FPS `StartupIntroVideo`), archived `0.6.20`, and opened `0.6.21` for Satsujinki.
+- **Tohno Schizophrenia tuning & Mansion Event disable** (`TohnoShikiD.cs`, `TohnoSchizophrenia.cs`, `TohnoSchizophreniaPlacement.cs`, `SimulationOrders.cs`, `TohnoSchizophreniaView.cs`, `LocalIllusionOverlay.cs`, `HudModifiers.cs`, `tohno_shiki_abilities.kv.txt`, `DuelEventTests.cs`, `TohnoSchizophreniaTests.cs`):
   Round 10 sets `TohnoShikiD.MansionEventReached`, disabling personal Schizophrenia visions/HUD/ticks; Fuyuki Big Bob spawns farther (`2800–4200 u`) and moves 35% slower (`0.65×` hop range), vision CD base is `40 s`, `TohnoSchizoKind.MirrorControls` inverts casts/aims/items, `+5 s` CD bonus is 1/round, Chairs cap `+5`, FakeGank bait `+3`.
-- **Tohno Mansion Event fluid inferno** (`MansionCinemaFireBatch.cs`, `MansionCinemaFire.shader`, `TohnoMansionFireView.cs`, `TohnoMansionMovieFireRig.cs`, `TohnoMansionEventView.cs`, `TohnoMansionVisualAssets.cs`, `MysticEyes.shader`):
-  unified Event fire onto the Movie 1/2 Valve FumeFX fluid pipeline (6 batched layers, `_UseFow` True FoW gating, 4 firelights, glowing windows/chandelier/plaster, crisp fire grading), removing old procedural fire cards/cylinders & bokeh particles.
-- **Tohno Mansion ally fog heartbeat echo** (`TohnoMansionEventState.cs`, `SimulationMatch.TohnoMansion.cs`, `TohnoMansionHeartbeatView.cs`, `MansionHeartbeatEcho.shader`, `HoverOutlineRenderFeature.MysticEyes.cs`, `TohnoMansionEventView.cs`, `EventEncyclopediaCatalog.cs`, `PatchNotesPanel.cs`, `DuelEventTests.cs`):
-  periodic enemy-only frozen FoW heartbeat echoes (`MansionHeartbeatPingSlot`, `2.60 s`, `QY-T2` spatial lub-dub, twin crimson wavefronts + Death-Line wake, self-occluded silhouette).
+- **Tohno Mansion Event fluid inferno & ally fog heartbeat echo** (`MansionCinemaFireBatch.cs`, `MansionCinemaFire.shader`, `TohnoMansionFireView.cs`, `TohnoMansionMovieFireRig.cs`, `TohnoMansionEventState.cs`, `SimulationMatch.TohnoMansion.cs`, `TohnoMansionHeartbeatView.cs`, `MansionHeartbeatEcho.shader`, `HoverOutlineRenderFeature.MysticEyes.cs`, `TohnoMansionEventView.cs`, `EventEncyclopediaCatalog.cs`):
+  unified Event fire onto the Movie 1/2 Valve FumeFX fluid pipeline (6 batched layers, `_UseFow` True FoW gating) and added periodic enemy-only frozen FoW heartbeat echoes (`MansionHeartbeatPingSlot`, `2.60 s`).
 - **Fuyuki building rift & sight-blocker fix** (`FuyukiNavBaker.cs`, `FuyukiNavBaker.Grid.cs`, `MapNavGrid.Buildings.cs`, `fuyuki.nav.bytes`, `TohnoShikiTests.cs`):
   merged eye-level wall strips (`120..180 u`) per mesh for `MapNavGrid.NavSightBlocked` and filled enclosed building interiors.
 

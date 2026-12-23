@@ -328,8 +328,8 @@ namespace Fbt.View
 
             if (ev.SecondaryId == RicardoW.CueGrab)
             {
-                // Hit 1 (0.21s): fast crouch uppercut/hook; UnitViews.Ricardo sequences Hit 2 (attack_1) & Hit 3 (spell_two).
-                PlayRicardoClip(e, unit, "attack_2", 1.65f, 0.42f, ignoresStun: false, ignoresInterrupt: true, fade: 0.04f);
+                // Hit 1 (0.16s): fast crouch uppercut/hook; UnitViews.Ricardo sequences Hit 2 (attack_1) & Hit 3 (spell_two).
+                PlayRicardoClip(e, unit, "attack_2", 2.15f, 0.32f, ignoresStun: false, ignoresInterrupt: true, fade: 0.04f);
                 PlayRicardoWAudio(e, rv, unit, ev.SecondaryId, origin, hidden, posVisible);
                 return;
             }

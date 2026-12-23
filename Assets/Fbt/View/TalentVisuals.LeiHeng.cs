@@ -137,7 +137,7 @@ namespace Fbt.View
                         "Hud/lei_heng_d",
                         $"Во время перезарядки получает круговую защиту от снарядов {DescriptionBlocks.Guard($"LVL {LeiHengTalents.CapoProjectileDefenseLevel}")} {DescriptionBlocks.Muted("(360°)")}.",
                         $"Любая ближняя способность с уроном в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(LeiHengTalents.CapoCounterTriggerRange, "0"))} (любого LVL) полностью обнуляется без урона и эффектов, прерывая рывок и подготовку врага.",
-                        $"Контратака Double Slash {DescriptionBlocks.Val($"LVL {LeiHengTalents.CapoCounterCombatLevel}")} {DescriptionBlocks.Muted($"(с дорывом при дистанции > {DescriptionBlocks.Num(LeiHengTalents.CapoCounterInstantSlashRange, "0")}; пробивает щиты ниже LVL {LeiHengTalents.CapoCounterCombatLevel})")}: 2 удара по {DescriptionBlocks.Accent("1.1 × сила атаки")} {DescriptionBlocks.Muted("(+0.25 × с патроном)")} с оглушением {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(LeiHengTalents.CapoCounterStunHit1, "0.##"))} и {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(LeiHengTalents.CapoCounterStunHit2, "0.##"))} и отбрасыванием {DescriptionBlocks.Val("100 / 160")}.",
+                        $"Контратака Double Slash {DescriptionBlocks.Val($"LVL {LeiHengTalents.CapoCounterCombatLevel}")} {DescriptionBlocks.Muted($"(с дорывом при дистанции > {DescriptionBlocks.Num(LeiHengTalents.CapoCounterInstantSlashRange, "0")}; пробивает щиты ниже LVL {LeiHengTalents.CapoCounterCombatLevel})")}: 2 удара по {DescriptionBlocks.Accent("1 × сила атаки")} {DescriptionBlocks.Muted("(+0.22 × с патроном)")} с оглушением {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(LeiHengTalents.CapoCounterStunHit1, "0.##"))} и {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(LeiHengTalents.CapoCounterStunHit2, "0.##"))} и отбрасыванием {DescriptionBlocks.Val("100 / 160")}.",
                         "После завершения контратаки пополняет барабан (D можно нажимать и при полном барабане; с талантом Lei Heng контр-D без пополнения не тратит перезарядку раунда и не запускает Reload Mastery).")
                     .ToString(),
                 LeiHengTalents.TiantuiStarsBlade => DescriptionBlocks.Create()
@@ -149,7 +149,7 @@ namespace Fbt.View
                         "yellow",
                         "TREMOR - SCORCH",
                         "Hud/lei_heng_tremor_scorch",
-                        $"При каждом Tremor Burst наносит дополнительно {DescriptionBlocks.Damage(20f, "за каждый стак Burn", isPure: false)}.",
+                        $"При каждом Tremor Burst наносит дополнительно {DescriptionBlocks.Damage(18f, "за каждый стак Burn", isPure: false)}.",
                         $"Дополнительно накладывает {DescriptionBlocks.Accent($"+{LeiHengTalents.ScorchBonusBurnStacks} Burn")} при срабатывании Tremor Burst.",
                         "Полностью складывается с другими типами Тремора (Amplitude Entanglement).")
                     .ToString(),
@@ -192,7 +192,7 @@ namespace Fbt.View
                         "ПЕРЕЗАРЯДКА И УРОН (D / R)",
                         "Hud/lei_heng_d",
                         "Пополнение патронов перезарядкой (D) доступно 1× за раунд (с Capo IIII D остаётся контратакой; старт с полным барабаном не тратит перезарядку раунда и не запускает Reload Mastery).",
-                        $"Все способности накладывают {DescriptionBlocks.Ctrl($"+{LeiHengTalents.Red1BonusTremor}")} Тремор; базовый урон Tanglecleaver (R) увеличен на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(LeiHengTalents.Red1TanglecleaverBaseBonus, "0.###")} × сила атаки")} {DescriptionBlocks.Muted("(1.55 → 2.075)")}.",
+                        $"Все способности накладывают {DescriptionBlocks.Ctrl($"+{LeiHengTalents.Red1BonusTremor}")} Тремор; базовый урон Tanglecleaver (R) увеличен на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(LeiHengTalents.Red1TanglecleaverBaseBonus, "0.###")} × сила атаки")} {DescriptionBlocks.Muted("(1.4 → 1.87)")}.",
                         $"Весь наносимый урон Лэй Хэна (кроме Burn) снижен на {DescriptionBlocks.Ctrl($"{red1DropPct}%")}.")
                     .TalentPoints(
                         "red",
@@ -210,7 +210,7 @@ namespace Fbt.View
                         "SAVAGE TIGERMARK ROUND (D / R)",
                         "Hud/lei_heng_savage_ammo",
                         $"Перезарядка (D) заряжает Savage Tigermark Round: {DescriptionBlocks.Guard("+50%")} скорости рывков {DescriptionBlocks.Muted("(вместо +30%)")}, {DescriptionBlocks.Accent("×2 Burn")} и лимит Burn {DescriptionBlocks.Accent($"+{LeiHengTalents.TiantuiStarBurnMaxStacksBonus}")} {DescriptionBlocks.Muted($"(20 → {20 + LeiHengTalents.TiantuiStarBurnMaxStacksBonus})")}.",
-                        $"Tanglecleaver (R) тратит только {DescriptionBlocks.Val("1")} патрон вместо всего барабана ({DescriptionBlocks.Accent("+0.9 × сила атаки")} и {DescriptionBlocks.Accent("+6 Burn")} с Savage), сохраняя оставшиеся патроны.",
+                        $"Tanglecleaver (R) тратит только {DescriptionBlocks.Val("1")} патрон вместо всего барабана ({DescriptionBlocks.Accent("+0.8 × сила атаки")} и {DescriptionBlocks.Accent("+6 Burn")} с Savage), сохраняя оставшиеся патроны.",
                         $"С патронами уровни способностей {DescriptionBlocks.Guard($"+{LeiHengTalents.LoadedLevelBonus} LVL")}, без патронов — {DescriptionBlocks.Ctrl($"−{Mathf.Abs(LeiHengTalents.EmptyLevelPenalty)} LVL")} {DescriptionBlocks.Muted("(не влияет на предметы и уровни защит)")}.")
                     .TalentPoints(
                         "red",

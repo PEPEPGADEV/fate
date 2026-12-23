@@ -22,7 +22,7 @@ namespace Fbt.Core
         public float DefenseAngle { get; private set; } = 360f;
         public float StrikeSearchRadius { get; private set; } = 450f;
         public float StrikeDelay { get; private set; } = 0.1f;
-        public float DamageMultiplier { get; private set; } = 1.3f;
+        public float DamageMultiplier { get; private set; } = 1.15f;
         public int TremorStacks { get; private set; } = 1;
         public float HwandoSlashStartDelay { get; private set; } = VespaTalents.HwandoWSlashStartDelay;
         public float HwandoSlashInterval { get; private set; } = VespaTalents.HwandoWSlashInterval;
@@ -79,7 +79,7 @@ namespace Fbt.Core
                 DefenseAngle = Kv1.Float(values, "defense_angle", 360f),
                 StrikeSearchRadius = Kv1.Float(values, "strike_search_radius", 450f),
                 StrikeDelay = Kv1.Float(values, "strike_delay", 0.1f),
-                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 1.3f),
+                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 1.15f),
                 TremorStacks = (int)Kv1.Float(values, "tremor_stacks", 1f),
                 HwandoSlashStartDelay = Math.Max(0.01f, Kv1.Float(values, "hwando_slash_start_delay", VespaTalents.HwandoWSlashStartDelay)),
                 HwandoSlashInterval = Math.Max(0.02f, Kv1.Float(values, "hwando_slash_interval", VespaTalents.HwandoWSlashInterval)),

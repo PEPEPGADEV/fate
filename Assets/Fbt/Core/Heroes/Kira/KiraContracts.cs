@@ -23,6 +23,7 @@ namespace Fbt.Core
         Coin = 1,
         AirBubble = 2,
         Prop = 3,
+        SeveredHand = 4,
     }
 
     public enum KiraBtdStage : byte
@@ -84,12 +85,16 @@ namespace Fbt.Core
         public const int ContactCascadeExplosion = 14;
         public const int PropDetonated = 15;
         public const int MineShotDown = 16;
+        public const int AllyBombDetonate = 17;
+        public const int VaporizeExecute = 18;
+        public const int WallBlast = 19;
 
         public const int TouchPlant = 20;
         public const int PropArmed = 21;
         public const int BubbleKicked = 22;
         public const int TouchLungeStart = 23;
         public const int TouchWhiff = 24;
+        public const int AllyBombPlant = 25;
 
         public const int CoinToss = 30;
         public const int CoinRicochet = 31;
@@ -99,6 +104,8 @@ namespace Fbt.Core
         public const int BubbleSpawn = 40;
         public const int BubbleHover = 41;
         public const int BubbleVacuumLaunch = 42;
+        public const int AirShieldCast = 43;
+        public const int AirShieldBurst = 44;
 
         public const int ShaDeploy = 50;
         public const int ShaTelegraph = 51;
@@ -109,6 +116,7 @@ namespace Fbt.Core
         public const int ShaFlipped = 56;
         public const int ShaPunted = 57;
         public const int ShaDestroyed = 58;
+        public const int SeveredHandEscape = 59;
 
         public const int BarrageStart = 60;
         public const int BarrageTick = 61;
@@ -127,7 +135,6 @@ namespace Fbt.Core
         public const int BtdImplant = 80;
         public const int BtdTriggerEye = 81;
         public const int BtdWorldRewound = 82;
-        public const int BtdEchoBlast = 83;
         public const int BtdFinalExplosion = 84;
         public const int BtdLoopBroken = 85;
         public const int BtdCancel = 86;

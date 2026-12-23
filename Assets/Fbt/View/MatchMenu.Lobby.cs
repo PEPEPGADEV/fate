@@ -126,7 +126,7 @@ namespace Fbt.View
 
         internal void UpdateStage(Camera cam)
         {
-            bool canShowStage = LobbyShown && activeSection == LobbySection.Play;
+            bool canShowStage = LobbyShown && activeSection == LobbySection.Play && !StartupIntroVideo.SuppressBackgroundWork;
             if (!canShowStage)
             {
                 stagePreview.UpdateStage(cam, views, false, null, null, GameSettings.Current.UiStyle);
@@ -472,6 +472,8 @@ namespace Fbt.View
             lobby?.EnableInClassList("room-fullscreen", fullScreenRoom);
             if (lobbySidebar != null)
                 lobbySidebar.style.display = fullScreenRoom ? DisplayStyle.None : DisplayStyle.Flex;
+            if (lobbyReplayIntroBtn != null)
+                HudChrome.SetDisplay(lobbyReplayIntroBtn, !showRoom && StartupIntroVideo.HasVideoAvailable ? DisplayStyle.Flex : DisplayStyle.None);
 
             if (lobbyPlayPanel != null) lobbyPlayPanel.style.display = (!showRoom && !overlayOpen) ? DisplayStyle.Flex : DisplayStyle.None;
             codexPanel?.Show(activeSection == LobbySection.Codex);

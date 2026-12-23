@@ -177,7 +177,7 @@ namespace Fbt.View
             var scorchSource = (sim != null && tremor.ScorchSourceId >= 0 ? sim.GetUnit(tremor.ScorchSourceId) : null)
                 ?? (LeiHengD.Of(tremor.Caster) != null ? tremor.Caster : null)
                 ?? BurnModifier.Of(tremor.Parent)?.Caster;
-            float scorchPerBurn = LeiHengD.Of(scorchSource)?.ScorchDamagePerBurn ?? 20f;
+            float scorchPerBurn = LeiHengD.Of(scorchSource)?.ScorchDamagePerBurn ?? 18f;
             int targetBurn = BurnModifier.Of(tremor.Parent)?.Stacks ?? 0;
             float scorchBurstDmg = targetBurn * scorchPerBurn;
             string stunCapNote = burstStun > 1.801f && (scorch || LeiHengD.Of(scorchSource) != null)

@@ -9,37 +9,33 @@ using UnityEditor;
 namespace Fbt.View
 {
     /// <summary>
-    /// Authentic 1-to-1 JoJo ASBR (<c>4kwk01ghh1</c>) 3D Bites the Dust cinematic theater for Blonde Yoshikage Kira.
-    /// Drives the transplanted ASBR timeline (<c>kira_btd_cinema.fbx</c> + <c>btd_cinema_meta.bytes</c>):
-    /// <list type="number">
-    ///   <item>0.00–1.05 s (<c>4kwk01ghh1_cut</c>): Blonde Kira dramatic turn, outstretched hand &amp; eye zoom → Killer Queen bursts out.</item>
-    ///   <item>1.05–2.05 s (<c>4kwk01ghh1_atk</c> f32..126): Inside the victim's eye (<c>btd_eye01</c> circular iris + <c>btd_eye02</c> cornea + real ASBR <c>4klq01mini</c> crouching in the pupil) + shattering anime glass cracks.</item>
-    ///   <item>2.05–3.05 s (<c>4kwk01ghh1_atk</c> f131..190): Victim hero staggered → Killer Queen lunges straight into the lens clicking the detonator (<c>S_kira</c>).</item>
-    ///   <item>3.05–3.75 s (<c>4kwk01ghh1_atk</c> f191..205): True 3D volumetric ASBR explosion (<c>Fbt/KiraShaBlast</c> plasma core + shock dome + real <c>btd_exp00/03/04</c> + <c>exp01/02</c> + molten shards) obliterating the victim.</item>
-    ///   <item>3.75–6.15 s (<c>4kwk01ghh1_atk</c> f206..408): Reverse-imploding explosion → real ASBR 90m 3D swirling cosmic tunnel (<c>BtdTunnelMesh</c> with <c>btd_bg01</c>+<c>btd_bg02</c>) + pitch-black deep-space Universe Dome with Spiral Galaxies &amp; pinpoint stars while Blonde Kira &amp; Killer Queen tumble backward, lean back in ecstasy, click the switch, and free-fall arms-wide into the cosmos!</item>
-    ///   <item>6.15–6.80 s (<c>4kwk01ghh1_atk_e</c>): Crisp white-violet temporal snap → Blonde Kira spreading arms wide in triumph → seamless return veil to rewound Fuyuki.</item>
-    /// </list>
+    /// Authentic 1-to-1 JoJo ASBR (<c>4kwk01ghh1</c>) 3D Bites the Dust cinematic theater for Kosaku Kawajiri
+    /// at native 1.0x ASBR speed (30 fps, <c>15.00 s</c> up to the temporal singularity flash, handing off smoothly
+    /// to Kira's in-world <c>btd_return</c> triumph animation while the remaining synced ASBR audio finishes).
     /// </summary>
     internal sealed class KiraBtdCinematicView
     {
         internal static readonly Vector3 StageOrigin = new Vector3(0f, -240f, 0f);
 
-        const float CutPartEnd = 1.05f;
-        const float EyePartEnd = 2.05f;
-        const float LungeClickTime = 2.86f;
-        const float LungePartEnd = 3.05f;
-        const float BlastPartEnd = 3.75f;
-        const float ReverseImplodeEnd = 4.28f;
-        const float CosmosPartEnd = 6.15f;
-        const float PostRewindVeilDuration = 0.42f;
+        // Native 1.00x ASBR 30 fps timeline (15.00 s cinema = 3.30 s Cut + 11.70 s Atk[60..411]);
+        // the final 3.40 s Atk_e[0..101] ("Fuhahaha! Modotta zo!") plays on Kira's real hero model standing in Fuyuki!
+        const float NativeDuration = 15.00f;
+        const float CutPart1End = 2.10f;      // cut f=14..77  (63 frames @ 30fps = 2.10s)
+        const float CutPartEnd = 3.30f;       // cut f=125..161 (36 frames @ 30fps = 1.20s)
+        const float EyePartEnd = 5.633f;      // atk f=60..130 (70 frames @ 30fps = 2.333s)
+        const float VictimPartEnd = 6.867f;   // atk f=131..167 (37 frames @ 30fps = 1.233s)
+        const float LungeClickTime = 7.35f;   // atk f=181.5 (exact ASBR Killer Queen thumb-click!)
+        const float LungePartEnd = 7.667f;    // atk f=168..191 (24 frames @ 30fps = 0.800s)
+        const float BlastPartEnd = 8.167f;    // atk f=192..206 (15 frames @ 30fps = 0.500s)
+        const float ReverseImplodeEnd = 9.45f;// atk f=207..245 (reverse explosion implosion into cosmic tunnel!)
+        const float CosmosPartEnd = 15.00f;   // atk f=375..411 (spaghetti vortex suck-in into blinding temporal singularity flash!)
+        const float PostRewindVeilDuration = 0.48f;
         const float FbxFrameRate = 30f;
 
         const byte VisKira = 1;
         const byte VisStand = 2;
         const byte VisMini = 4;
         const byte VisVictim = 8;
-        const byte VisTunnel = 16;
-        const byte VisSpeedlines = 64;
 
         static readonly int IdBgTex = Shader.PropertyToID("_BgTex");
         static readonly int IdBg2Tex = Shader.PropertyToID("_Bg2Tex");
@@ -48,6 +44,7 @@ namespace Fbt.View
         static readonly int IdTunnelAxis = Shader.PropertyToID("_TunnelAxis");
         static readonly int IdFlashColor = Shader.PropertyToID("_FlashColor");
 
+        static readonly int IdTunnelParams = Shader.PropertyToID("_TunnelParams");
         static readonly int IdEyeTex = Shader.PropertyToID("_EyeTex");
         static readonly int IdFlowTex = Shader.PropertyToID("_FlowTex");
         static readonly int IdParams = Shader.PropertyToID("_Params");
@@ -68,19 +65,20 @@ namespace Fbt.View
         static byte[] metaVisMask;
 
         static Material cosmosDomeMat;
-        static Material tunnelMat;
-        static Material speedlineMat;
+        static Material trueTunnelMat;
+        static Material suctionLinesMat;
         static Material eyeApertureMat;
-        static Material crackOverlayMat;
         static Material flashVeilMat;
         static Material btdExp00Mat;
         static Material btdExp03Mat;
         static Material shaBlastMat;
 
         static Mesh domeSphereMesh;
+        static Mesh trueTunnelMesh;
+        static Mesh suctionLinesMesh;
         static Mesh unitQuadMesh;
+        static Mesh fullscreenQuadMesh;
         static Mesh hemisphereMesh;
-        static Mesh shardMesh;
 
         static Texture2D texBg01;
         static Texture2D texBg02;
@@ -92,26 +90,27 @@ namespace Fbt.View
 
         // Pooled theater hierarchy (disabled when idle, destroyed cleanly on Dispose).
         GameObject theaterRoot;
+        GameObject audioRoot;
         GameObject cinemaInstance;
         Animation cinemaAnim;
         AnimationClip cinemaClip;
 
         SkinnedMeshRenderer[] kiraRenderers;
         SkinnedMeshRenderer[] standRenderers;
+        SkinnedMeshRenderer[] kiraFinRenderers;
+        SkinnedMeshRenderer[] standFinRenderers;
         GameObject miniKqNode;
-        GameObject tunnelNode;
         Transform camPosTr;
         Transform camTargetTr;
         Transform camUpTr;
         Transform victimRootTr;
+        Transform tunnelStartTr;
+        Transform tunnelEndTr;
 
         MeshRenderer cosmosDomeRenderer;
-        MeshRenderer tunnelRenderer;
-        Transform eyeOverlayTr;
+        MeshRenderer trueTunnelRenderer;
+        MeshRenderer suctionLinesRenderer;
         MeshRenderer eyeOverlayRenderer;
-        Transform crackOverlayTr;
-        MeshRenderer crackOverlayRenderer;
-        Transform flashVeilTr;
         MeshRenderer flashVeilRenderer;
 
         Light keyLight;
@@ -119,15 +118,22 @@ namespace Fbt.View
         Light faceFillLight;
         Light blastLight;
 
+        AudioSource cinemaSfxSource;
+        AudioSource cinemaVoiceSource;
+
         GameObject victimRoot;
+        GameObject victimPrefabRef;
+        Renderer[] victimRenderers;
+        Bodygroups victimBodygroups;
+        Transform victimHeadBone;
         Animation victimAnim;
         string victimLoadout;
         bool victimSwappedMats;
 
         MaterialPropertyBlock cosmosMpb;
         MaterialPropertyBlock tunnelMpb;
+        MaterialPropertyBlock suctionMpb;
         MaterialPropertyBlock eyeMpb;
-        MaterialPropertyBlock crackMpb;
         MaterialPropertyBlock veilMpb;
         MaterialPropertyBlock blastMpb;
 
@@ -137,6 +143,7 @@ namespace Fbt.View
         float postRewindVeilRemaining;
         int audioBeatMask;
         bool katakanaCutFired;
+        bool katakanaVictimFired;
         bool katakanaBlastFired;
 
         readonly BrunoKatakanaVfx katakana;
@@ -152,9 +159,9 @@ namespace Fbt.View
         {
             EnsureSharedAssets();
             if (cosmosDomeMat != null) VfxPlayer.EnqueueMaterialWarmup(cosmosDomeMat);
-            if (tunnelMat != null) VfxPlayer.EnqueueMaterialWarmup(tunnelMat);
+            if (trueTunnelMat != null) VfxPlayer.EnqueueMaterialWarmup(trueTunnelMat);
+            if (suctionLinesMat != null) VfxPlayer.EnqueueMaterialWarmup(suctionLinesMat);
             if (eyeApertureMat != null) VfxPlayer.EnqueueMaterialWarmup(eyeApertureMat);
-            if (crackOverlayMat != null) VfxPlayer.EnqueueMaterialWarmup(crackOverlayMat);
             if (flashVeilMat != null) VfxPlayer.EnqueueMaterialWarmup(flashVeilMat);
             if (btdExp00Mat != null) VfxPlayer.EnqueueMaterialWarmup(btdExp00Mat);
             if (shaBlastMat != null) VfxPlayer.EnqueueMaterialWarmup(shaBlastMat);
@@ -167,17 +174,19 @@ namespace Fbt.View
             metaVfov = null;
             metaVisMask = null;
             ViewRuntimeUtils.DestroySafe(ref cosmosDomeMat);
-            ViewRuntimeUtils.DestroySafe(ref tunnelMat);
+            ViewRuntimeUtils.DestroySafe(ref trueTunnelMat);
+            ViewRuntimeUtils.DestroySafe(ref suctionLinesMat);
             ViewRuntimeUtils.DestroySafe(ref eyeApertureMat);
-            ViewRuntimeUtils.DestroySafe(ref crackOverlayMat);
             ViewRuntimeUtils.DestroySafe(ref flashVeilMat);
             ViewRuntimeUtils.DestroySafe(ref btdExp00Mat);
             ViewRuntimeUtils.DestroySafe(ref btdExp03Mat);
             ViewRuntimeUtils.DestroySafe(ref shaBlastMat);
             ViewRuntimeUtils.DestroySafe(ref domeSphereMesh);
+            ViewRuntimeUtils.DestroySafe(ref trueTunnelMesh);
+            ViewRuntimeUtils.DestroySafe(ref suctionLinesMesh);
             ViewRuntimeUtils.DestroySafe(ref unitQuadMesh);
+            ViewRuntimeUtils.DestroySafe(ref fullscreenQuadMesh);
             ViewRuntimeUtils.DestroySafe(ref hemisphereMesh);
-            ViewRuntimeUtils.DestroySafe(ref shardMesh);
             texBg01 = texBg02 = texDust01 = texEye01 = texEye02 = texExp00 = texExp03 = null;
         }
 
@@ -234,12 +243,17 @@ namespace Fbt.View
                     if (texBg01 != null) cosmosDomeMat.SetTexture(IdBgTex, texBg01);
                     if (texBg02 != null) cosmosDomeMat.SetTexture(IdBg2Tex, texBg02);
                     if (texDust01 != null) cosmosDomeMat.SetTexture(IdStarTex, texDust01);
+                }
 
-                    // Render ASBR 90m tunnel at Background+80 (right over the 1050 Galaxy Dome, strictly BEHIND opaque 2000 characters!)
-                    tunnelMat = new Material(shCosmos) { name = "FbtBtdAsbrTunnelMat", hideFlags = HideFlags.HideAndDontSave, renderQueue = (int)RenderQueue.Background + 80 };
-                    if (texBg01 != null) tunnelMat.SetTexture(IdBgTex, texBg01);
-                    if (texBg02 != null) tunnelMat.SetTexture(IdBg2Tex, texBg02);
-                    if (texDust01 != null) tunnelMat.SetTexture(IdStarTex, texDust01);
+                var shTunnel = Resources.Load<Shader>("Vfx/Kira/BtdTunnel") ?? ViewRuntimeUtils.ResolveShader(null, "Fbt/KiraBtdTunnel");
+                if (shTunnel != null)
+                {
+                    trueTunnelMat = new Material(shTunnel) { name = "FbtBtdTrueTunnelMat", hideFlags = HideFlags.HideAndDontSave, renderQueue = (int)RenderQueue.Transparent - 20 };
+                    if (texBg01 != null) trueTunnelMat.SetTexture(IdBgTex, texBg01);
+                    if (texBg02 != null) trueTunnelMat.SetTexture(IdBg2Tex, texBg02);
+                    if (texDust01 != null) trueTunnelMat.SetTexture(IdStarTex, texDust01);
+
+                    suctionLinesMat = new Material(shTunnel) { name = "FbtBtdSuctionLinesMat", hideFlags = HideFlags.HideAndDontSave, renderQueue = (int)RenderQueue.Transparent - 10 };
                 }
 
                 var shPortal = Resources.Load<Shader>("Vfx/Kira/BtdEyePortal") ?? ViewRuntimeUtils.ResolveShader(null, "Fbt/KiraBtdEyePortal");
@@ -249,9 +263,6 @@ namespace Fbt.View
                     if (texEye01 != null) eyeApertureMat.SetTexture(IdEyeTex, texEye01);
                     if (texEye02 != null) eyeApertureMat.SetTexture(IdFlowTex, texEye02);
                     eyeApertureMat.SetFloat(IdZTest, (float)CompareFunction.Always);
-
-                    crackOverlayMat = new Material(shPortal) { name = "FbtBtdCrackOverlayMat", hideFlags = HideFlags.HideAndDontSave, renderQueue = (int)RenderQueue.Transparent + 86 };
-                    crackOverlayMat.SetFloat(IdZTest, (float)CompareFunction.Always);
 
                     flashVeilMat = new Material(shPortal) { name = "FbtBtdFlashVeilMat", hideFlags = HideFlags.HideAndDontSave, renderQueue = (int)RenderQueue.Transparent + 96 };
                     flashVeilMat.SetFloat(IdZTest, (float)CompareFunction.Always);
@@ -272,10 +283,12 @@ namespace Fbt.View
                 }
             }
 
-            if (domeSphereMesh == null) domeSphereMesh = BuildDomeSphere("FbtBtdCosmosDome", 40, 24, 95f);
-            if (unitQuadMesh == null) unitQuadMesh = BuildUnitQuad("FbtBtdQuad");
+            if (domeSphereMesh == null) domeSphereMesh = BuildDomeSphere("FbtBtdCosmosDome", 64, 36, 120f);
+            if (trueTunnelMesh == null) trueTunnelMesh = BuildTaperedTube("FbtBtdTrueTunnel", 64, 48, 5.45f, 1.85f);
+            if (suctionLinesMesh == null) suctionLinesMesh = BuildTaperedTube("FbtBtdSuctionLines", 64, 24, 4.35f, 1.15f);
+            if (unitQuadMesh == null) unitQuadMesh = BuildUnitQuad("FbtBtdQuad", hugeBounds: false);
+            if (fullscreenQuadMesh == null) fullscreenQuadMesh = BuildUnitQuad("FbtBtdFullscreenQuad", hugeBounds: true);
             if (hemisphereMesh == null) hemisphereMesh = BuildHemisphere("FbtBtdShockDome", 24, 12);
-            if (shardMesh == null) shardMesh = BuildShardMesh("FbtBtdMoltenShard");
         }
 
         public void BeginPostRewindVeil()
@@ -289,8 +302,36 @@ namespace Fbt.View
             lastAppliedElapsed = -1f;
             audioBeatMask = 0;
             katakanaCutFired = false;
+            katakanaVictimFired = false;
             katakanaBlastFired = false;
+            StopCinemaAudio();
             SetTheaterVisible(false);
+        }
+
+        void FinishTheaterIntoWorldReturn()
+        {
+            lastCutSegment = -1;
+            lastAppliedElapsed = -1f;
+            audioBeatMask = 0;
+            katakanaCutFired = false;
+            katakanaVictimFired = false;
+            katakanaBlastFired = false;
+            // Hide the dark theater and hand camera back to Fuyuki, while keeping BtdMainSe/Voice playing its final 3.40 s
+            // ("Fuhahaha! Modotta zo!") in sync with Kira's in-world btd_return triumph animation!
+            SetTheaterVisible(false);
+            postRewindVeilRemaining = PostRewindVeilDuration;
+        }
+
+        public void SetAudioPaused(bool paused)
+        {
+            UnitViews.PauseSource(cinemaSfxSource, paused);
+            UnitViews.PauseSource(cinemaVoiceSource, paused);
+        }
+
+        void StopCinemaAudio()
+        {
+            if (cinemaSfxSource != null) { cinemaSfxSource.Stop(); cinemaSfxSource.clip = null; }
+            if (cinemaVoiceSource != null) { cinemaVoiceSource.Stop(); cinemaVoiceSource.clip = null; }
         }
 
         public void Clear()
@@ -302,30 +343,43 @@ namespace Fbt.View
         public void Dispose()
         {
             postRewindVeilRemaining = 0f;
+            StopCinemaAudio();
             SetTheaterVisible(false);
             if (victimRoot != null)
             {
                 ViewRuntimeUtils.DestroySafe(victimRoot);
                 victimRoot = null;
             }
+            victimPrefabRef = null;
+            victimRenderers = null;
+            victimBodygroups = null;
+            victimHeadBone = null;
             victimAnim = null;
             victimLoadout = null;
+            victimSwappedMats = false;
             if (theaterRoot != null)
             {
                 ViewRuntimeUtils.DestroySafe(theaterRoot);
                 theaterRoot = null;
+            }
+            if (audioRoot != null)
+            {
+                ViewRuntimeUtils.DestroySafe(audioRoot);
+                audioRoot = null;
             }
             cinemaInstance = null;
             cinemaAnim = null;
             cinemaClip = null;
             kiraRenderers = null;
             standRenderers = null;
-            miniKqNode = tunnelNode = null;
-            camPosTr = camTargetTr = camUpTr = victimRootTr = null;
-            cosmosDomeRenderer = tunnelRenderer = null;
-            eyeOverlayTr = crackOverlayTr = flashVeilTr = null;
-            eyeOverlayRenderer = crackOverlayRenderer = flashVeilRenderer = null;
+            kiraFinRenderers = null;
+            standFinRenderers = null;
+            miniKqNode = null;
+            camPosTr = camTargetTr = camUpTr = victimRootTr = tunnelStartTr = tunnelEndTr = null;
+            cosmosDomeRenderer = trueTunnelRenderer = suctionLinesRenderer = null;
+            eyeOverlayRenderer = flashVeilRenderer = null;
             keyLight = rimLight = faceFillLight = blastLight = null;
+            cinemaSfxSource = cinemaVoiceSource = null;
         }
 
         public void StepAndRender(
@@ -351,9 +405,22 @@ namespace Fbt.View
             {
                 if (theaterActive)
                 {
-                    ResetPlaybackState();
-                    if (combo != null && combo.Stage == KiraBtdStage.FateLoop)
-                        postRewindVeilRemaining = PostRewindVeilDuration;
+                    if (combo != null && combo.Stage == KiraBtdStage.FateLoop && kira != null && kira.IsAlive)
+                        FinishTheaterIntoWorldReturn();
+                    else
+                        ResetPlaybackState();
+                }
+                else if (kira == null || !kira.IsAlive)
+                {
+                    StopCinemaAudio();
+                }
+                else if (!paused)
+                {
+                    float sfxVol = Mathf.Clamp01(GameSettings.Current.SfxVolume);
+                    if (cinemaSfxSource != null && cinemaSfxSource.isPlaying)
+                        cinemaSfxSource.volume = sfxVol * 0.96f;
+                    if (cinemaVoiceSource != null && cinemaVoiceSource.isPlaying)
+                        cinemaVoiceSource.volume = sfxVol * 1.00f;
                 }
                 StepPostRewindVeil(realDt, paused);
                 return;
@@ -365,19 +432,21 @@ namespace Fbt.View
             {
                 audioBeatMask = 0;
                 katakanaCutFired = false;
+                katakanaVictimFired = false;
                 katakanaBlastFired = false;
                 lastCutSegment = -1;
             }
             lastAppliedElapsed = elapsed;
 
             string vLoadout = ResolveVictimLoadout(world, combo);
-            GameObject kiraPrefab = owner?.ResolveHeroPrefabForCinematic(Loadouts.Kira);
+            GameObject kosakuPrefab = owner?.ResolveKiraKosakuModel();
             GameObject standPrefab = owner?.ResolveHeroPrefabForCinematic(Loadouts.KiraStand);
-            GameObject victimPrefab = owner?.ResolveHeroPrefabForCinematic(vLoadout);
-            EnsureTheaterBuilt(kiraPrefab, standPrefab, victimPrefab, vLoadout);
+            GameObject victimPrefab = (combo != null && combo.TriggerAttackerId >= 0 ? owner?.GetUnitModelPrefab(combo.TriggerAttackerId) : null)
+                ?? owner?.ResolveHeroPrefabForCinematic(vLoadout);
+            EnsureTheaterBuilt(kosakuPrefab, standPrefab, victimPrefab, vLoadout);
             SetTheaterVisible(true);
 
-            StepCinematicAudio(owner, kiraEntry, kira, elapsed, paused);
+            StepCinematicAudio(elapsed, duration, paused);
 
             ApplyStageAtTime(
                 elapsed,
@@ -398,11 +467,12 @@ namespace Fbt.View
                 Active = true,
                 Position = camPos,
                 LookTarget = lookTarget,
-                SmoothRate = paused ? 0f : 34f,
+                SmoothRate = 0f,
                 SnapOnEnter = true,
-                SnapImmediate = hardCut,
+                SnapImmediate = true, // Exact 1-to-1 ASBR keyframed camera pose — zero FollowCamera lag or clipping into Kosaku!
                 FieldOfView = fovDeg,
                 DutchRollDegrees = dutchDeg,
+                NearClipPlane = 0.02f, // Prevents slicing Kosaku on close-ups and reveals 8cm 4klq01mini inside the eye!
                 FarClipPlane = 220f,
                 BlackBackdrop = true,
                 HideHud = true,
@@ -418,7 +488,7 @@ namespace Fbt.View
 
             EnsureSharedAssets();
             var cam = Camera.main;
-            if (cam == null || flashVeilMat == null || unitQuadMesh == null) return;
+            if (cam == null || flashVeilMat == null || fullscreenQuadMesh == null) return;
 
             float k = Mathf.Clamp01(postRewindVeilRemaining / PostRewindVeilDuration);
             float alpha = k * k * 0.90f;
@@ -428,159 +498,105 @@ namespace Fbt.View
             veilMpb.SetColor(IdColorA, new Color(1.00f, 0.96f, 0.92f, 1f));
             veilMpb.SetColor(IdColorB, new Color(0.68f, 0.28f, 1.00f, 1f));
 
-            Vector3 pos = cam.transform.position + cam.transform.forward * 0.50f;
-            Matrix4x4 mat = Matrix4x4.TRS(pos, cam.transform.rotation, new Vector3(2.8f, 2.0f, 1f));
-            Graphics.DrawMesh(unitQuadMesh, mat, flashVeilMat, 0, cam, 0, veilMpb, ShadowCastingMode.Off, receiveShadows: false);
+            // Fullscreen clip-space quad — completely immune to camera movement/shake, zero white rectangle edges!
+            Matrix4x4 mat = Matrix4x4.TRS(cam.transform.position + cam.transform.forward * 2f, Quaternion.identity, Vector3.one);
+            Graphics.DrawMesh(fullscreenQuadMesh, mat, flashVeilMat, 0, cam, 0, veilMpb, ShadowCastingMode.Off, receiveShadows: false);
         }
 
-        void StepCinematicAudio(UnitViews owner, UnitViews.Entry kiraEntry, Unit kira, float t, bool paused)
+        void StepCinematicAudio(float t, float duration, bool paused)
         {
-            if (paused || owner == null || kira == null) return;
-            Vector3 soundPos = kiraEntry?.Transform != null ? kiraEntry.Transform.position : WorldScale.ToWorld(kira.Position);
+            if (paused) return;
+            float scale = NativeDuration / Mathf.Max(2.0f, duration);
+            float st = t * scale;
+            float sfxVol = Mathf.Clamp01(GameSettings.Current.SfxVolume);
 
-            // Beat 0 (0.00s): ASBR Cut-in — Stand appear + "Daisan no bakudan!"
-            if ((audioBeatMask & 1) == 0 && t >= 0.00f)
+            if (cinemaSfxSource != null && cinemaSfxSource.isPlaying)
+                cinemaSfxSource.volume = sfxVol * 0.96f;
+            if (cinemaVoiceSource != null && cinemaVoiceSource.isPlaying)
+                cinemaVoiceSource.volume = sfxVol * 1.00f;
+
+            // Track 1 (0.00 s): Native 1.0x ASBR Cut-in SFX + pure Kosaku voice ("Killer Queen! Daisan no Bakudan!", ZERO Hayato!)
+            if ((audioBeatMask & 1) == 0 && st >= 0.00f)
             {
                 audioBeatMask |= 1;
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxStandAppear, soundPos, kira, 0.92f, spatial: false);
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxCoinAlert, soundPos, kira, 0.44f, pitchScale: 0.85f, spatial: false);
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.VoiceGBtdImplant, soundPos, kira, 1.00f, spatial: false);
+                PlayTrack(cinemaSfxSource, KiraAudioBank.SfxBtdCutSe, sfxVol * 0.94f);
+                PlayTrack(cinemaVoiceSource, KiraAudioBank.VoiceBtdCut, sfxVol * 1.00f);
             }
 
-            // Beat 1 (1.30s): Inside the eye — "Bites za Dusto!"
-            if ((audioBeatMask & 2) == 0 && t >= 1.30f)
+            // Track 2 (3.30 s): Native 1.0x ASBR Main SFX (SPL_4kwk01_1_se from t=2.00s) + synced Kosaku voice ("Bites za Dusto!" -> "Yatta zo! Hatsudou shita zo!" -> "Fuhahaha! Modotta zo!")
+            if ((audioBeatMask & 2) == 0 && st >= CutPartEnd)
             {
                 audioBeatMask |= 2;
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.VoiceGBtdName, soundPos, kira, 1.02f, spatial: false);
+                PlayTrack(cinemaSfxSource, KiraAudioBank.SfxBtdMainSe, sfxVol * 0.96f);
+                PlayTrack(cinemaVoiceSource, KiraAudioBank.VoiceBtdMain, sfxVol * 1.00f);
             }
 
-            // Beat 2 (1.82s): Eye cracks ripping across vision!
-            if ((audioBeatMask & 4) == 0 && t >= 1.80f)
+            // Subtle camera shakes synced cleanly to the native ASBR SFX peaks (NO extra stacked SFX spam!)
+            if ((audioBeatMask & 4) == 0 && st >= LungeClickTime)
             {
                 audioBeatMask |= 4;
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxChainImpact, soundPos, kira, 0.65f, pitchScale: 1.55f, spatial: false);
-                FollowCamera.Shake(3.2f, 0.14f);
+                FollowCamera.Shake(4.8f, 0.14f);
             }
-
-            // Beat 3 (2.84s): Killer Queen lunge click (S_kira)!
-            if ((audioBeatMask & 8) == 0 && t >= LungeClickTime - 0.02f)
+            if ((audioBeatMask & 8) == 0 && st >= LungePartEnd)
             {
                 audioBeatMask |= 8;
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxDetonatorClick, soundPos, kira, 1.05f, spatial: false);
-                FollowCamera.Shake(5.2f, 0.14f);
+                FollowCamera.Shake(10.0f, 0.45f);
             }
-
-            // Beat 4 (3.05s): MASSIVE Bites the Dust explosion on victim!
-            if ((audioBeatMask & 16) == 0 && t >= LungePartEnd)
+            if ((audioBeatMask & 16) == 0 && st >= BlastPartEnd)
             {
                 audioBeatMask |= 16;
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.Detonations[2], soundPos, kira, 1.00f, spatial: false);
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFireHit, soundPos, kira, 0.86f, pitchScale: 0.85f, spatial: false);
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxShockwaveL, soundPos, kira, 0.90f, pitchScale: 0.82f, spatial: false);
-                FollowCamera.Shake(10.5f, 0.45f);
+                FollowCamera.Shake(4.2f, 0.24f);
             }
-
-            // Beat 5 (3.75s): Cosmic Universe Time Rewind engages (S_timeskip deep bass vortex!)
-            if ((audioBeatMask & 32) == 0 && t >= BlastPartEnd)
+            if ((audioBeatMask & 32) == 0 && st >= CosmosPartEnd - 0.15f)
             {
                 audioBeatMask |= 32;
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxTimeSkip, soundPos, kira, 0.94f, spatial: false);
-                FollowCamera.Shake(4.8f, 0.24f);
+                FollowCamera.Shake(5.5f, 0.22f);
             }
+        }
 
-            // Beat 6 (4.35s): Blonde Kira's iconic cosmic rewind activation callout!
-            if ((audioBeatMask & 64) == 0 && t >= 4.35f)
-            {
-                audioBeatMask |= 64;
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.VoiceGBtdActivate, soundPos, kira, 1.02f, spatial: false);
-            }
-
-            // Beat 7 (5.32s): Blonde Kira clenched-fist click inside the cosmos!
-            if ((audioBeatMask & 128) == 0 && t >= 5.32f)
-            {
-                audioBeatMask |= 128;
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxDetonatorClick, soundPos, kira, 0.95f, pitchScale: 1.06f, spatial: false);
-                FollowCamera.Shake(4.0f, 0.12f);
-            }
-
-            // Beat 8 (6.15s): Singularity snap into triumph landing!
-            if ((audioBeatMask & 256) == 0 && t >= CosmosPartEnd)
-            {
-                audioBeatMask |= 256;
-                KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxCoinAlert, soundPos, kira, 0.65f, pitchScale: 1.32f, spatial: false);
-            }
+        static void PlayTrack(AudioSource src, string clipPath, float volume)
+        {
+            if (src == null || string.IsNullOrEmpty(clipPath)) return;
+            var clip = UnitViews.LoadClip(clipPath);
+            if (clip == null) return;
+            src.Stop();
+            src.clip = clip;
+            src.time = 0f;
+            src.volume = Mathf.Clamp01(volume);
+            src.Play();
         }
 
         /// <summary>
-        /// Maps cinematic playback time (<c>0..duration</c>) onto exact ASBR master timeline frames (<c>0..691</c>)
-        /// skipping empty Hayato filler while keeping every iconic ASBR Bites the Dust shot crisp and dramatic.
+        /// Maps cinematic playback time (<c>0..15.00 s</c>) onto exact native 1.0x ASBR 30 fps timeline frames (<c>0..581</c>):
+        /// zero speed-up, lip-synced 1-to-1 with <c>BtdCutSe/Voice</c> and <c>BtdMainSe/Voice</c> up to the white singularity flash
+        /// (after which <c>btd_return</c> plays directly on Kira's hero model standing in the real world).
         /// </summary>
         static float MapTimeToAsbrFrame(float t, float duration, out int cutBucket)
         {
-            float scale = 6.80f / Mathf.Max(2.0f, duration);
+            float scale = NativeDuration / Mathf.Max(2.0f, duration);
             float st = t * scale;
 
-            // Seg 0 (0.00..0.62s): 4kwk01ghh1_cut f=14..60 (Blonde Kira dramatic turn + outstretched hand + glare!)
-            if (st < 0.62f)
+            // Seg 0 (0.00..2.10s): 4kwk01ghh1_cut f=14..77 @ 30fps (1.0x!) — Kosaku turn + outstretched hand ("Killer Queen!")
+            if (st < CutPart1End)
             {
                 cutBucket = 0;
-                return Mathf.Lerp(14f, 60f, st / 0.62f);
+                return 14f + st * FbxFrameRate;
             }
-            // Seg 1 (0.62..1.05s): 4kwk01ghh1_cut f=122..160 (Killer Queen leaps out from behind Blonde Kira!)
+            // Seg 1 (2.10..3.30s): 4kwk01ghh1_cut f=125..161 @ 30fps (1.0x!) — Killer Queen bursts out ("Daisan no Bakudan!")
             if (st < CutPartEnd)
             {
                 cutBucket = 1;
-                return Mathf.Lerp(122f, 160f, (st - 0.62f) / (CutPartEnd - 0.62f));
+                return Mathf.Min(161f, 125f + (st - CutPart1End) * FbxFrameRate);
             }
-            // Seg 2 (1.05..2.05s): 4kwk01ghh1_atk f=32..126 -> timeline 202..296 (Inside eye: Mini KQ crouching + zoom in!)
-            if (st < EyePartEnd)
-            {
-                cutBucket = 2;
-                return 170f + Mathf.Lerp(32f, 126f, (st - CutPartEnd) / (EyePartEnd - CutPartEnd));
-            }
-            // Seg 3 (2.05..3.05s): 4kwk01ghh1_atk f=131..190 -> timeline 301..360 (Victim staggered -> Killer Queen lunges into lens!)
-            if (st < LungePartEnd)
-            {
-                cutBucket = 3;
-                float u = (st - EyePartEnd) / (LungePartEnd - EyePartEnd);
-                float atkF = u < 0.42f
-                    ? Mathf.Lerp(132f, 162f, u / 0.42f)
-                    : Mathf.Lerp(168f, 190f, (u - 0.42f) / 0.58f);
-                return 170f + atkF;
-            }
-            // Seg 4 (3.05..3.75s): 4kwk01ghh1_atk f=191..205 -> timeline 361..375 (MASSIVE volumetric explosion on victim!)
-            if (st < BlastPartEnd)
-            {
-                cutBucket = 4;
-                return 170f + Mathf.Lerp(191f, 205f, (st - LungePartEnd) / (BlastPartEnd - LungePartEnd));
-            }
-            // Seg 5 (3.75..6.15s): 4kwk01ghh1_atk f=206..408 -> timeline 376..578 (COSMIC UNIVERSE REWIND: tumble -> ecstasy -> click -> arms-wide fly!)
-            if (st < CosmosPartEnd)
-            {
-                float u = (st - BlastPartEnd) / (CosmosPartEnd - BlastPartEnd);
-                float atkF;
-                if (u < 0.36f)
-                {
-                    cutBucket = 5;
-                    atkF = Mathf.Lerp(208f, 290f, u / 0.36f); // Weightless tumble through 90m cosmic tunnel
-                }
-                else if (u < 0.78f)
-                {
-                    cutBucket = 6;
-                    atkF = Mathf.Lerp(294f, 362f, (u - 0.36f) / 0.42f); // Iconic ecstasy close-up + clenched fist click!
-                }
-                else
-                {
-                    cutBucket = 7;
-                    // Hold Blonde Kira inside the iconic arms-flung-wide cosmic free-fall (atkF 363..375; at >=376 ASBR drops Kira underground!)
-                    float fallU = Mathf.Clamp01((u - 0.78f) / 0.22f);
-                    atkF = Mathf.Lerp(363f, 374.5f, Mathf.SmoothStep(0f, 1f, fallU));
-                }
-                return 170f + atkF;
-            }
-            // Seg 6 (6.15..6.80s): 4kwk01ghh1_atk_e f=8..86 -> timeline 598..676 (Triumphant arms-wide landing + rewind snap!)
-            cutBucket = 8;
-            return 590f + Mathf.Lerp(8f, 86f, Mathf.Clamp01((st - CosmosPartEnd) / (6.80f - CosmosPartEnd)));
+            // Seg 2..7 (3.30..15.00s): CONTINUOUS 4kwk01ghh1_atk f=60..411 @ EXACT 30fps (1.0x!) — 1-to-1 with BtdMainSe/Voice!
+            float atkF = Mathf.Min(411f, 60f + (st - CutPartEnd) * FbxFrameRate);
+            if (atkF <= 130.5f) cutBucket = 2;       // Inside eye (Mini KQ + zoom 43.5 -> 81.2mm + "Bites za Dusto!")
+            else if (atkF <= 191.5f) cutBucket = 3;  // Victim brace (131..167) -> Killer Queen lunge click (168..191)
+            else if (atkF <= 206.5f) cutBucket = 4;  // MASSIVE 3D volumetric explosion on victim (192..206)
+            else if (atkF <= 291.5f) cutBucket = 5;  // Reverse implosion -> 90m cosmic tunnel & weightless tumble (207..291)
+            else if (atkF <= 363.5f) cutBucket = 6;  // Ecstasy head-back close-up + maniacal fist click ("Yatta zo!") (292..363)
+            else cutBucket = 7;                      // Spaghetti vortex suck-in -> blinding white temporal singularity flash (364..411)
+            return 170f + atkF;
         }
 
         /// <summary>
@@ -616,15 +632,15 @@ namespace Fbt.View
                 float sampleSec = Mathf.Clamp(fbxFrame / FbxFrameRate, 0f, Mathf.Max(0f, cinemaClip.length - 0.005f));
                 if (Application.isPlaying && !forceEditSampling)
                 {
-                    var st = cinemaAnim[cinemaClip.name];
-                    if (st != null)
+                    var animSt = cinemaAnim[cinemaClip.name];
+                    if (animSt != null)
                     {
-                        st.wrapMode = WrapMode.ClampForever;
+                        animSt.wrapMode = WrapMode.ClampForever;
                         cinemaAnim.Play(cinemaClip.name);
-                        st.time = sampleSec;
-                        st.speed = 0f;
-                        st.weight = 1f;
-                        st.enabled = true;
+                        animSt.time = sampleSec;
+                        animSt.speed = 0f;
+                        animSt.weight = 1f;
+                        animSt.enabled = true;
                         cinemaAnim.Sample();
                     }
                 }
@@ -666,19 +682,53 @@ namespace Fbt.View
             bool inCosmos = cutId >= 5 && cutId <= 7;
             bool inLanding = cutId == 8;
 
-            bool showKira = inCut || inCosmos || inLanding;
-            bool showStand = inCut || (inLunge && fbxFrame >= 170f + 168f) || (inCosmos && fbxFrame < 170f + 363.5f);
+            // Cinematic camera clearance pullback on ultra-tight Kosaku close-ups ONLY (tapers to 0 before cut 7 vortex suck-in
+            // so Killer Queen & Kosaku spaghetti suck-in frames 1-to-1 with original ASBR!).
+            float st = t * (NativeDuration / Mathf.Max(2.0f, duration));
+            if (cutId == 0)
+            {
+                camPos -= camFwd * 0.24f;
+            }
+            else if (cutId == 6)
+            {
+                float c6u = Mathf.Clamp01((st - 11.03f) / (13.43f - 11.03f));
+                float fadeEnd = 1f - Mathf.SmoothStep(0.68f, 0.96f, c6u);
+                float back = Mathf.Lerp(0.60f, 0.22f, Mathf.SmoothStep(0f, 1f, c6u)) * fadeEnd;
+                float lift = Mathf.Lerp(0.14f, 0.03f, Mathf.SmoothStep(0f, 1f, c6u)) * fadeEnd;
+                float side = Mathf.Lerp(-0.10f, 0.0f, Mathf.SmoothStep(0f, 0.7f, c6u)) * fadeEnd;
+                camPos += -camFwd * back + (camRot * Vector3.up) * lift + (camRot * Vector3.right) * side;
+                lookTarget += (camRot * Vector3.up) * (lift * 0.45f) + (camRot * Vector3.right) * (side * 0.35f);
+                camFwd = (lookTarget - camPos).sqrMagnitude > 1e-6f ? (lookTarget - camPos).normalized : camFwd;
+                camRot = Quaternion.LookRotation(camFwd, Vector3.up) * Quaternion.AngleAxis(dutchDeg, Vector3.forward);
+            }
+
+            // Exact 1-to-1 ASBR handoff: Killer Queen swaps to 22-bone spaghetti-vortex mesh (4klq01fin1) at atkF == 365,
+            // and Kosaku swaps to 22-bone spaghetti-vortex mesh (4kwk01fin1) at atkF == 375 as both get sucked down the tunnel!
+            float atkFrame = fbxFrame - 170f;
+            bool inVictimCloseUp = inLunge && atkFrame < 167f;
+            bool showKira = inCut || (inCosmos && atkFrame < 375f) || inLanding;
+            bool showKiraFin = inCosmos && atkFrame >= 375f;
+            bool showStand = inCut || (inLunge && atkFrame >= 168f) || (inCosmos && atkFrame < 365f);
+            bool showStandFin = inCosmos && atkFrame >= 365f;
             bool showMini = inEye;
-            bool showTunnel = inCosmos && (visMask & VisTunnel) != 0;
-            bool showVictim = (inLunge && fbxFrame < 170f + 167f) || inBlast;
+            bool showVictim = inVictimCloseUp || inBlast;
 
             SetRenderersEnabled(kiraRenderers, showKira);
+            SetRenderersEnabled(kiraFinRenderers, showKiraFin);
             SetRenderersEnabled(standRenderers, showStand);
+            SetRenderersEnabled(standFinRenderers, showStandFin);
             if (miniKqNode != null) miniKqNode.SetActive(showMini);
-            if (tunnelNode != null) tunnelNode.SetActive(showTunnel);
 
-            // Pose the real 3D Victim Hero at exact ASBR victim anchor (BtdVictimRoot) during Lunge & Explosion!
+            // Pose the real 3D Victim Hero with universal live head/eye-tracked framing during Dread Close-Up (131..167)
+            // and grounded volumetric recoil during Detonation (192..206) — zero foot-pivot wobble, zero T-pose, full Bodygroups!
             Vector3 victimPos = victimRootTr != null ? victimRootTr.position : origin;
+            Vector3 blastBasePos = new Vector3(victimPos.x, Mathf.Max(origin.y, victimPos.y), victimPos.z);
+            float victimDreadU = inVictimCloseUp
+                ? Mathf.Clamp01((st - EyePartEnd) / Mathf.Max(0.05f, VictimPartEnd - EyePartEnd))
+                : 0f;
+            float victimPushU = 0f;
+            Vector3 victimEyePos = victimPos + Vector3.up * 1.60f;
+            Vector3 victimFrontDir = Vector3.forward;
             if (victimRoot != null)
             {
                 victimRoot.SetActive(showVictim);
@@ -686,149 +736,241 @@ namespace Fbt.View
                 {
                     if (inBlast)
                     {
-                        float bu = Mathf.Clamp01((t - LungePartEnd) / Mathf.Max(0.05f, BlastPartEnd - LungePartEnd));
+                        float bu = Mathf.Clamp01((st - LungePartEnd) / Mathf.Max(0.05f, BlastPartEnd - LungePartEnd));
                         float recoil = 1f - Mathf.Pow(1f - bu, 2.5f);
-                        Vector3 awayFromCam = (victimPos - camPos); awayFromCam.y = 0f;
+                        Vector3 awayFromCam = (blastBasePos - camPos); awayFromCam.y = 0f;
                         awayFromCam = awayFromCam.sqrMagnitude > 1e-4f ? awayFromCam.normalized : Vector3.forward;
-                        victimRoot.transform.position = victimPos + awayFromCam * (recoil * 1.15f) + Vector3.up * (0.20f + Mathf.Sin(bu * Mathf.PI * 0.85f) * 1.35f);
-                        victimRoot.transform.rotation = Quaternion.LookRotation(-awayFromCam, Vector3.up) * Quaternion.Euler(-12f - recoil * 55f, 0f, bu * 26f);
-                        SampleVictim(ResolveVictimBlastClip(victimAnim), Mathf.Lerp(0.08f, 0.68f, bu), forceEditSampling);
+                        Vector3 faceBack = (-awayFromCam).sqrMagnitude > 1e-4f ? -awayFromCam : Vector3.back;
+                        string blastClip = ResolveVictimBlastClip(victimAnim, out float blastStartFrac, out float blastEndFrac);
+                        victimRoot.transform.SetPositionAndRotation(blastBasePos, Quaternion.LookRotation(faceBack, Vector3.up));
+                        SampleVictimFrac(blastClip, Mathf.Lerp(blastStartFrac, blastEndFrac, bu), forceEditSampling);
+                        Vector3 sampledEye = ResolveVictimEyePosition(blastBasePos);
+                        float blastHeightComp = Mathf.Clamp(1.66f - (sampledEye.y - blastBasePos.y), -0.15f, 0.42f);
+                        victimRoot.transform.position = blastBasePos
+                            + awayFromCam * (recoil * 1.15f)
+                            + Vector3.up * (0.20f + blastHeightComp + Mathf.Sin(bu * Mathf.PI * 0.85f) * 1.32f);
+                        victimRoot.transform.rotation = Quaternion.LookRotation(faceBack, Vector3.up) * Quaternion.Euler(-12f - recoil * 55f, 0f, bu * 26f);
+                        victimEyePos = ResolveVictimEyePosition(victimRoot.transform.position);
                     }
                     else
                     {
-                        // Upright horrified close-up framed squarely at the ASBR camera height (lookTarget.y ~ 1.78m)
+                        // Beat 3a (atkF 131..167): Plant victim cleanly on stage, play live slow-motion dread clip + Bodygroups,
+                        // then lock a hero-normalized JoJo push-in + subtle Vertigo dolly-zoom + Dutch roll onto their actual live eyes!
                         Vector3 toCam = camPos - victimPos; toCam.y = 0f;
-                        Vector3 alignedPos = new Vector3(victimPos.x, lookTarget.y - 1.38f, victimPos.z);
-                        victimRoot.transform.position = alignedPos;
-                        victimRoot.transform.rotation = toCam.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(toCam.normalized, Vector3.up) : Quaternion.identity;
-                        SampleVictim(ResolveVictimStaggerClip(victimAnim), 0.25f, forceEditSampling);
+                        victimFrontDir = toCam.sqrMagnitude > 1e-4f ? toCam.normalized : Vector3.forward;
+                        Vector3 plantedPos = new Vector3(victimPos.x, origin.y, victimPos.z);
+                        Quaternion baseRot = Quaternion.LookRotation(victimFrontDir, Vector3.up);
+                        victimRoot.transform.SetPositionAndRotation(plantedPos, baseRot);
+
+                        string dreadClip = ResolveVictimDreadClip(victimAnim, out float dreadStartFrac, out float dreadPlaySpeed, out bool dreadLoops);
+                        float dreadSpan = VictimPartEnd - EyePartEnd;
+                        // Subtle time-dilation deceleration as Killer Queen's gaze freezes the victim in place (zero wobble!).
+                        float slowSec = (victimDreadU - 0.22f * victimDreadU * victimDreadU) * dreadSpan * dreadPlaySpeed;
+                        SampleVictimTimeline(dreadClip, dreadStartFrac, slowSec, dreadLoops, forceEditSampling);
+
+                        victimEyePos = ResolveVictimEyePosition(plantedPos);
+                        float headHeight = Mathf.Clamp(victimEyePos.y - plantedPos.y, 0.85f, 2.25f);
+                        // Keep minimum scale >= 1.0 so stylized shorter heroes (Zenitsu, Billy, Len) keep generous headroom at peak zoom!
+                        float sizeScale = Mathf.Clamp(headHeight / 1.72f, 1.00f, 1.12f);
+
+                        float smoothU = Mathf.SmoothStep(0f, 1f, victimDreadU);
+                        float accelU = victimDreadU * victimDreadU * (0.35f + 0.65f * victimDreadU);
+                        victimPushU = Mathf.Lerp(smoothU, accelU, 0.55f);
+
+                        Vector3 sideAxis = Vector3.Cross(Vector3.up, victimFrontDir).normalized;
+                        float dist = Mathf.Lerp(1.98f, 1.08f, victimPushU) * sizeScale;
+                        fovDeg = Mathf.Lerp(33.5f, 23.5f, victimPushU);
+                        float lateralShift = Mathf.Lerp(0.10f, 0.0f, smoothU) * sizeScale;
+                        float camVertOff = Mathf.Lerp(-0.08f, -0.01f, victimPushU);
+                        float lookVertOff = Mathf.Lerp(-0.14f, 0.01f, victimPushU) * sizeScale;
+
+                        camPos = victimEyePos + victimFrontDir * dist + sideAxis * lateralShift + Vector3.up * camVertOff;
+                        lookTarget = victimEyePos + Vector3.up * lookVertOff;
+                        dutchDeg = -9.5f * smoothU;
+                        camFwd = (lookTarget - camPos).sqrMagnitude > 1e-6f ? (lookTarget - camPos).normalized : -victimFrontDir;
+                        camRot = Quaternion.LookRotation(camFwd, Vector3.up) * Quaternion.AngleAxis(dutchDeg, Vector3.forward);
                     }
                 }
             }
 
-            // 1. Update Outer 360° Deep-Space Universe Dome (Pitch-Black Space + Grand Spiral Galaxies + Pinpoint Stars!)
-            float warpAmt = inCosmos ? Mathf.SmoothStep(0.35f, 1.0f, Mathf.Clamp01((t - BlastPartEnd) / (CosmosPartEnd - BlastPartEnd))) : (inCut ? 0.15f : 0f);
-            float spinAng = inCosmos ? (t - BlastPartEnd) * 4.4f : t * 0.45f;
-            float domeAlpha = inEye ? 0.0f : (inCosmos ? 1.0f : (inCut ? 0.72f : 0.82f));
-            Color domeFlash = inBlast
-                ? new Color(0.62f, 0.14f, 0.28f, Mathf.Clamp01(1f - (t - LungePartEnd) / 0.35f) * 0.45f)
-                : (inLunge ? new Color(0.24f, 0.05f, 0.34f, 0.22f) : new Color(1f, 0.94f, 0.88f, 0f));
+            // 1. Real Original ASBR 3D Perspective Horizontal Time-Rewind Tunnel (BtdTunnelStart -> BtdTunnelEnd)
+            //    + Concentric 3D Suction Speedlines Cone + Outer 10-Galaxy Deep-Space Cosmos Dome!
+            Vector3 tunStart = tunnelStartTr != null ? tunnelStartTr.position : (origin + new Vector3(-0.25f, 1.31f, -19.15f));
+            Vector3 tunEnd = tunnelEndTr != null ? tunnelEndTr.position : (origin + new Vector3(-0.25f, 6.01f, 79.99f));
+            Vector3 tunVec = tunEnd - tunStart;
+            float tunLen = Mathf.Max(20f, tunVec.magnitude);
+            Vector3 tunDir = tunVec / tunLen;
+
+            float cosmosProgress = inCosmos ? Mathf.Clamp01((st - BlastPartEnd) / (CosmosPartEnd - BlastPartEnd)) : 0f;
+            float tunnelFadeIn = inCosmos ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((st - BlastPartEnd) / 0.35f)) : 0f;
+            // Suction ramps violently as Killer Queen (atkF=365) & Kosaku (atkF=375) stretch and spiral into the tunnel throat!
+            float suctionU = inCosmos ? Mathf.Lerp(0.32f, 1.0f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((atkFrame - 340f) / 65f))) : 0f;
+
+            if (trueTunnelRenderer != null)
+            {
+                trueTunnelRenderer.enabled = inCosmos && tunnelFadeIn > 0.01f;
+                if (trueTunnelRenderer.enabled)
+                {
+                    Quaternion tunRot = Quaternion.LookRotation(tunDir, Vector3.up);
+                    trueTunnelRenderer.transform.SetPositionAndRotation(tunStart, tunRot);
+                    trueTunnelRenderer.transform.localScale = new Vector3(1f, 1f, tunLen);
+                    tunnelMpb ??= new MaterialPropertyBlock();
+                    tunnelMpb.Clear();
+                    tunnelMpb.SetVector(IdTunnelParams, new Vector4(0f, st, suctionU, tunnelFadeIn));
+                    trueTunnelRenderer.SetPropertyBlock(tunnelMpb);
+                }
+            }
+            if (suctionLinesRenderer != null)
+            {
+                suctionLinesRenderer.enabled = inCosmos && tunnelFadeIn > 0.01f;
+                if (suctionLinesRenderer.enabled)
+                {
+                    Quaternion tunRot = Quaternion.LookRotation(tunDir, Vector3.up);
+                    suctionLinesRenderer.transform.SetPositionAndRotation(tunStart, tunRot);
+                    suctionLinesRenderer.transform.localScale = new Vector3(1f, 1f, tunLen);
+                    suctionMpb ??= new MaterialPropertyBlock();
+                    suctionMpb.Clear();
+                    suctionMpb.SetVector(IdTunnelParams, new Vector4(1f, st, suctionU, tunnelFadeIn * 0.92f));
+                    suctionLinesRenderer.SetPropertyBlock(suctionMpb);
+                }
+            }
+
+            // Outer 360° Rich 10-Galaxy Deep-Space Cosmos Dome (shines right through the open far throat of the 3D tunnel!)
+            // Pass exact tunnel vanishing direction (tunDir) when inCosmos so the Singularity Vortex & Chronometer sit DEAD-CENTER
+            // at the mouth of the 3D tunnel where Kosaku & Killer Queen get sucked in — NEVER a flat wall behind Kira!
+            float warpAmt = inCosmos ? Mathf.SmoothStep(0.35f, 1.0f, cosmosProgress) : 0f;
+            float vortexAmt = 0f; // Real 3D BtdTrueTunnel owns the vortex tunnel inCosmos — zero flat painted wall!
+            float spinAng = inCosmos ? (st - BlastPartEnd) * 2.4f : st * 0.30f;
+            float domeAlpha = (inEye || inBlast) ? 0.0f : (inCosmos ? 1.0f : (inVictimCloseUp ? 0.96f : (inCut ? 0.88f : 0.92f)));
+            Vector3 cosmosAxis = inCosmos ? tunDir : camFwd;
+            Color domeFlash = inVictimCloseUp
+                ? new Color(0.012f, 0.004f, 0.028f, Mathf.Lerp(0.84f, 0.93f, victimPushU))
+                : (inLunge
+                    ? new Color(0.14f, 0.02f, 0.24f, 0.22f)
+                    : new Color(1f, 0.94f, 0.88f, 0f));
 
             if (cosmosDomeRenderer != null)
             {
                 cosmosDomeRenderer.enabled = domeAlpha > 0.01f;
                 if (cosmosDomeRenderer.enabled)
                 {
+                    cosmosDomeRenderer.transform.position = camPos;
                     cosmosMpb ??= new MaterialPropertyBlock();
                     cosmosMpb.Clear();
-                    cosmosMpb.SetVector(IdCosmosParams, new Vector4(t, 0f, warpAmt, spinAng));
-                    cosmosMpb.SetVector(IdTunnelAxis, new Vector4(camFwd.x, camFwd.y, camFwd.z, domeAlpha));
+                    cosmosMpb.SetVector(IdCosmosParams, new Vector4(st, vortexAmt, warpAmt, spinAng));
+                    cosmosMpb.SetVector(IdTunnelAxis, new Vector4(cosmosAxis.x, cosmosAxis.y, cosmosAxis.z, domeAlpha));
                     cosmosMpb.SetColor(IdFlashColor, domeFlash);
                     cosmosDomeRenderer.SetPropertyBlock(cosmosMpb);
                 }
             }
 
-            // 2. Update Real ASBR 90-Meter Swirling Cosmic Tunnel Mesh (btd_bg01 + btd_bg02 + btd_dust01)!
-            if (tunnelRenderer != null && showTunnel)
+            // 2. Inside-the-Eye Clip-Space Pupil Vignette (Mode 0) + Victim Dread Manga Concentration Lines (Mode 1)
+            if (eyeOverlayRenderer != null)
             {
-                tunnelMpb ??= new MaterialPropertyBlock();
-                tunnelMpb.Clear();
-                tunnelMpb.SetVector(IdCosmosParams, new Vector4(t, 1f, warpAmt, spinAng));
-                tunnelMpb.SetVector(IdTunnelAxis, new Vector4(camFwd.x, camFwd.y, camFwd.z, 0.82f));
-                tunnelMpb.SetColor(IdFlashColor, new Color(1f, 0.95f, 0.90f, 0f));
-                tunnelRenderer.SetPropertyBlock(tunnelMpb);
-            }
-
-            // 3. Inside-the-Eye Full-Screen Circular Iris Aperture (Mode 0 — real ASBR btd_eye01 + btd_eye02 around BtdMiniKQ!)
-            if (eyeOverlayTr != null && eyeOverlayRenderer != null)
-            {
-                eyeOverlayRenderer.enabled = inEye;
-                if (inEye)
+                bool showOverlay = inEye || inVictimCloseUp;
+                eyeOverlayRenderer.enabled = showOverlay;
+                if (showOverlay)
                 {
-                    float eu = Mathf.Clamp01((t - CutPartEnd) / (EyePartEnd - CutPartEnd));
-                    PlaceScreenQuad(eyeOverlayTr, camPos, camFwd, camRot, fovDeg, dist: 0.42f);
+                    eyeOverlayRenderer.transform.position = camPos + camFwd * 2f;
                     eyeMpb ??= new MaterialPropertyBlock();
                     eyeMpb.Clear();
-                    eyeMpb.SetVector(IdParams, new Vector4(0f, eu, t * 1.4f, 0.96f));
-                    eyeMpb.SetColor(IdColorA, new Color(1.35f, 0.95f, 0.42f, 1f));
-                    eyeMpb.SetColor(IdColorB, new Color(0.95f, 0.22f, 1.35f, 1f));
+                    if (inEye)
+                    {
+                        float eu = Mathf.Clamp01((st - CutPartEnd) / (EyePartEnd - CutPartEnd));
+                        eyeMpb.SetVector(IdParams, new Vector4(0f, eu, st * 1.4f, 0.94f));
+                        eyeMpb.SetColor(IdColorA, new Color(1.35f, 0.95f, 0.42f, 1f));
+                        eyeMpb.SetColor(IdColorB, new Color(0.95f, 0.24f, 1.35f, 1f));
+                    }
+                    else
+                    {
+                        eyeMpb.SetVector(IdParams, new Vector4(1f, victimDreadU, st, 0.94f));
+                        eyeMpb.SetColor(IdColorA, new Color(1.30f, 0.86f, 0.44f, 1f));
+                        eyeMpb.SetColor(IdColorB, new Color(0.84f, 0.16f, 1.15f, 1f));
+                    }
                     eyeOverlayRenderer.SetPropertyBlock(eyeMpb);
                 }
             }
 
-            // 4. Shattering Anime Glass/Vision Cracks ripping across the eye right before Killer Queen detonates!
-            float crackProg = 0f;
-            if (inEye && t >= EyePartEnd - 0.34f)
-                crackProg = Mathf.Clamp01((t - (EyePartEnd - 0.34f)) / 0.34f);
-            if (crackOverlayTr != null && crackOverlayRenderer != null)
-            {
-                crackOverlayRenderer.enabled = crackProg > 0.01f;
-                if (crackOverlayRenderer.enabled)
-                {
-                    PlaceScreenQuad(crackOverlayTr, camPos, camFwd, camRot, fovDeg, dist: 0.38f);
-                    crackMpb ??= new MaterialPropertyBlock();
-                    crackMpb.Clear();
-                    crackMpb.SetVector(IdParams, new Vector4(1f, crackProg, t, 0.94f));
-                    crackMpb.SetColor(IdColorA, new Color(1.55f, 0.65f, 0.20f, 1f));
-                    crackMpb.SetColor(IdColorB, new Color(1.35f, 0.22f, 0.85f, 1f));
-                    crackOverlayRenderer.SetPropertyBlock(crackMpb);
-                }
-            }
-
-            // 5. Crisp JoJo Temporal Snap / Transition Flashes (detonation ignition, rewind snap, return to Fuyuki!)
+            // 3. True Clip-Space Fullscreen Temporal Singularity Flash Veil (ZERO white rectangle edges even under CameraShake!)
             float veilAlpha = 0f;
-            Color veilA = new Color(1.0f, 0.96f, 0.90f, 1f);
-            Color veilB = new Color(0.75f, 0.28f, 1.00f, 1f);
-            if (t < 0.14f)
-                veilAlpha = (1f - t / 0.14f) * 0.55f;
-            else if (inBlast && t < LungePartEnd + 0.10f)
+            Color veilA = new Color(1.0f, 0.97f, 0.92f, 1f);
+            Color veilB = new Color(0.76f, 0.30f, 1.00f, 1f);
+            if (st < 0.22f)
+                veilAlpha = (1f - st / 0.22f) * 0.55f;
+            else if (inBlast && st < LungePartEnd + 0.14f)
             {
-                veilAlpha = Mathf.Pow(1f - (t - LungePartEnd) / 0.10f, 1.6f) * 0.72f;
+                veilAlpha = Mathf.Pow(1f - (st - LungePartEnd) / 0.14f, 1.6f) * 0.72f;
                 veilB = new Color(1.0f, 0.38f, 0.16f, 1f);
             }
-            else if (inCosmos && t < BlastPartEnd + 0.12f)
-                veilAlpha = (1f - (t - BlastPartEnd) / 0.12f) * 0.68f;
-            else if (inLanding && t < CosmosPartEnd + 0.14f)
-                veilAlpha = (1f - (t - CosmosPartEnd) / 0.14f) * 0.78f;
-            else if (t >= duration - 0.24f)
-                veilAlpha = Mathf.Pow(Mathf.Clamp01((t - (duration - 0.24f)) / 0.24f), 1.5f) * 0.94f;
+            else if (inCosmos && st >= CosmosPartEnd - 0.34f)
+            {
+                // Keep BtdKosakuFin & BtdStandFin crystal clear as they spiral into the glowing tunnel pinpoint (atkF=365..401),
+                // then explode into a blinding white time-rewind singularity flash right at atkF=401..411 -> hands off to Fuyuki!
+                float fIn = Mathf.Clamp01((st - (CosmosPartEnd - 0.34f)) / 0.34f);
+                veilAlpha = fIn * fIn * 0.98f;
+            }
 
-            if (flashVeilTr != null && flashVeilRenderer != null)
+            if (flashVeilRenderer != null)
             {
                 flashVeilRenderer.enabled = veilAlpha > 0.005f;
                 if (flashVeilRenderer.enabled)
                 {
-                    PlaceScreenQuad(flashVeilTr, camPos, camFwd, camRot, fovDeg, dist: 0.34f);
+                    flashVeilRenderer.transform.position = camPos + camFwd * 2f;
                     veilMpb ??= new MaterialPropertyBlock();
                     veilMpb.Clear();
-                    veilMpb.SetVector(IdParams, new Vector4(2f, 0.20f, t, veilAlpha));
+                    veilMpb.SetVector(IdParams, new Vector4(2f, 0.20f, st, veilAlpha));
                     veilMpb.SetColor(IdColorA, veilA);
                     veilMpb.SetColor(IdColorB, veilB);
                     flashVeilRenderer.SetPropertyBlock(veilMpb);
                 }
             }
 
-            // 6. Dramatic 4-Point Anime Cinema Lighting (adds soft frontal face-fill so Kira's face & hair pop cleanly in close-ups!)
-            Vector3 focus = inEye && miniKqNode != null ? miniKqNode.transform.position : (inBlast ? victimPos + Vector3.up * 1.1f : lookTarget);
+            // 4. Dramatic 4-Point Anime Cinema Lighting (balanced low intensity on 8cm BtdMiniKQ; JoJo chiaroscuro on Victim!)
+            Vector3 focus = inEye && miniKqNode != null
+                ? miniKqNode.transform.position
+                : (inVictimCloseUp ? victimEyePos : (inBlast ? blastBasePos + Vector3.up * 1.1f : lookTarget));
             Vector3 rightDir = camRot * Vector3.right;
             Vector3 upDir = camRot * Vector3.up;
-            float keyInt = inEye ? 4.2f : (inBlast ? 5.6f : (inCosmos ? 4.6f : 3.8f));
-            float fillInt = inEye ? 1.8f : (inBlast ? 1.2f : (cutId == 0 || cutId == 6 || inLunge ? 2.4f : 1.7f));
-            Color keyCol = inBlast ? new Color(1.0f, 0.80f, 0.50f) : new Color(1.0f, 0.96f, 0.90f);
-            Color rimCol = inBlast ? new Color(1.0f, 0.35f, 0.18f) : new Color(0.95f, 0.34f, 1.00f);
-            float blastInt = inBlast ? 16.0f : (inCosmos ? 3.2f : 1.8f);
-            SetLights(
-                keyPos: focus - camFwd * 2.2f + rightDir * 1.4f + upDir * 1.1f, keyCol: keyCol, keyInt: keyInt,
-                rimPos: focus + camFwd * 1.8f - rightDir * 1.8f + upDir * 0.9f, rimCol: rimCol, rimInt: 6.2f,
-                fillPos: camPos + camFwd * 0.35f - rightDir * 0.35f + upDir * 0.25f, fillCol: new Color(1.0f, 0.97f, 0.92f), fillInt: fillInt,
-                blastPos: focus + upDir * 0.4f, blastCol: inBlast ? new Color(1.0f, 0.55f, 0.22f) : new Color(0.72f, 0.36f, 1.0f), blastInt: blastInt);
+            if (inVictimCloseUp)
+            {
+                // High-contrast JoJo chiaroscuro: sculpted side-top key, razor violet-magenta rim, and subtle Killer Queen
+                // violet-warm eye-reflection fill without blowing out pale anime faces!
+                Color eyeReflectCol = Color.Lerp(new Color(0.95f, 0.92f, 1.00f), new Color(1.00f, 0.68f, 0.96f), victimPushU);
+                SetLights(
+                    keyPos: victimEyePos - camFwd * 1.75f + rightDir * 1.25f + upDir * 0.78f,
+                    keyCol: new Color(1.00f, 0.96f, 0.92f),
+                    keyInt: Mathf.Lerp(2.85f, 3.20f, victimPushU),
+                    rimPos: victimEyePos + camFwd * 1.15f - rightDir * 1.35f + upDir * 0.58f,
+                    rimCol: new Color(0.96f, 0.26f, 1.00f),
+                    rimInt: Mathf.Lerp(5.8f, 7.4f, victimPushU),
+                    fillPos: victimEyePos - camFwd * 1.15f - upDir * 0.14f,
+                    fillCol: eyeReflectCol,
+                    fillInt: Mathf.Lerp(0.45f, 0.82f, victimPushU),
+                    blastPos: victimEyePos + camFwd * 1.30f + rightDir * 0.65f + upDir * 0.25f,
+                    blastCol: new Color(0.76f, 0.28f, 1.00f),
+                    blastInt: Mathf.Lerp(1.4f, 2.2f, victimPushU));
+            }
+            else
+            {
+                float lightScale = inEye ? 0.42f : 1.0f;
+                float keyInt = inEye ? 0.72f : (inBlast ? 5.2f : (inCosmos ? 4.2f : 3.5f));
+                float fillInt = inEye ? 0.28f : (inBlast ? 0.8f : (cutId == 0 || cutId == 6 || inLunge ? 1.45f : 1.05f));
+                Color keyCol = inBlast ? new Color(1.0f, 0.80f, 0.50f) : new Color(1.0f, 0.96f, 0.90f);
+                Color rimCol = inBlast ? new Color(1.0f, 0.35f, 0.18f) : new Color(0.95f, 0.34f, 1.00f);
+                float blastInt = inEye ? 0.0f : (inBlast ? 14.0f : (inCosmos ? 2.4f : 1.2f));
+                SetLights(
+                    keyPos: focus - camFwd * (2.2f * lightScale) + rightDir * (1.4f * lightScale) + upDir * (1.1f * lightScale), keyCol: keyCol, keyInt: keyInt,
+                    rimPos: focus + camFwd * (1.8f * lightScale) - rightDir * (1.7f * lightScale) + upDir * (0.8f * lightScale), rimCol: rimCol, rimInt: inEye ? 1.15f : 5.4f,
+                    fillPos: camPos - camFwd * (1.35f * lightScale) - rightDir * (0.55f * lightScale) + upDir * (0.45f * lightScale), fillCol: new Color(1.0f, 0.97f, 0.92f), fillInt: fillInt,
+                    blastPos: focus + upDir * (0.4f * lightScale), blastCol: inBlast ? new Color(1.0f, 0.55f, 0.22f) : new Color(0.72f, 0.36f, 1.0f), blastInt: blastInt);
+            }
 
             // 7. Dynamic Procedural 3D VFX (Thumb glint, TRUE 3D Volumetric ASBR Explosion, Reverse Implosion, Cosmic Warp Ribbons!)
             KiraWorldVfx.SetPreviewCameraOverride(drawCameraOverride);
             KiraWorldVfx.SetPreviewCameraPoseOverride(camPos, camRot);
             try
             {
-                DrawDynamicVfx(t, duration, origin, victimPos, camPos, camFwd, camRot, drawCameraOverride);
+                DrawDynamicVfx(t, duration, origin, blastBasePos, camPos, camFwd, camRot, tunStart, tunDir, drawCameraOverride);
             }
             finally
             {
@@ -843,57 +985,82 @@ namespace Fbt.View
                     katakanaCutFired = true;
                     katakana.SpawnMenacingAura(lookTarget, radius: 1.2f, count: 4, scale: 0.85f, paletteOverride: BrunoKatakanaVfx.Palette.MenacingPurple);
                 }
+                if (inVictimCloseUp && !katakanaVictimFired && victimDreadU >= 0.08f)
+                {
+                    katakanaVictimFired = true;
+                    Vector3 sideAxis = Vector3.Cross(Vector3.up, victimFrontDir).normalized;
+                    katakana.SpawnGlyph(
+                        BrunoKatakanaVfx.Glyph.Go,
+                        victimEyePos - sideAxis * 0.58f - Vector3.up * 0.12f - victimFrontDir * 0.18f,
+                        Vector3.up * 0.22f - sideAxis * 0.08f,
+                        BrunoKatakanaVfx.Palette.MenacingPurple,
+                        size: 0.34f,
+                        duration: 1.15f,
+                        tiltDeg: -10f,
+                        tremorAmp: 0.012f);
+                    katakana.SpawnGlyph(
+                        BrunoKatakanaVfx.Glyph.Go,
+                        victimEyePos + sideAxis * 0.54f + Vector3.up * 0.04f - victimFrontDir * 0.16f,
+                        Vector3.up * 0.20f + sideAxis * 0.08f,
+                        BrunoKatakanaVfx.Palette.MenacingPurple,
+                        size: 0.28f,
+                        duration: 1.10f,
+                        tiltDeg: 11f,
+                        tremorAmp: 0.010f);
+                }
                 if (inBlast && !katakanaBlastFired)
                 {
                     katakanaBlastFired = true;
-                    katakana.SpawnImpactBurst(victimPos + Vector3.up * 1.6f, heavy: true, scale: 1.35f);
+                    katakana.SpawnImpactBurst(blastBasePos + Vector3.up * 1.6f, heavy: true, scale: 1.35f);
                 }
             }
         }
 
-        void DrawDynamicVfx(float t, float duration, Vector3 origin, Vector3 victimPos, Vector3 camPos, Vector3 camFwd, Quaternion camRot, Camera drawCam)
+        void DrawDynamicVfx(float t, float duration, Vector3 origin, Vector3 victimPos, Vector3 camPos, Vector3 camFwd, Quaternion camRot, Vector3 tunStart, Vector3 tunDir, Camera drawCam)
         {
-            // A. Crisp Detonator Click Spark on Killer Queen's fist during lunge (2.82..3.05s) and Kira's fist click in cosmos (5.30..5.52s)
-            if (t >= LungeClickTime - 0.04f && t < LungePartEnd)
+            float st = t * (NativeDuration / Mathf.Max(2.0f, duration));
+
+            // A. Crisp Detonator Click Spark on Killer Queen's fist (7.28..7.66s) and Kosaku's fist click in cosmos (12.60..13.05s)
+            if (st >= LungeClickTime - 0.07f && st < LungePartEnd)
             {
-                float cu = Mathf.Clamp01((t - (LungeClickTime - 0.04f)) / (LungePartEnd - (LungeClickTime - 0.04f)));
-                Vector3 sparkPos = camPos + camFwd * 1.05f - (camRot * Vector3.right) * 0.14f - (camRot * Vector3.up) * 0.08f;
-                KiraWorldVfx.DrawGlint(sparkPos, Mathf.Lerp(0.18f, 0.72f, Mathf.Sin(cu * Mathf.PI)), KiraWorldVfx.HdrBrightGold, roll: cu * 75f, cover: 0.60f, contrast: KiraWorldVfx.InkPlum);
-                KiraWorldVfx.DrawShockRing3D(sparkPos, camRot * Quaternion.Euler(90f, 0f, 0f), Mathf.Lerp(0.08f, 0.62f, cu), 0.78f, t * 5f,
+                float cu = Mathf.Clamp01((st - (LungeClickTime - 0.07f)) / (LungePartEnd - (LungeClickTime - 0.07f)));
+                Vector3 sparkPos = camPos + camFwd * 0.56f - (camRot * Vector3.right) * 0.13f - (camRot * Vector3.up) * 0.09f;
+                KiraWorldVfx.DrawGlint(sparkPos, Mathf.Lerp(0.14f, 0.46f, Mathf.Sin(cu * Mathf.PI)), KiraWorldVfx.HdrBrightGold, roll: cu * 75f, cover: 0.65f, contrast: KiraWorldVfx.InkPlum);
+                KiraWorldVfx.DrawShockRing3D(sparkPos, camRot * Quaternion.Euler(90f, 0f, 0f), Mathf.Lerp(0.05f, 0.36f, cu), 0.78f, st * 5f,
                     WithAlpha(KiraWorldVfx.HdrMagenta, (1f - cu) * 0.88f), KiraWorldVfx.InkPlum);
             }
-            if (t >= 5.30f && t < 5.56f)
+            if (st >= 12.60f && st < 13.08f)
             {
-                float cu = Mathf.Clamp01((t - 5.30f) / 0.26f);
-                Vector3 sparkPos = camPos + camFwd * 0.95f - (camRot * Vector3.right) * 0.12f - (camRot * Vector3.up) * 0.18f;
-                KiraWorldVfx.DrawGlint(sparkPos, Mathf.Lerp(0.16f, 0.65f, Mathf.Sin(cu * Mathf.PI)), KiraWorldVfx.HdrBrightGold, roll: -cu * 90f, cover: 0.60f, contrast: KiraWorldVfx.InkPlum);
+                float cu = Mathf.Clamp01((st - 12.60f) / 0.48f);
+                Vector3 sparkPos = camPos + camFwd * 0.62f - (camRot * Vector3.right) * 0.15f - (camRot * Vector3.up) * 0.15f;
+                KiraWorldVfx.DrawGlint(sparkPos, Mathf.Lerp(0.12f, 0.42f, Mathf.Sin(cu * Mathf.PI)), KiraWorldVfx.HdrBrightGold, roll: -cu * 90f, cover: 0.65f, contrast: KiraWorldVfx.InkPlum);
             }
 
-            // B. TRUE 3D VOLUMETRIC ASBR BITES THE DUST EXPLOSION ON VICTIM (3.05..3.75s)!
-            if (t >= LungePartEnd && t < BlastPartEnd)
+            // B. TRUE 3D VOLUMETRIC ASBR BITES THE DUST EXPLOSION ON VICTIM (7.67..8.17s)!
+            if (st >= LungePartEnd && st < BlastPartEnd)
             {
-                float u = Mathf.Clamp01((t - LungePartEnd) / (BlastPartEnd - LungePartEnd));
+                float u = Mathf.Clamp01((st - LungePartEnd) / (BlastPartEnd - LungePartEnd));
                 float ease = 1f - Mathf.Pow(1f - u, 3f);
                 Vector3 center = victimPos + Vector3.up * 1.05f;
                 DrawVolumetricBtdBlast(center, victimPos, u, ease, camRot, reverse: false, drawCam);
             }
 
-            // C. REVERSE-IMPLODING EXPLOSION (3.75..4.28s) + COSMIC WARP STREAKS (3.75..6.15s)!
-            if (t >= BlastPartEnd && t < CosmosPartEnd)
+            // C. REVERSE-IMPLODING EXPLOSION (8.17..9.45s) + COSMIC WARP STREAKS (8.17..15.00s)!
+            if (st >= BlastPartEnd && st < CosmosPartEnd)
             {
-                float cosmosU = Mathf.Clamp01((t - BlastPartEnd) / (CosmosPartEnd - BlastPartEnd));
+                float cosmosU = Mathf.Clamp01((st - BlastPartEnd) / (CosmosPartEnd - BlastPartEnd));
 
-                // 1. Reverse explosion collapsing violently into a blazing pinpoint behind tumbling Kira & Killer Queen!
-                if (t < ReverseImplodeEnd)
+                // 1. Reverse explosion collapsing violently into a blazing pinpoint behind tumbling Kosaku & Killer Queen!
+                if (st < ReverseImplodeEnd)
                 {
-                    float ru = Mathf.Clamp01((t - BlastPartEnd) / (ReverseImplodeEnd - BlastPartEnd));
+                    float ru = Mathf.Clamp01((st - BlastPartEnd) / (ReverseImplodeEnd - BlastPartEnd));
                     float revU = 1f - ru;
                     Vector3 implodePos = camPos + camFwd * 5.2f;
                     DrawVolumetricBtdBlast(implodePos, implodePos - Vector3.up * 1.0f, revU * 0.65f, revU, camRot, reverse: true, drawCam);
                 }
 
-                // 2. 36 crisp 3D cosmic time-rewind star streaks rushing past the camera through the 90m tunnel!
-                DrawCosmicRewindStreaks(camPos, camFwd, camRot, t, cosmosU);
+                // 2. 24 sleek 3D cosmic time-rewind streaks rushing down the exact 3D tunnel axis straight into the throat!
+                DrawCosmicRewindStreaks(tunStart, tunDir, camPos, st, cosmosU);
             }
         }
 
@@ -957,29 +1124,26 @@ namespace Fbt.View
                 }
             }
 
-            // 4. 20 3D Tumbling Molten Jagged Shards (Fbt/KiraShaBlast Mode 2) + Incandescent Shrapnel Streaks!
-            if (shaBlastMat != null && shardMesh != null)
+            // 4. 28 Sleek Incandescent Fire-Ember Streaks bursting out (or sucking inward during reverse implosion — ZERO dark square diamonds!)
+            for (int i = 0; i < 28; i++)
             {
-                for (int i = 0; i < 20; i++)
+                float h1 = Mathf.Repeat(Mathf.Sin(i * 12.9898f) * 43758.5453f, 1f);
+                float h2 = Mathf.Repeat(Mathf.Sin(i * 78.233f + 1.7f) * 24634.6345f, 1f);
+                float az = (i / 28f) * Mathf.PI * 2f + h1 * 0.45f;
+                float el = Mathf.Lerp(-0.22f, 0.92f, h2);
+                Vector3 dir = new Vector3(Mathf.Cos(az) * Mathf.Cos(el), Mathf.Sin(el), Mathf.Sin(az) * Mathf.Cos(el));
+                float dist = Mathf.Lerp(0.55f, 6.2f, ease) * (0.45f + h1 * 0.65f);
+                float len = (0.42f + h2 * 0.72f) * (1f - u * 0.30f);
+                Vector3 head = center + dir * dist;
+                Vector3 tail = center + dir * Mathf.Max(0.12f, dist - len);
+                float fade = Mathf.Clamp01((1f - u * 0.55f) * 0.92f);
+                Color col = (i % 3) switch
                 {
-                    float h1 = Mathf.Repeat(Mathf.Sin(i * 12.9898f) * 43758.5453f, 1f);
-                    float h2 = Mathf.Repeat(Mathf.Sin(i * 78.233f + 1.7f) * 24634.6345f, 1f);
-                    float az = (i / 20f) * Mathf.PI * 2f + h1 * 0.5f;
-                    float el = Mathf.Lerp(-0.15f, 0.92f, h2);
-                    Vector3 dir = new Vector3(Mathf.Cos(az) * Mathf.Cos(el), Mathf.Sin(el), Mathf.Sin(az) * Mathf.Cos(el));
-                    float dist = Mathf.Lerp(0.4f, 5.6f, ease) * (0.45f + h1 * 0.65f);
-                    Vector3 p = center + dir * dist;
-                    Quaternion sRot = Quaternion.Euler((u * 380f + i * 47f) * (reverse ? -1f : 1f), i * 71f, u * 260f);
-                    float sc = (0.14f + h2 * 0.22f) * (1f - u * 0.35f);
-                    blastMpb ??= new MaterialPropertyBlock();
-                    blastMpb.Clear();
-                    blastMpb.SetVector(IdBlastParams, new Vector4(2f, u * 0.75f, h1 * 9f, 2.2f));
-                    blastMpb.SetColor(IdBaseColor, new Color(2.1f, 1.15f, 0.35f, 1f));
-                    blastMpb.SetColor(IdSecondColor, new Color(1.6f, 0.24f, 0.75f, 1f));
-                    blastMpb.SetColor(IdInkColor, new Color(0.08f, 0.02f, 0.06f, 1f));
-                    Graphics.DrawMesh(shardMesh, Matrix4x4.TRS(p, sRot, Vector3.one * sc),
-                        shaBlastMat, 0, drawCam, 0, blastMpb, ShadowCastingMode.Off, receiveShadows: false);
-                }
+                    0 => WithAlpha(KiraWorldVfx.HdrBrightGold, fade),
+                    1 => WithAlpha(reverse ? KiraWorldVfx.HdrViolet : KiraWorldVfx.HdrMagenta, fade),
+                    _ => WithAlpha(new Color(1.9f, 0.62f, 0.22f, 1f), fade),
+                };
+                KiraWorldVfx.DrawStreak(head, tail, 0.045f + h2 * 0.055f, col, KiraWorldVfx.InkPlum, cover: 0.42f);
             }
         }
 
@@ -995,44 +1159,37 @@ namespace Fbt.View
             Graphics.DrawMesh(unitQuadMesh, m, mat, 0, drawCam, 0, blastMpb, ShadowCastingMode.Off, receiveShadows: false);
         }
 
-        static void DrawCosmicRewindStreaks(Vector3 camPos, Vector3 camFwd, Quaternion camRot, float t, float cosmosU)
+        static void DrawCosmicRewindStreaks(Vector3 tunStart, Vector3 tunDir, Vector3 camPos, float t, float cosmosU)
         {
-            const int Count = 36;
-            Vector3 right = camRot * Vector3.right;
-            Vector3 up = camRot * Vector3.up;
-            float speed = Mathf.Lerp(4.0f, 12.0f, cosmosU);
+            const int Count = 24;
+            Quaternion tunRot = Quaternion.LookRotation(tunDir, Vector3.up);
+            Vector3 right = tunRot * Vector3.right;
+            Vector3 up = tunRot * Vector3.up;
+            float camAlong = Vector3.Dot(camPos - tunStart, tunDir);
+            float speed = Mathf.Lerp(5.5f, 15.0f, cosmosU);
 
             for (int i = 0; i < Count; i++)
             {
                 float h1 = Mathf.Repeat(Mathf.Sin(i * 19.31f + 0.4f) * 31415.9f, 1f);
                 float h2 = Mathf.Repeat(Mathf.Sin(i * 47.17f + 2.1f) * 27182.8f, 1f);
-                float ang = (i / (float)Count) * Mathf.PI * 2f - t * (1.2f + cosmosU * 2.0f) + h1 * 0.6f;
-                float ringRad = Mathf.Lerp(1.6f, 6.4f, h2);
-                // Rush BACKWARD from foreground into distant cosmic space!
-                float zCycle = Mathf.Repeat(h1 + t * (0.45f + speed * 0.08f), 1f);
-                float depth = Mathf.Lerp(1.5f, 16.5f, zCycle);
-                Vector3 head = camPos + camFwd * depth + right * (Mathf.Cos(ang) * ringRad) + up * (Mathf.Sin(ang) * ringRad * 0.72f);
-                float len = Mathf.Lerp(0.65f, 2.8f, cosmosU) * (0.5f + h2 * 0.6f);
-                Vector3 tail = head - camFwd * len;
+                float ang = (i / (float)Count) * Mathf.PI * 2f - t * (0.9f + cosmosU * 1.4f) + h1 * 0.6f;
+                // Rush straight down the interior of the 3D tunnel toward the vanishing throat!
+                float zCycle = Mathf.Repeat(h1 + t * (0.38f + speed * 0.055f), 1f);
+                float along = camAlong + Mathf.Lerp(2.2f, 44.0f, zCycle);
+                float ringRad = Mathf.Lerp(3.6f, 1.35f, zCycle) * Mathf.Lerp(0.62f, 1.02f, h2);
+                Vector3 head = tunStart + tunDir * along + right * (Mathf.Cos(ang) * ringRad) + up * (Mathf.Sin(ang) * ringRad);
+                float len = Mathf.Lerp(1.2f, 4.2f, cosmosU) * (0.55f + h2 * 0.55f);
+                Vector3 tail = head - tunDir * len;
 
-                float fade = Mathf.Sin(zCycle * Mathf.PI) * 0.85f;
+                float fade = Mathf.Sin(zCycle * Mathf.PI) * 0.56f;
                 Color col = (i % 3) switch
                 {
                     0 => WithAlpha(KiraWorldVfx.HdrBubbleCyan, fade),
-                    1 => WithAlpha(KiraWorldVfx.HdrViolet, fade),
-                    _ => WithAlpha(KiraWorldVfx.HdrBrightGold, fade * 0.85f),
+                    1 => WithAlpha(KiraWorldVfx.HdrViolet, fade * 0.90f),
+                    _ => WithAlpha(KiraWorldVfx.HdrBrightGold, fade * 0.80f),
                 };
-                KiraWorldVfx.DrawStreak(head, tail, 0.040f + h2 * 0.055f, col, KiraWorldVfx.InkPlum, cover: 0.30f);
+                KiraWorldVfx.DrawStreak(head, tail, 0.022f + h2 * 0.028f, col, KiraWorldVfx.InkPlum, cover: 0.28f);
             }
-        }
-
-        static void PlaceScreenQuad(Transform tr, Vector3 camPos, Vector3 camFwd, Quaternion camRot, float fovDeg, float dist)
-        {
-            float halfH = Mathf.Tan(fovDeg * 0.5f * Mathf.Deg2Rad) * dist;
-            float halfW = halfH * 1.90f; // Overscan safely for 16:9 & ultrawide
-            tr.position = camPos + camFwd * dist;
-            tr.rotation = camRot;
-            tr.localScale = new Vector3(halfW * 2f, halfH * 2f, 1f);
         }
 
         void SetLights(
@@ -1063,7 +1220,7 @@ namespace Fbt.View
                 theaterRoot = new GameObject("FbtKiraBtdAsbrTheater") { hideFlags = HideFlags.DontSave };
                 theaterRoot.transform.position = StageOrigin;
 
-                // 1. Outer 360° Pitch-Black Deep-Space Universe Dome
+                // 1. Outer 360° Pitch-Black Deep-Space Universe Dome + Real 3D Perspective ASBR Tunnel & Suction Lines Cone
                 var domeGo = new GameObject("BtdCosmosDome") { hideFlags = HideFlags.DontSave };
                 domeGo.transform.SetParent(theaterRoot.transform, false);
                 domeGo.AddComponent<MeshFilter>().sharedMesh = domeSphereMesh;
@@ -1072,21 +1229,26 @@ namespace Fbt.View
                 cosmosDomeRenderer.shadowCastingMode = ShadowCastingMode.Off;
                 cosmosDomeRenderer.receiveShadows = false;
 
-                // 2. Screen-space Inside-the-Eye Circular Iris, Shattering Cracks & Temporal Snap Flash Quads
-                var eyeGo = CreateQuadChild("BtdEyeAperture", theaterRoot.transform, eyeApertureMat, out eyeOverlayRenderer);
-                eyeOverlayTr = eyeGo.transform;
-                var crackGo = CreateQuadChild("BtdEyeCracks", theaterRoot.transform, crackOverlayMat, out crackOverlayRenderer);
-                crackOverlayTr = crackGo.transform;
-                var veilGo = CreateQuadChild("BtdFlashVeil", theaterRoot.transform, flashVeilMat, out flashVeilRenderer);
-                flashVeilTr = veilGo.transform;
+                CreateQuadChild("BtdTrueTunnel", theaterRoot.transform, trueTunnelMat, trueTunnelMesh, out trueTunnelRenderer);
+                CreateQuadChild("BtdSuctionLines", theaterRoot.transform, suctionLinesMat, suctionLinesMesh, out suctionLinesRenderer);
 
-                // 3. Dramatic 4-Point Anime Lighting (Key, Violet Rim, Soft Frontal Face-Fill, Detonation Blast)
+                // 2. True Clip-Space Fullscreen Inside-the-Eye Vignette & Temporal Snap Flash Quads (immune to CameraShake / NearClip!)
+                CreateQuadChild("BtdEyeAperture", theaterRoot.transform, eyeApertureMat, fullscreenQuadMesh, out eyeOverlayRenderer);
+                CreateQuadChild("BtdFlashVeil", theaterRoot.transform, flashVeilMat, fullscreenQuadMesh, out flashVeilRenderer);
+
+                // 3. Dedicated synced ASBR SFX + Kosaku Voice channels on an always-active audioRoot so the final 3.40 s
+                //    ("Fuhahaha! Modotta zo!") plays uninterrupted after theaterRoot hides into the real Fuyuki world!
+                audioRoot = new GameObject("FbtKiraBtdAudioRoot") { hideFlags = HideFlags.DontSave };
+                cinemaSfxSource = UnitViews.AddAudioSource(audioRoot, spatial: false, priority: 16);
+                cinemaVoiceSource = UnitViews.AddAudioSource(audioRoot, spatial: false, priority: 12);
+
+                // 4. Dramatic 4-Point Anime Lighting (Key, Violet Rim, Soft Frontal Face-Fill, Detonation Blast)
                 keyLight = CreatePointLight("BtdKeyLight", theaterRoot.transform, range: 28f);
                 rimLight = CreatePointLight("BtdRimLight", theaterRoot.transform, range: 26f);
                 faceFillLight = CreatePointLight("BtdFaceFillLight", theaterRoot.transform, range: 18f);
                 blastLight = CreatePointLight("BtdBlastLight", theaterRoot.transform, range: 32f);
 
-                // 4. Instantiate Unified Real ASBR Cinema FBX (Blonde Kira + Killer Queen + Mini KQ + 90m Tunnel + Camera Anchors!)
+                // 5. Instantiate Unified Native Kosaku ASBR Cinema FBX (Kosaku Kawajiri + Killer Queen + Mini KQ + Camera Anchors!)
                 if (cinemaFbxPrefab != null)
                 {
                     cinemaInstance = UnityEngine.Object.Instantiate(cinemaFbxPrefab, theaterRoot.transform);
@@ -1110,6 +1272,8 @@ namespace Fbt.View
 
                     var kiraSmrs = new System.Collections.Generic.List<SkinnedMeshRenderer>();
                     var standSmrs = new System.Collections.Generic.List<SkinnedMeshRenderer>();
+                    var kiraFinSmrs = new System.Collections.Generic.List<SkinnedMeshRenderer>();
+                    var standFinSmrs = new System.Collections.Generic.List<SkinnedMeshRenderer>();
                     foreach (var t in cinemaInstance.GetComponentsInChildren<Transform>(true))
                     {
                         var smr = t.GetComponent<SkinnedMeshRenderer>();
@@ -1118,38 +1282,38 @@ namespace Fbt.View
                             smr.updateWhenOffscreen = true;
                             smr.shadowCastingMode = ShadowCastingMode.Off;
                             smr.receiveShadows = false;
-                            if (t.name.StartsWith("4kir01", StringComparison.OrdinalIgnoreCase)) kiraSmrs.Add(smr);
-                            else if (t.name.StartsWith("4klq01", StringComparison.OrdinalIgnoreCase)) standSmrs.Add(smr);
+                            if (t.name.Equals("BtdKosakuFinMesh", StringComparison.OrdinalIgnoreCase))
+                                kiraFinSmrs.Add(smr);
+                            else if (t.name.Equals("BtdStandFinMesh", StringComparison.OrdinalIgnoreCase))
+                                standFinSmrs.Add(smr);
+                            else if (t.name.StartsWith("4kwk01", StringComparison.OrdinalIgnoreCase) || t.name.StartsWith("4kir01", StringComparison.OrdinalIgnoreCase))
+                                kiraSmrs.Add(smr);
+                            else if (t.name.StartsWith("4klq01", StringComparison.OrdinalIgnoreCase))
+                                standSmrs.Add(smr);
                         }
                         switch (t.name)
                         {
                             case "BtdMiniKQ": miniKqNode = t.gameObject; break;
-                            case "BtdTunnelMesh": tunnelNode = t.gameObject; break;
-                            case "BtdSpeedlineMesh":
-                            case "BtdEyeIrisMesh":
-                            case "BtdEyeCorneaMesh":
-                                t.gameObject.SetActive(false); // Replaced by clean URP cosmos/iris shaders without opaque speedline bars
+                            case "BtdTunnelMesh":
+                                t.gameObject.SetActive(false);
                                 break;
                             case "BtdCamPos": camPosTr = t; break;
                             case "BtdCamTarget": camTargetTr = t; break;
                             case "BtdCamUp": camUpTr = t; break;
                             case "BtdVictimRoot": victimRootTr = t; break;
+                            case "BtdTunnelStart": tunnelStartTr = t; break;
+                            case "BtdTunnelEnd": tunnelEndTr = t; break;
                         }
                     }
                     kiraRenderers = kiraSmrs.ToArray();
                     standRenderers = standSmrs.ToArray();
+                    kiraFinRenderers = kiraFinSmrs.ToArray();
+                    standFinRenderers = standFinSmrs.ToArray();
 
                     foreach (var mr in cinemaInstance.GetComponentsInChildren<MeshRenderer>(true))
                     {
                         mr.shadowCastingMode = ShadowCastingMode.Off;
                         mr.receiveShadows = false;
-                    }
-
-                    if (tunnelNode != null)
-                    {
-                        tunnelRenderer = tunnelNode.GetComponent<MeshRenderer>();
-                        if (tunnelRenderer != null && tunnelMat != null)
-                            tunnelRenderer.sharedMaterial = tunnelMat;
                     }
                 }
             }
@@ -1161,15 +1325,20 @@ namespace Fbt.View
                 victimSwappedMats = true;
             }
 
-            // Spawn / swap dynamic Victim Hero matching the actual enemy who triggered Bites the Dust!
+            // Spawn / swap dynamic Victim Hero matching the actual enemy (and active form!) who triggered Bites the Dust!
             string want = string.IsNullOrEmpty(wantVictimLoadout) ? Loadouts.Bruno : wantVictimLoadout;
-            if (victimPrefab != null && (victimRoot == null || victimLoadout != want))
+            if (victimPrefab != null && (victimRoot == null || victimLoadout != want || victimPrefabRef != victimPrefab))
             {
                 if (victimRoot != null) ViewRuntimeUtils.DestroySafe(victimRoot);
                 victimLoadout = want;
+                victimPrefabRef = victimPrefab;
                 victimRoot = UnityEngine.Object.Instantiate(victimPrefab, theaterRoot.transform);
                 victimRoot.name = "BtdActor_Victim";
                 victimRoot.hideFlags = HideFlags.DontSave;
+                victimRenderers = victimRoot.GetComponentsInChildren<Renderer>(true);
+                victimBodygroups = victimRoot.GetComponent<Bodygroups>() ?? victimRoot.AddComponent<Bodygroups>();
+                victimBodygroups.Init(victimRenderers);
+                victimHeadBone = ResolveVictimHeadBone(victimRoot.transform, want);
                 victimAnim = victimRoot.GetComponentInChildren<Animation>();
                 if (victimAnim != null)
                 {
@@ -1177,11 +1346,14 @@ namespace Fbt.View
                     victimAnim.Stop();
                     victimAnim.cullingType = AnimationCullingType.AlwaysAnimate;
                 }
-                foreach (var smr in victimRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                for (int i = 0; i < victimRenderers.Length; i++)
                 {
-                    smr.updateWhenOffscreen = true;
-                    smr.shadowCastingMode = ShadowCastingMode.Off;
-                    smr.receiveShadows = false;
+                    var r = victimRenderers[i];
+                    if (r == null) continue;
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                    if (r is SkinnedMeshRenderer smr)
+                        smr.updateWhenOffscreen = true;
                 }
                 victimRoot.SetActive(false);
             }
@@ -1227,12 +1399,31 @@ namespace Fbt.View
             }
         }
 
-        void SampleVictim(string clipName, float normT, bool forceEditSampling)
+        void SampleVictimFrac(string clipName, float normT, bool forceEditSampling)
         {
             if (victimAnim == null || clipName == null) return;
             var st = victimAnim[clipName];
             if (st == null || st.clip == null) return;
             float t = Mathf.Clamp01(normT) * Mathf.Max(0f, st.length - 0.005f);
+            SampleVictimAtSeconds(st, clipName, t, forceEditSampling);
+        }
+
+        void SampleVictimTimeline(string clipName, float startFrac, float deltaSec, bool loop, bool forceEditSampling)
+        {
+            if (victimAnim == null || clipName == null) return;
+            var st = victimAnim[clipName];
+            if (st == null || st.clip == null) return;
+            float len = Mathf.Max(0.01f, st.length);
+            float rawT = Mathf.Clamp01(startFrac) * len + Mathf.Max(0f, deltaSec);
+            float t = loop
+                ? Mathf.Repeat(rawT, len)
+                : Mathf.Clamp(rawT, 0f, Mathf.Max(0f, len - 0.005f));
+            SampleVictimAtSeconds(st, clipName, t, forceEditSampling);
+        }
+
+        void SampleVictimAtSeconds(AnimationState st, string clipName, float t, bool forceEditSampling)
+        {
+            victimBodygroups?.ResetToDefaults(victimRenderers);
             if (Application.isPlaying && !forceEditSampling)
             {
                 st.wrapMode = WrapMode.ClampForever;
@@ -1247,6 +1438,60 @@ namespace Fbt.View
             {
                 st.clip.SampleAnimation(victimAnim.gameObject, t);
             }
+            victimBodygroups?.ApplyAt(st.clip, t);
+        }
+
+        static Transform ResolveVictimHeadBone(Transform root, string loadout)
+        {
+            if (root == null) return null;
+            var resolved = UnitViews.ResolveHeadBone(root, loadout);
+            if (resolved != null) return resolved;
+
+            var all = root.GetComponentsInChildren<Transform>(true);
+            string[] exactPriority = { "G_Head_Attach", "bone11", "Head Ref", "head ref", "attach_head", "Bip001 Head", "Bip01 Head" };
+            for (int p = 0; p < exactPriority.Length; p++)
+            {
+                for (int i = 0; i < all.Length; i++)
+                    if (all[i].name == exactPriority[p]) return all[i];
+            }
+            for (int i = 0; i < all.Length; i++)
+            {
+                string n = all[i].name;
+                if (n.IndexOf("neck", StringComparison.OrdinalIgnoreCase) >= 0) return all[i];
+            }
+            return null;
+        }
+
+        Vector3 ResolveVictimEyePosition(Vector3 fallbackFeetPos)
+        {
+            if (victimHeadBone != null)
+            {
+                string n = victimHeadBone.name;
+                float eyeUp = n.IndexOf("ref", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? 0.02f
+                    : (n.IndexOf("neck", StringComparison.OrdinalIgnoreCase) >= 0
+                        && n.IndexOf("upper", StringComparison.OrdinalIgnoreCase) < 0
+                        ? 0.14f
+                        : 0.09f);
+                return victimHeadBone.position + Vector3.up * eyeUp;
+            }
+            if (victimRenderers != null)
+            {
+                bool hasBounds = false;
+                Bounds b = default;
+                for (int i = 0; i < victimRenderers.Length; i++)
+                {
+                    var r = victimRenderers[i];
+                    if (r == null || !r.enabled) continue;
+                    var rb = r.bounds;
+                    if (rb.size.sqrMagnitude <= 1e-4f || rb.size.y > 6f) continue;
+                    if (!hasBounds) { b = rb; hasBounds = true; }
+                    else b.Encapsulate(rb);
+                }
+                if (hasBounds)
+                    return new Vector3(b.center.x, Mathf.Lerp(b.min.y, b.max.y, 0.84f), b.center.z);
+            }
+            return fallbackFeetPos + Vector3.up * 1.55f;
         }
 
         internal void SetEditModeSkinRecalc(bool enable)
@@ -1274,33 +1519,59 @@ namespace Fbt.View
             return Loadouts.Bruno;
         }
 
-        static string ResolveVictimStaggerClip(Animation anim)
+        static string ResolveVictimDreadClip(Animation anim, out float startFrac, out float playSpeed, out bool loop)
         {
+            startFrac = 0.15f;
+            playSpeed = 0.52f;
+            loop = true;
             if (anim == null) return null;
-            if (anim["stun"] != null) return "stun";
-            if (anim["hurt"] != null) return "hurt";
+            if (anim["Stand_Alternate"] != null) { startFrac = 0.08f; playSpeed = 0.95f; loop = true; return "Stand_Alternate"; }
+            if (anim["stun"] != null) { startFrac = 0.14f; playSpeed = 0.55f; loop = true; return "stun"; }
+            if (anim["lancer2_idle_true"] != null) { startFrac = 0.12f; playSpeed = 0.52f; loop = true; return "lancer2_idle_true"; }
             if (anim["stand"] != null) return "stand";
+            if (anim["stand_ready"] != null) return "stand_ready";
             if (anim["idle"] != null) return "idle";
-            return ResolveVictimBlastClip(anim);
+            if (anim["lancer2_idle"] != null) return "lancer2_idle";
+            if (anim["guard"] != null) { startFrac = 0.20f; playSpeed = 0.45f; loop = false; return "guard"; }
+            if (anim["guard_loop"] != null) { startFrac = 0.20f; playSpeed = 0.45f; loop = true; return "guard_loop"; }
+            return ResolveFirstNonEmptyClip(anim);
         }
 
-        static string ResolveVictimBlastClip(Animation anim)
+        static string ResolveVictimBlastClip(Animation anim, out float startFrac, out float endFrac)
         {
+            startFrac = 0.08f;
+            endFrac = 0.68f;
             if (anim == null) return null;
             if (anim["dmg_blow_up"] != null) return "dmg_blow_up";
             if (anim["knockback"] != null) return "knockback";
-            if (anim["hurt"] != null) return "hurt";
+            if (anim["hurt"] != null) { startFrac = 0.10f; endFrac = 0.64f; return "hurt"; }
             if (anim["flail"] != null) return "flail";
-            if (anim["stun"] != null) return "stun";
-            if (anim["stand"] != null) return "stand";
-            return anim["idle"] != null ? "idle" : null;
+            if (anim["stand_hit_1"] != null) { startFrac = 0.12f; endFrac = 0.62f; return "stand_hit_1"; }
+            if (anim["stun"] != null) { startFrac = 0.15f; endFrac = 0.72f; return "stun"; }
+            if (anim["lancer2_death"] != null) { startFrac = 0.04f; endFrac = 0.28f; return "lancer2_death"; }
+            if (anim["death"] != null) { startFrac = 0.05f; endFrac = 0.32f; return "death"; }
+            if (anim["stand"] != null) { startFrac = 0.15f; endFrac = 0.45f; return "stand"; }
+            if (anim["stand_ready"] != null) { startFrac = 0.15f; endFrac = 0.45f; return "stand_ready"; }
+            if (anim["idle"] != null) { startFrac = 0.15f; endFrac = 0.45f; return "idle"; }
+            startFrac = 0.15f;
+            endFrac = 0.45f;
+            return ResolveFirstNonEmptyClip(anim);
         }
 
-        static GameObject CreateQuadChild(string name, Transform parent, Material mat, out MeshRenderer mr)
+        static string ResolveFirstNonEmptyClip(Animation anim)
+        {
+            if (anim == null) return null;
+            foreach (AnimationState st in anim)
+                if (st != null && st.clip != null && st.length > 0.01f)
+                    return st.name;
+            return null;
+        }
+
+        static GameObject CreateQuadChild(string name, Transform parent, Material mat, Mesh mesh, out MeshRenderer mr)
         {
             var go = new GameObject(name) { hideFlags = HideFlags.DontSave };
             go.transform.SetParent(parent, false);
-            go.AddComponent<MeshFilter>().sharedMesh = unitQuadMesh;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
             mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
             mr.shadowCastingMode = ShadowCastingMode.Off;
@@ -1322,14 +1593,49 @@ namespace Fbt.View
             return l;
         }
 
-        static Mesh BuildUnitQuad(string name)
+        static Mesh BuildUnitQuad(string name, bool hugeBounds)
         {
             var m = new Mesh { name = name, hideFlags = HideFlags.HideAndDontSave };
             m.vertices = new[] { new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f), new Vector3(0.5f, 0.5f, 0f), new Vector3(-0.5f, 0.5f, 0f) };
             m.normals = new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back };
             m.uv = new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f) };
             m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-            m.RecalculateBounds();
+            if (hugeBounds) m.bounds = new Bounds(Vector3.zero, Vector3.one * 5000f);
+            else m.RecalculateBounds();
+            return m;
+        }
+
+        static Mesh BuildTaperedTube(string name, int radialSegs, int lengthSegs, float startRadius, float endRadius)
+        {
+            var verts = new Vector3[(radialSegs + 1) * (lengthSegs + 1)];
+            var uvs = new Vector2[verts.Length];
+            var tris = new int[radialSegs * lengthSegs * 6];
+            int vi = 0;
+            for (int iz = 0; iz <= lengthSegs; iz++)
+            {
+                float v = iz / (float)lengthSegs;
+                // Gentle inward taper toward the far vanishing throat for dramatic 3D tunnel perspective!
+                float r = Mathf.Lerp(startRadius, endRadius, Mathf.Pow(v, 0.85f));
+                for (int ir = 0; ir <= radialSegs; ir++)
+                {
+                    float u = ir / (float)radialSegs;
+                    float ang = u * Mathf.PI * 2f;
+                    verts[vi] = new Vector3(Mathf.Cos(ang) * r, Mathf.Sin(ang) * r, v);
+                    uvs[vi] = new Vector2(u, v);
+                    vi++;
+                }
+            }
+            int ti = 0, stride = radialSegs + 1;
+            for (int iz = 0; iz < lengthSegs; iz++)
+                for (int ir = 0; ir < radialSegs; ir++)
+                {
+                    int a = iz * stride + ir, b = a + stride;
+                    tris[ti++] = a; tris[ti++] = a + 1; tris[ti++] = b;
+                    tris[ti++] = a + 1; tris[ti++] = b + 1; tris[ti++] = b;
+                }
+            var m = new Mesh { name = name, hideFlags = HideFlags.HideAndDontSave };
+            m.vertices = verts; m.uv = uvs; m.triangles = tris;
+            m.bounds = new Bounds(new Vector3(0f, 0f, 0.5f), new Vector3(startRadius * 2.5f, startRadius * 2.5f, 1.5f));
             return m;
         }
 
@@ -1393,24 +1699,6 @@ namespace Fbt.View
                 }
             var m = new Mesh { name = name, hideFlags = HideFlags.HideAndDontSave };
             m.vertices = verts; m.normals = norms; m.triangles = tris; m.RecalculateBounds();
-            return m;
-        }
-
-        static Mesh BuildShardMesh(string name)
-        {
-            var m = new Mesh { name = name, hideFlags = HideFlags.HideAndDontSave };
-            m.vertices = new[]
-            {
-                new Vector3(0f, 0.85f, 0f),
-                new Vector3(0.45f, -0.15f, 0.30f),
-                new Vector3(-0.42f, -0.10f, 0.35f),
-                new Vector3(-0.35f, -0.20f, -0.42f),
-                new Vector3(0.38f, -0.12f, -0.38f),
-                new Vector3(0f, -0.75f, 0f),
-            };
-            m.triangles = new[] { 0,1,2, 0,2,3, 0,3,4, 0,4,1, 5,2,1, 5,3,2, 5,4,3, 5,1,4 };
-            m.RecalculateNormals();
-            m.RecalculateBounds();
             return m;
         }
 

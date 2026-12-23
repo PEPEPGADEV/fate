@@ -23,8 +23,7 @@ namespace Fbt.View
         {
             ImplantPulse = 0,
             RewindVortex = 1,
-            EchoShatter = 2,
-            FinalCataclysm = 3,
+            FinalCataclysm = 2,
         }
 
         struct ClockBurst
@@ -110,6 +109,7 @@ namespace Fbt.View
 
         public void OnPauseChanged(UnitViews.Entry e, bool paused)
         {
+            cinematic.SetAudioPaused(paused);
             if (e?.ComboMusic == null) return;
             if (paused)
             {
@@ -192,30 +192,13 @@ namespace Fbt.View
                 return true;
             }
 
-            // Use Kira's real animated clips (jojo_pose_2 / thumb_click / hha_start) — NEVER 1-frame btd_* T-pose stubs!
-            if (!hidden && kira.Casting is KiraCombo castingG && castingG.Stage == KiraBtdStage.None)
-            {
-                if (e.Animation != null)
-                {
-                    string castClip = KiraLoadoutView.ResolveExactClip(e.Animation, "jojo_pose_2", "thumb_click", "hha_start");
-                    if (castClip != null && e.Clip != castClip)
-                    {
-                        float rate = 1.45f;
-                        e.ActionBaseRate = rate;
-                        e.ActionRemaining = Mathf.Max(0.24f, kira.CastRemaining + 0.08f);
-                        e.PlayOutRate = -1f;
-                        UnitViews.PlayFromStart(e, castClip, rate * kira.TimeScale, kira.TimeScale, fadeOverride: 0.06f);
-                    }
-                }
-                return true;
-            }
-
             if (poseHoldRemaining > 0f)
             {
                 poseHoldRemaining = Mathf.Max(0f, poseHoldRemaining - dt);
                 if (kira.Casting != null || kira.Dash != null || kira.IsStunned || kira.MoveTarget.HasValue)
                 {
                     poseHoldRemaining = 0f;
+                    e.ActionRemaining = 0f;
                     return false;
                 }
                 return !hidden && poseHoldRemaining > 0f && e.ActionRemaining > 0f;
@@ -262,11 +245,15 @@ namespace Fbt.View
 
         public void OnCastStart(UnitViews owner, UnitViews.Entry e, Unit kira, Ability ability, bool hidden)
         {
-            if (hidden || e?.Animation == null || !(ability is KiraCombo g) || g.Stage != KiraBtdStage.None)
+            if (e == null || !(ability is KiraCombo g) || g.Stage != KiraBtdStage.None)
                 return;
 
-            PlayHeroPose(e, kira, rate: 1.45f, duration: Mathf.Max(0.28f, g.CastTimeFor(kira) + 0.08f),
-                "jojo_pose_2", "thumb_click", "hha_start");
+            // Stealth 1.0 s cast: zero telegraph animation; audio strictly for the local Kira player.
+            bool own = owner?.boundClient != null && kira != null && owner.boundClient.OwnUnitId == kira.Id;
+            if (!own) return;
+
+            KiraAudioBank.PlayVoice(e, KiraAudioBank.VoiceGBtdImplant);
+            KiraAudioBank.PlaySfx(e, KiraAudioBank.SfxTimeSkip, 0.34f);
         }
 
         public bool OnCue(
@@ -294,13 +281,9 @@ namespace Fbt.View
                     var ownUnit = world != null && owner.boundClient != null ? world.GetUnit(owner.boundClient.OwnUnitId) : null;
                     bool allyViewer = ownUnit == null || ownUnit.Team == kira.Team;
 
-                    if (allyViewer)
-                    {
-                        KiraAudioBank.PlayVoice(e, KiraAudioBank.VoiceGBtdImplant);
+                    // Audio strictly for Kira himself; zero telegraph pose animation; ground pulse strictly for Kira's team.
+                    if (own)
                         KiraAudioBank.PlaySfx(e, KiraAudioBank.SfxStandAppear, 0.44f);
-                    }
-                    if (!hidden && e != null)
-                        PlayHeroPose(e, kira, rate: 1.35f, duration: 0.42f, "thumb_click", "jojo_pose_2", "hha_start");
 
                     if (allyViewer)
                     {
@@ -318,6 +301,9 @@ namespace Fbt.View
                     lastCinematicTick = ev.Tick;
                     localClockBeat = -1;
 
+                    if (e?.LoadoutView is KiraLoadoutView lv)
+                        lv.Voice.Clear(e.VoiceAudio);
+
                     bool suppressGlobal = owner != null && owner.ShouldSuppressGlobalComboCue(kira, hidden);
                     var world = owner?.boundClient?.World;
                     bool paused = world != null && world.Paused;
@@ -334,19 +320,6 @@ namespace Fbt.View
                     localClockBeat = -1;
 
                     TriggerWorldRewindPresentation(owner, e, kira, hidden, cuePosVisible, worldPos);
-                    return true;
-                }
-
-                case KiraCue.BtdEchoBlast:
-                {
-                    if (cuePosVisible)
-                    {
-                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFire4, worldPos, kira, 0.86f, pitchScale: 1.12f);
-                        explosions?.SpawnExplosion(worldPos + Vector3.up * 0.90f, radiusMeters: 2.25f, tier: KiraBlastTier.Small, grounded: false, durationScale: 0.86f);
-                        ribbons?.EmitBurstSparks(
-                            worldPos + Vector3.up * 0.95f, Vector3.up, 12, 3.2f, 8.0f, 1.15f,
-                            0.095f, 0.34f, 0.16f, 0.32f, KiraWorldVfx.HdrBrightGold, KiraWorldVfx.HdrViolet, KiraWorldVfx.InkPlum, gravity: 6.5f);
-                    }
                     return true;
                 }
 
@@ -369,9 +342,9 @@ namespace Fbt.View
                     if (cuePosVisible)
                     {
                         if (firstFinal)
-                            KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxBtdCataclysm, worldPos, kira, 0.88f);
-                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFireHit, worldPos, kira, 0.96f, pitchScale: 0.86f);
-                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxShockwaveL, worldPos, kira, 0.78f);
+                            KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFire4, worldPos, kira, 1.00f, pitchScale: 0.78f);
+                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFireHit, worldPos, kira, 0.94f, pitchScale: 0.84f);
+                        KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxShockwaveL, worldPos, kira, 0.82f);
 
                         explosions?.SpawnExplosion(worldPos + Vector3.up * 1.05f, radiusMeters: 4.90f, tier: KiraBlastTier.Massive, grounded: true, durationScale: 1.25f);
                         SpawnBurst(BurstKind.FinalCataclysm, worldPos, duration: 0.76f);
@@ -407,7 +380,6 @@ namespace Fbt.View
                 }
 
                 case KiraCue.BtdLoopBroken:
-                case KiraCue.BtdCancel:
                 {
                     BeginComboMusicFadeOut();
                     cinematic.ResetPlaybackState();
@@ -416,6 +388,19 @@ namespace Fbt.View
                     {
                         KiraAudioBank.PlayVoice(e, KiraAudioBank.VoiceRelease);
                         KiraAudioBank.PlaySfx(e, KiraAudioBank.SfxStandDisappear, 0.92f);
+                    }
+                    return true;
+                }
+
+                case KiraCue.BtdCancel:
+                {
+                    BeginComboMusicFadeOut();
+                    cinematic.ResetPlaybackState();
+
+                    if (own)
+                    {
+                        KiraAudioBank.PlayVoice(e, KiraAudioBank.VoiceRelease);
+                        KiraAudioBank.PlaySfx(e, KiraAudioBank.SfxStandDisappear, 0.65f);
                     }
                     return true;
                 }
@@ -440,7 +425,7 @@ namespace Fbt.View
             rewindFlashRemaining = RewindRimFlashDuration;
 
             if (!hidden && e != null)
-                PlayHeroPose(e, kira, rate: 1.20f, duration: 0.58f, "thumb_click", "victory", "hha_start");
+                PlayHeroPose(e, kira, rate: 1.0f, duration: 3.40f, "btd_return", "victory", "jojo_pose_2", "thumb_click");
 
             if (!suppressGlobal)
             {
@@ -537,12 +522,6 @@ namespace Fbt.View
             KiraWorldVfx.DrawGlint(bead, 0.58f, WithAlpha(gold, Mathf.Sin(u * Mathf.PI)), roll: animClock * 120f, cover: 0.55f, contrast: KiraWorldVfx.InkPlum);
         }
 
-        static Vector3 ClockDirection(float turn)
-        {
-            float angle = turn * 2f * Mathf.PI;
-            return new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
-        }
-
         void DrawFateLoopClocks(UnitViews owner, Simulation world, Unit kira, Unit ownUnit)
         {
             Quaternion camRot = KiraWorldVfx.CameraRotation;
@@ -591,27 +570,22 @@ namespace Fbt.View
                 // 1. Ornate antique-gold & royal-violet 12-hour fate clock directly beneath the doomed victim!
                 KiraWorldVfx.DrawFateClock(dialCenter, 1.72f, t, animClock, WithAlpha(dialGold, 0.96f), WithAlpha(dialSweep, 0.90f));
 
-                // 2. Echo Pip Gems around the clock rim at each echo timestamp angle.
-                for (int eIdx = 0; eIdx < fated.EchoCount; eIdx++)
-                {
-                    float echoTime = fated.GetEchoAt(eIdx);
-                    if (echoTime < 0f) continue;
-
-                    float echoFrac = Mathf.Clamp01(echoTime / loopTotal);
-                    Vector3 dir = ClockDirection(echoFrac);
-                    Vector3 pipPos = dialCenter + dir * 1.48f + Vector3.up * 0.025f;
-                    bool fired = (fated.FiredEchoMask & (1 << eIdx)) != 0;
-                    if (fired)
-                        KiraWorldVfx.DrawGroundRing(pipPos, 0.16f, 0.45f, 0f, animClock, WithAlpha(KiraWorldVfx.HdrCrimson, 0.88f), KiraWorldVfx.InkCrimson);
-                    else
-                        KiraWorldVfx.DrawGlint(pipPos, 0.68f + 0.22f * pulse, KiraWorldVfx.HdrBrightGold, roll: 45f, cover: 0.60f, contrast: KiraWorldVfx.InkPlum);
-                }
-
-                // 3. Doomed Killer Queen Skull Crown & pulsing Bites-the-Dust Eye halo floating above the victim!
-                var crown = victimPos + Vector3.up * 2.52f;
-                float crownScale = 0.64f + 0.18f * pulse + urgentFrac * 0.16f;
-                KiraWorldVfx.DrawSkullSigil(crown, camRot, crownScale, WithAlpha(finalSecond ? new Color(1.0f, 0.45f, 0.45f) : new Color(1.0f, 0.90f, 0.48f), 0.95f));
-                KiraWorldVfx.DrawGlint(crown + camRot * Vector3.back * 0.08f, 0.90f + 0.48f * pulse, dialGold, roll: animClock * 45f, cover: 0.48f, contrast: KiraWorldVfx.InkPlum);
+                // 2. Doomed Killer Queen Skull Crown & radiant Bites-the-Dust aura floating above the victim!
+                var crownBase = victimPos + Vector3.up * 2.52f;
+                var crown = crownBase + KiraWorldVfx.ResolveCameraPullDir(crownBase) * 0.38f;
+                float crownScale = 0.82f + 0.16f * pulse + urgentFrac * 0.14f;
+                KiraWorldVfx.DrawGlowingBombMark(
+                    crown,
+                    camRot,
+                    crownScale,
+                    WithAlpha(finalSecond ? new Color(1.26f, 0.66f, 0.60f) : new Color(1.16f, 1.10f, 0.98f), 0.99f),
+                    dialGold,
+                    dialSweep,
+                    pulse,
+                    animClock * 1.2f,
+                    urgency: finalSecond ? 1f : 0.35f,
+                    auraScale: 1.64f,
+                    rimGlowStrength: 0.86f);
 
                 // 4. Project AoE splash warning decal in the final 1.2 s before detonation.
                 if (fated.Remaining <= 1.20f && fated.FinalRadius > 1f)
@@ -695,9 +669,6 @@ namespace Fbt.View
                         break;
                     }
 
-                    case BurstKind.EchoShatter:
-                        break;
-
                     case BurstKind.FinalCataclysm:
                     {
                         // Swirling Bites the Dust temporal vortex beneath the 3D volumetric Massive explosion!
@@ -756,7 +727,8 @@ namespace Fbt.View
                     StopComboMusicImmediate(e);
                     return;
                 }
-                e.ComboMusic.volume = GameSettings.Current.MusicVolume * MusicGain;
+                float cinemaDuck = cinematic.IsTheaterActive ? 0.30f : 1.00f;
+                e.ComboMusic.volume = GameSettings.Current.MusicVolume * MusicGain * cinemaDuck;
             }
         }
 

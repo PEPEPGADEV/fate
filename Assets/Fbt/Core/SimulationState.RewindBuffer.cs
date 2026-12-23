@@ -6,13 +6,16 @@ namespace Fbt.Core
 {
     public sealed partial class Simulation
     {
-        public const int RewindCheckpointIntervalTicks = TickRate / 4; // 0.25 s
-        public const int MaxRewindCheckpoints = 17; // 0.0 s .. 4.0 s window
+        public const int MaxPinnedWorldRewindCheckpoints = 8;
 
-        struct RewindCheckpoint
+        struct PinnedRewindCheckpoint
         {
+            public int OwnerUnitId;
+            public int AbilityIndex;
             public long RecordedTick;
             public int UnitCount;
+            public int RoundNumber;
+            public bool DuelFighting;
             public byte[] Data;
             public int Length;
         }
@@ -27,9 +30,8 @@ namespace Fbt.Core
             public bool GrailYellow;
         }
 
-        RewindCheckpoint[] rewindRing;
-        int rewindHead;
-        int rewindCount;
+        PinnedRewindCheckpoint[] pinnedRewinds;
+        int pinnedRewindCount;
         int lastRewindRoundNumber = -1;
         bool lastRewindDuelFighting;
         MemoryStream rewindWriteStream;
@@ -38,65 +40,31 @@ namespace Fbt.Core
         bool hasPendingWorldRewind;
         int pendingRewindUnitId = -1;
         int pendingRewindAbilityIndex = -1;
-        float pendingRewindSecondsBack;
         long pendingRewindReferenceTick = -1;
 
-        /// <summary>Clears all buffered authoritative world-rewind checkpoints (e.g. across round or event transitions).</summary>
+        /// <summary>Clears all captured authoritative world-rewind checkpoints (e.g. across round or event transitions).</summary>
         public void ClearWorldRewindBuffer()
         {
-            rewindHead = 0;
-            rewindCount = 0;
+            pinnedRewindCount = 0;
             hasPendingWorldRewind = false;
             pendingRewindUnitId = -1;
             pendingRewindAbilityIndex = -1;
-            pendingRewindSecondsBack = 0f;
             pendingRewindReferenceTick = -1;
         }
 
         /// <summary>
-        /// Schedules an authoritative world rewind to execute safely at the end of the current <see cref="Step"/>
-        /// after all unit, projectile, and clash iterators have finished.
+        /// Captures a single on-demand authoritative world checkpoint for <paramref name="owner"/>'s
+        /// <see cref="IWorldRewindProvider"/> ability with zero continuous per-tick recording overhead.
         /// </summary>
-        public bool RequestWorldRewind(Unit requester, int abilityIndex, float secondsBack, long referenceTick = -1)
+        public bool CaptureWorldRewindCheckpoint(Unit owner, int abilityIndex)
         {
-            if (!IsAuthority || requester == null || abilityIndex < 0 || abilityIndex >= requester.abilities.Count)
+            if (!IsAuthority || owner == null || abilityIndex < 0 || abilityIndex >= owner.abilities.Count)
                 return false;
-            if (!(requester.abilities[abilityIndex] is IWorldRewindProvider) || !(secondsBack > 0f))
+            if (!(owner.abilities[abilityIndex] is IWorldRewindProvider))
                 return false;
-            if (rewindCount == 0)
+            if (Rounds.Enabled && (!Rounds.Active || Rounds.MatchEnded || Rounds.InBuyPhase || Rounds.Duel.IsPreFight || Rounds.PepsimanRace.IsActive))
                 return false;
-            hasPendingWorldRewind = true;
-            pendingRewindUnitId = requester.Id;
-            pendingRewindAbilityIndex = abilityIndex;
-            pendingRewindSecondsBack = secondsBack;
-            pendingRewindReferenceTick = referenceTick;
-            return true;
-        }
 
-        bool IsWorldRewindRecordingAllowed()
-        {
-            if (!IsAuthority) return false;
-            if (GlobalTimeScale < 0.01f) return false;
-            EnsureAbilityCapabilities();
-            if (!anyWorldRewind) return false;
-            if (Rounds.Enabled)
-            {
-                if (!Rounds.Active || Rounds.MatchEnded || Rounds.InBuyPhase || Rounds.Duel.IsPreFight || Rounds.PepsimanRace.IsActive)
-                    return false;
-            }
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                if (!u.hasWorldRewind) continue;
-                for (int a = 0; a < u.abilities.Count; a++)
-                    if (u.abilities[a] is IWorldRewindProvider provider && provider.ShouldRecordWorldRewind(this, u))
-                        return true;
-            }
-            return false;
-        }
-
-        void RecordWorldRewindCheckpointIfNeeded()
-        {
             int curRound = Rounds.Enabled ? Rounds.RoundNumber : 0;
             bool curDuelFighting = Rounds.Enabled && Rounds.Duel.IsFighting;
             if (curRound != lastRewindRoundNumber || curDuelFighting != lastRewindDuelFighting)
@@ -106,25 +74,34 @@ namespace Fbt.Core
                 lastRewindDuelFighting = curDuelFighting;
             }
 
-            if (!IsWorldRewindRecordingAllowed())
+            if (pinnedRewinds == null)
             {
-                if (Rounds.Enabled && (Rounds.InBuyPhase || Rounds.Duel.IsPreFight || Rounds.PepsimanRace.IsActive || !Rounds.Active))
-                    ClearWorldRewindBuffer();
-                return;
-            }
-
-            if (rewindCount > 0)
-            {
-                int latestSlot = (rewindHead - 1 + MaxRewindCheckpoints) % MaxRewindCheckpoints;
-                if (Tick - rewindRing[latestSlot].RecordedTick < RewindCheckpointIntervalTicks)
-                    return;
-            }
-
-            if (rewindRing == null)
-            {
-                rewindRing = new RewindCheckpoint[MaxRewindCheckpoints];
+                pinnedRewinds = new PinnedRewindCheckpoint[MaxPinnedWorldRewindCheckpoints];
                 rewindWriteStream = new MemoryStream(4096);
                 rewindWriter = new BinaryWriter(rewindWriteStream, System.Text.Encoding.UTF8, leaveOpen: true);
+            }
+
+            int slotIdx = FindPinnedRewindSlot(owner.Id, abilityIndex);
+            if (slotIdx < 0)
+            {
+                if (pinnedRewindCount < MaxPinnedWorldRewindCheckpoints)
+                {
+                    slotIdx = pinnedRewindCount++;
+                }
+                else
+                {
+                    // Overwrite the oldest pinned slot if the cap is ever exceeded.
+                    slotIdx = 0;
+                    long oldestTick = pinnedRewinds[0].RecordedTick;
+                    for (int i = 1; i < pinnedRewindCount; i++)
+                    {
+                        if (pinnedRewinds[i].RecordedTick < oldestTick)
+                        {
+                            oldestTick = pinnedRewinds[i].RecordedTick;
+                            slotIdx = i;
+                        }
+                    }
+                }
             }
 
             rewindWriteStream.SetLength(0);
@@ -132,16 +109,94 @@ namespace Fbt.Core
             rewindWriter.Flush();
             int len = (int)rewindWriteStream.Length;
 
-            ref var slot = ref rewindRing[rewindHead];
+            ref var slot = ref pinnedRewinds[slotIdx];
             if (slot.Data == null || slot.Data.Length < len)
                 slot.Data = new byte[Math.Max(len + 512, 2048)];
             Buffer.BlockCopy(rewindWriteStream.GetBuffer(), 0, slot.Data, 0, len);
+            slot.OwnerUnitId = owner.Id;
+            slot.AbilityIndex = abilityIndex;
             slot.RecordedTick = Tick;
             slot.UnitCount = units.Count;
+            slot.RoundNumber = curRound;
+            slot.DuelFighting = curDuelFighting;
             slot.Length = len;
+            return true;
+        }
 
-            rewindHead = (rewindHead + 1) % MaxRewindCheckpoints;
-            if (rewindCount < MaxRewindCheckpoints) rewindCount++;
+        /// <summary>Discards a previously captured checkpoint for <paramref name="owner"/> without rewinding.</summary>
+        public void ClearWorldRewindCheckpoint(Unit owner, int abilityIndex)
+        {
+            if (owner == null || pinnedRewinds == null || pinnedRewindCount <= 0)
+                return;
+            int idx = FindPinnedRewindSlot(owner.Id, abilityIndex);
+            if (idx < 0) return;
+
+            int last = pinnedRewindCount - 1;
+            if (idx != last)
+            {
+                var tmp = pinnedRewinds[idx];
+                pinnedRewinds[idx] = pinnedRewinds[last];
+                pinnedRewinds[last] = tmp;
+            }
+            pinnedRewindCount = last;
+
+            if (hasPendingWorldRewind && pendingRewindUnitId == owner.Id && pendingRewindAbilityIndex == abilityIndex)
+            {
+                hasPendingWorldRewind = false;
+                pendingRewindUnitId = -1;
+                pendingRewindAbilityIndex = -1;
+                pendingRewindReferenceTick = -1;
+            }
+        }
+
+        /// <summary>
+        /// Schedules an authoritative world rewind back to the requester's pinned checkpoint,
+        /// executing safely at the end of the current <see cref="Step"/> after all unit, projectile,
+        /// and clash iterators have finished.
+        /// </summary>
+        public bool RequestWorldRewind(Unit requester, int abilityIndex, long referenceTick = -1)
+        {
+            if (!IsAuthority || requester == null || abilityIndex < 0 || abilityIndex >= requester.abilities.Count)
+                return false;
+            if (!(requester.abilities[abilityIndex] is IWorldRewindProvider))
+                return false;
+            if (FindPinnedRewindSlot(requester.Id, abilityIndex) < 0)
+                return false;
+            hasPendingWorldRewind = true;
+            pendingRewindUnitId = requester.Id;
+            pendingRewindAbilityIndex = abilityIndex;
+            pendingRewindReferenceTick = referenceTick;
+            return true;
+        }
+
+        int FindPinnedRewindSlot(int ownerUnitId, int abilityIndex)
+        {
+            if (pinnedRewinds == null) return -1;
+            for (int i = 0; i < pinnedRewindCount; i++)
+            {
+                if (pinnedRewinds[i].OwnerUnitId == ownerUnitId && pinnedRewinds[i].AbilityIndex == abilityIndex)
+                    return i;
+            }
+            return -1;
+        }
+
+        void ValidateWorldRewindPhase()
+        {
+            if (pinnedRewindCount <= 0 && !hasPendingWorldRewind)
+                return;
+
+            int curRound = Rounds.Enabled ? Rounds.RoundNumber : 0;
+            bool curDuelFighting = Rounds.Enabled && Rounds.Duel.IsFighting;
+            if (curRound != lastRewindRoundNumber || curDuelFighting != lastRewindDuelFighting)
+            {
+                ClearWorldRewindBuffer();
+                lastRewindRoundNumber = curRound;
+                lastRewindDuelFighting = curDuelFighting;
+                return;
+            }
+
+            if (Rounds.Enabled && (!Rounds.Active || Rounds.MatchEnded || Rounds.InBuyPhase || Rounds.Duel.IsPreFight || Rounds.PepsimanRace.IsActive))
+                ClearWorldRewindBuffer();
         }
 
         void ExecutePendingWorldRewind()
@@ -149,41 +204,30 @@ namespace Fbt.Core
             if (!hasPendingWorldRewind) return;
             int reqUnitId = pendingRewindUnitId;
             int reqAbilityIdx = pendingRewindAbilityIndex;
-            float targetSeconds = pendingRewindSecondsBack;
             long referenceTick = pendingRewindReferenceTick;
             hasPendingWorldRewind = false;
             pendingRewindUnitId = -1;
             pendingRewindAbilityIndex = -1;
-            pendingRewindSecondsBack = 0f;
             pendingRewindReferenceTick = -1;
 
-            if (!IsAuthority || rewindCount <= 0 || rewindRing == null) return;
+            if (!IsAuthority || pinnedRewindCount <= 0 || pinnedRewinds == null) return;
             var reqBefore = GetUnit(reqUnitId);
             if (reqBefore == null || reqAbilityIdx < 0 || reqAbilityIdx >= reqBefore.abilities.Count) return;
             if (!(reqBefore.abilities[reqAbilityIdx] is IWorldRewindProvider)) return;
 
-            long refTick = referenceTick >= 0 && referenceTick <= Tick ? referenceTick : Tick;
-            long targetTicksBack = Math.Max(1L, (long)MathF.Round(targetSeconds * TickRate));
-            long desiredTick = refTick - targetTicksBack;
+            int slotIdx = FindPinnedRewindSlot(reqUnitId, reqAbilityIdx);
+            if (slotIdx < 0) return;
 
-            int chosenSlot = -1;
-            long bestDiff = long.MaxValue;
-            int oldestSlot = (rewindHead - rewindCount + MaxRewindCheckpoints) % MaxRewindCheckpoints;
-            for (int k = 0; k < rewindCount; k++)
+            var checkpoint = pinnedRewinds[slotIdx];
+            int curRound = Rounds.Enabled ? Rounds.RoundNumber : 0;
+            bool curDuelFighting = Rounds.Enabled && Rounds.Duel.IsFighting;
+            if (checkpoint.RoundNumber != curRound || checkpoint.DuelFighting != curDuelFighting)
             {
-                int idx = (oldestSlot + k) % MaxRewindCheckpoints;
-                long recTick = rewindRing[idx].RecordedTick;
-                if (recTick >= Tick) continue;
-                long diff = Math.Abs(recTick - desiredTick);
-                if (diff <= bestDiff)
-                {
-                    bestDiff = diff;
-                    chosenSlot = idx;
-                }
+                ClearWorldRewindBuffer();
+                return;
             }
-            if (chosenSlot < 0) return;
 
-            var checkpoint = rewindRing[chosenSlot];
+            long refTick = referenceTick >= 0 && referenceTick <= Tick ? referenceTick : Tick;
             long preRewindTick = Tick;
             float actualRewoundSeconds = Math.Max(TickDt, (refTick - checkpoint.RecordedTick) * TickDt);
             uint savedNextEventId = nextEventId;

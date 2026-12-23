@@ -42,20 +42,20 @@ namespace Fbt.Core
         public float DashDistance { get; private set; } = 720f;
         public float DashSpeed { get; private set; } = 2200f;
         public float CatchRadius { get; private set; } = 130f;
-        public float CarryDuration { get; private set; } = 0.85f;
+        public float CarryDuration { get; private set; } = 0.65f;
         public float CarryHeight { get; private set; } = 360f;
         public float CarrySpeed { get; private set; } = 900f;
         public float ThrowRange { get; private set; } = 420f;
         public float DiveDuration { get; private set; } = 0.28f;
         public float RecoveryDuration { get; private set; } = 0.42f;
-        public float PrimaryDamageMultiplier { get; private set; } = 3.78f;
-        public float SplashDamageMultiplier { get; private set; } = 2.16f;
-        public float MarkedPrimaryBonusMultiplier { get; private set; } = 1.08f;
-        public float MarkedSplashBonusMultiplier { get; private set; } = 0.63f;
+        public float PrimaryDamageMultiplier { get; private set; } = 3.00f;
+        public float SplashDamageMultiplier { get; private set; } = 1.75f;
+        public float MarkedPrimaryBonusMultiplier { get; private set; } = 0.75f;
+        public float MarkedSplashBonusMultiplier { get; private set; } = 0.45f;
         public float SplashRadius { get; private set; } = 260f;
-        public float PrimaryStun { get; private set; } = 1.15f;
-        public float SplashStun { get; private set; } = 0.65f;
-        public float MarkedBonusStun { get; private set; } = 0.45f;
+        public float PrimaryStun { get; private set; } = 0.45f;
+        public float SplashStun { get; private set; } = 0.40f;
+        public float MarkedBonusStun { get; private set; } = 0.15f;
 
         public RicardoRStage Stage { get; private set; }
         public int VictimId { get; private set; } = -1;
@@ -86,20 +86,20 @@ namespace Fbt.Core
                 DashDistance = Math.Max(200f, Kv1.Float(v, "dash_distance", 720f)),
                 DashSpeed = Math.Max(600f, Kv1.Float(v, "dash_speed", 2200f)),
                 CatchRadius = Math.Max(60f, Kv1.Float(v, "catch_radius", 130f)),
-                CarryDuration = Math.Max(0.3f, Kv1.Float(v, "carry_duration", 0.85f)),
+                CarryDuration = Math.Max(0.3f, Kv1.Float(v, "carry_duration", 0.65f)),
                 CarryHeight = Math.Max(120f, Kv1.Float(v, "carry_height", 360f)),
                 CarrySpeed = Math.Max(200f, Kv1.Float(v, "carry_speed", 900f)),
                 ThrowRange = Math.Max(120f, Kv1.Float(v, "throw_range", 420f)),
                 DiveDuration = Math.Max(0.10f, Kv1.Float(v, "dive_duration", 0.28f)),
                 RecoveryDuration = Math.Max(0.05f, Kv1.Float(v, "recovery_duration", 0.42f)),
-                PrimaryDamageMultiplier = Math.Max(0f, Kv1.Float(v, "primary_damage_multiplier", 3.78f)),
-                SplashDamageMultiplier = Math.Max(0f, Kv1.Float(v, "splash_damage_multiplier", 2.16f)),
-                MarkedPrimaryBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_primary_bonus_multiplier", 1.08f)),
-                MarkedSplashBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_splash_bonus_multiplier", 0.63f)),
+                PrimaryDamageMultiplier = Math.Max(0f, Kv1.Float(v, "primary_damage_multiplier", 3.00f)),
+                SplashDamageMultiplier = Math.Max(0f, Kv1.Float(v, "splash_damage_multiplier", 1.75f)),
+                MarkedPrimaryBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_primary_bonus_multiplier", 0.75f)),
+                MarkedSplashBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_splash_bonus_multiplier", 0.45f)),
                 SplashRadius = Math.Max(80f, Kv1.Float(v, "splash_radius", 260f)),
-                PrimaryStun = Math.Max(0f, Kv1.Float(v, "primary_stun", 1.15f)),
-                SplashStun = Math.Max(0f, Kv1.Float(v, "splash_stun", 0.65f)),
-                MarkedBonusStun = Math.Max(0f, Kv1.Float(v, "marked_bonus_stun", 0.45f)),
+                PrimaryStun = Math.Max(0f, Kv1.Float(v, "primary_stun", 0.45f)),
+                SplashStun = Math.Max(0f, Kv1.Float(v, "splash_stun", 0.40f)),
+                MarkedBonusStun = Math.Max(0f, Kv1.Float(v, "marked_bonus_stun", 0.15f)),
             };
         }
 
@@ -377,7 +377,7 @@ namespace Fbt.Core
                         {
                             float stun = PrimaryStun + (GrabEmpowered ? MarkedBonusStun : 0f);
                             if (stun > 0f) sim.ApplyModifier<StunModifier>(victim, caster, stun, isDirect: true);
-                            d?.ApplyBleed(sim, caster, victim, 3, GrabHadMark);
+                            d?.ApplyBleed(sim, caster, victim, 2, GrabHadMark);
                         }
                     }
 
@@ -407,7 +407,7 @@ namespace Fbt.Core
                         if (u.IsAlive && (lethalSaved || !sim.WasHitCountered(caster, u, dealt)))
                         {
                             if (SplashStun > 0f) sim.ApplyModifier<StunModifier>(u, caster, SplashStun, isDirect: false);
-                            d?.ApplyBleed(sim, caster, u, 2, uHadMark);
+                            d?.ApplyBleed(sim, caster, u, 1, uHadMark);
                         }
                     }
                 }

@@ -467,19 +467,19 @@ namespace Fbt.View
 
             // W 3-hit driving choreography:
             //   Hit 1 (0.21s): attack_2 (crouch uppercut/hook, triggered on CueGrab)
-            //   Hit 2 (0.57s): attack_1 (high kick + cross lunge, triggered at 0.36s)
-            //   Hit 3 (0.90s): spell_two from 0.62s (spinning wide knockout haymaker, triggered at 0.70s)
+            //   Hit 2 (0.44s): attack_1 (high kick + cross lunge, triggered at 0.28s)
+            //   Hit 3 (0.70s): spell_two from 0.62s (spinning wide knockout haymaker, triggered at 0.54s)
             if (rw != null && rw.Stage == RicardoWStage.Driving && unit.IsAlive && e.Animation != null)
             {
                 float el = rw.Elapsed;
-                if (el >= 0.36f && el < 0.70f && e.Clip != "attack_1")
-                    PlayRicardoClip(e, unit, "attack_1", 1.70f, 0.40f, ignoresStun: false, ignoresInterrupt: true, fade: 0.04f);
-                else if (el >= 0.70f && e.Clip != "spell_two")
-                    PlayRicardoClip(e, unit, "spell_two", 1.85f, 0.52f, ignoresStun: false, ignoresInterrupt: true, startTime: 0.62f, fade: 0.04f);
+                if (el >= 0.28f && el < 0.54f && e.Clip != "attack_1")
+                    PlayRicardoClip(e, unit, "attack_1", 2.20f, 0.32f, ignoresStun: false, ignoresInterrupt: true, fade: 0.04f);
+                else if (el >= 0.54f && e.Clip != "spell_two")
+                    PlayRicardoClip(e, unit, "spell_two", 2.40f, 0.40f, ignoresStun: false, ignoresInterrupt: true, startTime: 0.62f, fade: 0.04f);
             }
 
             // R (Big Brother's Reprisal) phase-lock spell_four_one (1.70s: 0.49s apex -> 0.73s dive -> 0.97s landing -> 1.70s stand)
-            // to SkyCarry (0.85s) -> Dive (0.28s) -> Recovery (0.42s).
+            // to SkyCarry (0.65s) -> Dive (0.28s) -> Recovery (0.42s).
             if (rr != null && unit.IsAlive && e.Animation != null
                 && (rr.Stage == RicardoRStage.SkyCarry || rr.Stage == RicardoRStage.Dive || rr.Stage == RicardoRStage.Recovery))
             {
@@ -500,7 +500,7 @@ namespace Fbt.View
                     }
                     else
                     {
-                        targetRate = rr.Elapsed < 0.42f ? 0.68f : 0.22f;
+                        targetRate = rr.Elapsed < rr.CarryDuration * 0.55f ? 0.95f : 0.52f;
                     }
                     e.ActionBaseRate = targetRate;
                     e.ActionRemaining = Mathf.Max(e.ActionRemaining, 0.15f);

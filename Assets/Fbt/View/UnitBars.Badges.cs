@@ -15,6 +15,7 @@ namespace Fbt.View
             public VisualElement SideMarks;
             public PersonalMarkBadge PersonalMark;
             public TargetBlinkBadge TargetBlink;
+            public TeamHostBadge TeamHost;
             public Label CounterPill;
             public VisualElement LightningPill;
             public VisualElement LightningIconLeft, LightningIconRight;
@@ -173,6 +174,73 @@ namespace Fbt.View
             }
         }
 
+        sealed class TeamHostBadge
+        {
+            public readonly VisualElement Root = new VisualElement { pickingMode = PickingMode.Ignore };
+            readonly VisualElement icon = new VisualElement { pickingMode = PickingMode.Ignore };
+            readonly Label label = new Label { pickingMode = PickingMode.Ignore };
+            readonly VisualElement fill = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
+            Texture2D shownIcon;
+            int shownTimeKey = int.MinValue;
+            float shownFraction = -1f;
+
+            public TeamHostBadge(VisualElement row)
+            {
+                Root.AddToClassList("world-team-host");
+                Root.style.display = DisplayStyle.None;
+                icon.AddToClassList("world-team-host-icon");
+                label.AddToClassList("world-team-host-label");
+                var serif = HudAssets.LoadSerifFont();
+                if (serif != null)
+                    label.style.unityFontDefinition = FontDefinition.FromSDFFont(serif);
+                fill.AddToClassList("world-team-host-fill");
+                Root.Add(icon);
+                Root.Add(label);
+                Root.Add(fill);
+                row.Add(Root);
+            }
+
+            public void Hide()
+            {
+                shownTimeKey = int.MinValue;
+                shownFraction = -1f;
+                SetDisplay(Root, DisplayStyle.None);
+            }
+
+            public void Sync(Texture2D tex, float remaining, float duration, bool besideOther)
+            {
+                HudChrome.SetClass(Root, "beside-other", besideOther);
+                if (shownIcon != tex)
+                {
+                    shownIcon = tex;
+                    icon.style.backgroundImage = tex != null
+                        ? new StyleBackground(tex)
+                        : new StyleBackground(StyleKeyword.None);
+                    SetDisplay(icon, tex != null ? DisplayStyle.Flex : DisplayStyle.None);
+                }
+
+                int timeKey = remaining >= 1f
+                    ? 1000 + Mathf.CeilToInt(remaining)
+                    : Mathf.Clamp(Mathf.CeilToInt(remaining * 10f - 1e-4f), 0, 10);
+                if (timeKey != shownTimeKey)
+                {
+                    shownTimeKey = timeKey;
+                    label.text = timeKey >= 1000
+                        ? HudFormat.Int(timeKey - 1000)
+                        : HudFormat.Tenth(timeKey * 0.1f);
+                }
+
+                float fraction = duration > 0f ? Mathf.Clamp01(remaining / duration) : 0f;
+                if (Mathf.Abs(fraction - shownFraction) > 0.004f)
+                {
+                    shownFraction = fraction;
+                    fill.style.scale = new Scale(new Vector2(fraction, 1f));
+                }
+
+                SetDisplay(Root, DisplayStyle.Flex);
+            }
+        }
+
         static void UpdateSideMarks(Bar bar, Simulation world, Unit unit, Unit own, Unit controlled)
         {
             bool hasRule = bar.HasBookBadge;
@@ -180,7 +248,7 @@ namespace Fbt.View
                 out float remaining, out float duration);
             if (hasMark)
             {
-                bar.PersonalMark ??= new PersonalMarkBadge(bar.SideMarks, bar.TargetBlink?.Root);
+                bar.PersonalMark ??= new PersonalMarkBadge(bar.SideMarks, bar.TargetBlink?.Root ?? bar.TeamHost?.Root);
                 bar.PersonalMark.Sync(stacks, required, remaining, duration, hasRule);
             }
             else bar.PersonalMark?.Hide();
@@ -194,7 +262,15 @@ namespace Fbt.View
             }
             else bar.TargetBlink?.Hide();
 
-            if (hasRule || hasMark || hasBlink)
+            bool hasTeamHost = HudModifiers.TryGetTeamHostIcon(unit, own, out var hostIcon, out float hostRem, out float hostDur);
+            if (hasTeamHost)
+            {
+                bar.TeamHost ??= new TeamHostBadge(bar.SideMarks);
+                bar.TeamHost.Sync(hostIcon, hostRem, hostDur, hasRule || hasMark || hasBlink);
+            }
+            else bar.TeamHost?.Hide();
+
+            if (hasRule || hasMark || hasBlink || hasTeamHost)
                 HudChrome.SetClass(bar.SideMarks, "side-left",
                     bar.AmmoRoot != null && bar.AmmoRoot.style.display == DisplayStyle.Flex);
         }

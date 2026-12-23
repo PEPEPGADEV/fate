@@ -527,7 +527,7 @@ namespace Fbt.Core
                 {
                     float stun = isPrimary ? LandingPrimaryStun : LandingSplashStun;
                     if (stun > 0f) sim.ApplyModifier<StunModifier>(enemy, caster, stun, isDirect: isPrimary);
-                    d?.ApplyBleed(sim, caster, enemy, isPrimary ? 4 : 3, hadMark);
+                    d?.ApplyBleed(sim, caster, enemy, isPrimary ? 3 : 2, hadMark);
                 }
             }
         }
@@ -583,7 +583,7 @@ namespace Fbt.Core
                 if (hitUnit.IsAlive && (lethalSaved || !sim.WasHitCountered(caster, hitUnit, dealt)))
                 {
                     if (ThrowHitStun > 0f) sim.ApplyModifier<StunModifier>(hitUnit, caster, ThrowHitStun, isDirect: true);
-                    d?.ApplyBleed(sim, caster, hitUnit, 2, hitHadMark);
+                    d?.ApplyBleed(sim, caster, hitUnit, 1, hitHadMark);
                 }
             }
         }

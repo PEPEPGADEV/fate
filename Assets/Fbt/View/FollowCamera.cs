@@ -180,6 +180,7 @@ namespace Fbt.View
             sideBackdropActive = false;
             if (cam != null)
             {
+                cam.nearClipPlane = normalNearClip;
                 cam.farClipPlane = normalFarClip;
                 cam.clearFlags = normalClearFlags;
                 cam.backgroundColor = normalBgColor;
@@ -693,7 +694,7 @@ namespace Fbt.View
                         ? desiredFov
                         : Mathf.Lerp(cam.fieldOfView, desiredFov, fovAlpha);
                     bool hasZoneBackdrop = !string.IsNullOrEmpty(sc.BackdropZone);
-                    if (sc.BlackBackdrop || sc.FarClipPlane > 0.5f || hasZoneBackdrop)
+                    if (sc.BlackBackdrop || sc.FarClipPlane > 0.5f || sc.NearClipPlane > 0.001f || hasZoneBackdrop)
                     {
                         if (!sideBackdropActive)
                         {
@@ -721,6 +722,7 @@ namespace Fbt.View
                             if (wasBlack)
                                 MapSky.Current?.ReapplyBackdropToCamera();
                         }
+                        cam.nearClipPlane = sc.NearClipPlane > 0.001f ? sc.NearClipPlane : normalNearClip;
                         cam.farClipPlane = sc.FarClipPlane > 0.5f ? sc.FarClipPlane : normalFarClip;
                     }
                     else if (sideBackdropActive)

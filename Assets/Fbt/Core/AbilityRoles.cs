@@ -217,6 +217,14 @@ namespace Fbt.Core
         bool TryRemoveGroundZone(Simulation sim, Unit owner, Vector2 point);
     }
 
+    /// <summary>Role interface for a hidden hero ability triggered by a dedicated special-action keybind (e.g. Z).</summary>
+    public interface ISpecialActionAbility
+    {
+        bool HasSpecialAction(Unit owner);
+        bool CanTriggerSpecialAction(Simulation sim, Unit owner);
+        string SpecialActionRejectReason(Simulation sim, Unit owner) => null;
+    }
+
     public interface IAttackMoveBlinkAbility
     {
         bool HasAttackMoveBlinkReady(Simulation sim, Unit caster, out float range) { range = 0f; return false; }
@@ -1489,12 +1497,12 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Role interface for abilities that record periodic authoritative simulation checkpoints and can rewind
-    /// combat state by several seconds while keeping <see cref="Simulation.Tick"/> monotonic.
+    /// Role interface for abilities that capture an on-demand authoritative world checkpoint
+    /// (<see cref="Simulation.CaptureWorldRewindCheckpoint"/>) and rewind combat state back to it
+    /// while keeping <see cref="Simulation.Tick"/> monotonic.
     /// </summary>
     public interface IWorldRewindProvider
     {
-        bool ShouldRecordWorldRewind(Simulation sim, Unit owner);
         void OnWorldRewound(Simulation sim, Unit owner, float rewoundSeconds);
     }
 
@@ -1864,6 +1872,12 @@ namespace Fbt.Core
             Duration = duration;
             TargetKind = targetKind;
         }
+    }
+
+    /// <summary>Role interface for abilities whose traps/bombs attached to map props react when a carried or launched prop strikes an enemy unit.</summary>
+    internal interface IMapPropImpactListener
+    {
+        void OnMapPropUnitImpact(Simulation sim, Unit owner, int propId, Unit hitTarget, Vector2 impactPos, Vector2 travelDir);
     }
 
     /// <summary>

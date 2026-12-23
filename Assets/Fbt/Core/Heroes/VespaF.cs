@@ -34,8 +34,8 @@ namespace Fbt.Core
         public float PassPauseDuration { get; private set; } = 0.1f;
         public float HitRadius { get; private set; } = 115f;
         public float CollisionRadius { get; private set; } = 95f;
-        public float DamageMultiplier { get; private set; } = 0.95f;
-        public float FinisherDamageMultiplier { get; private set; } = 1.75f;
+        public float DamageMultiplier { get; private set; } = 0.85f;
+        public float FinisherDamageMultiplier { get; private set; } = 1.6f;
         public int TremorStacks { get; private set; } = 1;
 
         public float BuffRemaining { get; private set; }
@@ -118,8 +118,8 @@ namespace Fbt.Core
                 PassPauseDuration = Kv1.Float(values, "pass_pause_duration", 0.1f),
                 HitRadius = Kv1.Float(values, "hit_radius", 115f),
                 CollisionRadius = Kv1.Float(values, "collision_radius", 95f),
-                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 0.95f),
-                FinisherDamageMultiplier = Kv1.Float(values, "finisher_damage_multiplier", 1.75f),
+                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 0.85f),
+                FinisherDamageMultiplier = Kv1.Float(values, "finisher_damage_multiplier", 1.6f),
                 TremorStacks = (int)Kv1.Float(values, "tremor_stacks", 1f),
             };
         }

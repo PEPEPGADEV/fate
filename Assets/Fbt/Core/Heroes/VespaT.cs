@@ -19,8 +19,8 @@ namespace Fbt.Core
     /// Vespa R (vespa_t — Harpoon Impalement): 0.3s cast, 26s cooldown (20s with Gungnir mastery, -1s per target hit
     /// down to 15s total), LVL 1 fast projectile up to 1500. Without Gungnir mastery, hitting an enemy impales them
     /// for up to 5s (R2 rips it back). With Gungnir mastery, casts fire a linear piercing skillshot that plants into
-    /// the ground for up to 5s (no homing), unlocking R2 (piercing Tremor Burst return) and D (high-speed Tremor Burst
-    /// dash to the harpoon, including mid-flight chase).
+    /// the ground for up to 5s (no homing), unlocking R2 (piercing Tremor Burst return) and D (high-speed mobility dash
+    /// to an impaled or planted harpoon without Tremor Burst or R talent bonuses).
     /// </summary>
     public sealed partial class VespaT : Ability
     {
@@ -34,8 +34,8 @@ namespace Fbt.Core
         public float ReturnMaxRange { get; private set; } = 2000f;
         public float ReturnSpeed { get; private set; } = 6000f;
         public float ReturnRadius { get; private set; } = 100f;
-        public float ThrowDamageMultiplier { get; private set; } = 2f;
-        public float ReturnDamageMultiplier { get; private set; } = 2.3f;
+        public float ThrowDamageMultiplier { get; private set; } = 1.8f;
+        public float ReturnDamageMultiplier { get; private set; } = 2.05f;
         public int TremorStacks { get; private set; } = 1;
         public float GungnirCooldown { get; private set; } = VespaTalents.GungnirBaseCooldown;
         public float GungnirHitCooldownReduction { get; private set; } = VespaTalents.GungnirHitCooldownReduction;
@@ -81,8 +81,8 @@ namespace Fbt.Core
                 ReturnMaxRange = Kv1.Float(values, "return_max_range", 2000f),
                 ReturnSpeed = Kv1.Float(values, "return_speed", 6000f),
                 ReturnRadius = Kv1.Float(values, "return_radius", 100f),
-                ThrowDamageMultiplier = Kv1.Float(values, "throw_damage_multiplier", 2f),
-                ReturnDamageMultiplier = Kv1.Float(values, "return_damage_multiplier", 2.3f),
+                ThrowDamageMultiplier = Kv1.Float(values, "throw_damage_multiplier", 1.8f),
+                ReturnDamageMultiplier = Kv1.Float(values, "return_damage_multiplier", 2.05f),
                 TremorStacks = (int)Kv1.Float(values, "tremor_stacks", 1f),
                 GungnirCooldown = Kv1.Float(values, "gungnir_cooldown", VespaTalents.GungnirBaseCooldown),
                 GungnirHitCooldownReduction = Kv1.Float(values, "gungnir_hit_cd_reduction", VespaTalents.GungnirHitCooldownReduction),
@@ -224,18 +224,7 @@ namespace Fbt.Core
             return Vector2.Distance(caster.Position, pos) <= ReturnMaxRange;
         }
 
-        internal bool CanOfferDash(Simulation sim) =>
-            IsAnchoredOut
-            || (State == VespaHarpoonState.FlyingOut && FindActiveProjectile(sim) is Projectile proj && !proj.Parried);
-
-        internal bool CanDashTo(Simulation sim, Unit caster)
-        {
-            if (sim == null || caster == null) return false;
-            if (State == VespaHarpoonState.FlyingOut)
-                return FindActiveProjectile(sim) is Projectile proj && !proj.Parried
-                    && Vector2.Distance(caster.Position, proj.Position) <= ReturnMaxRange;
-            return CanActivateReturn(sim, caster);
-        }
+        internal bool CanDashTo(Simulation sim, Unit caster) => CanActivateReturn(sim, caster);
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -276,7 +265,7 @@ namespace Fbt.Core
 
         bool IsOutgoingProjectile(Projectile projectile) =>
             projectile != null && projectile.Id == ActiveProjectileId
-            && (State == VespaHarpoonState.FlyingOut || State == VespaHarpoonState.DashingTo);
+            && State == VespaHarpoonState.FlyingOut;
 
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
@@ -321,22 +310,6 @@ namespace Fbt.Core
 
                 if (!projectile.Parried && target.IsTargetable)
                 {
-                    if (State == VespaHarpoonState.DashingTo)
-                    {
-                        ImpaledTargetId = target.Id;
-                        ImpaleDirection = projectile.Direction;
-                        ActiveProjectileId = -1;
-                        if (source?.Dash is DashState dash && IsOwnHarpoonDash(source, dash))
-                        {
-                            float overshoot = DashAbility?.ImpaledOvershoot ?? 200f;
-                            var passDir = Simulation.SafeDirection(source.Position, target.Position, projectile.Direction, out _);
-                            dash.TargetUnitId = -1;
-                            dash.TargetStopDistance = 0f;
-                            dash.Destination = target.Position + passDir * overshoot;
-                            if (DashAbility != null) dash.Speed = Math.Max(100f, DashAbility.DashSpeed);
-                        }
-                        return;
-                    }
                     State = VespaHarpoonState.Impaled;
                     ImpaledTargetId = target.Id;
                     ImpaleRemaining = ImpaleDuration;
@@ -345,18 +318,6 @@ namespace Fbt.Core
                     return;
                 }
 
-                if (State == VespaHarpoonState.DashingTo)
-                {
-                    ActiveProjectileId = -1;
-                    PlantedPosition = SettlePlantPosition(sim, source, projectile.Position);
-                    if (source?.Dash is DashState dash && IsOwnHarpoonDash(source, dash))
-                    {
-                        dash.TargetUnitId = -1;
-                        dash.Destination = PlantedPosition;
-                        if (DashAbility != null) dash.Speed = Math.Max(100f, DashAbility.DashSpeed);
-                    }
-                    return;
-                }
                 ResetToHand();
             }
             else if (State == VespaHarpoonState.ReturningWithDamage)
@@ -399,21 +360,6 @@ namespace Fbt.Core
         protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason)
         {
             if (projectile.Id != ActiveProjectileId) return;
-            if (State == VespaHarpoonState.DashingTo)
-            {
-                var endPos = SettlePlantPosition(sim, source, projectile.Position);
-                ActiveProjectileId = -1;
-                ImpaledTargetId = -1;
-                PlantedPosition = endPos;
-                ImpaleDirection = projectile.Direction;
-                if (source?.Dash is DashState dash && IsOwnHarpoonDash(source, dash))
-                {
-                    dash.TargetUnitId = -1;
-                    dash.Destination = endPos;
-                    if (DashAbility != null) dash.Speed = Math.Max(100f, DashAbility.DashSpeed);
-                }
-                return;
-            }
             if (State == VespaHarpoonState.FlyingOut && !projectile.Parried
                 && (reason == ProjectileEnd.Distance || reason == ProjectileEnd.Duration)
                 && source != null && source.IsAlive && VespaTalents.HasGungnirMastery(source))

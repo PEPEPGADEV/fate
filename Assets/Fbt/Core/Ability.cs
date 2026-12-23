@@ -319,6 +319,8 @@ namespace Fbt.Core
         internal virtual bool AllowsMovementDuringCast => false;
         internal virtual bool AllowsMovementDuringCastFor(Unit caster) => AllowsMovementDuringCast;
         public virtual bool SuppressesDefaultCastClip(Unit caster) => false;
+        /// <summary>When true, enemy overhead unit bars hide the cast progress bar while this ability is casting.</summary>
+        public virtual bool HidesCastBarFromEnemies => false;
         internal virtual bool BreaksInvisibilityOnCast => true;
         internal virtual bool CanAbsorbElectrifiedPropShock(Unit owner) => false;
         internal virtual void OnElectrifiedPropShock(Simulation sim, Unit owner, int propId, Vector2 propPos) { }
@@ -516,6 +518,8 @@ namespace Fbt.Core
         /// <summary>True for dedicated defensive stances, parries, barriers, deflects, invulnerabilities, or counters.</summary>
         public virtual bool IsDefensiveAbility(Unit caster) => IsCounterAbility(caster);
         public virtual bool CanBypassCooldown(Unit caster) => false;
+        /// <summary>True when a self-targeted cast (<c>Alt+Key</c>) may bypass the ability's primary cooldown (e.g. separate shield CD or instant recall).</summary>
+        public virtual bool CanBypassCooldownForSelfCast(Unit caster) => CanBypassCooldown(caster);
         public virtual bool IsToggleOn(Unit caster) => false;
         public virtual bool CanUseWhileStunned => false;
         public virtual bool IsExhausted(Simulation sim, Unit caster) => false;

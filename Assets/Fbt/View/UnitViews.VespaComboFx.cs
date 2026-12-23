@@ -54,6 +54,7 @@ namespace Fbt.View
             public float Roll { get => DutchRollDegrees; set => DutchRollDegrees = value; }
             public float ExitRevealZoom;
             public float ExitRevealFov;
+            public float NearClipPlane;
             public float FarClipPlane;
             public bool BlackBackdrop;
             public bool HideHud;

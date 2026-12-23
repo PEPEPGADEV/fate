@@ -33,6 +33,7 @@ namespace Fbt.View
         static readonly int IdBaseColor = Shader.PropertyToID("_BaseColor");
         static readonly int IdSecondColor = Shader.PropertyToID("_SecondColor");
         static readonly int IdColor = Shader.PropertyToID("_Color");
+        static readonly int IdGlowColor = Shader.PropertyToID("_GlowColor");
         static readonly int IdChargeColor = Shader.PropertyToID("_ChargeColor");
         static readonly int IdCharge = Shader.PropertyToID("_Charge");
         static readonly int IdFlash = Shader.PropertyToID("_Flash");
@@ -78,6 +79,7 @@ namespace Fbt.View
         static Material bubbleMat;
         static Material accentMat;
         static Material skullSigilMat;
+        static Material strayCatMat;
         static Material swipePlumeMat;
         static Material eyeSigilMat;
 
@@ -92,6 +94,7 @@ namespace Fbt.View
         static Texture2D texJojoSymbols;
         static Texture2D texFlowNoise;
         static Texture2D texSkullInked;
+        static Texture2D texStrayCatInked;
 
         static MaterialPropertyBlock mpb;
         static bool reloadHooked;
@@ -107,7 +110,10 @@ namespace Fbt.View
             public Transform LeftHand;
             public Transform Chest;
             public Transform Spine;
+            public Transform Spine1;
+            public Transform Pelvis;
             public Transform Head;
+            public SkinnedMeshRenderer BellyRenderer;
         }
         static readonly Dictionary<int, CachedRigBones> boneCache = new Dictionary<int, CachedRigBones>(16);
 
@@ -140,13 +146,25 @@ namespace Fbt.View
             previewCamRotOverride = rot;
         }
 
+        public static Vector3 CameraPosition =>
+            previewCamPosOverride ?? (ActiveCamera != null ? ActiveCamera.transform.position : Vector3.zero);
+
         public static Quaternion CameraRotation =>
             previewCamRotOverride ?? (ActiveCamera != null ? ActiveCamera.transform.rotation : Quaternion.Euler(55f, 0f, 0f));
+
+        public static Vector3 ResolveCameraPullDir(Vector3 worldPos)
+        {
+            Vector3 toCam = CameraPosition - worldPos;
+            if (toCam.sqrMagnitude > 1e-4f)
+                return toCam.normalized;
+            return CameraRotation * Vector3.back;
+        }
 
         public static void PrewarmAssets()
         {
             EnsureSharedAssets();
             KiraExplosionVfx.PrewarmAssets();
+            KiraSeveredHandMesh.PrewarmAssets();
             BrunoKatakanaVfx.PrewarmAssets();
             if (coinMat != null) VfxPlayer.EnqueueMaterialWarmup(coinMat);
             if (ribbonMat != null) VfxPlayer.EnqueueMaterialWarmup(ribbonMat);
@@ -155,6 +173,7 @@ namespace Fbt.View
             if (bubbleMat != null) VfxPlayer.EnqueueMaterialWarmup(bubbleMat);
             if (accentMat != null) VfxPlayer.EnqueueMaterialWarmup(accentMat);
             if (skullSigilMat != null) VfxPlayer.EnqueueMaterialWarmup(skullSigilMat);
+            if (strayCatMat != null) VfxPlayer.EnqueueMaterialWarmup(strayCatMat);
             if (swipePlumeMat != null) VfxPlayer.EnqueueMaterialWarmup(swipePlumeMat);
             if (eyeSigilMat != null) VfxPlayer.EnqueueMaterialWarmup(eyeSigilMat);
         }
@@ -167,6 +186,7 @@ namespace Fbt.View
             previewCamRotOverride = null;
             boneCache.Clear();
             KiraExplosionVfx.DisposeSharedAssets();
+            KiraSeveredHandMesh.DisposeSharedAssets();
 
             ViewRuntimeUtils.DestroySafe(ref coinMesh);
             ViewRuntimeUtils.DestroySafe(ref sphereMesh);
@@ -182,11 +202,12 @@ namespace Fbt.View
             ViewRuntimeUtils.DestroySafe(ref bubbleMat);
             ViewRuntimeUtils.DestroySafe(ref accentMat);
             ViewRuntimeUtils.DestroySafe(ref skullSigilMat);
+            ViewRuntimeUtils.DestroySafe(ref strayCatMat);
             ViewRuntimeUtils.DestroySafe(ref swipePlumeMat);
             ViewRuntimeUtils.DestroySafe(ref eyeSigilMat);
 
             ViewRuntimeUtils.DestroySafe(ref texFlowNoise);
-            ViewRuntimeUtils.DestroySafe(ref texSkullInked);
+            ViewRuntimeUtils.DestroySafe(ref texStrayCatInked);
 
             if (lightPoolRoot != null)
                 ViewRuntimeUtils.DestroySafe(ref lightPoolRoot);
@@ -202,6 +223,7 @@ namespace Fbt.View
             texSwipePlume = null;
             texBtdCutInSheet = null;
             texJojoSymbols = null;
+            texSkullInked = null;
             mpb = null;
         }
 
@@ -227,8 +249,9 @@ namespace Fbt.View
             if (texSwipePlume == null) texSwipePlume = HudAssets.LoadTexture("Vfx/Kira/firbomsymbol02");
             if (texBtdCutInSheet == null) texBtdCutInSheet = HudAssets.LoadTexture("Vfx/Kira/kira_cutin_sheet");
             if (texJojoSymbols == null) texJojoSymbols = HudAssets.LoadTexture("Vfx/RohanJojoSymbols");
+            if (texSkullInked == null) texSkullInked = HudAssets.LoadTexture("Vfx/Kira/kq_skull_sigil");
             if (texFlowNoise == null) texFlowNoise = BuildTileableFlowNoiseTexture();
-            if (texSkullInked == null) texSkullInked = BuildInkedKillerQueenSkullTexture();
+            if (texStrayCatInked == null) texStrayCatInked = BuildInkedStrayCatTexture();
 
             if (!loadedShaders)
             {
@@ -279,6 +302,8 @@ namespace Fbt.View
 
             if (skullSigilMat == null && texSkullInked != null)
                 skullSigilMat = CreateKiraSpriteMat("FbtKiraSkullMat", texSkullInked, queueOffset: 49);
+            if (strayCatMat == null && texStrayCatInked != null)
+                strayCatMat = CreateKiraSpriteMat("FbtKiraStrayCatMat", texStrayCatInked, queueOffset: 38);
             if (swipePlumeMat == null && texSwipePlume != null)
                 swipePlumeMat = CreateKiraSpriteMat("FbtKiraSwipePlumeMat", texSwipePlume, queueOffset: 47);
             if (eyeSigilMat == null && texBtdEye01 != null)
@@ -308,11 +333,47 @@ namespace Fbt.View
                 else if (n == "Chest Ref") bones.Chest = t;
                 else if (n == "Head Ref") bones.Head = t;
                 else if (bones.RightThumb == null && (n.IndexOf("r finger02", System.StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("r finger01", System.StringComparison.OrdinalIgnoreCase) >= 0)) bones.RightThumb = t;
+                else if (bones.Spine1 == null && n.EndsWith(" spine1", System.StringComparison.OrdinalIgnoreCase)) bones.Spine1 = t;
                 else if (bones.Spine == null && n.EndsWith(" spine", System.StringComparison.OrdinalIgnoreCase)) bones.Spine = t;
+                else if (bones.Pelvis == null && n.EndsWith(" pelvis", System.StringComparison.OrdinalIgnoreCase)) bones.Pelvis = t;
+
+                if (bones.BellyRenderer == null && n.IndexOf("belly", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    var smr = t.GetComponent<SkinnedMeshRenderer>();
+                    if (smr != null) bones.BellyRenderer = smr;
+                }
             }
             if (boneCache.Count > 64) boneCache.Clear();
             boneCache[id] = bones;
             return bones;
+        }
+
+        public static void SetBellyHatchOpen(UnitViews.Entry standEntry, bool open)
+        {
+            if (standEntry?.Transform == null) return;
+            var b = GetBones(standEntry.Transform);
+            if (b.BellyRenderer != null)
+                b.BellyRenderer.enabled = !open;
+        }
+
+        public static Vector3 ResolveBellyPos(UnitViews.Entry standEntry, Unit unit, Vector3 fallbackFwd)
+        {
+            Vector3 fwd = fallbackFwd.sqrMagnitude > 1e-4f ? fallbackFwd.normalized : Vector3.forward;
+            if (standEntry?.Transform != null)
+            {
+                var b = GetBones(standEntry.Transform);
+                if (b.Spine != null && b.Spine1 != null)
+                    return Vector3.Lerp(b.Spine.position, b.Spine1.position, 0.42f) + fwd * 0.10f;
+                if (b.Spine1 != null)
+                    return b.Spine1.position + Vector3.down * 0.08f + fwd * 0.10f;
+                if (b.Spine != null)
+                    return b.Spine.position + Vector3.up * 0.06f + fwd * 0.10f;
+                if (b.Chest != null)
+                    return b.Chest.position + Vector3.down * 0.24f + fwd * 0.10f;
+                return standEntry.Transform.position + Vector3.up * 0.98f + fwd * 0.12f;
+            }
+            Vector3 root = unit != null ? WorldScale.ToWorld(unit.Position) : Vector3.zero;
+            return root + Vector3.up * 0.98f + fwd * 0.12f;
         }
 
         public static Vector3 ResolveRightHandPos(UnitViews.Entry e, Unit unit, Vector3 fallbackFwd)
@@ -692,14 +753,22 @@ namespace Fbt.View
             Vector3 axis = head - tail;
             float length = axis.magnitude;
             if (length < 0.002f || color.a <= 0.003f) return;
-            Vector3 camFwd = CameraRotation * Vector3.forward;
-            Vector3 normal = Vector3.Cross(axis, camFwd);
-            if (normal.sqrMagnitude < 1e-7f) normal = Vector3.Cross(axis, Vector3.up);
-            if (normal.sqrMagnitude < 1e-7f) return;
-            var rotation = Quaternion.LookRotation(Vector3.Cross(axis, normal), normal);
+            Vector3 dir = axis / length;
+            Vector3 mid = (head + tail) * 0.5f;
+            Vector3 viewDir = CameraPosition - mid;
+            Vector3 normal = viewDir.sqrMagnitude > 1e-4f
+                ? Vector3.Cross(dir, viewDir.normalized)
+                : Vector3.Cross(dir, CameraRotation * Vector3.forward);
+            if (normal.sqrMagnitude < 1e-5f) normal = Vector3.Cross(dir, Vector3.up);
+            if (normal.sqrMagnitude < 1e-5f) normal = Vector3.Cross(dir, Vector3.right);
+            if (normal.sqrMagnitude < 1e-5f) return;
+            normal.Normalize();
+            Vector3 fwd = Vector3.Cross(dir, normal);
+            if (fwd.sqrMagnitude < 1e-5f) return;
+            var rotation = Quaternion.LookRotation(fwd.normalized, normal);
             DrawAccentQuad(
                 quadXYMesh,
-                Matrix4x4.TRS((head + tail) * 0.5f, rotation, new Vector3(length, width, 1f)),
+                Matrix4x4.TRS(mid, rotation, new Vector3(length, width, 1f)),
                 new Vector4(6f, 1f, cover, 0f),
                 color,
                 contrast ?? InkPlum);
@@ -729,7 +798,7 @@ namespace Fbt.View
                 InkIndigo);
         }
 
-        public static void DrawSkullSigil(Vector3 center, Quaternion rot, float size, Color color)
+        public static void DrawSkullSigil(Vector3 center, Quaternion rot, float size, Color color, Color? glowColor = null)
         {
             EnsureSharedAssets();
             if (skullSigilMat == null || quadXYMesh == null || color.a <= 0.003f) return;
@@ -737,10 +806,69 @@ namespace Fbt.View
             mpb.Clear();
             mpb.SetColor(IdBaseColor, color);
             mpb.SetColor(IdColor, color);
+            if (glowColor.HasValue)
+                mpb.SetColor(IdGlowColor, glowColor.Value);
             Graphics.DrawMesh(
                 quadXYMesh,
                 Matrix4x4.TRS(center, rot, new Vector3(size, size, 1f)),
                 skullSigilMat, 0, previewCameraOverride, 0, mpb, ShadowCastingMode.Off, receiveShadows: false);
+        }
+
+        public static void DrawBombMarkAura(
+            Vector3 center,
+            Quaternion rot,
+            float size,
+            float pulse,
+            float phase,
+            float urgency,
+            Color innerColor,
+            Color outerColor)
+        {
+            if (size <= 0.01f || innerColor.a <= 0.003f) return;
+            DrawAccentQuad(
+                quadXYMesh,
+                Matrix4x4.TRS(center, rot, new Vector3(size, size, 1f)),
+                new Vector4(8f, Mathf.Clamp01(pulse), phase, Mathf.Clamp01(urgency)),
+                innerColor,
+                outerColor);
+        }
+
+        public static void DrawGlowingBombMark(
+            Vector3 center,
+            Quaternion rot,
+            float size,
+            Color sigilColor,
+            Color glowInner,
+            Color glowOuter,
+            float pulse,
+            float phase,
+            float urgency = 0f,
+            float auraScale = 1.62f,
+            float rimGlowStrength = 0.82f)
+        {
+            if (size <= 0.01f || sigilColor.a <= 0.003f) return;
+            Vector3 backOffset = rot * Vector3.forward * 0.04f;
+            var auraInner = glowInner;
+            auraInner.a = sigilColor.a;
+            DrawBombMarkAura(center + backOffset, rot, size * auraScale, pulse, phase, urgency, auraInner, glowOuter);
+
+            var rimGlow = glowInner;
+            rimGlow.a = Mathf.Clamp01(rimGlowStrength);
+            DrawSkullSigil(center, rot, size, sigilColor, rimGlow);
+        }
+
+        public static void DrawStrayCat(Vector3 center, Quaternion rot, float size, Color color)
+        {
+            EnsureSharedAssets();
+            if (strayCatMat == null || quadXYMesh == null || color.a <= 0.003f) return;
+            mpb ??= new MaterialPropertyBlock();
+            mpb.Clear();
+            mpb.SetColor(IdBaseColor, color);
+            mpb.SetColor(IdColor, color);
+            Graphics.DrawMesh(
+                quadXYMesh,
+                Matrix4x4.TRS(center, rot, new Vector3(size, size, 1f)),
+                strayCatMat, 0, previewCameraOverride, 0, mpb, ShadowCastingMode.Off, receiveShadows: false);
         }
 
         public static void DrawSwipePlume(Vector3 center, Quaternion rot, Vector3 scale, Color color)
@@ -858,18 +986,27 @@ namespace Fbt.View
             return ((h ^ (h >> 16)) & 0x00FFFFFFu) / 16777216f;
         }
 
-        /// <summary>High-contrast 256×256 inked anime Killer Queen cat-eared skull emblem (dark purple ink outline + bright gold/white interior).</summary>
-        static Texture2D BuildInkedKillerQueenSkullTexture()
+        /// <summary>High-contrast 256×256 inked JoJo Part 4 Stray Cat (Tama) face &amp; petal collar peeking out of Killer Queen's open stomach.</summary>
+        static Texture2D BuildInkedStrayCatTexture()
         {
             const int S = 256;
             var tex = new Texture2D(S, S, TextureFormat.RGBA32, true)
             {
-                name = "FbtKiraInkedSkull",
+                name = "FbtKiraInkedStrayCat",
                 hideFlags = HideFlags.HideAndDontSave,
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear,
             };
             var px = new Color32[S * S];
+            Color inkCol = new Color(0.06f, 0.05f, 0.10f, 1f);
+            Color petalOuter = new Color(0.20f, 0.44f, 0.56f, 1f);
+            Color petalInner = new Color(0.42f, 0.72f, 0.74f, 1f);
+            Color skinCream = new Color(0.80f, 0.86f, 0.76f, 1f);
+            Color skinShade = new Color(0.46f, 0.58f, 0.50f, 1f);
+            Color earInner = new Color(0.30f, 0.54f, 0.52f, 1f);
+            Color eyeGold = new Color(0.95f, 0.84f, 0.22f, 1f);
+            Color eyeLime = new Color(0.56f, 0.86f, 0.28f, 1f);
+
             for (int y = 0; y < S; y++)
             {
                 float ny = (y / (float)(S - 1)) * 2f - 1f;
@@ -877,50 +1014,82 @@ namespace Fbt.View
                 {
                     float nx = (x / (float)(S - 1)) * 2f - 1f;
                     float ax = Mathf.Abs(nx);
-
-                    // Cranium + pointed cat ears + sculpted jaw.
-                    float headD = Vector2.Distance(new Vector2(nx * 1.06f, (ny - 0.02f) * 1.12f), Vector2.zero) - 0.54f;
-                    float ex = ax - 0.36f;
-                    float ey = ny - 0.48f;
-                    float earD = Mathf.Max(Mathf.Max(Mathf.Abs(ex) * 1.32f + ey * 0.62f - 0.24f, -ey - 0.16f), ey - 0.34f);
-                    float jawD = Mathf.Max(ax - (0.29f - Mathf.Max(0f, -0.35f - ny) * 0.28f), Mathf.Abs(ny + 0.52f) - 0.21f);
-                    float bodyD = Mathf.Min(Mathf.Min(headD, jawD), earD);
-
-                    // Menacing slanted eyes + triangular nose + vertical tooth slits.
-                    float eyeY = ny - (0.04f + (ax - 0.25f) * 0.26f);
-                    float eyeD = Vector2.Distance(new Vector2((ax - 0.24f) * 1.18f, eyeY * 1.75f), Vector2.zero) - 0.15f;
-                    float noseD = Mathf.Max(ax * 1.78f + (ny + 0.21f) * 0.72f - 0.14f, -(ny + 0.28f));
-                    bool toothGap = ny >= -0.71f && ny <= -0.43f && (Mathf.Abs(ax - 0.088f) < 0.025f || Mathf.Abs(ax - 0.205f) < 0.025f);
-
-                    float outerInk = Mathf.Clamp01((0.065f - bodyD) * 26f);
-                    float innerFill = Mathf.Clamp01((-0.015f - bodyD) * 28f);
-                    bool inCutout = eyeD < 0f || (noseD < 0f && ny < -0.09f) || toothGap;
-
-                    // Outer medallion ring with dark ink rim.
                     float r = Mathf.Sqrt(nx * nx + ny * ny);
-                    float ringDist = Mathf.Abs(r - 0.87f);
-                    float ringInk = Mathf.Clamp01((0.055f - ringDist) * 26f);
-                    float ringFill = Mathf.Clamp01((0.024f - ringDist) * 32f);
+                    float ang = Mathf.Atan2(ny, nx);
 
-                    float inkAlpha = Mathf.Max(outerInk, ringInk);
-                    float fillMask = inCutout ? 0f : Mathf.Max(innerFill, ringFill);
-                    // Subtle metallic highlight gradient from top-left to bottom-right.
-                    float shade = Mathf.Clamp01(0.76f + 0.24f * (ny * 0.7f - nx * 0.35f));
+                    // 7 pointed flower petals forming Stray Cat's iconic mane/collar.
+                    float petalWave = 0.5f + 0.5f * Mathf.Cos(ang * 7f + 0.45f);
+                    float petalReach = 0.58f + 0.34f * Mathf.Pow(petalWave, 0.68f);
+                    float petalD = r - petalReach;
 
-                    Color col = Color.Lerp(new Color(0.11f, 0.03f, 0.16f, 1f), new Color(1.0f * shade, 0.94f * shade, 0.78f * shade, 1f), fillMask);
-                    // Glowing magenta-gold eye glint inside eye sockets!
-                    if (eyeD < -0.045f && innerFill > 0.5f)
+                    // Round feline plant head + twin pointed cat ears.
+                    float headD = Vector2.Distance(new Vector2(nx * 1.02f, (ny + 0.05f) * 1.12f), Vector2.zero) - 0.48f;
+                    float ex = ax - 0.30f;
+                    float ey = ny - 0.36f;
+                    float earD = Mathf.Max(Mathf.Max(Mathf.Abs(ex) * 1.25f + ey * 0.65f - 0.24f, -ey - 0.16f), ey - 0.36f);
+                    float earInD = Mathf.Max(Mathf.Max(Mathf.Abs(ex) * 1.40f + ey * 0.68f - 0.14f, -ey - 0.08f), ey - 0.24f);
+                    float faceD = Mathf.Min(headD, earD);
+
+                    float outerD = Mathf.Min(petalD, faceD);
+                    float alpha = Mathf.Clamp01((0.055f - outerD) * 26f);
+                    if (alpha <= 0.004f)
                     {
-                        float pupil = Mathf.Clamp01((-0.055f - eyeD) * 24f);
-                        col = Color.Lerp(col, new Color(0.95f, 0.25f, 0.85f, 1f), pupil * 0.55f);
+                        px[y * S + x] = new Color32(0, 0, 0, 0);
+                        continue;
                     }
 
-                    byte a = (byte)Mathf.RoundToInt(Mathf.Clamp01(inkAlpha) * 255f);
+                    // Petal shading with dark ribbed ink creases between petals.
+                    float petalFill = Mathf.Clamp01((-0.020f - petalD) * 28f);
+                    float petalCrease = Mathf.Clamp01((petalWave - 0.06f) * 6.5f);
+                    float petalGrad = Mathf.Clamp01((r - 0.44f) / 0.46f);
+                    Color col = Color.Lerp(inkCol, Color.Lerp(petalInner, petalOuter, petalGrad), petalFill * petalCrease);
+
+                    // Head & ear fill over petals with crisp Araki ink border.
+                    float headInk = Mathf.Clamp01((0.048f - faceD) * 32f);
+                    float headFill = Mathf.Clamp01((-0.015f - faceD) * 34f);
+                    if (headInk > 0.01f)
+                    {
+                        float shade = Mathf.Clamp01(0.42f + 0.58f * (ny * 0.65f - nx * 0.22f + 0.35f));
+                        Color faceCol = Color.Lerp(skinShade, skinCream, shade);
+                        if (earInD < 0f && headD > 0.01f)
+                            faceCol = Color.Lerp(faceCol, earInner, Mathf.Clamp01(-earInD * 22f));
+                        col = Color.Lerp(col, Color.Lerp(inkCol, faceCol, headFill), headInk);
+                    }
+
+                    // Large slanted feline eyes with slit pupils and crisp white catchlights.
+                    float eyeY = ny - (0.04f + (ax - 0.21f) * 0.22f);
+                    float eyeD = Vector2.Distance(new Vector2((ax - 0.21f) * 1.12f, eyeY * 1.48f), Vector2.zero) - 0.145f;
+                    if (eyeD < 0.036f && headFill > 0.4f)
+                    {
+                        float eyeInk = Mathf.Clamp01((0.036f - eyeD) * 38f);
+                        float eyeIn = Mathf.Clamp01((-0.008f - eyeD) * 42f);
+                        Color iris = Color.Lerp(eyeLime, eyeGold, Mathf.Clamp01(0.5f + eyeY * 3.5f));
+                        float pupil = Mathf.Clamp01((0.032f - Mathf.Abs(ax - 0.21f)) * 45f) * Mathf.Clamp01((0.088f - Mathf.Abs(eyeY)) * 35f);
+                        iris = Color.Lerp(iris, inkCol, pupil);
+                        float glint = Mathf.Clamp01((0.034f - Vector2.Distance(new Vector2(ax - 0.175f, eyeY - 0.036f), Vector2.zero)) * 55f);
+                        iris = Color.Lerp(iris, Color.white, glint);
+                        col = Color.Lerp(col, Color.Lerp(inkCol, iris, eyeIn), eyeInk);
+                    }
+
+                    // Tiny cat nose & round "o" puffing mouth ready to spit an air bomb.
+                    float noseD = Mathf.Max(ax * 2.1f + (ny + 0.15f) * 1.1f - 0.11f, -(ny + 0.20f));
+                    if (noseD < 0.01f && headFill > 0.4f)
+                        col = Color.Lerp(col, inkCol, Mathf.Clamp01((0.01f - noseD) * 40f));
+
+                    float mouthD = Vector2.Distance(new Vector2(nx * 1.25f, (ny + 0.28f) * 1.15f), Vector2.zero) - 0.082f;
+                    if (mouthD < 0.026f && headFill > 0.4f)
+                    {
+                        float mInk = Mathf.Clamp01((0.026f - mouthD) * 42f);
+                        float mIn = Mathf.Clamp01((-0.010f - mouthD) * 42f);
+                        Color mouthInside = new Color(0.32f, 0.78f, 0.88f, 1f);
+                        col = Color.Lerp(col, Color.Lerp(inkCol, mouthInside, mIn), mInk);
+                    }
+
                     px[y * S + x] = new Color32(
                         (byte)Mathf.RoundToInt(Mathf.Clamp01(col.r) * 255f),
                         (byte)Mathf.RoundToInt(Mathf.Clamp01(col.g) * 255f),
                         (byte)Mathf.RoundToInt(Mathf.Clamp01(col.b) * 255f),
-                        a);
+                        (byte)Mathf.RoundToInt(alpha * 255f));
                 }
             }
             tex.SetPixels32(px);

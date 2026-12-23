@@ -357,7 +357,7 @@ namespace Fbt.Core
 
         protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason)
         {
-            if (sim == null || projectile.MapPropId < 0) return;
+            if (sim == null || projectile.MapPropId < 0 || !sim.IsMapPropIntact(projectile.MapPropId)) return;
             float yaw = projectile.Direction.LengthSquared() > 1e-4f
                 ? MathF.Atan2(projectile.Direction.Y, projectile.Direction.X)
                 : 0f;

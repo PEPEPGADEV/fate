@@ -470,6 +470,11 @@ namespace Fbt.Core
             if (projectile.MapPropId < 0) return;
 
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
+            MetalBatTCatch.Of(attacker)?.OnProjectileEnded(projectile.Id, projectile.Position);
+
+            // Prop already destroyed/detonated mid-flight or on impact (e.g. a mined prop blast): skip landing/shatter cues.
+            if (!sim.IsMapPropIntact(projectile.MapPropId)) return;
+
             var kind = sim.GetMapPropKind(projectile.MapPropId);
             bool isCar = kind == MapPropKind.Car;
             bool hitEnemy = projectile.HitEnemy || reason == ProjectileEnd.Hit;
@@ -482,8 +487,6 @@ namespace Fbt.Core
                 try { DealPropShrapnelSplash(sim, attacker, projectile.Position, rawDmg * 0.65f, 0f, 260f, excludeUnitId: -1, excludeHitTimes: projectile.hitTimes); }
                 finally { propHitLevel = prevPropHitLevel; }
             }
-
-            MetalBatTCatch.Of(attacker)?.OnProjectileEnded(projectile.Id, projectile.Position);
 
             // Cars ALWAYS remain permanently where they stop; all smaller props shatter on enemy collision and stay on miss/wall!
             if (!isCar && hitEnemy)

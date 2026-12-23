@@ -28,7 +28,7 @@ namespace Fbt.Core
 
         const float CarryOffset = 85f;
         const float DashCollisionRadius = 85f;
-        static readonly float[] HitTimes = { 0.21f, 0.57f, 0.90f };
+        static readonly float[] HitTimes = { 0.16f, 0.44f, 0.70f };
 
         public static float TimeToNextHit(int hitIndex) =>
             hitIndex >= 0 && hitIndex < HitTimes.Length - 1 ? HitTimes[hitIndex + 1] - HitTimes[hitIndex] : 0f;
@@ -38,14 +38,14 @@ namespace Fbt.Core
         public float DashSpeed { get; private set; } = 1450f;
         public float CatchRadius { get; private set; } = 125f;
         public float SteerTurnRate { get; private set; } = 2.8f;
-        public float DriveDuration { get; private set; } = 1.14f;
-        public float DriveSpeed { get; private set; } = 420f;
+        public float DriveDuration { get; private set; } = 0.88f;
+        public float DriveSpeed { get; private set; } = 540f;
         public float Hit12DamageMultiplier { get; private set; } = 0.85f;
         public float Hit3DamageMultiplier { get; private set; } = 1.17f;
         public float MarkedBonusMultiplier { get; private set; } = 0.58f;
-        public float HitStun { get; private set; } = 0.40f;
-        public float Hit3Stun { get; private set; } = 0.25f;
-        public float EmpoweredBonusStun { get; private set; } = 0.25f;
+        public float HitStun { get; private set; } = 0.29f;
+        public float Hit3Stun { get; private set; } = 0f;
+        public float EmpoweredBonusStun { get; private set; } = 0f;
         public float KnockbackDistance { get; private set; } = 290f;
         public float KnockbackDuration { get; private set; } = 0.30f;
         public float SlowPct { get; private set; } = 30f;
@@ -78,14 +78,14 @@ namespace Fbt.Core
                 DashSpeed = Math.Max(400f, Kv1.Float(v, "dash_speed", 1450f)),
                 CatchRadius = Math.Max(50f, Kv1.Float(v, "catch_radius", 125f)),
                 SteerTurnRate = Math.Max(0.5f, Kv1.Float(v, "steer_turn_rate", 2.8f)),
-                DriveDuration = Math.Max(0.4f, Kv1.Float(v, "drive_duration", 1.14f)),
-                DriveSpeed = Math.Max(100f, Kv1.Float(v, "drive_speed", 420f)),
+                DriveDuration = Math.Max(0.4f, Kv1.Float(v, "drive_duration", 0.88f)),
+                DriveSpeed = Math.Max(100f, Kv1.Float(v, "drive_speed", 540f)),
                 Hit12DamageMultiplier = Math.Max(0f, Kv1.Float(v, "hit12_damage_multiplier", 0.85f)),
                 Hit3DamageMultiplier = Math.Max(0f, Kv1.Float(v, "hit3_damage_multiplier", 1.17f)),
                 MarkedBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_bonus_multiplier", 0.58f)),
-                HitStun = Math.Max(0f, Kv1.Float(v, "hit_stun", 0.40f)),
-                Hit3Stun = Math.Max(0f, Kv1.Float(v, "hit3_stun", 0.25f)),
-                EmpoweredBonusStun = Math.Max(0f, Kv1.Float(v, "empowered_bonus_stun", 0.25f)),
+                HitStun = Math.Max(0f, Kv1.Float(v, "hit_stun", 0.29f)),
+                Hit3Stun = Math.Max(0f, Kv1.Float(v, "hit3_stun", 0f)),
+                EmpoweredBonusStun = Math.Max(0f, Kv1.Float(v, "empowered_bonus_stun", 0f)),
                 KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 290f)),
                 KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.30f)),
                 SlowPct = Math.Clamp(Kv1.Float(v, "slow_pct", 30f), 0f, 90f),
@@ -289,7 +289,7 @@ namespace Fbt.Core
             target.Knockback = null;
             sim.DisplaceUnit(target, this);
             if (sim.IsAuthority)
-                sim.ApplyModifier<StunModifier>(target, caster, 0.35f, isDirect: true);
+                sim.ApplyModifier<StunModifier>(target, caster, 0.22f, isDirect: true);
 
             var desiredVictim = caster.Position + MoveDir * CarryOffset;
             if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceDashSegment(target.Position, desiredVictim, out var vStop))
@@ -410,7 +410,7 @@ namespace Fbt.Core
                             slow.SlowPct = SlowPct;
                             slow.TotalDuration = SlowDuration;
                         }
-                        d?.ApplyBleed(sim, caster, victim, 3, DriveHadMark);
+                        d?.ApplyBleed(sim, caster, victim, 1, DriveHadMark);
                     }
                 }
             }

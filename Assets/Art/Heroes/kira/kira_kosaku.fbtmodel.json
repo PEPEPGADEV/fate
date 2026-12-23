@@ -1,0 +1,704 @@
+{
+  "primaryMeshSource": "kira_kosaku.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "Mat_Kosaku",
+      "texture": "kira_kosaku.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "Mat_KosakuEye",
+      "texture": "kira_kosaku_iris.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "Mat_KosakuEyelash",
+      "texture": "kira_kosaku.png",
+      "twoSided": true,
+      "alphaClip": true
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 0,
+      "endFrame": 81,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        66.0
+      ]
+    },
+    {
+      "name": "stand_ready",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 0,
+      "endFrame": 81,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        66.0
+      ]
+    },
+    {
+      "name": "walk",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 87,
+      "endFrame": 124,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "walk_back",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 130,
+      "endFrame": 165,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        123.0
+      ]
+    },
+    {
+      "name": "dash",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 171,
+      "endFrame": 190,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "walk_alternate",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 171,
+      "endFrame": 190,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "stand_alternate",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 196,
+      "endFrame": 247,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        90.0
+      ]
+    },
+    {
+      "name": "attack_1",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 253,
+      "endFrame": 264,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        18.0
+      ]
+    },
+    {
+      "name": "attack_2",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 270,
+      "endFrame": 289,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        19.0
+      ]
+    },
+    {
+      "name": "attack_3",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 295,
+      "endFrame": 321,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        47.0
+      ]
+    },
+    {
+      "name": "attack_low",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 327,
+      "endFrame": 353,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        66.0
+      ]
+    },
+    {
+      "name": "attack_alternate_1",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 359,
+      "endFrame": 370,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        78.0
+      ]
+    },
+    {
+      "name": "attack_alternate_2",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 376,
+      "endFrame": 392,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        45.0
+      ]
+    },
+    {
+      "name": "coin_toss",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 398,
+      "endFrame": 409,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        25.0
+      ]
+    },
+    {
+      "name": "spa_02_st",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 398,
+      "endFrame": 409,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        25.0
+      ]
+    },
+    {
+      "name": "thumb_click",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 415,
+      "endFrame": 455,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        63.0
+      ]
+    },
+    {
+      "name": "barrage_start",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 461,
+      "endFrame": 482,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        34.0
+      ]
+    },
+    {
+      "name": "barrage_loop",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 488,
+      "endFrame": 509,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "barrage_end",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 515,
+      "endFrame": 546,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        89.0
+      ]
+    },
+    {
+      "name": "grab",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 552,
+      "endFrame": 568,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        24.0
+      ]
+    },
+    {
+      "name": "guard",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 574,
+      "endFrame": 585,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        59.0
+      ]
+    },
+    {
+      "name": "guard_loop",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 591,
+      "endFrame": 596,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        49.0
+      ]
+    },
+    {
+      "name": "hurt",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 602,
+      "endFrame": 623,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        104.0
+      ]
+    },
+    {
+      "name": "knockback",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 629,
+      "endFrame": 645,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        11.0
+      ]
+    },
+    {
+      "name": "death",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 651,
+      "endFrame": 687,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        107.0
+      ]
+    },
+    {
+      "name": "down_loop",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 693,
+      "endFrame": 754,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        117.0
+      ]
+    },
+    {
+      "name": "recovery",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 760,
+      "endFrame": 783,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        67.0
+      ]
+    },
+    {
+      "name": "jojo_pose_1",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 196,
+      "endFrame": 247,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        90.0
+      ]
+    },
+    {
+      "name": "jojo_pose_2",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 789,
+      "endFrame": 840,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        131.0
+      ]
+    },
+    {
+      "name": "jojo_pose_3",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 846,
+      "endFrame": 897,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        163.0
+      ]
+    },
+    {
+      "name": "victory",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 903,
+      "endFrame": 964,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        63.0
+      ]
+    },
+    {
+      "name": "taunt",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 970,
+      "endFrame": 991,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        45.0
+      ]
+    },
+    {
+      "name": "hha_start",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 997,
+      "endFrame": 1058,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        79.0
+      ]
+    },
+    {
+      "name": "hha_hit",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 1064,
+      "endFrame": 1165,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        24.0
+      ]
+    },
+    {
+      "name": "hha_tie_adjust",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 1171,
+      "endFrame": 1210,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        102.0
+      ]
+    },
+    {
+      "name": "sha_deploy",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 1216,
+      "endFrame": 1224,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        36.0
+      ]
+    },
+    {
+      "name": "btd_start",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 1230,
+      "endFrame": 1271,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        74.0
+      ]
+    },
+    {
+      "name": "btd_hit",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 1277,
+      "endFrame": 1308,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        112.0
+      ]
+    },
+    {
+      "name": "btd_end",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 1314,
+      "endFrame": 1355,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        101.0
+      ]
+    },
+    {
+      "name": "btd_return",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 1361,
+      "endFrame": 1462,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        7.0
+      ]
+    },
+    {
+      "name": "dmg_blow_up",
+      "source": "kira_kosaku.fbx",
+      "startFrame": 1468,
+      "endFrame": 1489,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        143.0
+      ]
+    }
+  ]
+}

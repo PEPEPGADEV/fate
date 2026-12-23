@@ -51,7 +51,7 @@ namespace Fbt.View
                         {
                             string stackPart = v.MaxStacks > 1 ? $"Зарядов: {v.Stacks}/{v.MaxStacks}. " : "";
                             string permPart = permanent ? " Не спадает по времени до поглощения." : "";
-                            float basePct = RicardoD.Of(v.Caster)?.MarkedDamageBonusPct ?? 10f;
+                            float basePct = RicardoD.Of(v.Caster)?.MarkedDamageBonusPct ?? 5f;
                             bool hasVengeance = v.Caster != null && RicardoTalents.HasVengeance(v.Caster);
                             float totalPct = basePct + (hasVengeance ? RicardoTalents.VengeanceMarkedDamagePct : 0f);
                             string bonusPart = hasVengeance

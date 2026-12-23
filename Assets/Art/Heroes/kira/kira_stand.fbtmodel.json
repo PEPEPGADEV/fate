@@ -176,7 +176,12 @@
       "smoothLoop": false,
       "fadeIn": 0.1,
       "fadeOut": 0.14,
-      "bodygroups": []
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        78.0
+      ]
     },
     {
       "name": "barrage_start",
@@ -1628,7 +1633,12 @@
       "smoothLoop": false,
       "fadeIn": 0.1,
       "fadeOut": 0.14,
-      "bodygroups": []
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        78.0
+      ]
     },
     {
       "name": "spa_01_01_lp",
@@ -1640,7 +1650,12 @@
       "smoothLoop": true,
       "fadeIn": 0.16,
       "fadeOut": 0.16,
-      "bodygroups": []
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        78.0
+      ]
     },
     {
       "name": "spa_01_01_st",
@@ -1652,7 +1667,12 @@
       "smoothLoop": false,
       "fadeIn": 0.1,
       "fadeOut": 0.14,
-      "bodygroups": []
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        78.0
+      ]
     },
     {
       "name": "4klq02_spa_01_02",

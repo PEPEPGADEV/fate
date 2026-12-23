@@ -34,13 +34,13 @@ namespace Fbt.Core
         public int BaseMaxAmmo { get; private set; } = 6;
         public float DashSpeedBonusPct { get; private set; } = 30f;
         public float SavageDashSpeedBonusPct { get; private set; } = 50f;
-        public float BurnDpsPerStack { get; private set; } = 7f;
+        public float BurnDpsPerStack { get; private set; } = 6.3f;
         public int BurnMaxStacks { get; private set; } = 20;
         public float BurnDuration { get; private set; } = 5f;
         public float TremorDuration { get; private set; } = 8f;
         public int TremorMaxStacks { get; private set; } = 10;
         public float TremorStunPerStack { get; private set; } = 0.15f;
-        public float ScorchDamagePerBurn { get; private set; } = 20f;
+        public float ScorchDamagePerBurn { get; private set; } = 18f;
 
         public int Ammo { get; internal set; } = 6;
         public LeiHengAmmoKind LoadedKind { get; internal set; } = LeiHengAmmoKind.Tigermark;
@@ -114,13 +114,13 @@ namespace Fbt.Core
                 LoadedKind = LeiHengAmmoKind.Tigermark,
                 DashSpeedBonusPct = Math.Max(0f, Kv1.Float(v, "dash_speed_bonus_pct", 30f)),
                 SavageDashSpeedBonusPct = Math.Max(0f, Kv1.Float(v, "savage_dash_speed_bonus_pct", 50f)),
-                BurnDpsPerStack = Kv1.Float(v, "burn_dps_per_stack", 7f),
+                BurnDpsPerStack = Kv1.Float(v, "burn_dps_per_stack", 6.3f),
                 BurnMaxStacks = Math.Clamp((int)Kv1.Float(v, "burn_max_stacks", 20f), 1, 100),
                 BurnDuration = Kv1.Float(v, "burn_duration", 5f),
                 TremorDuration = Kv1.Float(v, "tremor_duration", 8f),
                 TremorMaxStacks = Math.Clamp((int)Kv1.Float(v, "tremor_max_stacks", 10f), 1, 50),
                 TremorStunPerStack = Kv1.Float(v, "tremor_stun_per_stack", 0.15f),
-                ScorchDamagePerBurn = Kv1.Float(v, "scorch_damage_per_burn", 20f),
+                ScorchDamagePerBurn = Kv1.Float(v, "scorch_damage_per_burn", 18f),
             };
         }
 
@@ -550,8 +550,8 @@ namespace Fbt.Core
             float stepDist = q?.CloseStepDistance ?? 125f;
             float slashRadius = q?.CloseSlashRadius ?? 275f;
             float slashAngle = q?.CloseSlashAngle ?? 200f;
-            float closeMult = q?.CloseDamageMultiplier ?? 1.10f;
-            float blastBonus = q?.CloseBlastBonusMultiplier ?? 0.25f;
+            float closeMult = q?.CloseDamageMultiplier ?? 1.00f;
+            float blastBonus = q?.CloseBlastBonusMultiplier ?? 0.22f;
             int burnBase = q?.BurnStacks ?? 2;
             int savageBurn = q?.SavageBurnStacks ?? 4;
             int tremorBase = q?.TremorStacks ?? 1;

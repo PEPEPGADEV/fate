@@ -5,34 +5,25 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Yoshikage Kira G Combo — Killer Queen Third Bomb: Bites the Dust ("Третья бомба: Bites the Dust!"):
-    /// Implants Killer Queen inside an aimed allied Hero / Kira's own Master within 850 u, or directly onto Kira himself
-    /// at any HP when aimed near Kira, self-cast, or aimed away from allies (sealing Killer Queen Stand only while implanted).
-    /// When an opposing unit deals lethal damage (preventing death!) or >= 35 cumulative damage to the implanted host,
-    /// rewinds the authoritative combat world by ~4.0 s while keeping <see cref="Simulation.Tick"/> monotonic, unlocks
-    /// Killer Queen so Kira can fight freely, and attaches <see cref="KiraFatedExplosionModifier"/> to the triggering enemy
-    /// plus every enemy exploded in the erased timeline to replay echo blasts and detonate the 4.0 s fated cataclysm
-    /// unless Kira is killed or presses G to recall Killer Queen early. Zero emblem nodes modify this combo.
+    /// Yoshikage Kira G Combo — Killer Queen Third Bomb: Bites the Dust ("Третья бомба: Bites the Dust"):
+    /// Once per round (500 s CD, no refund on miss), captures a single pinned authoritative world snapshot at T0
+    /// (zero continuous recording) and secretly implants Killer Queen inside an allied Hero, Kira's own Master, or Kira
+    /// himself for 10.0 s (invisible to enemies). Killer Queen remains deactivated until the host window expires or the
+    /// fated explosions detonate. If the host dies within 10.0 s, death is prevented, the ASBR 3D cinematic plays with
+    /// the killer, the world rewinds back to T0 (reviving anyone slain since T0 and restoring HP, positions, cooldowns,
+    /// and broken props), and EVERY enemy hero who damaged the host during those seconds receives
+    /// <see cref="KiraFatedExplosionModifier"/>: once the timeline reaches the fated moment again (clamped to
+    /// [MinFateLoopDuration, ImplantDuration]) with Kira still alive, every doomed enemy explodes for 50% of their
+    /// max health as pure damage and a 2.0 s stun. Zero emblem nodes modify this combo.
     /// </summary>
     public sealed class KiraCombo : Ability, IWorldRewindProvider, IAllyDamageListener
     {
         public const string Name = "kira_g";
-        public const int MaxExplosionHistory = 8;
+        public const int MaxHostDamagers = 16;
         public const int MaxRewindTrails = 16;
-        public const float DefaultCinematicDuration = 6.80f;
-        public const float TriggerDamageThreshold = 35f;
+        public const float DefaultCinematicDuration = 15.00f;
         public const float AllySnapRadius = 240f;
-        public const float MasterSnapRadius = 160f;
         const float DirectSelfClickRadius = 90f;
-        const float ToggleGuardCooldown = 0.35f;
-        const float FateLoopRecallGuard = 0.15f;
-        const float TacticalUntriggeredCooldown = 12.0f;
-
-        struct ExplosionRecord
-        {
-            public long Tick;
-            public int VictimId;
-        }
 
         struct PreRewindUnitPos
         {
@@ -42,14 +33,14 @@ namespace Fbt.Core
 
         public int CombatLevel { get; set; } = 3;
         public float ImplantCastRange { get; private set; } = 850f;
-        public float ImplantDuration { get; private set; } = 7.0f;
-        public float DesperationHpThreshold { get; private set; } = 1.0f;
+        public float ImplantDuration { get; private set; } = 8.0f;
+        public float MinFateLoopDuration { get; private set; } = 5.5f;
         public float CinematicDuration { get; private set; } = DefaultCinematicDuration;
-        public float RewindSeconds { get; private set; } = 4.0f;
-        public float FateLoopDuration { get; private set; } = 4.0f;
-        public float EchoDamageMultiplier { get; private set; } = 0.75f;
-        public float FatedBlastDamageMultiplier { get; private set; } = 3.60f;
-        public float FatedBlastStunDuration { get; private set; } = 1.10f;
+        public float FatedBlastMaxHpPercent { get; private set; } = 50.0f;
+        public float FatedAssistMaxHpPercent { get; private set; } = 30.0f;
+        public float FatedBlastStunDuration { get; private set; } = 2.0f;
+        public float FatedAssistStunDuration { get; private set; } = 1.2f;
+        public float MinDoomDamagePercent { get; private set; } = 5.0f;
         public float FatedBlastRadius { get; private set; } = 220f;
 
         public KiraBtdStage Stage { get; internal set; }
@@ -58,30 +49,27 @@ namespace Fbt.Core
         public int TriggerAttackerId { get; internal set; } = -1;
         public Vector2 TriggerWorldPos { get; internal set; }
         public float StageRemaining { get; internal set; }
+        public float FateLoopTotalDuration { get; internal set; }
         public float CinematicElapsed => Stage == KiraBtdStage.Cinematic ? Math.Max(0f, CinematicDuration - StageRemaining) : 0f;
         public bool UsedThisRound { get; internal set; }
 
-        float lastHostHealth;
-        float cumulativeHostEnemyDamage;
-        float fateLoopRecallGuardRemaining;
-        int lastObservedAttackerId = -1;
+        long implantStartTick = -1;
         long preCinematicTick = -1;
-
-        readonly ExplosionRecord[] explosionRing = new ExplosionRecord[MaxExplosionHistory];
-        int explosionHead;
-        int explosionCount;
+        readonly int[] hostDamagerIds = new int[MaxHostDamagers];
+        readonly float[] hostDamagerTotals = new float[MaxHostDamagers];
+        int hostDamagerCount;
 
         // Transient authority-only erased-timeline handoff across Cinematic -> RequestWorldRewind -> ReadState -> OnWorldRewound.
         bool hasPendingRewindHandoff;
         int pendingTriggerAttackerId = -1;
-        long pendingPreRewindTick = -1;
-        int pendingCapturedCount;
-        readonly ExplosionRecord[] pendingCapturedExplosions = new ExplosionRecord[MaxExplosionHistory];
+        float pendingElapsedSeconds;
+        int pendingDoomedCount;
+        readonly int[] pendingDoomedVictimIds = new int[MaxHostDamagers];
         int pendingPreRewindPosCount;
         readonly PreRewindUnitPos[] pendingPreRewindPositions = new PreRewindUnitPos[MaxRewindTrails];
 
-        /// <summary>Killer Queen is sealed inside the host while <see cref="KiraBtdStage.Implanted"/> or <see cref="KiraBtdStage.Cinematic"/>; unlocked during <see cref="KiraBtdStage.FateLoop"/>.</summary>
-        public bool LocksStand => Stage == KiraBtdStage.Implanted || Stage == KiraBtdStage.Cinematic;
+        /// <summary>Killer Queen stays sealed throughout Implanted, Cinematic, and FateLoop until detonation (or Kira's death / window expiry).</summary>
+        public bool LocksStand => Stage != KiraBtdStage.None;
 
         public static KiraCombo Of(Unit owner) => owner?.FindAbility<KiraCombo>();
 
@@ -90,21 +78,22 @@ namespace Fbt.Core
             var kv = HeroData.Ability(Name);
             var v = Kv1.Block(kv, "AbilityValues");
             float F(string key, float def) => Kv1.Float(v, key, def);
-            _ = F("desperation_hp_threshold", 1.0f);
+            float implantDur = Math.Clamp(F("implant_duration", 8.0f), 1.0f, 30.0f);
+            float minLoopDur = Math.Clamp(F("min_fate_loop_duration", 5.5f), 0.5f, implantDur);
             return new KiraCombo
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 3f)),
-                CastTime = Math.Max(0f, F("custom_cast_time", 0.24f)),
+                CastTime = Math.Max(0f, F("custom_cast_time", 1.0f)),
                 Cooldown = Math.Max(1f, F("custom_cooldown", 500.0f)),
                 ImplantCastRange = Math.Clamp(F("cast_range", 850f), 150f, 3000f),
-                ImplantDuration = Math.Clamp(F("implant_duration", 7.0f), 1.0f, 30.0f),
-                DesperationHpThreshold = 1.0f,
-                CinematicDuration = Math.Clamp(F("cinematic_duration", DefaultCinematicDuration), 1.5f, 10.0f),
-                RewindSeconds = Math.Clamp(F("rewind_seconds", 4.0f), 1.0f, 4.0f),
-                FateLoopDuration = Math.Clamp(F("fate_loop_duration", 4.0f), 1.0f, 10.0f),
-                EchoDamageMultiplier = Math.Max(0f, F("echo_damage_multiplier", 0.75f)),
-                FatedBlastDamageMultiplier = Math.Max(0f, F("fated_blast_damage_multiplier", 3.60f)),
-                FatedBlastStunDuration = Math.Clamp(F("fated_blast_stun_duration", 1.10f), 0f, 5.0f),
+                ImplantDuration = implantDur,
+                MinFateLoopDuration = minLoopDur,
+                CinematicDuration = Math.Clamp(F("cinematic_duration", DefaultCinematicDuration), 1.5f, 22.0f),
+                FatedBlastMaxHpPercent = Math.Clamp(F("fated_blast_max_hp_percent", 50.0f), 1f, 100f),
+                FatedAssistMaxHpPercent = Math.Clamp(F("fated_assist_max_hp_percent", 30.0f), 1f, 100f),
+                FatedBlastStunDuration = Math.Clamp(F("fated_blast_stun_duration", 2.0f), 0f, 6.0f),
+                FatedAssistStunDuration = Math.Clamp(F("fated_assist_stun_duration", 1.2f), 0f, 6.0f),
+                MinDoomDamagePercent = Math.Clamp(F("min_doom_damage_percent", 5.0f), 0f, 100f),
                 FatedBlastRadius = Math.Clamp(F("fated_blast_radius", 220f), 60f, 1000f),
             };
         }
@@ -112,16 +101,18 @@ namespace Fbt.Core
         public override bool IsCombo => true;
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
-        public override DamageKind DamageKind => DamageKind.Magical;
+        public override DamageKind DamageKind => DamageKind.Pure;
         public override float RangeHint => ImplantCastRange;
         public override float AreaHint => FatedBlastRadius;
         public override bool IsToggleOn(Unit caster) => Stage != KiraBtdStage.None;
-        public override float CastTimeFor(Unit caster) => Stage == KiraBtdStage.None ? CastTime : 0f;
+        public override bool SuppressesDefaultCastClip(Unit caster) => true;
+        public override bool HidesCastBarFromEnemies => true;
+        public override float CastTimeFor(Unit caster) => CastTime;
         protected override float MinCastTime => 0f;
 
         public override bool RequiresUnitTargetFor(Unit caster) => false;
         public override bool AllowsOptionalUnitTarget(Unit caster) => Stage == KiraBtdStage.None;
-        public override bool AllowsPointTarget(Unit caster) => true;
+        public override bool AllowsPointTarget(Unit caster) => Stage == KiraBtdStage.None;
         public override bool PrefersAllyTarget(Unit caster) => Stage == KiraBtdStage.None;
         public override bool AllowsSelfTarget(Unit caster) => Stage == KiraBtdStage.None;
         public override float UnitCastRangeFor(Unit caster) => Stage == KiraBtdStage.None ? ImplantCastRange : 0f;
@@ -136,11 +127,7 @@ namespace Fbt.Core
             Stage == KiraBtdStage.None && sim != null && sim.Rounds.Enabled && !sim.Wtf && UsedThisRound;
 
         public override bool IsReadyFor(Unit caster) =>
-            Stage == KiraBtdStage.Cinematic
-                ? false
-                : Stage == KiraBtdStage.FateLoop
-                    ? fateLoopRecallGuardRemaining <= 0f
-                    : base.IsReadyFor(caster);
+            Stage == KiraBtdStage.None && base.IsReadyFor(caster);
 
         internal override bool IsComboProtectedActive(Unit caster) => Stage == KiraBtdStage.Cinematic;
         internal override bool IsComboAnchoredActive(Unit caster) => Stage == KiraBtdStage.Cinematic;
@@ -155,16 +142,14 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster)
         {
             if (caster == null || !caster.IsAlive) return false;
-            if (Stage == KiraBtdStage.Cinematic) return false;
-            if (Stage != KiraBtdStage.None) return true;
+            if (Stage != KiraBtdStage.None) return false;
             return !IsLocked(sim, caster) && !IsExhausted(sim, caster);
         }
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target)
         {
             if (caster == null || !caster.IsAlive) return false;
-            if (Stage == KiraBtdStage.Cinematic) return false;
-            if (Stage != KiraBtdStage.None) return true;
+            if (Stage != KiraBtdStage.None) return false;
             if (target.Unit != null)
                 return IsValidDirectUnitTarget(sim, caster, target.Unit);
             return true;
@@ -182,33 +167,15 @@ namespace Fbt.Core
                 remainingSeconds = Math.Max(0f, StageRemaining);
                 return Math.Clamp(remainingSeconds / CinematicDuration, 0f, 1f);
             }
-            if (Stage == KiraBtdStage.FateLoop && FateLoopDuration > 1e-4f)
+            if (Stage == KiraBtdStage.FateLoop)
             {
+                float denom = FateLoopTotalDuration > 1e-4f ? FateLoopTotalDuration : ImplantDuration;
                 remainingSeconds = Math.Max(0f, StageRemaining);
-                return Math.Clamp(remainingSeconds / FateLoopDuration, 0f, 1f);
+                return denom > 1e-4f ? Math.Clamp(remainingSeconds / denom, 0f, 1f) : -1f;
             }
             remainingSeconds = 0f;
             return -1f;
         }
-
-        public void RecordVictimExplosion(long tick, int victimId)
-        {
-            if (tick < 0 || victimId < 0) return;
-            explosionRing[explosionHead] = new ExplosionRecord { Tick = tick, VictimId = victimId };
-            explosionHead = (explosionHead + 1) % MaxExplosionHistory;
-            if (explosionCount < MaxExplosionHistory)
-                explosionCount++;
-        }
-
-        public bool ShouldRecordWorldRewind(Simulation sim, Unit owner) =>
-            owner != null
-            && owner.IsAlive
-            && Stage != KiraBtdStage.Cinematic
-            && (CooldownRemaining <= 0f || Stage == KiraBtdStage.Implanted)
-            && (sim == null || !sim.Rounds.Enabled || sim.Wtf || owner.HasItem(ItemId.KiraRelic));
-
-        public bool IsDesperationSelfAllowed(Simulation sim, Unit caster) =>
-            caster != null && caster.IsAlive;
 
         static bool IsValidAllyHost(Simulation sim, Unit caster, Unit candidate)
         {
@@ -218,8 +185,6 @@ namespace Fbt.Core
                 return false;
             if (candidate.Kind == UnitKind.Hero)
                 return sim == null || !sim.IsBenchedInDuel(candidate);
-            if (candidate.Kind == UnitKind.Master)
-                return candidate.OwnerUnitId == caster.Id && candidate.MasterState == MasterState.Active;
             return false;
         }
 
@@ -257,7 +222,6 @@ namespace Fbt.Core
             Unit bestAlly = null;
             float bestClickDistSq = float.PositiveInfinity;
             float heroSnapSq = AllySnapRadius * AllySnapRadius;
-            float masterSnapSq = MasterSnapRadius * MasterSnapRadius;
 
             for (int i = 0; i < sim.Units.Count; i++)
             {
@@ -265,9 +229,8 @@ namespace Fbt.Core
                 if (!IsValidAllyHost(sim, caster, u)) continue;
                 if (Vector2.DistanceSquared(caster.Position, u.Position) > rangeSq) continue;
 
-                float maxSnapSq = u.Kind == UnitKind.Master ? masterSnapSq : heroSnapSq;
                 float clickSq = Vector2.DistanceSquared(target.Point, u.Position);
-                if (clickSq > maxSnapSq || clickSq >= bestClickDistSq) continue;
+                if (clickSq > heroSnapSq || clickSq >= bestClickDistSq) continue;
                 if (directSelfAim && selfClickSq < clickSq) continue;
 
                 bestAlly = u;
@@ -280,50 +243,18 @@ namespace Fbt.Core
         protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
         {
             if (startCooldown && Stage == KiraBtdStage.None)
-                CooldownRemaining = sim.Wtf ? 0f : TacticalUntriggeredCooldown;
+                CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
         }
 
         protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster)
         {
-            if (Stage == KiraBtdStage.None)
-            {
-                CooldownRemaining = sim.Wtf ? 0f : ToggleGuardCooldown;
-            }
-            else if (Stage == KiraBtdStage.Implanted)
-            {
-                CooldownRemaining = sim.Wtf ? 0f : TacticalUntriggeredCooldown;
-            }
-            else if (Stage == KiraBtdStage.FateLoop)
-            {
-                // Preserve the already-spent 500 s cooldown when manually breaking the Fate Loop.
-                if (sim.Wtf)
-                    CooldownRemaining = 0f;
-                else if (CooldownRemaining <= 0f)
-                    CooldownRemaining = EffectiveCooldown(caster);
-            }
+            CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            if (Stage == KiraBtdStage.Implanted)
-            {
-                ClearImplantedState(sim, startTacticalCooldown: true, caster);
-                EmitCue(sim, caster, KiraCue.BtdCancel, caster.Position);
+            if (Stage != KiraBtdStage.None)
                 return;
-            }
-
-            if (Stage == KiraBtdStage.FateLoop)
-            {
-                Stage = KiraBtdStage.None;
-                StageRemaining = 0f;
-                HostUnitId = -1;
-                fateLoopRecallGuardRemaining = 0f;
-                CancelAllFatedExplosions(sim, caster);
-                EmitCue(sim, caster, KiraCue.BtdLoopBroken, caster.Position);
-                if (!sim.Wtf && CooldownRemaining <= 0f)
-                    CooldownRemaining = EffectiveCooldown(caster);
-                return;
-            }
 
             var host = ResolveHostFromTarget(sim, caster, target);
             if (host == null)
@@ -332,24 +263,35 @@ namespace Fbt.Core
                 return;
             }
 
-            // Killer Queen enters the host: dismiss Kira's active Stand while implanted.
-            KiraStandController.Of(caster)?.DismissStand(sim, caster, emitCue: true);
+            // Silently dismiss Killer Queen and Sheer Heart Attack before capturing T0 so both stay sealed cleanly across rewind.
+            KiraStandController.Of(caster)?.DismissStand(sim, caster, emitCue: false);
+            KiraF.Of(caster)?.DismissForBtd(sim, caster);
+
+            // Commit full 500 s cooldown and one-use-per-round immediately — zero refund if the host survives 10 s.
+            UsedThisRound = true;
+            CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
+
+            int abilityIdx = AbilityIndexOn(caster);
+            if (sim.IsAuthority && abilityIdx >= 0)
+                sim.CaptureWorldRewindCheckpoint(caster, abilityIdx);
 
             bool isSelf = host.Id == caster.Id;
             Stage = KiraBtdStage.Implanted;
             StageRemaining = ImplantDuration;
+            FateLoopTotalDuration = 0f;
             HostUnitId = host.Id;
-            lastHostHealth = host.Health;
-            cumulativeHostEnemyDamage = 0f;
-            lastObservedAttackerId = -1;
-            CooldownRemaining = sim.Wtf ? 0f : ToggleGuardCooldown;
+            TriggerAttackerId = -1;
+            TriggerWorldPos = default;
+            implantStartTick = sim.Tick;
+            preCinematicTick = -1;
+            hostDamagerCount = 0;
 
             if (sim.IsAuthority)
             {
                 var mod = sim.ApplyModifier<KiraBitesTheDustHostModifier>(
                     host, caster, ImplantDuration + 0.5f, isDirect: false, bypassInvulnerability: true);
                 if (mod != null)
-                    mod.IsDesperationSelf = isSelf;
+                    mod.IsSelfImplant = isSelf;
             }
 
             EmitCue(sim, caster, KiraCue.BtdImplant, host.Position);
@@ -362,33 +304,30 @@ namespace Fbt.Core
 
             if (Stage == KiraBtdStage.Cinematic || hasPendingRewindHandoff)
             {
-                if (allyVictim.Health <= 0f)
-                    allyVictim.Health = 1f;
-                lastHostHealth = allyVictim.Health;
+                KeepHostAliveDuringCinematic(allyVictim);
                 return;
             }
             if (Stage != KiraBtdStage.Implanted)
                 return;
 
-            if (damage <= 0.5f && allyVictim.Health > 0f)
+            bool lethal = IsHostLethalHit(allyVictim, damage);
+            if (damage <= 0.5f && !lethal)
                 return;
 
             var enemy = ResolveEnemyAttacker(sim, owner, attacker);
-            if (enemy == null)
-                return;
+            if (enemy != null)
+                RecordHostDamager(enemy.Id, damage);
 
-            lastObservedAttackerId = enemy.Id;
-            cumulativeHostEnemyDamage += Math.Max(0f, damage);
-            bool lethal = allyVictim.Health <= 0f
-                || (allyVictim.Kind == UnitKind.Master && allyVictim.Health <= 1.01f && damage >= 1f);
-
-            if (lethal || cumulativeHostEnemyDamage >= TriggerDamageThreshold)
+            if (lethal)
             {
-                BeginBitesTheDustCinematic(sim, owner, enemy);
-                if ((Stage == KiraBtdStage.Cinematic || hasPendingRewindHandoff) && allyVictim.Health <= 0f)
-                    allyVictim.Health = 1f;
+                var killer = enemy ?? ResolveRecordedKillerFallback(sim, owner, allyVictim);
+                if (killer != null)
+                {
+                    BeginBitesTheDustCinematic(sim, owner, killer);
+                    if (Stage == KiraBtdStage.Cinematic || hasPendingRewindHandoff)
+                        KeepHostAliveDuringCinematic(allyVictim);
+                }
             }
-            lastHostHealth = allyVictim.Health;
         }
 
         internal override bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source, float remainingDamage)
@@ -399,13 +338,17 @@ namespace Fbt.Core
                 return true;
             if (Stage != KiraBtdStage.Implanted || HostUnitId != owner.Id)
                 return false;
+
             var enemy = ResolveEnemyAttacker(sim, owner, source);
-            if (enemy == null)
+            if (enemy != null)
+                RecordHostDamager(enemy.Id, remainingDamage);
+
+            var killer = enemy ?? ResolveRecordedKillerFallback(sim, owner, owner);
+            if (killer == null)
                 return false;
 
-            lastObservedAttackerId = enemy.Id;
             if (!hasPendingRewindHandoff)
-                BeginBitesTheDustCinematic(sim, owner, enemy);
+                BeginBitesTheDustCinematic(sim, owner, killer);
             return Stage == KiraBtdStage.Cinematic || hasPendingRewindHandoff;
         }
 
@@ -413,14 +356,10 @@ namespace Fbt.Core
         {
             if (!sim.IsAuthority || Stage != KiraBtdStage.Implanted || hasPendingRewindHandoff) return;
             if (owner == null || HostUnitId != owner.Id || damage <= 0.5f) return;
-            var enemy = ResolveEnemyAttacker(sim, owner, source);
-            if (enemy == null) return;
 
-            lastObservedAttackerId = enemy.Id;
-            cumulativeHostEnemyDamage += damage;
-            lastHostHealth = owner.Health;
-            if (owner.Health <= 0f || cumulativeHostEnemyDamage >= TriggerDamageThreshold)
-                BeginBitesTheDustCinematic(sim, owner, enemy);
+            var enemy = ResolveEnemyAttacker(sim, owner, source);
+            if (enemy != null)
+                RecordHostDamager(enemy.Id, damage);
         }
 
         internal override void StepAlways(Simulation sim, Unit caster)
@@ -437,8 +376,8 @@ namespace Fbt.Core
                 }
 
                 var host = HostUnitId >= 0 ? sim.GetUnit(HostUnitId) : null;
-                if (sim.IsAuthority && host != null && host.Health <= 0f)
-                    host.Health = 1f;
+                if (sim.IsAuthority && host != null)
+                    KeepHostAliveDuringCinematic(host);
 
                 StageRemaining -= dt;
                 if (StageRemaining <= Simulation.Epsilon)
@@ -450,50 +389,45 @@ namespace Fbt.Core
             {
                 if (!caster.IsAlive)
                 {
-                    ClearImplantedState(sim, startTacticalCooldown: false, caster);
+                    ClearImplantedState(sim, caster);
                     return;
                 }
 
                 var host = HostUnitId >= 0 ? sim.GetUnit(HostUnitId) : null;
                 if (host == null)
                 {
-                    ClearImplantedState(sim, startTacticalCooldown: true, caster);
+                    ClearImplantedState(sim, caster);
                     return;
                 }
 
                 if (sim.IsAuthority && !hasPendingRewindHandoff)
                 {
-                    float lostHp = lastHostHealth - host.Health;
-                    bool hostDied = !host.IsAlive;
-                    if (lostHp > 0.5f || hostDied)
+                    bool hostDead = host.Kind == UnitKind.Master
+                        ? host.MasterState == MasterState.Downed || !host.IsAlive
+                        : !host.IsAlive;
+                    if (hostDead)
                     {
-                        var attacker = ResolveHostAttackerFallback(sim, caster, host);
-                        if (attacker != null)
+                        var killer = ResolveRecordedKillerFallback(sim, caster, host);
+                        if (killer != null)
                         {
-                            cumulativeHostEnemyDamage += Math.Max(0f, lostHp);
-                            if (hostDied || host.Health <= 0f || cumulativeHostEnemyDamage >= TriggerDamageThreshold)
-                                BeginBitesTheDustCinematic(sim, caster, attacker);
+                            BeginBitesTheDustCinematic(sim, caster, killer);
+                            if (Stage == KiraBtdStage.Cinematic || hasPendingRewindHandoff)
+                                return;
                         }
-                    }
-                    lastHostHealth = host.Health;
-                    if (Stage == KiraBtdStage.Cinematic || hasPendingRewindHandoff)
+                        ClearImplantedState(sim, caster);
                         return;
+                    }
                 }
-                else
+                else if (!host.IsAlive)
                 {
-                    lastHostHealth = host.Health;
-                }
-
-                if (!host.IsAlive)
-                {
-                    ClearImplantedState(sim, startTacticalCooldown: true, caster);
+                    ClearImplantedState(sim, caster);
                     return;
                 }
 
                 StageRemaining -= dt;
                 if (StageRemaining <= Simulation.Epsilon)
                 {
-                    ClearImplantedState(sim, startTacticalCooldown: true, caster);
+                    ClearImplantedState(sim, caster);
                     EmitCue(sim, caster, KiraCue.BtdCancel, caster.Position);
                 }
                 return;
@@ -507,17 +441,16 @@ namespace Fbt.Core
                     return;
                 }
 
-                if (fateLoopRecallGuardRemaining > 0f)
-                    fateLoopRecallGuardRemaining = Math.Max(0f, fateLoopRecallGuardRemaining - dt);
+                if (StageRemaining > 0f)
+                    StageRemaining = Math.Max(0f, StageRemaining - dt);
 
-                StageRemaining -= dt;
-                if (StageRemaining <= Simulation.Epsilon)
+                if (StageRemaining <= Simulation.Epsilon && !HasActiveFatedExplosions(sim, caster))
                 {
                     Stage = KiraBtdStage.None;
                     StageRemaining = 0f;
+                    FateLoopTotalDuration = 0f;
                     HostUnitId = -1;
                     TriggerAttackerId = -1;
-                    fateLoopRecallGuardRemaining = 0f;
                 }
             }
         }
@@ -529,7 +462,7 @@ namespace Fbt.Core
             else if (Stage == KiraBtdStage.FateLoop)
                 BreakFateLoopOnDeath(sim, caster);
             else if (Stage == KiraBtdStage.Implanted)
-                ClearImplantedState(sim, startTacticalCooldown: false, caster);
+                ClearImplantedState(sim, caster);
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
@@ -539,29 +472,36 @@ namespace Fbt.Core
             else if (Stage == KiraBtdStage.FateLoop)
                 BreakFateLoopOnDeath(sim, caster);
             else if (Stage == KiraBtdStage.Implanted)
-                ClearImplantedState(sim, startTacticalCooldown: false, caster);
+                ClearImplantedState(sim, caster);
         }
 
-        void BeginBitesTheDustCinematic(Simulation sim, Unit caster, Unit attacker)
+        void BeginBitesTheDustCinematic(Simulation sim, Unit caster, Unit killer)
         {
             if (!sim.IsAuthority || Stage == KiraBtdStage.Cinematic || hasPendingRewindHandoff || caster == null) return;
             int abilityIdx = AbilityIndexOn(caster);
             if (abilityIdx < 0) return;
 
-            long windowTicks = Math.Max(1L, (long)MathF.Round(RewindSeconds * Simulation.TickRate)) + Simulation.RewindCheckpointIntervalTicks;
-            long minTick = sim.Tick - windowTicks;
+            var host = HostUnitId >= 0 ? sim.GetUnit(HostUnitId) : null;
+            if (killer != null)
+                RecordHostDamager(killer.Id, 0f);
 
-            pendingCapturedCount = 0;
-            int oldest = (explosionHead - explosionCount + MaxExplosionHistory) % MaxExplosionHistory;
-            for (int k = 0; k < explosionCount; k++)
+            int leadVictimId = killer != null
+                ? killer.Id
+                : (hostDamagerCount > 0 ? hostDamagerIds[hostDamagerCount - 1] : -1);
+            float minAssistDamage = host != null && host.MaxHealth > 0f
+                ? host.MaxHealth * (MinDoomDamagePercent / 100f)
+                : 0f;
+
+            pendingDoomedCount = 0;
+            for (int i = 0; i < hostDamagerCount && pendingDoomedCount < MaxHostDamagers; i++)
             {
-                var rec = explosionRing[(oldest + k) % MaxExplosionHistory];
-                if (rec.VictimId < 0 || rec.Tick < minTick || rec.Tick > sim.Tick) continue;
-                var recUnit = sim.GetUnit(rec.VictimId);
-                if (recUnit != null && recUnit.SharesOwnerHealth && sim.GetHero(recUnit) is Unit recOwnerHero)
-                    rec.VictimId = recOwnerHero.Id;
-                pendingCapturedExplosions[pendingCapturedCount++] = rec;
+                int id = hostDamagerIds[i];
+                if (id == leadVictimId || hostDamagerTotals[i] + 1e-3f >= minAssistDamage)
+                    pendingDoomedVictimIds[pendingDoomedCount++] = id;
             }
+
+            if (pendingDoomedCount <= 0)
+                return;
 
             pendingPreRewindPosCount = 0;
             for (int i = 0; i < sim.Units.Count && pendingPreRewindPosCount < MaxRewindTrails; i++)
@@ -576,18 +516,22 @@ namespace Fbt.Core
                 };
             }
 
-            pendingTriggerAttackerId = attacker?.Id ?? -1;
-            pendingPreRewindTick = sim.Tick;
+            var leadVictim = leadVictimId >= 0 ? sim.GetUnit(leadVictimId) : null;
+            pendingTriggerAttackerId = leadVictimId;
+            pendingElapsedSeconds = implantStartTick >= 0
+                ? Math.Max(Simulation.TickDt, (sim.Tick - implantStartTick) * Simulation.TickDt)
+                : ImplantDuration;
             preCinematicTick = sim.Tick;
             hasPendingRewindHandoff = true;
 
             Stage = KiraBtdStage.Cinematic;
             StageRemaining = CinematicDuration;
-            TriggerAttackerId = pendingTriggerAttackerId;
-            TriggerWorldPos = attacker != null ? attacker.Position : caster.Position;
+            TriggerAttackerId = leadVictimId;
+            TriggerWorldPos = leadVictim != null ? leadVictim.Position : caster.Position;
 
-            // Dismiss any active Stand and freeze combat across the world while the 3D cinematic plays out.
+            // Keep Stand and SHA dismissed and freeze combat across the world while the 3D cinematic plays out.
             KiraStandController.Of(caster)?.DismissStand(sim, caster, emitCue: false);
+            KiraF.Of(caster)?.DismissForBtd(sim, caster);
             if (caster.Casting != null) sim.CancelCast(caster, startCooldown: false);
             if (caster.Dash != null) sim.EndDash(caster, DashEnd.Interrupted);
             caster.Knockback = null;
@@ -625,10 +569,10 @@ namespace Fbt.Core
             }
 
             long refTick = preCinematicTick >= 0 ? preCinematicTick : sim.Tick;
-            if (!sim.RequestWorldRewind(caster, abilityIdx, RewindSeconds, referenceTick: refTick))
+            if (!sim.RequestWorldRewind(caster, abilityIdx, referenceTick: refTick))
             {
-                // Fallback when no checkpoint existed yet (e.g. instant trigger on tick 0): enter FateLoop cleanly.
-                OnWorldRewound(sim, caster, RewindSeconds);
+                // Fallback when no pinned checkpoint existed (e.g. direct test without checkpoint): enter FateLoop cleanly.
+                OnWorldRewound(sim, caster, pendingElapsedSeconds > 0f ? pendingElapsedSeconds : MinFateLoopDuration);
             }
         }
 
@@ -636,8 +580,8 @@ namespace Fbt.Core
         {
             hasPendingRewindHandoff = false;
             pendingTriggerAttackerId = -1;
-            pendingPreRewindTick = -1;
-            pendingCapturedCount = 0;
+            pendingElapsedSeconds = 0f;
+            pendingDoomedCount = 0;
             pendingPreRewindPosCount = 0;
             preCinematicTick = -1;
             TriggerAttackerId = -1;
@@ -647,19 +591,19 @@ namespace Fbt.Core
                 if (caster.modifiers.RemoveAll(m => m is KiraBtdTimeStopModifier) > 0 && sim != null)
                     sim.SyncTimeScales();
             }
-            ClearImplantedState(sim, startTacticalCooldown: false, caster);
+            ClearImplantedState(sim, caster);
         }
 
         public void OnWorldRewound(Simulation sim, Unit owner, float rewoundSeconds)
         {
-            int triggerAttackerId = pendingTriggerAttackerId;
-            long preRewindTick = pendingPreRewindTick >= 0 ? pendingPreRewindTick : sim.Tick;
-            int capturedCount = pendingCapturedCount;
+            int killerId = pendingTriggerAttackerId;
+            int doomedCount = pendingDoomedCount;
             int trailCount = pendingPreRewindPosCount;
+            float elapsedBeforeDeath = Math.Max(rewoundSeconds, pendingElapsedSeconds);
             hasPendingRewindHandoff = false;
             pendingTriggerAttackerId = -1;
-            pendingPreRewindTick = -1;
-            pendingCapturedCount = 0;
+            pendingElapsedSeconds = 0f;
+            pendingDoomedCount = 0;
             pendingPreRewindPosCount = 0;
             preCinematicTick = -1;
 
@@ -667,21 +611,28 @@ namespace Fbt.Core
             {
                 if (owner.modifiers.RemoveAll(m => m is KiraBtdTimeStopModifier) > 0)
                     sim.SyncTimeScales();
+                owner.MoveTarget = null;
+                owner.ClearBufferedOrders();
+                owner.ClearPendingCast();
             }
 
             RemoveAllHostModifiers(sim, owner);
 
+            float loopDuration = Math.Clamp(elapsedBeforeDeath, MinFateLoopDuration, ImplantDuration);
             UsedThisRound = true;
             CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(owner);
             Stage = KiraBtdStage.FateLoop;
-            StageRemaining = FateLoopDuration;
+            FateLoopTotalDuration = loopDuration;
+            StageRemaining = loopDuration;
             HostUnitId = -1;
             TriggerAttackerId = -1;
             TriggerWorldPos = default;
-            lastHostHealth = 0f;
-            cumulativeHostEnemyDamage = 0f;
-            lastObservedAttackerId = -1;
-            fateLoopRecallGuardRemaining = FateLoopRecallGuard;
+            implantStartTick = -1;
+            hostDamagerCount = 0;
+
+            // Killer Queen and SHA remain sealed during the entire FateLoop until the fated explosions detonate.
+            KiraStandController.Of(owner)?.DismissStand(sim, owner, emitCue: false);
+            KiraF.Of(owner)?.DismissForBtd(sim, owner);
 
             EmitCue(sim, owner, KiraCue.BtdTriggerEye, owner.Position);
             EmitCue(sim, owner, KiraCue.BtdWorldRewound, owner.Position);
@@ -703,88 +654,47 @@ namespace Fbt.Core
             }
             pendingPreRewindPositions.AsSpan().Clear();
 
-            long rewoundTicks = Math.Max(1L, (long)MathF.Round(rewoundSeconds * Simulation.TickRate));
-            long windowStartTick = preRewindTick - rewoundTicks;
-            float maxClampTime = Math.Max(0.35f, FateLoopDuration - 0.35f);
-
-            var triggerUnit = ResolvePostRewindEnemy(sim, owner, triggerAttackerId);
-            Span<float> echoTimes = stackalloc float[KiraFatedExplosionModifier.MaxEchoes];
-
-            for (int i = 0; i < sim.Units.Count; i++)
+            for (int i = 0; i < doomedCount; i++)
             {
-                var unit = sim.Units[i];
-                if (!unit.IsAlive || unit.SharesOwnerHealth || unit.Team == owner.Team) continue;
-                if (unit.Kind == UnitKind.Ward || unit.Kind == UnitKind.Objective) continue;
-
-                bool isTriggerVictim = triggerUnit != null && unit.Id == triggerUnit.Id;
-                int echoCount = CollectVictimEchoes(unit.Id, capturedCount, windowStartTick, preRewindTick, maxClampTime, echoTimes);
-                if (!isTriggerVictim && echoCount <= 0)
-                    continue;
-
-                AttachFatedExplosion(sim, owner, unit, sourceIdx, echoTimes.Slice(0, echoCount));
+                var victim = ResolvePostRewindEnemy(sim, owner, pendingDoomedVictimIds[i]);
+                if (victim == null) continue;
+                bool isKiller = killerId < 0 || victim.Id == killerId;
+                AttachFatedExplosion(sim, owner, victim, sourceIdx, loopDuration, isKiller);
             }
-            pendingCapturedExplosions.AsSpan().Clear();
+            pendingDoomedVictimIds.AsSpan().Clear();
         }
 
-        int CollectVictimEchoes(int victimId, int capturedCount, long windowStartTick, long preRewindTick, float maxClampTime, Span<float> dest)
-        {
-            int count = 0;
-            for (int i = 0; i < capturedCount; i++)
-            {
-                var rec = pendingCapturedExplosions[i];
-                if (rec.VictimId != victimId || rec.Tick < windowStartTick || rec.Tick > preRewindTick)
-                    continue;
-                float relSeconds = (rec.Tick - windowStartTick) * Simulation.TickDt;
-                float clamped = Math.Clamp(relSeconds, 0.35f, maxClampTime);
-
-                bool duplicate = false;
-                for (int j = 0; j < count; j++)
-                {
-                    if (MathF.Abs(dest[j] - clamped) < 0.08f)
-                    {
-                        duplicate = true;
-                        break;
-                    }
-                }
-                if (duplicate) continue;
-
-                dest[count++] = clamped;
-                if (count >= dest.Length) break;
-            }
-
-            // Insertion sort ascending so echoes fire chronologically.
-            for (int i = 1; i < count; i++)
-            {
-                float key = dest[i];
-                int j = i - 1;
-                while (j >= 0 && dest[j] > key)
-                {
-                    dest[j + 1] = dest[j];
-                    j--;
-                }
-                dest[j + 1] = key;
-            }
-            return count;
-        }
-
-        void AttachFatedExplosion(Simulation sim, Unit owner, Unit victim, int sourceIdx, ReadOnlySpan<float> echoes)
+        void AttachFatedExplosion(Simulation sim, Unit owner, Unit victim, int sourceIdx, float loopDuration, bool isKiller)
         {
             var mod = sim.ApplyModifier<KiraFatedExplosionModifier>(
-                victim, owner, FateLoopDuration, isDirect: false, bypassInvulnerability: true);
+                victim, owner, loopDuration, isDirect: false, bypassInvulnerability: true);
             if (mod == null) return;
 
-            mod.TotalLoopDuration = FateLoopDuration;
+            mod.TotalLoopDuration = loopDuration;
             mod.ElapsedInLoop = 0f;
-            mod.EchoCount = (byte)Math.Min(echoes.Length, KiraFatedExplosionModifier.MaxEchoes);
-            mod.FiredEchoMask = 0;
-            mod.EchoAt0 = mod.EchoAt1 = mod.EchoAt2 = mod.EchoAt3 = -1f;
-            for (int i = 0; i < mod.EchoCount; i++)
-                mod.SetEchoAt(i, echoes[i]);
-            mod.EchoDamage = EchoDamageMultiplier * owner.Intelligence;
-            mod.FinalDamage = FatedBlastDamageMultiplier * owner.Intelligence;
-            mod.FinalStun = FatedBlastStunDuration;
+            mod.FinalMaxHpPercent = isKiller ? FatedBlastMaxHpPercent : FatedAssistMaxHpPercent;
+            mod.FinalStun = isKiller ? FatedBlastStunDuration : FatedAssistStunDuration;
             mod.FinalRadius = FatedBlastRadius;
             mod.SourceAbilityIndex = sourceIdx;
+        }
+
+        static bool HasActiveFatedExplosions(Simulation sim, Unit owner)
+        {
+            if (sim == null) return false;
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (!u.IsAlive) continue;
+                for (int m = 0; m < u.modifiers.Count; m++)
+                {
+                    if (u.modifiers[m] is KiraFatedExplosionModifier fated
+                        && (owner == null || fated.Caster == null || fated.Caster.Id == owner.Id))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         public static void CancelAllFatedExplosions(Simulation sim, Unit owner)
@@ -808,13 +718,16 @@ namespace Fbt.Core
         {
             Stage = KiraBtdStage.None;
             StageRemaining = 0f;
+            FateLoopTotalDuration = 0f;
             HostUnitId = -1;
-            fateLoopRecallGuardRemaining = 0f;
+            TriggerAttackerId = -1;
+            implantStartTick = -1;
+            hostDamagerCount = 0;
             CancelAllFatedExplosions(sim, owner);
             EmitCue(sim, owner, KiraCue.BtdLoopBroken, owner.Position);
         }
 
-        void ClearImplantedState(Simulation sim, bool startTacticalCooldown, Unit caster)
+        void ClearImplantedState(Simulation sim, Unit caster)
         {
             if (sim != null && HostUnitId >= 0)
             {
@@ -822,14 +735,60 @@ namespace Fbt.Core
                 RemoveHostModifierFromUnit(host, caster);
             }
             RemoveAllHostModifiers(sim, caster);
+            if (sim != null && caster != null)
+            {
+                int abilityIdx = AbilityIndexOn(caster);
+                if (abilityIdx >= 0)
+                    sim.ClearWorldRewindCheckpoint(caster, abilityIdx);
+            }
             Stage = KiraBtdStage.None;
             StageRemaining = 0f;
+            FateLoopTotalDuration = 0f;
             HostUnitId = -1;
-            lastHostHealth = 0f;
-            cumulativeHostEnemyDamage = 0f;
-            lastObservedAttackerId = -1;
-            if (startTacticalCooldown && caster != null)
-                CooldownRemaining = sim != null && sim.Wtf ? 0f : TacticalUntriggeredCooldown;
+            TriggerAttackerId = -1;
+            TriggerWorldPos = default;
+            implantStartTick = -1;
+            preCinematicTick = -1;
+            hostDamagerCount = 0;
+        }
+
+        static void KeepHostAliveDuringCinematic(Unit host)
+        {
+            if (host == null) return;
+            if (host.Kind == UnitKind.Master)
+            {
+                if (host.Health <= 1.05f)
+                    host.Health = Math.Min(host.MaxHealth, 2f);
+            }
+            else if (host.Health <= 0f)
+            {
+                host.Health = 1f;
+            }
+        }
+
+        static bool IsHostLethalHit(Unit host, float damage) =>
+            host.Kind == UnitKind.Master
+                ? host.Health <= 1.01f && damage >= 1f
+                : host.Health <= 0f;
+
+        void RecordHostDamager(int unitId, float damage)
+        {
+            if (unitId < 0) return;
+            float add = float.IsFinite(damage) && damage > 0f ? damage : 0f;
+            for (int i = 0; i < hostDamagerCount; i++)
+            {
+                if (hostDamagerIds[i] == unitId)
+                {
+                    hostDamagerTotals[i] += add;
+                    return;
+                }
+            }
+            if (hostDamagerCount < MaxHostDamagers)
+            {
+                hostDamagerIds[hostDamagerCount] = unitId;
+                hostDamagerTotals[hostDamagerCount] = add;
+                hostDamagerCount++;
+            }
         }
 
         static void RemoveAllHostModifiers(Simulation sim, Unit caster)
@@ -856,46 +815,58 @@ namespace Fbt.Core
         {
             if (sim == null || caster == null || rawSource == null) return null;
             var candidate = sim.GetHero(rawSource) ?? rawSource;
-            if (candidate == caster || candidate.Team == caster.Team)
+            if (candidate == caster || candidate.Team == caster.Team || candidate.SharesOwnerHealth)
+                return null;
+            if (candidate.Kind == UnitKind.Ward || candidate.Kind == UnitKind.Objective)
                 return null;
             return candidate;
         }
 
-        Unit ResolveHostAttackerFallback(Simulation sim, Unit caster, Unit host)
+        Unit ResolveRecordedKillerFallback(Simulation sim, Unit caster, Unit host)
         {
-            if (lastObservedAttackerId >= 0 && ResolveEnemyAttacker(sim, caster, sim.GetUnit(lastObservedAttackerId)) is Unit obs)
-                return obs;
-            if (host.LastDamageSourceHeroId >= 0 && ResolveEnemyAttacker(sim, caster, sim.GetUnit(host.LastDamageSourceHeroId)) is Unit src)
-                return src;
-            if (!host.IsAlive && host.DeathRecap.KillerHeroId >= 0
-                && ResolveEnemyAttacker(sim, caster, sim.GetUnit(host.DeathRecap.KillerHeroId)) is Unit killer)
-                return killer;
-
-            // Master damage fallback (Master HP pool does not record LastDamageSourceHeroId).
-            Unit best = null;
-            float bestDistSq = float.PositiveInfinity;
-            for (int i = 0; i < sim.Units.Count; i++)
+            if (sim == null || caster == null) return null;
+            if (host != null)
             {
-                var u = sim.Units[i];
-                if (!u.IsAlive || u.Team == caster.Team || u.SharesOwnerHealth) continue;
-                if (u.Kind != UnitKind.Hero) continue;
-                float dSq = Vector2.DistanceSquared(host.Position, u.Position);
-                if (dSq < bestDistSq)
+                if (host.LastDamageSourceHeroId >= 0
+                    && ResolveEnemyAttacker(sim, caster, sim.GetUnit(host.LastDamageSourceHeroId)) is Unit src)
+                    return src;
+                if (!host.IsAlive && host.DeathRecap.KillerHeroId >= 0
+                    && ResolveEnemyAttacker(sim, caster, sim.GetUnit(host.DeathRecap.KillerHeroId)) is Unit killer)
+                    return killer;
+                if (implantStartTick >= 0)
                 {
-                    best = u;
-                    bestDistSq = dSq;
+                    Unit latest = null;
+                    long latestTick = implantStartTick;
+                    foreach (var kv in host.recentDamageTicks)
+                    {
+                        if (kv.Value <= latestTick) continue;
+                        var candidate = ResolveEnemyAttacker(sim, caster, sim.GetUnit(kv.Key));
+                        if (candidate != null)
+                        {
+                            latestTick = kv.Value;
+                            latest = candidate;
+                        }
+                    }
+                    if (latest != null) return latest;
                 }
             }
-            return best;
+            for (int i = hostDamagerCount - 1; i >= 0; i--)
+            {
+                var recorded = ResolveEnemyAttacker(sim, caster, sim.GetUnit(hostDamagerIds[i]));
+                if (recorded != null) return recorded;
+            }
+            return null;
         }
 
         static Unit ResolvePostRewindEnemy(Simulation sim, Unit owner, int attackerId)
         {
-            if (sim == null || attackerId < 0) return null;
+            if (sim == null || owner == null || attackerId < 0) return null;
             var u = sim.GetUnit(attackerId);
             if (u == null) return null;
             u = sim.GetHero(u) ?? u;
-            return u != null && u.IsAlive && u.Team != owner.Team ? u : null;
+            if (u == null || !u.IsAlive || u.SharesOwnerHealth || u.Team == owner.Team) return null;
+            if (u.Kind == UnitKind.Ward || u.Kind == UnitKind.Objective) return null;
+            return u;
         }
 
         int AbilityIndexOn(Unit owner) => owner != null ? owner.abilities.IndexOf(this) : -1;
@@ -907,7 +878,7 @@ namespace Fbt.Core
             if (Stage == KiraBtdStage.Cinematic)
                 AbortCinematic(sim, caster);
             else if (Stage == KiraBtdStage.Implanted)
-                ClearImplantedState(sim, startTacticalCooldown: true, caster);
+                ClearImplantedState(sim, caster);
             else if (Stage == KiraBtdStage.FateLoop)
                 BreakFateLoopOnDeath(sim, caster);
         }
@@ -918,8 +889,8 @@ namespace Fbt.Core
         {
             hasPendingRewindHandoff = false;
             pendingTriggerAttackerId = -1;
-            pendingPreRewindTick = -1;
-            pendingCapturedCount = 0;
+            pendingElapsedSeconds = 0f;
+            pendingDoomedCount = 0;
             pendingPreRewindPosCount = 0;
             preCinematicTick = -1;
             TriggerAttackerId = -1;
@@ -929,11 +900,9 @@ namespace Fbt.Core
                 if (caster.modifiers.RemoveAll(m => m is KiraBtdTimeStopModifier) > 0 && sim != null)
                     sim.SyncTimeScales();
             }
-            ClearImplantedState(sim, startTacticalCooldown: false, caster);
+            ClearImplantedState(sim, caster);
             CancelAllFatedExplosions(sim, caster);
             UsedThisRound = false;
-            explosionHead = 0;
-            explosionCount = 0;
         }
 
         internal override bool HasSnapshotState =>
@@ -941,8 +910,9 @@ namespace Fbt.Core
             || HostUnitId >= 0
             || TriggerAttackerId >= 0
             || StageRemaining > 0f
+            || FateLoopTotalDuration > 0f
             || UsedThisRound
-            || explosionCount > 0;
+            || hostDamagerCount > 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -951,19 +921,15 @@ namespace Fbt.Core
             w.Write(TriggerAttackerId);
             Simulation.Write(w, TriggerWorldPos);
             w.Write(StageRemaining);
+            w.Write(FateLoopTotalDuration);
             w.Write(UsedThisRound);
-            w.Write(lastHostHealth);
-            w.Write(cumulativeHostEnemyDamage);
-            w.Write(fateLoopRecallGuardRemaining);
-            w.Write(lastObservedAttackerId);
+            w.Write(implantStartTick);
             w.Write(preCinematicTick);
-            w.Write((byte)explosionCount);
-            int oldest = (explosionHead - explosionCount + MaxExplosionHistory) % MaxExplosionHistory;
-            for (int i = 0; i < explosionCount; i++)
+            w.Write((byte)hostDamagerCount);
+            for (int i = 0; i < hostDamagerCount; i++)
             {
-                var rec = explosionRing[(oldest + i) % MaxExplosionHistory];
-                w.Write(rec.Tick);
-                w.Write(rec.VictimId);
+                w.Write(hostDamagerIds[i]);
+                w.Write(hostDamagerTotals[i]);
             }
         }
 
@@ -974,11 +940,9 @@ namespace Fbt.Core
             int triggerId = r.ReadInt32();
             Vector2 triggerPos = Simulation.ReadFiniteVector(r, "KiraCombo trigger pos");
             float rem = r.ReadSingle();
+            float loopTotal = r.ReadSingle();
             bool used = r.ReadBoolean();
-            float hostHp = r.ReadSingle();
-            float cumHostDmg = r.ReadSingle();
-            float guardRem = r.ReadSingle();
-            int obsAttacker = r.ReadInt32();
+            long startTick = r.ReadInt64();
             long preTick = r.ReadInt64();
             int count = r.ReadByte();
 
@@ -986,12 +950,10 @@ namespace Fbt.Core
                 || hostId < -1 || hostId >= sim.Units.Count
                 || triggerId < -1 || triggerId >= sim.Units.Count
                 || !float.IsFinite(rem) || rem < 0f || rem > 60f
-                || !float.IsFinite(hostHp) || hostHp < 0f || hostHp > 1000000f
-                || !float.IsFinite(cumHostDmg) || cumHostDmg < 0f || cumHostDmg > 1000000f
-                || !float.IsFinite(guardRem) || guardRem < 0f || guardRem > 10f
-                || obsAttacker < -1 || obsAttacker >= sim.Units.Count
+                || !float.IsFinite(loopTotal) || loopTotal < 0f || loopTotal > 60f
+                || startTick < -1
                 || preTick < -1
-                || count > MaxExplosionHistory)
+                || count > MaxHostDamagers)
                 throw new InvalidDataException("Bad KiraCombo state.");
 
             Stage = (KiraBtdStage)stage;
@@ -999,24 +961,20 @@ namespace Fbt.Core
             TriggerAttackerId = triggerId;
             TriggerWorldPos = triggerPos;
             StageRemaining = rem;
+            FateLoopTotalDuration = loopTotal;
             UsedThisRound = used;
-            lastHostHealth = hostHp;
-            cumulativeHostEnemyDamage = cumHostDmg;
-            fateLoopRecallGuardRemaining = guardRem;
-            lastObservedAttackerId = obsAttacker;
+            implantStartTick = startTick;
             preCinematicTick = preTick;
-
-            explosionHead = 0;
-            explosionCount = count;
+            hostDamagerCount = count;
             for (int i = 0; i < count; i++)
             {
-                long tick = r.ReadInt64();
-                int victimId = r.ReadInt32();
-                if (tick < 0 || victimId < -1 || victimId >= sim.Units.Count)
-                    throw new InvalidDataException("Bad KiraCombo explosion record.");
-                explosionRing[i] = new ExplosionRecord { Tick = tick, VictimId = victimId };
+                int id = r.ReadInt32();
+                float dmg = r.ReadSingle();
+                if (id < 0 || id >= sim.Units.Count || !float.IsFinite(dmg) || dmg < 0f || dmg > 1_000_000f)
+                    throw new InvalidDataException("Bad KiraCombo host damager entry.");
+                hostDamagerIds[i] = id;
+                hostDamagerTotals[i] = dmg;
             }
-            explosionHead = count % MaxExplosionHistory;
         }
 
         internal override void ResetSnapshotState()
@@ -1026,14 +984,11 @@ namespace Fbt.Core
             TriggerAttackerId = -1;
             TriggerWorldPos = default;
             StageRemaining = 0f;
+            FateLoopTotalDuration = 0f;
             UsedThisRound = false;
-            lastHostHealth = 0f;
-            cumulativeHostEnemyDamage = 0f;
-            fateLoopRecallGuardRemaining = 0f;
-            lastObservedAttackerId = -1;
+            implantStartTick = -1;
             preCinematicTick = -1;
-            explosionHead = 0;
-            explosionCount = 0;
+            hostDamagerCount = 0;
         }
     }
 }

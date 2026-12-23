@@ -19,7 +19,7 @@
 			"dash_speed"			"3200"
 			"hit_radius"			"120"
 			"collision_radius"		"100"
-			"damage_multiplier"		"1.65"
+			"damage_multiplier"		"1.50"
 			"recast_window"			"3.0"
 			"tremor_stacks"			"1"
 		}
@@ -42,7 +42,7 @@
 			"dash_speed"			"3200"
 			"hit_radius"			"120"
 			"collision_radius"		"100"
-			"damage_multiplier"		"1.65"
+			"damage_multiplier"		"1.50"
 			"tremor_stacks"			"1"
 		}
 	}
@@ -69,7 +69,7 @@
 			"defense_angle"			"360"
 			"strike_search_radius"	"450"
 			"strike_delay"			"0.1"
-			"damage_multiplier"		"1.3"
+			"damage_multiplier"		"1.15"
 			"tremor_stacks"			"1"
 			"hwando_slash_start_delay" "0.06"
 			"hwando_slash_interval"	"0.15"
@@ -97,14 +97,14 @@
 			"hit_angle"				"220"
 			"forward_step"			"90"
 			"forward_step_duration"	"0.08"
-			"damage_multiplier"		"1.35"
+			"damage_multiplier"		"1.20"
 			"harpoon_stack_duration" "3.0"
 			"harpoon_max_stacks"	"3"
 			"tremor_stacks"			"1"
 			"hwando_combat_level"	"1"
 			"hwando_cast_time"		"0.45"
 			"hwando_cooldown"		"14.0"
-			"hwando_damage_multiplier" "3.8"
+			"hwando_damage_multiplier" "3.4"
 			"hwando_wave_range"		"1050"
 			"hwando_wave_speed"		"2850"
 			"hwando_wave_radius"	"320"
@@ -135,7 +135,7 @@
 			"dash_speed"			"3000"
 			"hit_radius"			"120"
 			"collision_radius"		"110"
-			"damage_multiplier"		"3.0"
+			"damage_multiplier"		"2.7"
 			"tremor_stacks"			"5"
 		}
 	}
@@ -164,7 +164,7 @@
 			"shin_barrier_max_hp_pct"		"20"
 			"bleed_duration"				"9.0"
 			"bleed_max_stacks"				"10"
-			"bleed_agi_multiplier"			"0.15"
+			"bleed_agi_multiplier"			"0.135"
 			"bleed_stack_decay"				"2"
 			"bleed_tremor_burst_ratio"		"0.5"
 			"waspsting_damage_amp_per_stack" "2.0"
@@ -195,8 +195,8 @@
 			"return_max_range"			"2000"
 			"return_speed"				"6000"
 			"return_radius"				"100"
-			"throw_damage_multiplier"	"2.0"
-			"return_damage_multiplier"	"2.3"
+			"throw_damage_multiplier"	"1.8"
+			"return_damage_multiplier"	"2.05"
 			"tremor_stacks"				"1"
 			"gungnir_cooldown"			"20.0"
 			"gungnir_hit_cd_reduction"	"1.0"
@@ -237,6 +237,8 @@
 			"hit_radius"			"120"
 			"collision_radius"		"100"
 			"impaled_overshoot"		"200"
+			"damage_multiplier"		"1.15"
+			"tremor_stacks"			"1"
 		}
 	}
 	"vespa_f"
@@ -265,8 +267,8 @@
 			"pass_pause_duration"	"0.1"
 			"hit_radius"			"115"
 			"collision_radius"		"95"
-			"damage_multiplier"		"0.95"
-			"finisher_damage_multiplier" "1.75"
+			"damage_multiplier"		"0.85"
+			"finisher_damage_multiplier" "1.60"
 			"tremor_stacks"			"1"
 		}
 	}

@@ -672,22 +672,33 @@ namespace Fbt.Core
                                     : srcAb.OnProjectileTerrainHit(this, source, p, stopPos, stopNormal);
                             }
                             if (handled)
+                            {
+                                SyncInFlightPropPosition(p);
                                 continue;
+                            }
                         }
                         p.Traveled += Vector2.Distance(p.Position, stopPos);
                         p.Position = stopPos;
+                        SyncInFlightPropPosition(p);
                         p.PendingEnd = ProjectileEnd.Blocked;
                         continue;
                     }
                 }
                 p.Position = nextPos;
                 p.Traveled += step;
+                SyncInFlightPropPosition(p);
                 if (p.PendingEnd == null && p.SourceItem == ItemId.None && source != null
                     && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
                 {
                     using (Acting(source, p.AbilityIndex)) source.abilities[p.AbilityIndex].OnProjectileStep(this, source, p, p.From, p.Position);
                 }
             }
+        }
+
+        void SyncInFlightPropPosition(Projectile p)
+        {
+            if (p.MapPropId >= 0 && FindDynamicProp(p.MapPropId) is DynamicMapProp dp && dp.State == DynamicPropState.InFlight)
+                dp.Position = p.Position;
         }
 
         // Lua ProjectileManagerEx:Parry: mirrors heading (or re-homes tracking projectile on previous sender / redirect target),
@@ -1127,6 +1138,8 @@ namespace Fbt.Core
                     activeDamageTravelDir = prevProjTravel;
                     activeHit = prevHit;
                 }
+                if (p.MapPropId >= 0)
+                    NotifyMapPropUnitImpact(p.MapPropId, target, p.Position, p.Direction);
                 if (p.PendingEnd != null || !p.IsActiveInList) break;
                 if (p.Params.DestroyOnHit)
                 {

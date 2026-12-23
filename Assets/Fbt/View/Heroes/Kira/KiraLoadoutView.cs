@@ -45,7 +45,11 @@ namespace Fbt.View
         float hoverPhase;
         float lungeOffset;
         float pitchDeg;
+        float bubbleReleaseElapsed;
+        float lastBubbleCoreRemaining;
+        bool bellyHatchOpen;
 
+        public bool PreserveAcrossModelSwap => configuredRole == KiraViewRole.Hero;
         public bool IsComboMusicActive => comboView != null && comboView.IsComboMusicActive;
         internal BrunoKatakanaVfx Katakana => katakana;
         internal KiraRibbonSystem Ribbons => ribbons;
@@ -96,6 +100,13 @@ namespace Fbt.View
             hoverPhase = 0f;
             lungeOffset = 0f;
             pitchDeg = 0f;
+            bubbleReleaseElapsed = 0f;
+            lastBubbleCoreRemaining = 0f;
+            if (bellyHatchOpen)
+            {
+                KiraWorldVfx.SetBellyHatchOpen(e, false);
+                bellyHatchOpen = false;
+            }
             explosions?.Clear();
             katakana?.Clear();
             ribbons?.Clear();
@@ -117,12 +128,39 @@ namespace Fbt.View
             hoverPhase = 0f;
             lungeOffset = 0f;
             pitchDeg = 0f;
+            bubbleReleaseElapsed = 0f;
+            lastBubbleCoreRemaining = 0f;
+            if (bellyHatchOpen)
+            {
+                KiraWorldVfx.SetBellyHatchOpen(e, false);
+                bellyHatchOpen = false;
+            }
             if (abilityViews != null)
                 for (int i = 0; i < abilityViews.Length; i++)
                     abilityViews[i].Dispose();
             explosions?.Dispose();
             ribbons?.Dispose();
             katakana?.Dispose();
+        }
+
+        public GameObject ResolveModelPrefab(UnitViews owner, Simulation world, Unit unit)
+        {
+            if (owner == null || unit == null || RoleOf(unit) != KiraViewRole.Hero)
+                return null;
+            return unit.HasItem(ItemId.KiraRelic) ? owner.ResolveKiraKosakuModel() : null;
+        }
+
+        public void OnModelSwapped(UnitViews owner, UnitViews.Entry prev, UnitViews.Entry next)
+        {
+            if (prev?.VoiceAudio != null && next?.VoiceAudio != null && prev.VoiceAudio.isPlaying)
+                Voice.Clear(prev.VoiceAudio);
+            if (next?.Transform != null && RoleOf(next.CurrentUnit) == KiraViewRole.Hero)
+            {
+                Vector3 pos = next.Transform.position + Vector3.up * 1.0f;
+                ribbons?.EmitBurstSparks(
+                    pos, Vector3.up, 14, 1.8f, 4.6f, 0.9f,
+                    0.08f, 0.28f, 0.24f, 0.42f, KiraWorldVfx.HdrBrightGold, KiraWorldVfx.HdrViolet, KiraWorldVfx.InkPlum, gravity: 1.8f);
+            }
         }
 
         public void OnPauseChanged(UnitViews owner, UnitViews.Entry e, bool paused) =>
@@ -179,7 +217,7 @@ namespace Fbt.View
 
         public bool TryGetComboProtectedStyle(Unit unit, out Color fill, out Color rim, out float rimPower)
         {
-            if (RoleOf(unit) == KiraViewRole.Hero && KiraCombo.Of(unit) is KiraCombo g && g.Stage != KiraBtdStage.None)
+            if (RoleOf(unit) == KiraViewRole.Hero && KiraCombo.Of(unit) is KiraCombo g && g.Stage == KiraBtdStage.Cinematic)
             {
                 float pulse = 0.86f + 0.14f * Mathf.Sin(Time.time * 9.5f);
                 fill = new Color(0.96f, 0.72f, 0.24f, 0.08f * pulse);
@@ -318,6 +356,10 @@ namespace Fbt.View
 
             if (role == KiraViewRole.SheerHeartAttack)
             {
+                if (hidden || !unit.IsAlive)
+                    Voice.Clear(e.VoiceAudio);
+                else
+                    Voice.Step(e.VoiceAudio, dt);
                 var ownerHero = ResolveHeroView(owner, drawnWorld, unit);
                 return ownerHero?.fView != null
                     ? ownerHero.fView.StepShaUnit(owner, e, drawnWorld, unit, hidden, dt)
@@ -357,6 +399,24 @@ namespace Fbt.View
                 e.Transform.position += Vector3.up * bob + fwd * lungeOffset;
                 if (Mathf.Abs(pitchDeg) > 0.1f)
                     e.Transform.rotation = Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(pitchDeg, 0f, 0f);
+
+                if (bellyHatchOpen)
+                {
+                    KiraWorldVfx.EnsureSharedAssets();
+                    float u = Mathf.Clamp01(bubbleReleaseElapsed / 0.79f);
+                    float popIn = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.08f, 0.20f, u));
+                    float popOut = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.70f, 0.84f, u));
+                    float pop = Mathf.Clamp01(popIn * popOut);
+                    if (pop > 0.02f)
+                    {
+                        float puffBounce = Mathf.Sin(Mathf.Clamp01((u - 0.18f) / 0.24f) * Mathf.PI) * 0.032f;
+                        Vector3 bellyPos = KiraWorldVfx.ResolveBellyPos(e, unit, fwd) + fwd * (0.015f + 0.045f * pop + puffBounce);
+                        Quaternion catRot = Quaternion.Slerp(Quaternion.LookRotation(-fwd, Vector3.up), KiraWorldVfx.CameraRotation, 0.50f);
+                        float catSize = Mathf.Lerp(0.11f, 0.22f, pop) + puffBounce * 0.30f;
+                        Color catTint = new Color(0.92f, 0.95f, 0.94f, Mathf.Clamp01(pop * 1.15f));
+                        KiraWorldVfx.DrawStrayCat(bellyPos, catRot, catSize, catTint);
+                    }
+                }
             }
             else if (role == KiraViewRole.SheerHeartAttack && unit.IsAlive)
             {
@@ -451,6 +511,13 @@ namespace Fbt.View
                 lastSeenAttackTick = e.SeenAttackTick;
                 pitchDeg = 0f;
                 lungeOffset = 0f;
+                bubbleReleaseElapsed = 0f;
+                lastBubbleCoreRemaining = 0f;
+                if (bellyHatchOpen)
+                {
+                    KiraWorldVfx.SetBellyHatchOpen(e, false);
+                    bellyHatchOpen = false;
+                }
                 return false;
             }
             if (hidden || e.Animation == null)
@@ -459,6 +526,11 @@ namespace Fbt.View
                 var hiddenCore = KiraStandCore.Of(stand);
                 lastStandAction = hiddenCore != null ? hiddenCore.Action : KiraStandAction.Idle;
                 pitchDeg = 0f;
+                if (bellyHatchOpen)
+                {
+                    KiraWorldVfx.SetBellyHatchOpen(e, false);
+                    bellyHatchOpen = false;
+                }
                 return false;
             }
 
@@ -483,6 +555,41 @@ namespace Fbt.View
                 _ => 0f,
             };
             pitchDeg = dt > 0f ? Mathf.MoveTowards(pitchDeg, targetPitch, dt * 260f) : targetPitch;
+
+            if (action != KiraStandAction.BubbleRelease && bellyHatchOpen)
+            {
+                KiraWorldVfx.SetBellyHatchOpen(e, false);
+                bellyHatchOpen = false;
+                bubbleReleaseElapsed = 0f;
+                lastBubbleCoreRemaining = 0f;
+            }
+
+            if (action == KiraStandAction.BubbleRelease)
+            {
+                bool retriggered = changed || core.ActionRemaining > lastBubbleCoreRemaining + 0.15f;
+                lastBubbleCoreRemaining = core.ActionRemaining;
+                if (retriggered)
+                {
+                    bubbleReleaseElapsed = 0f;
+                    float dur = Mathf.Max(0.76f, core.ActionRemaining);
+                    PlayStandClip(e, stand, 1.30f, dur, false, "4klq02_spa_01_01", "bubble_release", "touch_plant");
+                }
+                else
+                {
+                    bubbleReleaseElapsed += dt;
+                    e.ActionRemaining = Mathf.Max(e.ActionRemaining, core.ActionRemaining);
+                }
+
+                float u = Mathf.Clamp01(bubbleReleaseElapsed / 0.79f);
+                lungeOffset = 0.16f * Mathf.Sin(Mathf.Clamp01(u / 0.85f) * Mathf.PI);
+                bool wantOpen = u >= 0.08f && u <= 0.84f;
+                if (wantOpen != bellyHatchOpen)
+                {
+                    bellyHatchOpen = wantOpen;
+                    KiraWorldVfx.SetBellyHatchOpen(e, wantOpen);
+                }
+                return core.ActionRemaining > 0f;
+            }
 
             if (action == KiraStandAction.Idle)
             {
@@ -565,10 +672,6 @@ namespace Fbt.View
                     case KiraStandAction.TouchStrike:
                         lungeOffset = 0.28f;
                         PlayStandClip(e, stand, 1.45f, dur, false, "touch_plant", "attack_3", "attack_1");
-                        break;
-                    case KiraStandAction.BubbleRelease:
-                        lungeOffset = 0.14f;
-                        PlayStandClip(e, stand, 1.35f, dur, false, "bubble_release", "touch_plant", "attack_2");
                         break;
                     case KiraStandAction.SuperUppercut:
                         lungeOffset = 0.24f;

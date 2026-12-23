@@ -64,7 +64,7 @@ namespace Fbt.Core
         public int BleedMaxStacks { get; set; } = 10;
         public float BleedStrMultiplier { get; set; } = 0.15f;
         public int BleedStackDecay { get; set; } = 2;
-        public float MarkedDamageBonusPct { get; set; } = 10f;
+        public float MarkedDamageBonusPct { get; set; } = 5f;
 
         public static RicardoD Of(Unit unit)
         {
@@ -89,7 +89,7 @@ namespace Fbt.Core
                 BleedMaxStacks = Math.Clamp((int)Kv1.Float(v, "bleed_max_stacks", 10f), 1, 30),
                 BleedStrMultiplier = Math.Max(0f, Kv1.Float(v, "bleed_str_multiplier", 0.15f)),
                 BleedStackDecay = Math.Clamp((int)Kv1.Float(v, "bleed_stack_decay", 2f), 1, 10),
-                MarkedDamageBonusPct = Math.Clamp(Kv1.Float(v, "marked_damage_bonus_pct", 10f), 0f, 100f),
+                MarkedDamageBonusPct = Math.Clamp(Kv1.Float(v, "marked_damage_bonus_pct", 5f), 0f, 100f),
             };
         }
 

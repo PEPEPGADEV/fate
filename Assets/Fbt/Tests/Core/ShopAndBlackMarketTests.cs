@@ -1222,7 +1222,8 @@ namespace Fbt.Core.Tests
             // Apply Lei Heng Burn (> 75 per 0.5 s tick) and Vespa Bleed (> 75 on skill cast).
             LeiHengD.Of(lh).ApplyBurn(sim, lh, victim, stacks: 20);
             BurnModifier.Of(victim).DpsPerStack = 12f; // 120 raw / 90 post-MR per 0.5 s tick
-            VespaD.ApplyBleed(sim, vespa, victim, stacks: 10); // 140 raw / 105 post-MR on skill cast
+            VespaD.ApplyBleed(sim, vespa, victim, stacks: 10);
+            VespaBleedModifier.Of(victim).AgiMultiplier = 0.2f; // 140 raw / 105 post-MR on skill cast (invariant to Vespa KV tuning)
 
             sim.TryAddItem(victim, ItemId.TohsakaTokiomi);
             Assert.IsTrue(sim.Apply(victim, Order.UseItem(0)));

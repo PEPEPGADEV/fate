@@ -105,7 +105,7 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 0.5f);
             var burn = BurnModifier.Of(enemyAmmo);
             Assert.IsNotNull(burn, "Hit with Tigermark Round must apply Burn.");
-            Assert.AreEqual(7f, burn.DpsPerStack, 1e-4f, "Burn DPS per stack must be 7.");
+            Assert.AreEqual(LeiHengD.Of(lhAmmo).BurnDpsPerStack, burn.DpsPerStack, 1e-4f, "Burn DPS per stack must match LeiHengD KV.");
             Assert.IsNull(BurnModifier.Of(enemyDry), "Hit without Tigermark Round must not apply Burn.");
             Assert.AreEqual(1, TremorModifier.Of(enemyAmmo)?.Stacks ?? 0, "Q dash hit must apply 1 Tremor.");
             Assert.AreEqual(1, TremorModifier.Of(enemyDry)?.Stacks ?? 0, "Dry Q dash hit must still apply 1 Tremor.");
@@ -2030,7 +2030,7 @@ namespace Fbt.Core.Tests
             d.LoadFullCylinder(sim, lh, LeiHengAmmoKind.Savage);
             e.CooldownRemaining = 10f;
 
-            Assert.AreEqual(0.90f, r.SavageBonusMultiplier, 1e-4f, "Savage R bonus multiplier must be 0.90x.");
+            Assert.Greater(r.SavageBonusMultiplier, r.TigermarkBonusMultiplier, "Savage R bonus multiplier must exceed single-round Tigermark bonus.");
             Assert.AreEqual(6, r.SavageBurnStacks, "Savage R must apply 6 Burn stacks.");
 
             float expectedRaw = LeiHengD.AttackPower(lh) * r.SlamDamageMultiplier(LeiHengAmmoKind.Savage, 1, 1.50f);
@@ -2224,11 +2224,10 @@ namespace Fbt.Core.Tests
             var lhRef = SpawnLeiHeng(simRef, 0, Vector2.Zero);
             var rRef = LeiHengR.Of(lhRef);
 
-            // Normalized baseline: 6 Tigermark (+30% speed) stays ~3.89x, cap at +100%
-            Assert.AreEqual(1.55f, rRef.SlamDamageMultiplier(LeiHengAmmoKind.None, 0, 1.00f), 1e-4f);
-            Assert.AreEqual((1.55f + 6 * 0.24f) * 1.30f, rRef.SlamDamageMultiplier(LeiHengAmmoKind.Tigermark, 6, 1.30f), 1e-4f);
-            Assert.AreEqual(3.887f, rRef.SlamDamageMultiplier(LeiHengAmmoKind.Tigermark, 6, 1.30f), 1e-3f);
-            Assert.AreEqual((1.55f + 0.90f) * 1.50f, rRef.SlamDamageMultiplier(LeiHengAmmoKind.Savage, 1, 1.50f), 1e-4f);
+            // Normalized baseline: dash-speed damage bonus scales 1:1 with speed bonus and caps at +100%
+            Assert.AreEqual(rRef.DamageMultiplier, rRef.SlamDamageMultiplier(LeiHengAmmoKind.None, 0, 1.00f), 1e-4f);
+            Assert.AreEqual((rRef.DamageMultiplier + 6 * rRef.TigermarkBonusMultiplier) * 1.30f, rRef.SlamDamageMultiplier(LeiHengAmmoKind.Tigermark, 6, 1.30f), 1e-4f);
+            Assert.AreEqual((rRef.DamageMultiplier + rRef.SavageBonusMultiplier) * 1.50f, rRef.SlamDamageMultiplier(LeiHengAmmoKind.Savage, 1, 1.50f), 1e-4f);
             Assert.AreEqual(rRef.DamageMultiplier * 2.00f, rRef.SlamDamageMultiplier(LeiHengAmmoKind.None, 0, 2.75f), 1e-4f,
                 "R dash-speed damage bonus must cap at +100%.");
 
@@ -2323,7 +2322,8 @@ namespace Fbt.Core.Tests
             float overheatDmg = MeasureTwoTicks(red1: false, overheatStacks: 10);
             float extremeOverheatDmg = MeasureTwoTicks(red1: false, overheatStacks: 40);
 
-            Assert.AreEqual(70f * (1f - 0f), baseDmg, 0.5f, "10 Burn stacks over 1 s must deal 70 raw (Proto has 0% MR).");
+            float expectedTenStackDps = LeiHengD.FromData().BurnDpsPerStack * 10f;
+            Assert.AreEqual(expectedTenStackDps, baseDmg, 0.5f, "10 Burn stacks over 1 s must match 10 * BurnDpsPerStack raw (Proto has 0% MR).");
             Assert.AreEqual(baseDmg, red1Dmg, 0.5f, "Red 1 -10% outgoing penalty must not reduce Burn DoT.");
             Assert.AreEqual(baseDmg, overheatDmg, 0.5f, "Red 2 Overheat outgoing penalty must not reduce Burn DoT.");
             Assert.AreEqual(baseDmg, extremeOverheatDmg, 0.5f, "Even >=100% Overheat penalty must not zero out Burn DoT.");
