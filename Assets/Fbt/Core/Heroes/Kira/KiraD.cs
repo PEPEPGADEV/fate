@@ -20,6 +20,7 @@ namespace Fbt.Core
         public const float MaxDetonateRange = 1600f;
         public const float MineShootDownRadius = 56f;
         public const float CoinAlertRadius = 140f;
+        public const float DefaultCoinKnockbackDelay = 4.0f;
         public const float BubbleBilliardsExtraRadius = 60f;
         public const float PinballWindowDuration = 1.50f;
         public const byte MaxManualChainStacks = 3;
@@ -214,9 +215,16 @@ namespace Fbt.Core
 
         public float EffectiveChainBonus(Unit caster) => ChainBonusPercent * 0.01f;
 
+        public static float EffectiveCoinKnockbackDelay(Unit caster) =>
+            KiraW.Of(caster)?.CoinKnockbackDelay ?? DefaultCoinKnockbackDelay;
+
+        public static bool CanMineKnockback(Unit caster, in KiraMine mine) =>
+            mine.Kind != KiraMineKind.Coin || mine.GroundAge + 1e-3f >= EffectiveCoinKnockbackDelay(caster);
+
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostWeakCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DelayedCut;
         public override float RangeHint => MaxDetonateRange;
         public override float AreaHint => BlastRadius;
         public override bool AimOnHudClick => true;
@@ -791,7 +799,7 @@ namespace Fbt.Core
             else if (mineIdx >= 0 && mineIdx < mines.Count)
             {
                 var mine = mines[mineIdx];
-                if (mine.Kind == KiraMineKind.Coin && mine.ArmRemaining > 0f) return null;
+                if (mine.Kind == KiraMineKind.Coin && (mine.ArmRemaining > 0f || !CanMineKnockback(caster, mine))) return null;
                 blastRad = mine.Kind == KiraMineKind.Prop ? EffectivePropBlastRadius(caster) : BlastRadius;
             }
             else
@@ -953,7 +961,7 @@ namespace Fbt.Core
                     blastDir,
                     isChainLink: false,
                     chainMultiplier: 1f,
-                    applyKnockback: true,
+                    applyKnockback: CanMineKnockback(caster, mine),
                     allowManualChain: true);
                 KiraF.Of(caster)?.NotifyKiraExplosionNearSha(sim, caster, minePos);
                 PushHoveringBubblesFromBlast(sim, caster, minePos, blastDir);
@@ -1137,7 +1145,7 @@ namespace Fbt.Core
                         dir,
                         isChainLink: true,
                         chainMultiplier: 1f,
-                        applyKnockback: applyKnockback,
+                        applyKnockback: applyKnockback && CanMineKnockback(caster, m),
                         sourceAbility: sourceAbility ?? this,
                         allowManualChain: true);
                     KiraF.Of(caster)?.NotifyKiraExplosionNearSha(sim, caster, mPos);
@@ -1693,7 +1701,7 @@ namespace Fbt.Core
                             ch.BlastDir,
                             isChainLink: true,
                             chainMultiplier: chainMult,
-                            applyKnockback: true,
+                            applyKnockback: CanMineKnockback(caster, m),
                             allowManualChain: true);
                         KiraF.Of(caster)?.NotifyKiraExplosionNearSha(sim, caster, mPos);
                         PushHoveringBubblesFromBlast(sim, caster, mPos, ch.BlastDir);
@@ -1716,6 +1724,8 @@ namespace Fbt.Core
             {
                 var m = mines[i];
                 m.Remaining -= m.IsLaunchedProjectile ? projDt : dt;
+                if (!m.IsLaunchedProjectile)
+                    m.GroundAge += dt;
                 if (m.ArmRemaining > 0f)
                     m.ArmRemaining = Math.Max(0f, m.ArmRemaining - dt);
 
@@ -1983,7 +1993,7 @@ namespace Fbt.Core
                                         blastDir,
                                         isChainLink: false,
                                         chainMultiplier: 1f,
-                                        applyKnockback: true);
+                                        applyKnockback: CanMineKnockback(owner, m));
                                 }
                                 KiraF.Of(owner)?.NotifyKiraExplosionNearSha(sim, owner, shotPos);
                                 if (p.Params.Level <= KiraTalents.VacuumProjectileInterceptMaxLevel)
@@ -2072,6 +2082,7 @@ namespace Fbt.Core
                 w.Write(m.Velocity.Y);
                 w.Write(m.Remaining);
                 w.Write(m.ArmRemaining);
+                w.Write(m.GroundAge);
                 w.Write(m.PropId);
                 byte flags = 0;
                 if (m.AlertTriggered) flags |= 1 << 0;
@@ -2137,6 +2148,7 @@ namespace Fbt.Core
                 float vy = r.ReadSingle();
                 float rem = r.ReadSingle();
                 float arm = r.ReadSingle();
+                float groundAge = r.ReadSingle();
                 int propId = r.ReadInt32();
                 byte flags = r.ReadByte();
 
@@ -2146,6 +2158,7 @@ namespace Fbt.Core
                     || !float.IsFinite(vx) || !float.IsFinite(vy)
                     || !float.IsFinite(rem) || rem < -1f || rem > 120f
                     || !(arm >= 0f && arm <= 30f)
+                    || !(groundAge >= 0f && groundAge <= 180f)
                     || propId < -1
                     || (flags & ~0x07) != 0)
                     throw new InvalidDataException("Bad KiraD mine entry.");
@@ -2158,6 +2171,7 @@ namespace Fbt.Core
                     Velocity = new Vector2(vx, vy),
                     Remaining = rem,
                     ArmRemaining = arm,
+                    GroundAge = groundAge,
                     PropId = propId,
                     AlertTriggered = (flags & (1 << 0)) != 0,
                     IsLaunchedProjectile = (flags & (1 << 1)) != 0,

@@ -455,6 +455,35 @@ namespace Fbt.Core
         };
 
         /// <summary>
+        /// Okada Izo's Hitokiri crossed-katanas emblem tree (14 nodes, zero G-combo modifiers):
+        /// 8 symmetric White nodes along the twin blades, 4 Yellow nodes preserving all 4 fate/balance attributes (SA1-SA4),
+        /// and 2 mutually exclusive Red capstones on the crossed hilts.
+        /// </summary>
+        public static readonly TalentNodeDef[] OkadaTree =
+        {
+            // Left blade Whites (0..3)
+            new TalentNodeDef(OkadaTalents.KeenBlade, "okada_white_keen_blade", TalentTier.White, 1, Array.Empty<int>(), 0.250f, 0.220f),
+            new TalentNodeDef(OkadaTalents.KillersStride, "okada_white_killers_stride", TalentTier.White, 1, Array.Empty<int>(), 0.355f, 0.335f),
+            new TalentNodeDef(OkadaTalents.ReducedStep, "okada_white_reduced_step", TalentTier.White, 1, Array.Empty<int>(), 0.435f, 0.435f),
+            new TalentNodeDef(OkadaTalents.SwiftFlash, "okada_white_swift_flash", TalentTier.White, 1, Array.Empty<int>(), 0.345f, 0.645f),
+            // Right blade Whites (4..7)
+            new TalentNodeDef(OkadaTalents.DeepCut, "okada_white_deep_cut", TalentTier.White, 1, Array.Empty<int>(), 0.750f, 0.220f),
+            new TalentNodeDef(OkadaTalents.BloodInstinct, "okada_white_blood_instinct", TalentTier.White, 1, Array.Empty<int>(), 0.645f, 0.335f),
+            new TalentNodeDef(OkadaTalents.ThroatMark, "okada_white_throat_mark", TalentTier.White, 1, Array.Empty<int>(), 0.565f, 0.435f),
+            new TalentNodeDef(OkadaTalents.ShimatsukenTempo, "okada_white_shimatsuken_tempo", TalentTier.White, 1, Array.Empty<int>(), 0.655f, 0.645f),
+
+            // Four SA attributes Yellows (8..11, all 4 learnable) — cardinal crest diamonds
+            new TalentNodeDef(OkadaTalents.FalconSwordplay, "okada_yellow_falcon", TalentTier.Yellow, 1, Array.Empty<int>(), 0.500f, 0.165f, NoExclusiveGroup),
+            new TalentNodeDef(OkadaTalents.SkyOnThatDay, "okada_yellow_sky", TalentTier.Yellow, 1, Array.Empty<int>(), 0.195f, 0.500f, NoExclusiveGroup),
+            new TalentNodeDef(OkadaTalents.Contractor, "okada_yellow_contractor", TalentTier.Yellow, 1, Array.Empty<int>(), 0.805f, 0.500f, NoExclusiveGroup),
+            new TalentNodeDef(OkadaTalents.MoneyMakerDream, "okada_yellow_moneymaker", TalentTier.Yellow, 1, Array.Empty<int>(), 0.500f, 0.785f, NoExclusiveGroup),
+
+            // Two crossed katana-hilt Red capstones (12..13, pick 1)
+            new TalentNodeDef(OkadaTalents.SwordGenius, "okada_red_sword_genius", TalentTier.Red, 1, Array.Empty<int>(), 0.235f, 0.815f, RedGroup),
+            new TalentNodeDef(OkadaTalents.HitokiriOfTosa, "okada_red_hitokiri", TalentTier.Red, 1, Array.Empty<int>(), 0.765f, 0.815f, RedGroup),
+        };
+
+        /// <summary>
         /// Tohno Shiki / Nanaya Shiki evolution-driven talent tree (6 nodes: 4 Yellow + 2 Red, zero White):
         /// left emblem is Tohno's Mystic Eye Killer glasses (<see cref="TohnoShikiTalents.DeathFissure"/>,
         /// <see cref="TohnoShikiTalents.MysticEyesMastery"/>, <see cref="TohnoShikiTalents.TrueTohnoForm"/>),
@@ -487,6 +516,7 @@ namespace Fbt.Core
             : loadout == Loadouts.Valencina ? ValencinaTree
             : loadout == Loadouts.TohnoShiki ? TohnoShikiTree
             : loadout == Loadouts.Kira ? KiraTree
+            : loadout == Loadouts.Okada ? OkadaTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -708,6 +738,7 @@ namespace Fbt.Core
             BrunoTalents.OnTalentsChanged(this, hero, nodeIndex);
             RohanTalents.OnTalentsChanged(this, hero, nodeIndex);
             ValencinaTalents.OnTalentsChanged(this, hero, nodeIndex);
+            OkadaTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -744,6 +775,7 @@ namespace Fbt.Core
             BrunoTalents.OnTalentsChanged(this, hero, -1);
             RohanTalents.OnTalentsChanged(this, hero, -1);
             ValencinaTalents.OnTalentsChanged(this, hero, -1);
+            OkadaTalents.OnTalentsChanged(this, hero, -1);
             if (hadFreePathing && !hero.HasFreePathing) SettleAfterFreePathing(hero);
             return true;
         }

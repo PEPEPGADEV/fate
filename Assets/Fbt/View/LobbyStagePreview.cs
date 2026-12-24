@@ -313,7 +313,7 @@ namespace Fbt.View
             if (anim != null)
             {
                 anim.cullingType = AnimationCullingType.AlwaysAnimate;
-                var calmIdle = anim["lancer2_idle_true"] ?? anim["idle"] ?? anim["stand"];
+                var calmIdle = anim["lancer2_idle_true"] ?? anim["snt_s03"] ?? anim["idle"] ?? anim["stand"];
                 if (calmIdle != null && calmIdle.clip != null)
                 {
                     idleClip = calmIdle.clip;

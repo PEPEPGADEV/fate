@@ -78,7 +78,7 @@ namespace Fbt.Core
         // Red 1 tuning
         public const float FirstPersonQCooldown = 0.45f;
         public const float FirstPersonQCastTime = 0f;
-        public const float FirstPersonQDamageMult = 0.60f;
+        public const float FirstPersonQDamageMult = 0.42f;
         public const float FirstPersonWCastTime = 0.16f;
         public const float FirstPersonWDamageMult = 0.80f;
         public const float FirstPersonHeadshotMult = 1.35f;
@@ -97,12 +97,12 @@ namespace Fbt.Core
         public const float FirstPersonBhopStartBonus = 15f;
         public const float FirstPersonBhopGainPerHop = 22f;
         public const float FirstPersonBhopStrafeBonus = 12f;
-        public const float FirstPersonBhopMaxMoveSpeed = 500f;
-        public const float FirstPersonBhopMaxBonus = 170f;
+        public const float FirstPersonBhopMaxMoveSpeed = 450f;
+        public const float FirstPersonBhopMaxBonus = 120f;
         public const float FirstPersonBhopDecayRate = 420f;
         public const float FirstPersonKnifeMoveSpeedBonus = 70f;
-        public const float FirstPersonKnifeBhopMaxMoveSpeed = 750f;
-        public const float FirstPersonKnifeBhopMaxBonus = 350f;
+        public const float FirstPersonKnifeBhopMaxMoveSpeed = 650f;
+        public const float FirstPersonKnifeBhopMaxBonus = 250f;
         public const float FirstPersonKnifeBhopGainPerHop = 30f;
         public const float FirstPersonKnifeBhopStrafeBonus = 18f;
         public const float FirstPersonKnifeLightCooldown = 0.42f;

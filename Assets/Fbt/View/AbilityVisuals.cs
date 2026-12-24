@@ -335,6 +335,7 @@ namespace Fbt.View
                 Core.TrueTohnoCombo _ => TrueTohnoCombo,
                 Core.TrueTohnoT _ => TrueTohnoT,
                 Core.PureNanayaCombo _ => PureNanayaCombo,
+                Core.OkadaQ _ or Core.OkadaW _ or Core.OkadaE _ or Core.OkadaD _ or Core.OkadaF _ or Core.OkadaR _ or Core.OkadaShimatsuken _ or Core.OkadaCombo _ => ResolveOkadaAbility(ability),
                 IkkiBookDash b => b.Name == IkkiBookDash.Q ? IkkiRQ : b.Name == IkkiBookDash.W ? IkkiRW : IkkiRE,
                 SealDelayedTeleport _ => SealQ,
                 SealShortTeleport _ => SealW,
@@ -420,6 +421,8 @@ namespace Fbt.View
             if (shown is Core.ValencinaG disposal && disposal.IsOpen(world, unit) && !disposal.IsLocked(world, unit)
                 && (disposal.Running || Core.ValencinaD.Of(unit) is not Core.ValencinaD vd || (!vd.Overheated && vd.Eye > 0)))
                 return ValencinaGReady;
+            if (shown is Core.OkadaShimatsuken okadaShim)
+                return ResolveOkadaShimatsukenSlot(world, unit, okadaShim);
             return For(shown, unit, isOwnerViewer);
         }
 

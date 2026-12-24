@@ -296,7 +296,7 @@ namespace Fbt.Vfx
 
                 Read(kv, "m_PreEmissionOperators", PreEmissionOperators);
                 Read(kv, "m_Emitters", Emitters);
-                Read(kv, "m_Initializers", Initializers);
+                FirstMultipleOverride = ReadInitializers(kv, FirstMultipleOverride);
                 Read(kv, "m_Operators", Operators);
                 Read(kv, "m_ForceGenerators", ForceGenerators);
                 Read(kv, "m_Constraints", Constraints);
@@ -598,15 +598,84 @@ namespace Fbt.Vfx
 
         static float N(object o) => o is double d ? (float)d : 0f;
 
-        /// <summary>VRF SetupFunctions: disabled and out-of-version entries are dropped but keep their definition index.</summary>
-        void Read<T>(Kv kv, string key, List<T> into) where T : Function => Read(kv, key, into, out _, out _);
+        // VRF Vpcf7ToVpcf8: pre-vpcf8 (including format:generic) definitions list creation and override
+        // initializers in arbitrary order; stable-partition multiple-override initializers to the tail
+        // so creation initializers (e.g. C_INIT_CreateWithinSphere) always write Position/PositionPrevious
+        // before velocity/offset initializers (e.g. C_INIT_InitialVelocityNoise) adjust them.
+        static readonly HashSet<string> LegacyMultipleOverrideInitializers = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "C_INIT_CreateOnModelAtHeight", "C_INIT_SetHitboxToClosest", "C_INIT_PositionOffset",
+            "C_INIT_PositionOffsetToCP", "C_INIT_PositionPlaceOnGround", "C_INIT_VelocityFromNormal",
+            "C_INIT_VelocityRandom", "C_INIT_InitialVelocityNoise", "C_INIT_InitialVelocityFromHitbox",
+            "C_INIT_VelocityRadialRandom", "C_INIT_RandomVectorComponent", "C_INIT_AddVectorToVector",
+            "C_INIT_SequenceFromCP", "C_INIT_PositionWarp", "C_INIT_RemapScalar",
+            "C_INIT_RemapParticleCountToScalar", "C_INIT_InheritVelocity", "C_INIT_VelocityFromCP",
+            "C_INIT_AgeNoise", "C_INIT_SequenceLifeTime", "C_INIT_RemapScalarToVector",
+            "C_INIT_OffsetVectorToVector", "C_INIT_InitialRepulsionVelocity", "C_INIT_RandomYawFlip",
+            "C_INIT_RemapCPtoScalar", "C_INIT_RemapCPtoVector", "C_INIT_RemapTransformtoVector",
+            "C_INIT_InheritFromParentParticles", "C_INIT_DistanceToCPInit", "C_INIT_LifespanFromVelocity",
+            "C_INIT_ModelCull", "C_INIT_RtEnvCull", "C_INIT_NormalOffset", "C_INIT_RemapSpeedToScalar",
+            "C_OP_InitSetSnapshotOnCP", "C_INIT_SetRigidAttachment", "C_INIT_RemapInitialVisibilityScalar",
+            "C_INIT_GlobalScale", "C_INIT_MakeShapes", "C_INIT_RemapNamedModelElementToScalar",
+        };
 
-        void Read<T>(Kv kv, string key, List<T> into, out int rawCount, out int disabledCount) where T : Function
+        static bool IsLegacyMultipleOverride(object raw)
+        {
+            if (!(raw is Dictionary<string, object> d) || !(d.TryGetValue("_class", out var c) && c is string cls))
+                return false;
+            return cls switch
+            {
+                "C_INIT_CreateInEpitrochoid" => d.TryGetValue("m_bOffsetExistingPos", out var b) && b is true,
+                "C_INIT_MoveBetweenPoints" => d.TryGetValue("m_bTrailBias", out var b) && b is true,
+                "C_INIT_InitFromCPSnapshot" => d.TryGetValue("m_nAttributeToWrite", out var n) && n is double v && (int)v == 2,
+                _ => LegacyMultipleOverrideInitializers.Contains(cls),
+            };
+        }
+
+        int ReadInitializers(Kv kv, int firstMultipleOverride)
+        {
+            var rawList = kv.List("m_Initializers");
+            if (FormatVersion < 8 && firstMultipleOverride < 0 && rawList.Count > 1)
+            {
+                List<object> nonMatching = null, matching = null;
+                for (int i = 0; i < rawList.Count; i++)
+                {
+                    if (IsLegacyMultipleOverride(rawList[i]))
+                    {
+                        matching ??= new List<object>();
+                        matching.Add(rawList[i]);
+                    }
+                    else
+                    {
+                        nonMatching ??= new List<object>();
+                        nonMatching.Add(rawList[i]);
+                    }
+                }
+                if (matching != null && nonMatching != null)
+                {
+                    var reordered = new List<object>(rawList.Count);
+                    reordered.AddRange(nonMatching);
+                    reordered.AddRange(matching);
+                    ReadList(reordered, Initializers, out _, out _);
+                    return nonMatching.Count;
+                }
+            }
+            ReadList(rawList, Initializers, out _, out _);
+            return firstMultipleOverride;
+        }
+
+        /// <summary>VRF SetupFunctions: disabled and out-of-version entries are dropped but keep their definition index.</summary>
+        void Read<T>(Kv kv, string key, List<T> into) where T : Function => ReadList(kv.List(key), into, out _, out _);
+
+        void Read<T>(Kv kv, string key, List<T> into, out int rawCount, out int disabledCount) where T : Function =>
+            ReadList(kv.List(key), into, out rawCount, out disabledCount);
+
+        void ReadList<T>(List<object> list, List<T> into, out int rawCount, out int disabledCount) where T : Function
         {
             rawCount = 0;
             disabledCount = 0;
             int definitionIndex = 0, listIndex = 0;
-            foreach (var o in kv.List(key))
+            foreach (var o in list)
             {
                 rawCount++;
                 var f = new Kv(o as Dictionary<string, object>);
@@ -649,7 +718,8 @@ namespace Fbt.Vfx
         {
             if (string.IsNullOrEmpty(text)) return 66;
             int idx = text.IndexOf("format:vpcf", StringComparison.Ordinal);
-            if (idx < 0) return 66;
+            if (idx < 0)
+                return text.IndexOf("format:generic", StringComparison.Ordinal) >= 0 ? 0 : 66;
             idx += "format:vpcf".Length;
             int v = 0;
             while (idx < text.Length && text[idx] >= '0' && text[idx] <= '9') { v = v * 10 + (text[idx] - '0'); idx++; }

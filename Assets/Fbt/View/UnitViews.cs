@@ -139,6 +139,7 @@ namespace Fbt.View
         [SerializeField] GameObject kiraKosakuModel;
         [SerializeField] GameObject kiraStandModel;
         [SerializeField] GameObject sheerHeartAttackModel;
+        [SerializeField] GameObject okadaModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -661,6 +662,15 @@ namespace Fbt.View
                 hasDedicatedShaModel = false;
                 return ResolveKiraProxyFallback(stand: false);
             }
+            if (loadout == Loadouts.Okada)
+            {
+                if (okadaModel != null) return okadaModel;
+#if UNITY_EDITOR
+                okadaModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/okada/okada.fbx");
+                if (okadaModel != null) return okadaModel;
+#endif
+                return unitModel;
+            }
             if (loadout == Loadouts.TohnoShiki)
                 return ResolveTohnoShikiModel(0);
             return loadout switch
@@ -764,7 +774,7 @@ namespace Fbt.View
             if (variant != null) return variant;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.Valencina or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.Valencina or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack or Loadouts.Okada => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -916,6 +926,7 @@ namespace Fbt.View
             ValencinaFx.DisposeSharedAssets();
             KiraWorldVfx.DisposeSharedAssets();
             KiraBtdCinematicView.DisposeSharedAssets();
+            OkadaVfxEngine.DisposeSharedAssets();
             HoverOutlineRenderFeature.DisposeMysticEyesResources();
             TohnoVoidEventView.DisposeSharedAssets();
             TohnoSchizophreniaView.DisposeSharedAssets();

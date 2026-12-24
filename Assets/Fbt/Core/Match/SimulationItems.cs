@@ -39,6 +39,7 @@ namespace Fbt.Core
         void StartItemCooldown(Unit hero, int slot, ItemId id, float cd)
         {
             if (Wtf) cd = 0f;
+            else if (cd > 0f && hero != null) cd *= hero.ItemCooldownMultiplier;
             if (slot >= 0 && slot < hero.inventory.Length && hero.inventory[slot].Id == id)
             {
                 hero.inventory[slot].CooldownRemaining = cd;

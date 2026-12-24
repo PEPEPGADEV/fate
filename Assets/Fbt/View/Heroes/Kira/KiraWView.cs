@@ -636,23 +636,33 @@ namespace Fbt.View
                 float yaw = (visualClock * (m.AlertTriggered ? 340f : 165f) + m.Id * 53f) % 360f;
                 Quaternion coinRot = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(36f, 0f, 0f);
                 bool armed = m.ArmRemaining <= 0f;
-                float charge = !armed ? 0.20f : (m.AlertTriggered ? 1.55f : 0.65f);
+                float kbDelay = KiraD.EffectiveCoinKnockbackDelay(kira);
+                bool kbReady = KiraD.CanMineKnockback(kira, m);
+                float kbFrac = kbDelay > 1e-3f ? Mathf.Clamp01(m.GroundAge / kbDelay) : 1f;
+                float charge = !armed
+                    ? 0.20f
+                    : (m.AlertTriggered
+                        ? (kbReady ? 1.55f : 1.25f)
+                        : (kbReady ? 0.82f : Mathf.Lerp(0.26f, 0.48f, kbFrac)));
+                Color coinChargeCol = m.AlertTriggered
+                    ? KiraWorldVfx.HdrCrimson
+                    : (kbReady ? KiraWorldVfx.HdrMagenta : KiraWorldVfx.HdrGold);
 
                 KiraWorldVfx.DrawCoin(
                     coinPos,
                     coinRot,
                     diameter: 0.54f,
                     charge: charge,
-                    flash: m.AlertTriggered ? (0.35f + 0.25f * Mathf.Sin(visualClock * 16f)) : 0.10f,
+                    flash: m.AlertTriggered ? (0.35f + 0.25f * Mathf.Sin(visualClock * 16f)) : (kbReady ? 0.14f : 0.06f),
                     phase: visualClock + phase,
-                    chargeColor: m.AlertTriggered ? KiraWorldVfx.HdrCrimson : KiraWorldVfx.HdrMagenta);
+                    chargeColor: coinChargeCol);
 
                 // Crisp periodic metallic gleam offset onto the upper edge of the spinning coin.
                 float gleamPulse = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(visualClock * (m.AlertTriggered ? 12f : 5.2f) + phase), 3.0f);
                 if (gleamPulse > 0.18f)
                 {
                     Vector3 camRight = KiraWorldVfx.CameraRotation * Vector3.right;
-                    Color gCol = m.AlertTriggered ? KiraWorldVfx.HdrCrimson : KiraWorldVfx.HdrBrightGold;
+                    Color gCol = m.AlertTriggered ? KiraWorldVfx.HdrCrimson : (kbReady ? KiraWorldVfx.HdrMagenta : KiraWorldVfx.HdrBrightGold);
                     gCol.a = (sameTeam ? 0.78f : 0.44f) * gleamPulse;
                     KiraWorldVfx.DrawGlint(coinPos + camRight * 0.18f + Vector3.up * 0.16f + camDir * 0.14f, 0.24f + 0.20f * gleamPulse, gCol, roll: yaw * 0.5f, cover: 0.40f, contrast: KiraWorldVfx.InkBronze);
                 }
@@ -677,9 +687,22 @@ namespace Fbt.View
                     }
                     else if (sameTeam)
                     {
-                        // Whisper-thin warm gold tactical radius hint for Kira's team only (zero purple-yellow neon rings).
+                        // Whisper-thin warm gold tactical radius hint for Kira's team only.
                         Color proxCol = new Color(0.95f, 0.78f, 0.34f, 0.22f);
                         KiraWorldVfx.DrawGroundRing(ringPos, alertRadiusM, innerFrac: 0.96f, notches: 0f, phase: 0f, primary: proxCol, contrast: KiraWorldVfx.InkBronze);
+                        if (!kbReady)
+                        {
+                            float chargeRadius = Mathf.Lerp(alertRadiusM * 0.76f, 0.42f, kbFrac);
+                            Color chargeCol = Color.Lerp(KiraWorldVfx.HdrGold, KiraWorldVfx.HdrMagenta, kbFrac * 0.65f);
+                            chargeCol.a = 0.26f + 0.22f * kbFrac;
+                            KiraWorldVfx.DrawGroundRing(ringPos, chargeRadius, innerFrac: 0.92f, notches: 0f, phase: visualClock * 0.9f, primary: chargeCol, contrast: KiraWorldVfx.InkBronze);
+                        }
+                        else
+                        {
+                            Color readyCol = KiraWorldVfx.HdrMagenta;
+                            readyCol.a = 0.44f + 0.12f * Mathf.Sin(visualClock * 4.5f + phase);
+                            KiraWorldVfx.DrawGroundRing(ringPos, 0.44f, innerFrac: 0.84f, notches: 0f, phase: -visualClock * 0.6f, primary: readyCol, contrast: KiraWorldVfx.InkPlum);
+                        }
                     }
 
                     // Occasional subtle rising metallic gold gleam mote on armed coins (ally/visible).

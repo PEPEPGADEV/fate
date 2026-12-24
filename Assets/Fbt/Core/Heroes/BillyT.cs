@@ -16,6 +16,7 @@ namespace Fbt.Core
     public sealed class BillyT : Ability, IEnemyCastReactionAbility
     {
         public const string Name = "billy_thunderer";
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.WindBlade;
         public const int CueAmbushStart = 1;
         public const int CueAmbushEnd = 2;
         public const int CueTrigger = 3;

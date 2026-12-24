@@ -85,8 +85,8 @@ namespace Fbt.Core
                 if (teamA == teamB && (ua == null || ub == null || ua == ub || (!SkillOpponent(ua, ub) && !SkillOpponent(ub, ua)))) continue;
                 if (IsDashProtectedFrom(a, b) || IsDashProtectedFrom(b, a) || AlreadyClashed(a, b)) continue;
                 if (IsHarmPrevented(ua, ub) || IsHarmPrevented(ub, ua)) continue;
-                la = BoostLevelAgainst(ua, ub, la, a.IsProjectile ? 0 : units[a.Index].Dash.Params.LevelClampDelta, a.IsProjectile ? (a.Projectile.Params.CollideWithAttacks ? 0 : 1) : (units[a.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1), isItem: a.IsProjectile && a.Projectile.SourceItem != ItemId.None);
-                lb = BoostLevelAgainst(ub, ua, lb, b.IsProjectile ? 0 : units[b.Index].Dash.Params.LevelClampDelta, b.IsProjectile ? (b.Projectile.Params.CollideWithAttacks ? 0 : 1) : (units[b.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1), isItem: b.IsProjectile && b.Projectile.SourceItem != ItemId.None);
+                la = a.IsProjectile ? EffectiveProjectileLevel(a.Projectile, ua, ub) : BoostLevelAgainst(ua, ub, la, units[a.Index].Dash.Params.LevelClampDelta, units[a.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1, isItem: false);
+                lb = b.IsProjectile ? EffectiveProjectileLevel(b.Projectile, ub, ua) : BoostLevelAgainst(ub, ua, lb, units[b.Index].Dash.Params.LevelClampDelta, units[b.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1, isItem: false);
 
                 // Full-charge dashes only clash with attacks of their own LVL or higher (unless the lower projectile opts in, e.g. Stage 7 Shirou swords).
                 if ((!a.IsProjectile && la > lb && IgnoresLowerClash(units[a.Index]) && !(b.IsProjectile && ProjectileEngagesIgnoringHigherClash(b.Projectile)))

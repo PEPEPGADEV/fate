@@ -1,0 +1,494 @@
+{
+  "primaryMeshSource": "okada.fbx",
+  "scale": 110.0,
+  "attachments": [
+    {
+      "name": "attach_hitloc",
+      "parentBone": "chest",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "attach_sword_base",
+      "parentBone": "sword_r",
+      "origin": [
+        0,
+        -0.11,
+        0
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "attach_sword_end",
+      "parentBone": "sword_r",
+      "origin": [
+        0,
+        -1.05,
+        0
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "left_eye",
+      "parentBone": "head",
+      "origin": [
+        0.03,
+        0.03,
+        0.07
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "right_eye",
+      "parentBone": "head",
+      "origin": [
+        -0.03,
+        0.03,
+        0.07
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "from": "mat_cloth",
+      "texture": "okada_cloth.png",
+      "twoSided": true
+    },
+    {
+      "from": "mat_face",
+      "texture": "okada_face.png",
+      "twoSided": true
+    },
+    {
+      "from": "mat_hair",
+      "texture": "okada_hair.png",
+      "twoSided": true
+    },
+    {
+      "from": "mat_bottom",
+      "texture": "okada_bottom.png",
+      "twoSided": true
+    },
+    {
+      "from": "mat_bottom_clip",
+      "texture": "okada_bottom.png",
+      "twoSided": true,
+      "alphaClip": true
+    },
+    {
+      "from": "mat_kasa_clip",
+      "texture": "okada_kasa.png",
+      "twoSided": true,
+      "alphaClip": true
+    },
+    {
+      "from": "mat_trans_clip",
+      "texture": "okada_trans.png",
+      "twoSided": true,
+      "alphaClip": true
+    },
+    {
+      "from": "mat_eye_glow",
+      "texture": "okada_eye_glow.png",
+      "twoSided": true,
+      "alphaClip": true
+    },
+    {
+      "from": "mat_weapon",
+      "texture": "okada_weapon.png",
+      "twoSided": false,
+      "metallic": 0.25,
+      "smoothness": 0.45
+    },
+    {
+      "from": "mat_weapon_trans",
+      "texture": "okada_weapon_trans.png",
+      "twoSided": true,
+      "alphaClip": true
+    }
+  ],
+  "clips": [
+    {
+      "name": "idle",
+      "startFrame": 0,
+      "endFrame": 59,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "smoothLoop": true
+    },
+    {
+      "name": "idle1",
+      "startFrame": 62,
+      "endFrame": 121,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "smoothLoop": true
+    },
+    {
+      "name": "move",
+      "startFrame": 124,
+      "endFrame": 146,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.15,
+      "fadeOut": 0.15,
+      "smoothLoop": true
+    },
+    {
+      "name": "dash_run",
+      "startFrame": 149,
+      "endFrame": 163,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.12,
+      "fadeOut": 0.12,
+      "smoothLoop": true
+    },
+    {
+      "name": "die",
+      "startFrame": 166,
+      "endFrame": 211,
+      "framerate": -1,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "attack_horizontal",
+      "startFrame": 214,
+      "endFrame": 234,
+      "framerate": 36,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "attack_horizontal_2",
+      "startFrame": 237,
+      "endFrame": 263,
+      "framerate": 32,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "stand_pierce_long",
+      "startFrame": 266,
+      "endFrame": 282,
+      "framerate": 48,
+      "looping": false,
+      "fadeIn": 0.04,
+      "fadeOut": 0.12
+    },
+    {
+      "name": "pierce_jump",
+      "startFrame": 285,
+      "endFrame": 302,
+      "framerate": 42,
+      "looping": false,
+      "fadeIn": 0.02,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "sheath_garbage",
+      "startFrame": 305,
+      "endFrame": 320,
+      "framerate": 60,
+      "looping": false,
+      "fadeIn": 0.02,
+      "fadeOut": 0.1
+    },
+    {
+      "name": "attack_up",
+      "startFrame": 323,
+      "endFrame": 354,
+      "framerate": 32,
+      "looping": false,
+      "fadeIn": 0.06,
+      "fadeOut": 0.22
+    },
+    {
+      "name": "horizontal_fast",
+      "startFrame": 357,
+      "endFrame": 378,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.05,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "throw",
+      "startFrame": 381,
+      "endFrame": 407,
+      "framerate": 52,
+      "looping": false,
+      "fadeIn": 0.05,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "laughter_kill",
+      "startFrame": 410,
+      "endFrame": 450,
+      "framerate": 52,
+      "looping": false,
+      "fadeIn": 0.06,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "diagonal_slash",
+      "startFrame": 453,
+      "endFrame": 485,
+      "framerate": 33,
+      "looping": false,
+      "fadeIn": 0.04,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "horizontal_fast1",
+      "startFrame": 488,
+      "endFrame": 507,
+      "framerate": 18,
+      "looping": false,
+      "fadeIn": 0.01,
+      "fadeOut": 0.1
+    },
+    {
+      "name": "attack_double1",
+      "startFrame": 510,
+      "endFrame": 529,
+      "framerate": 18,
+      "looping": false,
+      "fadeIn": 0.01,
+      "fadeOut": 0.1
+    },
+    {
+      "name": "attack_horizontal1",
+      "startFrame": 532,
+      "endFrame": 551,
+      "framerate": 18,
+      "looping": false,
+      "fadeIn": 0.01,
+      "fadeOut": 0.1
+    },
+    {
+      "name": "attack_horizontal_3",
+      "startFrame": 554,
+      "endFrame": 573,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.01,
+      "fadeOut": 0.1
+    },
+    {
+      "name": "idiot_jump1",
+      "startFrame": 576,
+      "endFrame": 672,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "stand_pierce_long_jopa",
+      "startFrame": 675,
+      "endFrame": 708,
+      "framerate": 34,
+      "looping": false,
+      "fadeIn": 0.02,
+      "fadeOut": 0.1
+    },
+    {
+      "name": "attack_up_jopa",
+      "startFrame": 711,
+      "endFrame": 749,
+      "framerate": 34,
+      "looping": false,
+      "fadeIn": 0.02,
+      "fadeOut": 0.12
+    },
+    {
+      "name": "attack_double",
+      "startFrame": 752,
+      "endFrame": 789,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "sword_sheath",
+      "startFrame": 792,
+      "endFrame": 830,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "attack_jump",
+      "startFrame": 833,
+      "endFrame": 875,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "channel_throw",
+      "startFrame": 878,
+      "endFrame": 958,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "idiot_jump",
+      "startFrame": 961,
+      "endFrame": 1051,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "attack_horizontal_4",
+      "startFrame": 1054,
+      "endFrame": 1081,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "snt_s01",
+      "startFrame": 1084,
+      "endFrame": 1143,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "smoothLoop": true
+    },
+    {
+      "name": "snt_s03",
+      "startFrame": 1146,
+      "endFrame": 1205,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "smoothLoop": true
+    },
+    {
+      "name": "turn_180_l",
+      "startFrame": 1208,
+      "endFrame": 1221,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.12
+    },
+    {
+      "name": "turn_180_r",
+      "startFrame": 1224,
+      "endFrame": 1237,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.12
+    },
+    {
+      "name": "dash_end",
+      "startFrame": 1240,
+      "endFrame": 1262,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "guard_up_r",
+      "startFrame": 1265,
+      "endFrame": 1293,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "guard_low_l",
+      "startFrame": 1296,
+      "endFrame": 1324,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "guard_low_r",
+      "startFrame": 1327,
+      "endFrame": 1355,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "emote_apl",
+      "startFrame": 1358,
+      "endFrame": 1850,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "knockdown",
+      "startFrame": 1853,
+      "endFrame": 2090,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "knockdown_standup",
+      "startFrame": 2093,
+      "endFrame": 2158,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.2
+    }
+  ]
+}

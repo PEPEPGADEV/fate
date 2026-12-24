@@ -362,6 +362,7 @@ namespace Fbt.Core
         internal override void OnParentAbilityExecuted(Simulation sim, Unit parent, Ability ability)
         {
             if (!LevelChargeAvailable || ability == null || ability.IsCombo || parent == null) return;
+            if (ability.EffectiveCombatLevel(parent) == 0 && parent.CombatLevelBonusFor(0) > 0) return;
             bool isCombatOrDash = ability.HasCombatLevel
                 || ability.DamageKindFor(parent) != DamageKind.None
                 || (parent.Dash != null && parent.Dash.AbilityIndex == parent.abilities.IndexOf(ability));

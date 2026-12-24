@@ -73,6 +73,7 @@
 			"cast_range"		"950"
 			"flight_speed"		"1450"
 			"arm_delay"		"0.30"
+			"coin_knockback_delay"		"4.0"
 			"coin_duration"		"16.0"
 			"coin_alert_radius"		"140"
 			"coin_hit_radius"		"56"

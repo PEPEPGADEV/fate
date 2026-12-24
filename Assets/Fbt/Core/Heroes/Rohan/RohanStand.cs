@@ -49,6 +49,14 @@ namespace Fbt.Core
             RohanR.Of(owner)?.OnStandDashFinish(sim, owner, caster, dash, reason);
         }
 
+        internal override bool TryResolveDelegatedAttackAbility(Simulation sim, Unit unit, out Unit ownerHero, out Ability heroAbility)
+        {
+            ownerHero = sim?.GetHero(unit);
+            if (ownerHero == null) { heroAbility = null; return false; }
+            heroAbility = RohanR.Of(ownerHero);
+            return heroAbility != null;
+        }
+
         internal void SetAction(RohanStandAction action, float duration, Vector2 target)
         {
             Action = action;

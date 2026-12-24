@@ -49,6 +49,7 @@ namespace Fbt.Core
     public sealed class BrunoTArrivederci : Ability, ISameTickStunGuardAbility, INonComboKnockbackGuardAbility
     {
         public const string Name = "bruno_t_arrivederci";
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.FlurryCounter;
 
         public const int CueDiveStart = 1;
         public const int CueBarrageStart = 2;

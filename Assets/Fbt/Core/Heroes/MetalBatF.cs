@@ -16,6 +16,7 @@ namespace Fbt.Core
     {
         public const string Name = "metal_bat_f";
         public override bool IsDefensiveAbility(Unit caster) => true;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.FlurryCounter;
         public const int CueSpinStart = 1;
         public const int CueSpinTick = 2;
         public const int CueSpinFinisher = 3;
@@ -168,8 +169,7 @@ namespace Fbt.Core
 
             int deflectLvl = EffectiveDeflectLevel(owner);
             var attacker = sim.EffectiveProjectileAttacker(projectile, sim.GetUnit(projectile.SourceId));
-            int effAtkLvl = Simulation.BoostLevelAgainst(attacker, owner, projectile.Params.Level,
-                minLevel: projectile.Params.CollideWithAttacks ? 0 : 1);
+            int effAtkLvl = Simulation.EffectiveProjectileLevel(projectile, attacker, owner);
             int effDefLvl = Simulation.BoostLevelAgainst(owner, attacker, deflectLvl);
             if (effAtkLvl > effDefLvl)
                 return false;

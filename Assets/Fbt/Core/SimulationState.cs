@@ -179,7 +179,7 @@ namespace Fbt.Core
                 bool hasCustomSender = p.SenderId != p.SourceId;
                 bool hasTarget = p.TargetUnitId >= 0;
                 bool turning = p.TurnRemaining > 0f;
-                bool combat = pr.HitUnits || pr.CollideWithAttacks || pr.Level != 0 || !pr.DieWithSource
+                bool combat = pr.HitUnits || pr.CollideWithAttacks || pr.Level != 0 || pr.LevelLocked || !pr.DieWithSource
                     || pr.BypassInvulnerability || p.Parried || hasTarget || turning
                     || p.SourceItem != ItemId.None || hasExtra || pr.Radius != 0f
                     || hasForwardRadius || hasCollisionRadius || hasRehitDelay || hasCustomSender || p.hitTimes.Count > 0;
@@ -207,7 +207,7 @@ namespace Fbt.Core
                     w.Write(pr.Radius);
                     if (hasForwardRadius) w.Write(pr.ForwardRadius);
                     if (hasCollisionRadius) w.Write(pr.CollisionRadius);
-                    w.Write((byte)(pr.Level | (hasExtra ? 0x80 : 0)));
+                    w.Write((byte)(pr.Level | (pr.LevelLocked ? 0x40 : 0) | (hasExtra ? 0x80 : 0)));
                     byte flags = 0;
                     if (pr.FrontOnly) flags |= 1 << 0;
                     if (pr.CollideWithAttacks) flags |= 1 << 1;
@@ -582,13 +582,15 @@ namespace Fbt.Core
                     float collisionRadius = hasCollisionRadius ? r.ReadSingle() : -1f;
                     byte levelAndExtra = r.ReadByte();
                     bool hasExtra = (levelAndExtra & 0x80) != 0;
-                    int level = levelAndExtra & 0x7F;
+                    bool levelLocked = (levelAndExtra & 0x40) != 0;
+                    int level = levelAndExtra & 0x3F;
                     var pr = new ProjectileParams
                     {
                         Radius = radius,
                         ForwardRadius = forwardRadius,
                         CollisionRadius = collisionRadius,
                         Level = level,
+                        LevelLocked = levelLocked,
                     };
                     byte flags = r.ReadByte();
                     pr.FrontOnly = (flags & (1 << 0)) != 0;

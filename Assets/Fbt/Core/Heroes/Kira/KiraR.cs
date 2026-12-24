@@ -129,6 +129,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, Math.Max(2, CombatLevel));
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DelayedCut;
         public override float RangeHint => Math.Max(Reach, RushDistance + StandLaunchOffset);
         public override float RangeHintFor(Unit caster) => Math.Max(Reach, EffectiveRushDistance(caster) + StandLaunchOffset);
         public override bool AimOnHudClick => true;

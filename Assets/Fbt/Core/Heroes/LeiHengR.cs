@@ -14,6 +14,7 @@ namespace Fbt.Core
     public sealed class LeiHengR : Ability
     {
         public const string Name = "lei_heng_r";
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.CrossCleaver;
         const float LeapCollisionRadius = 100f;
 
         public int CombatLevel { get; set; } = 2;

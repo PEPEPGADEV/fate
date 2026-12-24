@@ -56,7 +56,7 @@ namespace Fbt.View
 
         static int AfterimagePrewarmCountForLoadout(string loadout) => loadout switch
         {
-            Loadouts.Ikki or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.Hei or Loadouts.Valencina or Loadouts.TohnoShiki => 4,
+            Loadouts.Ikki or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.Hei or Loadouts.Valencina or Loadouts.TohnoShiki or Loadouts.Okada => 4,
             Loadouts.LeiHeng => 3,
             Loadouts.MetalBat => 2,
             _ => 0,
@@ -77,6 +77,7 @@ namespace Fbt.View
             Loadouts.Bruno or Loadouts.BrunoStand => "Bruno",
             Loadouts.Rohan or Loadouts.RohanStand => "Rohan",
             Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack => "Kira",
+            Loadouts.Okada => "Okada",
             Loadouts.TohnoShiki => "TohnoShiki",
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => "Masters",
             _ => null,
@@ -476,6 +477,7 @@ namespace Fbt.View
                     or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo
                     or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand
                     or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack
+                    or Loadouts.Okada
                     or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
                 Loadouts.Valencina => valencinaModel,
                 Loadouts.Kiritsugu => kiritsuguModel,

@@ -1333,7 +1333,7 @@ namespace Fbt.Core
         /// <summary>True if any living allied Sentry ward, vision true-sight aura (e.g. Len's cat), Dust reveal, or target reveal exposes <paramref name="target"/> to <paramref name="viewerTeam"/>.</summary>
         public bool HasTrueSight(Unit target, int viewerTeam)
         {
-            if (target == null) return false;
+            if (target == null || target.IgnoresTrueSight) return false;
             if (HasTeamTargetReveal(target, viewerTeam) || HasModifierTrueSightReveal(target, viewerTeam)) return true;
             bool upgradedLen = HasUpgradedLenStealth(target);
             for (int i = 0; i < units.Count; i++)
@@ -1415,7 +1415,7 @@ namespace Fbt.Core
         /// <summary>True if <paramref name="viewer"/> personally has True Sight over <paramref name="target"/> (isolated vision excludes allies' wards and true-sight auras).</summary>
         public bool HasTrueSightFor(Unit target, Unit viewer)
         {
-            if (target == null) return false;
+            if (target == null || target.IgnoresTrueSight) return false;
             if (viewer == null) return false;
             if (!IsVisionIsolated(viewer)) return HasTrueSight(target, viewer.Team);
             if (HasUnitTargetReveal(viewer, target) || HasModifierTrueSightReveal(target, viewer.Team)) return true;
@@ -1548,7 +1548,7 @@ namespace Fbt.Core
                 && !IsBenchedInDuel(target)
                 && personalEnemyFog);
             if (!fogBypass && !HasSightFor(viewer, target.Position, ignoreWardsAndZone: HasUpgradedLenStealth(target))) return false;
-            return selfRevealed || !target.IsInvisible || HasTrueSightFor(target, viewer);
+            return (selfRevealed && !target.IgnoresTrueSight) || !target.IsInvisible || HasTrueSightFor(target, viewer);
         }
 
         public bool IsVisibleToTeam(Unit target, int viewerTeam)
@@ -1568,7 +1568,7 @@ namespace Fbt.Core
                 && !IsBenchedInDuel(target)
                 && HasTeamEnemyFogVision(viewerTeam));
             if (!fogBypass && !HasTeamSight(target.Position, viewerTeam, ignoreWardsAndZone: HasUpgradedLenStealth(target))) return false;
-            return selfRevealed || !target.IsInvisible || HasTrueSight(target, viewerTeam);
+            return (selfRevealed && !target.IgnoresTrueSight) || !target.IsInvisible || HasTrueSight(target, viewerTeam);
         }
 
         /// <summary>True when any opposing team or living opposing unit currently sees <paramref name="target"/> (respecting Fog of War, True Sight, and vision isolation).</summary>

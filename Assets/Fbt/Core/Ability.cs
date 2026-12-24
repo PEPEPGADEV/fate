@@ -56,6 +56,18 @@ namespace Fbt.Core
 
     // Numbers come from data; each ability's behavior is a subclass overriding Execute.
     // Narrow role interfaces (I*Ability / I*Listener) live in AbilityRoles.cs.
+    /// <summary>Tactical delivery archetype reported by abilities for mimicry/counter classification (hero-agnostic).</summary>
+    public enum AbilityMimicKind : byte
+    {
+        Auto = 0,
+        DashSlash = 1,
+        WindBlade = 2,
+        ShadowAmbush = 3,
+        CrossCleaver = 4,
+        FlurryCounter = 5,
+        DelayedCut = 6,
+    }
+
     public abstract class Ability
     {
         /// <summary>Simulated seconds on the caster's clock; 0 = instant.</summary>
@@ -274,6 +286,23 @@ namespace Fbt.Core
 
         /// <summary>A defense this ability gave its caster blocked or parried an attack (including zero-damage CC/utility hits).</summary>
         protected internal virtual void OnDefenseBlocked(Simulation sim, Unit caster, Unit attacker, bool parried) { }
+
+        /// <summary>Attack-aware defense block/parry hook supplying the attacker's ability, its owning unit, delivery flags, and combat level.</summary>
+        protected internal virtual void OnDefenseBlockedAttack(
+            Simulation sim, Unit caster, Unit attacker, Unit attackerAbilityOwner,
+            Ability attackerAbility, int attackerAbilityIndex, bool parried,
+            bool isProjectile, bool isDash, int attackLevel) { }
+
+        /// <summary>Optional explicit tactical archetype for skill-mimicry abilities; <see cref="AbilityMimicKind.Auto"/> infers from delivery and stats.</summary>
+        internal virtual AbilityMimicKind MimicKind => AbilityMimicKind.Auto;
+
+        /// <summary>When a companion/stand core executes an attack on behalf of its owner hero's ability, resolves that hero and ability.</summary>
+        internal virtual bool TryResolveDelegatedAttackAbility(Simulation sim, Unit unit, out Unit ownerHero, out Ability heroAbility)
+        {
+            ownerHero = unit;
+            heroAbility = this;
+            return false;
+        }
 
         /// <summary>A defense this ability gave its caster blocked or reflected an attack/projectile with the given estimated damage.</summary>
         protected internal virtual void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried) { }
@@ -544,6 +573,9 @@ namespace Fbt.Core
             return -1f;
         }
         public virtual (int current, int max) SlotCounter(Unit caster) => (0, 0);
+
+        /// <summary>Optional short label displayed in the HUD slot's counter badge (overrides <see cref="SlotCounter"/> when non-empty).</summary>
+        public virtual string SlotBadgeText(Unit caster) => null;
         public virtual (float remaining, float total) ChargeCooldown => (0f, 0f);
         public virtual Ability AltSlotAbility(Simulation sim, Unit caster) => null;
         /// <summary>True when the HUD should show a dedicated mini-icon + independent cooldown badge for <see cref="AltSlotAbility"/>.</summary>

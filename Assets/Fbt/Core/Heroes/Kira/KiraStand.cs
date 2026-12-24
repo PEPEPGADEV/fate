@@ -66,6 +66,13 @@ namespace Fbt.Core
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) =>
             ResolveDashOwner(sim, caster)?.OnStandDashFinish(sim, sim?.GetHero(caster), caster, dash, reason);
 
+        internal override bool TryResolveDelegatedAttackAbility(Simulation sim, Unit unit, out Unit ownerHero, out Ability heroAbility)
+        {
+            ownerHero = sim?.GetHero(unit);
+            heroAbility = ResolveDashOwner(sim, unit) as Ability;
+            return ownerHero != null && heroAbility != null;
+        }
+
         internal override bool HasSnapshotState => Action != KiraStandAction.Idle || ActionRemaining > 0f;
 
         internal override void WriteState(BinaryWriter w)

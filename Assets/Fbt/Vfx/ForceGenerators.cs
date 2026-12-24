@@ -258,4 +258,31 @@ namespace Fbt.Vfx
             }
         }
     }
+
+    sealed class TimeVaryingForce : ForceGenerator
+    {
+        readonly float startLerpTime, endLerpTime;
+        readonly Vector3 startingForce, endingForce;
+
+        public TimeVaryingForce(Kv kv) : base(kv)
+        {
+            startLerpTime = kv.Float("m_flStartLerpTime");
+            endLerpTime = kv.Float("m_flEndLerpTime", 10f);
+            startingForce = kv.Vec("m_StartingForce");
+            endingForce = kv.Vec("m_EndingForce");
+        }
+
+        public override void AddForces(ParticleSystem s, Vector3[] forces, float strength)
+        {
+            var created = s.Particles.Floats(Field.CreationTime);
+            float sysAge = s.Age;
+            float span = endLerpTime - startLerpTime;
+            for (int i = 0; i < s.Particles.Count; i++)
+            {
+                float age = sysAge - created[i];
+                float t = span != 0f ? Math.Clamp((age - startLerpTime) / span, 0f, 1f) : (age > endLerpTime ? 1f : 0f);
+                forces[i] += Vector3.Lerp(startingForce, endingForce, t) * strength;
+            }
+        }
+    }
 }

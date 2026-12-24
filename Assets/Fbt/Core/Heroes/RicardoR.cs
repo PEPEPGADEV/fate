@@ -30,6 +30,7 @@ namespace Fbt.Core
     public sealed class RicardoR : Ability, ICaptureZoneExcludedAbility
     {
         public const string Name = "ricardo_r";
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.CrossCleaver;
 
         public const int CueDashStart = 1;
         public const int CueGrab = 2;

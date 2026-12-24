@@ -204,7 +204,9 @@ namespace Fbt.Vfx
             }
             maxTouchedCp = srcLimit;
             highestControlPoint = src.highestControlPoint;
-            previousControlPointsValid = src.previousControlPointsValid;
+            // A child that has not run SimulateFirstFrame yet must snapshot its own initial CPs
+            // (including any CP written by parent operators like C_OP_SetChildControlPoints before the child's first step).
+            previousControlPointsValid = !firstFramePending && src.previousControlPointsValid;
             ownsControlPoints = true;
             cpSource = this;
             PropagateCpSourceToDelegatingChildren(this);

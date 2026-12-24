@@ -7,6 +7,7 @@ namespace Fbt.Core
     public sealed class ValencinaR : ValencinaSeries
     {
         public const string Name = "valencina_r";
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.FlurryCounter;
 
         public static ValencinaR Of(Unit unit) => unit?.FindAbility<ValencinaR>();
 

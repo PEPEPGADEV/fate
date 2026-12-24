@@ -23,6 +23,7 @@ namespace Fbt.Core
     public sealed class BillyR : Ability
     {
         public const string Name = "billy_highnoon";
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.WindBlade;
         public const int CueChannelStart = 1;
         public const int CueChannelCancel = 2;
         public const int CueFireStart = 3;

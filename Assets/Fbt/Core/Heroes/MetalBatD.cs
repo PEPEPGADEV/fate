@@ -476,7 +476,7 @@ namespace Fbt.Core
             var pr = p.Params;
             pr.TargetUnitId = -1;
             pr.DirectOnly = false;
-            if (levelBonus > 0 && pr.Level < 5) pr.Level = Math.Min(5, pr.Level + levelBonus);
+            if (!pr.LevelLocked && levelBonus > 0 && pr.Level < 5) pr.Level = Math.Min(5, pr.Level + levelBonus);
             if (pr.Level > 0) pr.CollideWithAttacks = true;
             p.Params = pr;
 

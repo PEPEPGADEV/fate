@@ -84,6 +84,8 @@ namespace Fbt.Core
         public virtual bool GrantsComboProtection => false;
         public virtual bool Anchors => false;
         public virtual bool GrantsUncancelableInvisibility => false;
+        /// <summary>True when this modifier makes invisibility immune to True Sight (wards, Dust, reveal marks).</summary>
+        public virtual bool IgnoresTrueSight => false;
         /// <summary>True while this modifier optically blends the unit into the environment (chameleon camouflage).</summary>
         public virtual bool GrantsCamouflage => false;
         /// <summary>True while this modifier disguises a living unit as dead to enemies (top bar, fake corpse).</summary>
@@ -355,6 +357,8 @@ namespace Fbt.Core
         public bool ProjectilesOnly { get; internal set; }
         /// <summary>When true, unit-targeted skills (and tracking unit-targeted projectiles/dashes) bypass this defense.</summary>
         public bool BypassedByUnitTarget { get; internal set; }
+        /// <summary>When true, unit-targeted enemy casts executing directly onto the defender are intercepted and parried before execution.</summary>
+        public bool InterceptsUnitTargetCasts { get; internal set; }
         public ModifierSourceKind SourceKind { get; internal set; }
         public short SourceIndex { get; internal set; } = -1;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && !Persistent;
@@ -381,6 +385,7 @@ namespace Fbt.Core
             w.Write(Persistent);
             w.Write(ProjectilesOnly);
             w.Write(BypassedByUnitTarget);
+            w.Write(InterceptsUnitTargetCasts);
             WriteSource(w, SourceKind, SourceIndex);
         }
 
@@ -393,6 +398,7 @@ namespace Fbt.Core
             Persistent = r.ReadBoolean();
             ProjectilesOnly = r.ReadBoolean();
             BypassedByUnitTarget = r.ReadBoolean();
+            InterceptsUnitTargetCasts = r.ReadBoolean();
             ReadSource(r, out var kind, out var idx);
             if (Level < 0 || Level > 6 || !(Angle > 0f && Angle <= 360f) || parry > (byte)ParryKind.ReflectProjectiles
                 || SourceAbility < -1 || SourceAbility >= Parent.Abilities.Count)
@@ -1236,6 +1242,14 @@ namespace Fbt.Core
             RegisterRetired("TohnoSchizoRouteModifier");
             Register<MansionBeaconVisionModifier>();
             Register<MansionEventHeroModifier>();
+            Register<OkadaManslayerModifier>();
+            Register<OkadaIaidoStanceModifier>();
+            Register<OkadaSkyVisionModifier>();
+            Register<OkadaUltProtectModifier>();
+            Register<OkadaComboInvisModifier>();
+            Register<OkadaComboHoldModifier>();
+            Register<OkadaComboProtectModifier>();
+            Register<OkadaDelayedCutModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

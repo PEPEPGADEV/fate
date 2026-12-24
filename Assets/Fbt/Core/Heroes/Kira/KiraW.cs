@@ -35,6 +35,7 @@ namespace Fbt.Core
         public float CastRange { get; set; } = 950f;
         public float FlightSpeed { get; set; } = 1450f;
         public float ArmDelay { get; set; } = 0.30f;
+        public float CoinKnockbackDelay { get; set; } = KiraD.DefaultCoinKnockbackDelay;
         public float CoinDuration { get; set; } = 16.0f;
         public float CoinAlertRadius { get; set; } = 140f;
         public float CoinHitRadius { get; set; } = 56f;
@@ -73,6 +74,7 @@ namespace Fbt.Core
                 w.CastRange = Math.Max(150f, Kv1.Float(v, "cast_range", 950f));
                 w.FlightSpeed = Math.Max(300f, Kv1.Float(v, "flight_speed", 1450f));
                 w.ArmDelay = Math.Max(0f, Kv1.Float(v, "arm_delay", 0.30f));
+                w.CoinKnockbackDelay = Math.Max(0f, Kv1.Float(v, "coin_knockback_delay", KiraD.DefaultCoinKnockbackDelay));
                 w.CoinDuration = Math.Max(1f, Kv1.Float(v, "coin_duration", 16.0f));
                 w.CoinAlertRadius = Math.Max(30f, Kv1.Float(v, "coin_alert_radius", 140f));
                 w.CoinHitRadius = Math.Max(20f, Kv1.Float(v, "coin_hit_radius", 56f));
@@ -98,6 +100,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostWeakCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DelayedCut;
         public override float RangeHint => CastRange;
         public override float RangeHintFor(Unit caster) => EffectiveCastRange(caster);
         public override bool AimOnHudClick => true;

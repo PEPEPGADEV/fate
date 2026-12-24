@@ -42,6 +42,7 @@ namespace Fbt.Core
         public Vector2 Velocity;
         public float Remaining;
         public float ArmRemaining;
+        public float GroundAge;
         public int PropId;
         public bool AlertTriggered;
         public bool IsLaunchedProjectile;

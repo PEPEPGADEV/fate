@@ -636,7 +636,7 @@ namespace Fbt.View
             {
                 if (st == null || st.clip == null) continue;
                 string n = st.name.ToLowerInvariant();
-                int score = n == "wield_idle" || n == "lancer2_idle_true" || n == "stand_alternate" ? 5
+                int score = n == "wield_idle" || n == "lancer2_idle_true" || n == "stand_alternate" || n == "snt_s03" ? 5
                     : n == "stand" || n == "idle" || n == "lancer2_idle" ? 4
                     : n.Contains("idle") || n.Contains("stand") ? 3
                     : 0;

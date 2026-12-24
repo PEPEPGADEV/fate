@@ -126,7 +126,8 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(kira, Order.Cast(wIdx, new Vector2(300f, 0f))));
             SimTest.StepSeconds(sim, 0.50f);
             Assert.IsTrue(sim.Apply(kira, Order.Cast(wIdx, new Vector2(540f, 0f))));
-            SimTest.StepSeconds(sim, 0.55f);
+            // Coins must lie on the ground for at least 4.0 s before they can knock back enemies.
+            SimTest.StepSeconds(sim, KiraD.DefaultCoinKnockbackDelay + 0.55f);
             Assert.AreEqual(2, KiraD.Of(kira).Mines.Count, "Both coins must be armed on the map");
 
             float hpBefore = enemy.Health;
@@ -1200,12 +1201,13 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.Apply(kira, Order.Cast(dIdx, kira.Position)),
                 "Unarmed coin Blast Jump must be rejected while BlastJumpCooldownRemaining > 0");
             kiraD.ResetSnapshotState();
-            kiraD.BlastJumpCooldownRemaining = 3.0f;
+            kiraD.BlastJumpCooldownRemaining = 5.5f;
 
             // Distant armed mine (>280u away) with enemy on it: Alt+D STILL detonates and pulls enemy TOWARD Kira even while Blast Jump is on CD.
             var enemy = SpawnEnemy(sim, 1, new Vector2(kira.Position.X + 520f, 0f));
             Assert.IsTrue(sim.Apply(kira, Order.Cast(wIdx, enemy.Position)));
-            SimTest.StepSeconds(sim, 0.65f);
+            SimTest.StepSeconds(sim, KiraD.DefaultCoinKnockbackDelay + 0.65f);
+            Assert.Greater(kiraD.BlastJumpCooldownRemaining, 0.1f, "Blast Jump must still be on CD during distant pull check");
             float enemyStartX = enemy.Position.X;
 
             Assert.IsTrue(sim.Apply(kira, Order.Cast(dIdx, kira.Position)));
@@ -1423,6 +1425,7 @@ namespace Fbt.Core.Tests
                 int heiEIdx = SimTest.AbilityIndex<HeiE>(enemy);
 
                 Assert.GreaterOrEqual(kiraD.TryAddMine(sim, kira, KiraMineKind.Coin, new Vector2(280f, 0f), 16f, armDelay: 0f), 0);
+                SimTest.StepSeconds(sim, KiraD.DefaultCoinKnockbackDelay);
                 Assert.IsTrue(sim.Apply(kira, Order.CastVector(dIdx, new Vector2(280f, 0f), 0f)));
                 sim.Step();
 
@@ -1873,6 +1876,123 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(kira, Order.CastVector(dIdx, enemy.Position, 0f)));
             sim.Step();
             Assert.IsFalse(enemy.IsAlive, "AlreadyTouched D blast must execute enemy hero below 15% max HP even through Barrier");
+        }
+
+        [Test]
+        public void KiraCoin_KnockbackAndFlightRoot_RequireFourSecondsOnGround_RegardlessOfTalentsOrDetonationPath()
+        {
+            // 1. Fresh coin (< 4 s) deals damage & Heat Mark, does NOT knock back or root, does NOT stop dashes,
+            //    still allows Kira's self Blast Jump, and GroundAge round-trips cleanly in snapshots.
+            {
+                var sim = new Simulation();
+                var kira = SpawnKira(sim, 0, Vector2.Zero);
+                var enemy = SpawnEnemy(sim, 1, new Vector2(280f, 0f));
+                var kiraD = KiraD.Of(kira);
+                int dIdx = SimTest.AbilityIndex<KiraD>(kira);
+
+                Assert.GreaterOrEqual(kiraD.TryAddMine(sim, kira, KiraMineKind.Coin, new Vector2(280f, 0f), 16f, armDelay: 0f), 0);
+                SimTest.StepSeconds(sim, 3.85f);
+                Assert.IsFalse(KiraD.CanMineKnockback(kira, kiraD.Mines[0]), "Coin at 3.85 s must NOT be knockback-ready");
+
+                var mirror = SimTest.RoundTrip(sim);
+                Assert.AreEqual(kiraD.Mines[0].GroundAge, KiraD.Of(mirror.GetUnit(kira.Id)).Mines[0].GroundAge, 1e-3f,
+                    "KiraMine.GroundAge must survive snapshot round-trip");
+
+                sim.StartDash(enemy, enemy.Abilities[0], new Vector2(280f, 600f), 1200f,
+                    new DashParams { Duration = 0.5f, HitRadius = 60f, Level = 1 });
+                float hpBefore = enemy.Health;
+                Assert.IsTrue(sim.Apply(kira, Order.CastVector(dIdx, new Vector2(280f, 0f), 0f)));
+                sim.Step();
+
+                Assert.Less(enemy.Health, hpBefore - 40f, "Fresh coin (< 4 s) must still deal explosion damage");
+                Assert.IsNotNull(KiraHeatMarkModifier.Of(enemy), "Fresh coin must still apply Heat Mark");
+                Assert.IsNull(enemy.Knockback, "Fresh coin (< 4 s) must NOT knock back enemy");
+                Assert.IsFalse(enemy.IsRooted, "Fresh coin (< 4 s) must NOT apply flight root");
+                Assert.IsNotNull(enemy.Dash, "Fresh coin (< 4 s) must NOT interrupt enemy dash");
+
+                // Kira's own Blast Jump still works immediately on a fresh coin.
+                kiraD.CooldownRemaining = 0f;
+                Assert.GreaterOrEqual(kiraD.TryAddMine(sim, kira, KiraMineKind.Coin, new Vector2(30f, 0f), 16f, armDelay: 0f), 0);
+                Assert.IsTrue(sim.Apply(kira, Order.CastVector(dIdx, new Vector2(30f, 0f), MathF.PI * 0.5f)));
+                sim.Step();
+                Assert.IsNotNull(kira.Knockback, "Kira self Blast Jump must still work on fresh (< 4 s) coins");
+            }
+
+            // 2. Even with PocketChange (0 s wall-ricochet arm), AlreadyTouched chain, StrayCatVacuum shot-down,
+            //    and NoWeaknesses SHA DetonateMinesInRadius, a coin < 4 s on ground NEVER knocks back or roots.
+            {
+                var sim = new Simulation { Nav = CreateVerticalWallGrid(260f, 340f) };
+                var kira = SpawnKira(sim, 0, new Vector2(100f, 0f));
+                var enemy = SpawnEnemy(sim, 1, new Vector2(210f, 0f));
+                Assert.IsTrue(sim.AddTalentCurrency(kira, TalentTier.White, 1));
+                Assert.IsTrue(sim.UnlockTalent(kira, KiraTalents.PocketChange));
+                Assert.IsTrue(sim.AddTalentCurrency(kira, TalentTier.Yellow, 1));
+                Assert.IsTrue(sim.UnlockTalent(kira, KiraTalents.StrayCatVacuum));
+                Assert.IsTrue(sim.AddTalentCurrency(kira, TalentTier.Red, 1));
+                Assert.IsTrue(sim.UnlockTalent(kira, KiraTalents.AlreadyTouched));
+
+                var kiraD = KiraD.Of(kira);
+                int wIdx = SimTest.AbilityIndex<KiraW>(kira);
+                int dIdx = SimTest.AbilityIndex<KiraD>(kira);
+
+                // Wall-ricochet coin arms in 0 s via PocketChange -> still < 4 s on ground, so NO knockback/root!
+                Assert.IsTrue(sim.Apply(kira, Order.Cast(wIdx, new Vector2(380f, 0f))));
+                SimTest.StepSeconds(sim, 0.35f);
+                Assert.AreEqual(1, kiraD.Mines.Count);
+                Assert.AreEqual(0f, kiraD.Mines[0].ArmRemaining, 1e-4f, "PocketChange ricochet removes 0.30 s arm delay");
+                enemy.Position = kiraD.Mines[0].Position;
+                Assert.IsTrue(sim.Apply(kira, Order.CastVector(dIdx, enemy.Position, 0f)));
+                sim.Step();
+                Assert.IsNull(enemy.Knockback, "PocketChange ricochet must NOT bypass 4 s coin knockback delay");
+                Assert.IsFalse(enemy.IsRooted);
+
+                // AlreadyTouched chain detonation on a fresh coin -> deals damage from chained coin, NO knockback/root!
+                // Place AirBubble outside enemy BlastRadius (340 > 220+hull) and fresh Coin within chain reach (220 <= 220+55).
+                kiraD.CooldownRemaining = 0f;
+                enemy.Position = new Vector2(-60f, 0f);
+                float enemyHpBeforeChain = enemy.Health;
+                Assert.GreaterOrEqual(kiraD.TryAddMine(sim, kira, KiraMineKind.AirBubble, new Vector2(-400f, 0f), 12f, armDelay: 0f), 0);
+                Assert.GreaterOrEqual(kiraD.TryAddMine(sim, kira, KiraMineKind.Coin, new Vector2(-180f, 0f), 16f, armDelay: 0f), 0);
+                Assert.IsTrue(sim.Apply(kira, Order.CastVector(dIdx, new Vector2(-400f, 0f), 0f)));
+                SimTest.StepSeconds(sim, KiraTalents.AlreadyTouchedChainDelay + 0.05f);
+                Assert.AreEqual(0, kiraD.Mines.Count);
+                Assert.Less(enemy.Health, enemyHpBeforeChain - 40f, "Chained fresh coin must still deal explosion damage");
+                Assert.IsNull(enemy.Knockback, "AlreadyTouched chain-detonated fresh coin must NOT knock back enemy");
+                Assert.IsFalse(enemy.IsRooted);
+
+                // DetonateMinesInRadius(applyKnockback: true) on a fresh coin -> NO knockback/root!
+                Assert.GreaterOrEqual(kiraD.TryAddMine(sim, kira, KiraMineKind.Coin, enemy.Position, 16f, armDelay: 0f), 0);
+                Assert.AreEqual(1, kiraD.DetonateMinesInRadius(sim, kira, enemy.Position, 120f, Vector2.UnitX, applyKnockback: true));
+                Assert.IsNull(enemy.Knockback, "DetonateMinesInRadius on fresh coin must NOT knock back enemy");
+                Assert.IsFalse(enemy.IsRooted);
+
+                // StrayCatVacuum shot-down counter-blast on a fresh coin -> NO knockback/root!
+                Assert.GreaterOrEqual(kiraD.TryAddMine(sim, kira, KiraMineKind.Coin, enemy.Position, 16f, armDelay: 0f), 0);
+                sim.LaunchProjectile(enemy, enemy.Abilities[0], Vector2.UnitX,
+                    1400f, 400f, 1.0f, ProjectileParams.Linear(radius: 40f, level: 1), origin: enemy.Position + new Vector2(-80f, 0f));
+                SimTest.StepSeconds(sim, 0.12f);
+                Assert.AreEqual(0, kiraD.Mines.Count);
+                Assert.IsNull(enemy.Knockback, "StrayCatVacuum shot-down fresh coin must NOT knock back enemy");
+                Assert.IsFalse(enemy.IsRooted);
+            }
+
+            // 3. Once a coin has lain on the ground for >= 4.0 s, manual D detonation knocks back and roots normally.
+            {
+                var sim = new Simulation();
+                var kira = SpawnKira(sim, 0, Vector2.Zero);
+                var enemy = SpawnEnemy(sim, 1, new Vector2(280f, 0f));
+                var kiraD = KiraD.Of(kira);
+                int dIdx = SimTest.AbilityIndex<KiraD>(kira);
+
+                Assert.GreaterOrEqual(kiraD.TryAddMine(sim, kira, KiraMineKind.Coin, new Vector2(280f, 0f), 16f, armDelay: 0f), 0);
+                SimTest.StepSeconds(sim, KiraD.DefaultCoinKnockbackDelay);
+                Assert.IsTrue(KiraD.CanMineKnockback(kira, kiraD.Mines[0]), "Coin at 4.0 s must be knockback-ready");
+
+                Assert.IsTrue(sim.Apply(kira, Order.CastVector(dIdx, new Vector2(280f, 0f), 0f)));
+                sim.Step();
+                Assert.IsNotNull(enemy.Knockback, "Coin >= 4.0 s on ground must knock back enemy");
+                Assert.IsTrue(enemy.IsRooted, "Coin >= 4.0 s on ground must apply flight root");
+            }
         }
     }
 }

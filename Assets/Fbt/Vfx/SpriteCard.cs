@@ -97,7 +97,20 @@ namespace Fbt.Vfx
                 input.Ignore("m_bSamplerWrap", "VRF does not read it; repeat is decided by m_bClampUVs");
                 parsed.Add(layer);
             }
+            if (parsed.Count == 0 && kv.Str("m_hTexture") is string legacyTex && legacyTex.Length > 0)
+            {
+                parsed.Add(new TextureLayer
+                {
+                    Texture = legacyTex,
+                    SrgbRead = baseSrgbRead,
+                    ScaleU = kv.FloatInput("m_flFinalTextureScaleU", 1f),
+                    ScaleV = kv.FloatInput("m_flFinalTextureScaleV", 1f),
+                    OffsetU = kv.FloatInput("m_flFinalTextureOffsetU", 0f),
+                    OffsetV = kv.FloatInput("m_flFinalTextureOffsetV", 0f),
+                });
+            }
             if (parsed.Count == 0) parsed.Add(new TextureLayer { Texture = defaultTexture, SrgbRead = baseSrgbRead });
+            kv.Ignore("m_nSequenceCombineMode", "legacy single-sequence combine mode matches default sequence 0 rendering");
             return parsed.ToArray();
         }
 

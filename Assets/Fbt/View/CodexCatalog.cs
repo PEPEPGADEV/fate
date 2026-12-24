@@ -939,9 +939,9 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Выпад стенда на ходу · заряды контакта (до 2 от Q, макс. {KiraContactBombModifier.MaxStacks})", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Клик по объекту карты ведёт стенда точно к нему · пинает пузыри E", CodexTagKind.Synergy));
                     break;
-                case KiraW _:
+                case KiraW kw:
                     node.Tags.Add(new CodexTag("До 3 зарядов · рикошет от стен · сигнал вблизи 140", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Подрывается детонатором D", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Подрывается D · отбрасывание врагов только спустя {kw.CoinKnockbackDelay:0.#} с на земле", CodexTagKind.Combo));
                     break;
                 case KiraE _:
                     node.Tags.Add(new CodexTag("До 2 зарядов · полупрозрачный пузырь Stray Cat", CodexTagKind.Synergy));
@@ -970,6 +970,36 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд · без возврата перезарядки", CodexTagKind.Relic));
                     node.Tags.Add(new CodexTag($"Тайное внедрение в героя на {kc.ImplantDuration:0.#} с → при гибели носителя откат боя к моменту применения", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag($"Убийца: {kc.FatedBlastMaxHpPercent:0}% чистым ({kc.FatedBlastStunDuration:0.#} с оглуш.), соучастники (≥{kc.MinDoomDamagePercent:0}%): {kc.FatedAssistMaxHpPercent:0}% ({kc.FatedAssistStunDuration:0.#} с) · стенд и F отключены", CodexTagKind.Synergy));
+                    break;
+                case OkadaQ _:
+                    node.Tags.Add(new CodexTag("Нетаргетный перенос за точку + обратный пролёт к старту · при попадании пролетает на 360 ед. сквозь цель · с D — 2 клона", CodexTagKind.Synergy));
+                    break;
+                case OkadaW ow:
+                    node.Tags.Add(new CodexTag($"Веерный разрез + отскок · клон в иайдо-стойке (1-в-1 с E) копит урон до +{ow.MaxChargeBonusPercent:0}% для авто-капкана и рекаст-свапа", CodexTagKind.Synergy));
+                    break;
+                case OkadaE oe:
+                    node.Tags.Add(new CodexTag($"Иайдо-стойка ({oe.TriggerRadius:0}, −{oe.DamageReductionPercent:0}% урона): заряд урона до +{oe.MaxChargeBonusPercent:0}% · авто-перехват со станом {oe.TrapStunDuration:0.##} с или рекаст-выпад", CodexTagKind.Synergy));
+                    break;
+                case OkadaD od:
+                    node.Tags.Add(new CodexTag($"Парирование LVL {od.ParryLevel} ({od.ParryDuration:0.##} с, стойка на месте) → крадёт приём в R · КД D {od.ParrySuccessCooldown:0.#} с / {od.Cooldown:0.#} с", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Активно {od.ActiveDuration:0.#} с · пассивно {od.PassiveDuration:0.#} с за убийство или смерть рядом ({od.PassiveRadius:0})", CodexTagKind.Passive));
+                    break;
+                case OkadaF of:
+                    node.Tags.Add(new CodexTag($"Клещи Хитокири ({of.Radius:0}): 2 фантома (3 под D) стягивают к центру и оглушают на {of.StunDuration:0.##} с", CodexTagKind.Synergy));
+                    break;
+                case OkadaShimatsuken os:
+                    node.Tags.Add(new CodexTag($"Гибридное воровство приёма на {os.StolenDuration:0} с через парирование D (6 мечевых форм + свойства цели)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Иконка, форма и LVL украденного скила отображаются прямо на слоте R", CodexTagKind.Passive));
+                    break;
+                case OkadaR or_:
+                    node.Tags.Add(new CodexTag($"Домен тишины ({or_.DomainRadius:0}): невидимость + шквал чистых разрезов → выныривание-финал с оглушением {or_.FinisherStun:0.##} с (слот T)", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("Прерывается оглушением или выходом из круга · сильное очищение в финале", CodexTagKind.Synergy));
+                    break;
+                case OkadaCombo oc:
+                    node.RequiresRelic = true;
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag($"{oc.ActivationDelay:0.#} с истинной невидимости → скрытная охота ({oc.ActivationRadius:0}) → 4 разреза, неразвеиваемое оглушение и кровавый финал", CodexTagKind.Combo));
                     break;
                 case TohnoShikiQ tq:
                     node.Tags.Add(new CodexTag($"С глазами: LVL {tq.CombatLevel + 1}", CodexTagKind.Synergy));

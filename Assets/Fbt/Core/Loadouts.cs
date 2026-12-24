@@ -60,6 +60,10 @@ namespace Fbt.Core
         public const string KiraStand = "kira_stand";
         public const string SheerHeartAttack = "sheer_heart_attack";
 
+        /// <summary>Okada Izo (Fate/Balance): Hitokiri of Tosa playable Assassin with Manslayer clone-empowered Shimatsuken.</summary>
+        public const string Okada = "okada";
+        public const string OkadaHero = "npc_dota_hero_okada_template";
+
 
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
@@ -81,10 +85,10 @@ namespace Fbt.Core
         public const string BigPepsiCanVehicle = "big_pepsi_can_vehicle";
 
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
-        public static bool IsSandboxOnly(string loadout) => false;
+        public static bool IsSandboxOnly(string loadout) => loadout == Okada;
 
         public static bool IsMaster(string loadout) =>
             loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len || loadout == Shiro;
@@ -138,6 +142,7 @@ namespace Fbt.Core
                 Kira => 30,
                 KiraStand => 31,
                 SheerHeartAttack => 32,
+                Okada => 33,
                 _ => WireIdCustomString,
             };
         }
@@ -177,6 +182,7 @@ namespace Fbt.Core
             30 => Kira,
             31 => KiraStand,
             32 => SheerHeartAttack,
+            33 => Okada,
             _ => null,
         };
 
@@ -196,6 +202,7 @@ namespace Fbt.Core
             TohnoShiki => TohnoShikiHero,
             Valencina => ValencinaHero,
             Kira => KiraHero,
+            Okada => OkadaHero,
             _ => null,
         };
 
@@ -219,6 +226,7 @@ namespace Fbt.Core
             Kira => 184f,
             KiraStand => 192f,
             SheerHeartAttack => 65f,
+            Okada => 182f,
             Kiritsugu => 180f,
             Rin => 179f,
             Ilyasviel => 153f,
@@ -379,6 +387,8 @@ namespace Fbt.Core
         static readonly int[] ValencinaSlots = { 0, 4, 3, 2, 6, 9, -1, 13 };
         // Q(1), W(2), E(3), D(4), F(5), R(6), T(7), G(8); hidden KiraStandController at 0.
         static readonly int[] KiraSlots = { 1, 2, 3, 4, 5, 6, 7, 8 };
+        // Q(0), W(1), E(2), D(3), F(4), R(7 = Shimatsuken Mimicry), T(5 = OkadaR Flurry), G(6).
+        static readonly int[] OkadaSlots = { 0, 1, 2, 3, 4, 7, 5, 6 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
@@ -407,6 +417,7 @@ namespace Fbt.Core
             Bruno => BrunoSlots,
             Rohan => RohanSlots,
             Kira => KiraSlots,
+            Okada => OkadaSlots,
             TohnoShiki => TohnoShikiSlots,
             Kiritsugu or Rin => MasterSlots,
             Ilyasviel => IlyasvielSlots,
@@ -731,6 +742,16 @@ namespace Fbt.Core
                 case SheerHeartAttack:
                     unit.MagicResistance = KiraF.DefaultShaMagicResist;
                     unit.AddAbility(new SheerHeartAttackAbility());
+                    return;
+                case Okada:
+                    unit.AddAbility(OkadaQ.FromData());
+                    unit.AddAbility(OkadaW.FromData());
+                    unit.AddAbility(OkadaE.FromData());
+                    unit.AddAbility(OkadaD.FromData());
+                    unit.AddAbility(OkadaF.FromData());
+                    unit.AddAbility(OkadaR.FromData());
+                    unit.AddAbility(OkadaCombo.FromData());
+                    unit.AddAbility(OkadaShimatsuken.FromData());
                     return;
                 case Kiritsugu:
                 case Rin:

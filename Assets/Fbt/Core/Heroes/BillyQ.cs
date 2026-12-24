@@ -120,9 +120,9 @@ namespace Fbt.Core
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) =>
-            (BillyTalents.HasFirstPerson(caster) || IsQuickdrawStance(caster))
-                ? Simulation.BoostWeakCombatLevel(caster, 0)
-                : Simulation.BoostCombatLevel(caster, CombatLevel);
+            BillyTalents.HasFirstPerson(caster) ? 0
+            : IsQuickdrawStance(caster) ? Simulation.BoostWeakCombatLevel(caster, 0)
+            : Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => Range;
         public override float RangeHintFor(Unit caster) => EffectiveRange(caster);
@@ -281,7 +281,12 @@ namespace Fbt.Core
             float hitRadius = fp ? Width * 0.5f + 42f : Width * 0.5f;
             var pp = ProjectileParams.Linear(radius: hitRadius, level: EffectiveCombatLevel(caster), destroyOnHit: false);
             if (fp || stance) pp.CollideWithAttacks = true;
-            if (fp) pp.CanHitWards = true;
+            if (fp)
+            {
+                pp.Level = 0;
+                pp.LevelLocked = true;
+                pp.CanHitWards = true;
+            }
             var proj = sim.LaunchProjectile(caster, this, dir1, Speed, dist, dur, pp);
             if (proj == null)
             {

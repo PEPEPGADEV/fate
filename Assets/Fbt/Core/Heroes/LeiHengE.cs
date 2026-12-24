@@ -21,6 +21,7 @@ namespace Fbt.Core
     public sealed class LeiHengE : Ability
     {
         public const string Name = "lei_heng_e";
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.FlurryCounter;
 
         public int CombatLevel { get; set; } = 2;
         public int Hit3CombatLevel { get; private set; } = 3;

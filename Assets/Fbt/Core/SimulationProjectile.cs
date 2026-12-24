@@ -19,6 +19,8 @@ namespace Fbt.Core
         public float CollisionRadius;
         /// <summary>Combat LVL (0 = utility/marker, 1..6 = attack tier).</summary>
         public int Level;
+        /// <summary>Locks <see cref="Level"/> against all runtime boosts (matchup level bonuses, batting, etc.).</summary>
+        public bool LevelLocked;
         /// <summary>Participates in moving-attack clashes (Lua collide_with_projectiles).</summary>
         public bool CollideWithAttacks;
         /// <summary>Tests unit hits along its path (false for non-hitting markers like Ikki E).</summary>
@@ -908,7 +910,7 @@ namespace Fbt.Core
                 var pr = p.Params;
                 pr.TargetUnitId = -1;
                 pr.DirectOnly = false;
-                if (levelBonus > 0 && pr.Level < maxLevelCap)
+                if (!pr.LevelLocked && levelBonus > 0 && pr.Level < maxLevelCap)
                     pr.Level = Math.Min(maxLevelCap, pr.Level + levelBonus);
                 if (pr.Level > 0) pr.CollideWithAttacks = true;
                 p.Params = pr;
@@ -1053,7 +1055,7 @@ namespace Fbt.Core
                     && !deflectedDashUnitIds.Contains(target.Id)
                     && !td.clashedAttackIds.Contains(p.Clock.Id))
                 {
-                    int projLvl = BoostLevelAgainst(attacker, target, p.Params.Level, 0, minLevel: 0, isItem: p.SourceItem != ItemId.None);
+                    int projLvl = EffectiveProjectileLevel(p, attacker, target);
                     int dashLvl = BoostLevelAgainst(target, attacker, td.Params.Level, td.Params.LevelClampDelta, minLevel: td.Params.ClashesAtZeroLevel ? 0 : 1);
                     DescribeProjectileAttack(p, out var meetAttacker, out int meetAbility, out var meetCast);
                     if (dashLvl >= projLvl && !EvadesClash(target, dashLvl, meetAttacker, meetAbility, meetCast, p.Clock.Id, projLvl))
@@ -1089,7 +1091,7 @@ namespace Fbt.Core
                 if (GetSharedHealthPartner(target) is Unit sharedPartner)
                     p.hitTimes[sharedPartner.Id] = p.Elapsed;
                 DescribeProjectileAttack(p, out var projAttacker, out int projAbility, out var projCast);
-                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, projAttacker, zeroLevelBlocked: p.Params.CollideWithAttacks, isUnitTargeted: p.TargetUnitId >= 0, isItemAttack: p.SourceItem != ItemId.None);
+                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, projAttacker, zeroLevelBlocked: p.Params.CollideWithAttacks, isUnitTargeted: p.TargetUnitId >= 0, isItemAttack: p.SourceItem != ItemId.None, ignoreMatchupLevelBonus: p.Params.LevelLocked);
                 ReportDefenseClash(target, resolvedDefense, result, projAttacker, projAbility, projCast);
                 if (p.PendingEnd != null) break;
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
@@ -1097,7 +1099,8 @@ namespace Fbt.Core
                     float blockedDmg = p.SourceItem != ItemId.None
                         ? EstimateItemProjectileHitDamage(source, p, target)
                         : srcAb?.EstimateProjectileHitDamage(this, source, p, target) ?? 0f;
-                    NotifyDefenseBlockedDamage(target, resolvedDefense, blockedDmg, result == DefenseResult.Parried, srcAb, EffectiveProjectileAttacker(p, source));
+                    NotifyDefenseBlockedDamage(target, resolvedDefense, blockedDmg, result == DefenseResult.Parried, srcAb, EffectiveProjectileAttacker(p, source),
+                        isProjectile: true, isDash: false, attackLevel: p.Params.Level, attackerAbilityOwner: source);
                 }
                 if (result == DefenseResult.Parried)
                 {
@@ -1121,7 +1124,7 @@ namespace Fbt.Core
                 var prevProjTravel = activeDamageTravelDir;
                 activeDamageIsProjectile = true;
                 activeDamageTravelDir = p.Direction;
-                var prevHit = PushActiveHit(HitVia.Projectile, projAttacker?.Id ?? -1, projAbility, p.Params.Level, projCast);
+                var prevHit = PushActiveHit(HitVia.Projectile, projAttacker?.Id ?? -1, projAbility, p.Params.Level, projCast, p.Params.LevelLocked);
                 try
                 {
                     if (p.SourceItem != ItemId.None)

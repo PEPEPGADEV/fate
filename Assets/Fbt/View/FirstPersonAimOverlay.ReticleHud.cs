@@ -173,7 +173,7 @@ namespace Fbt.View
         }
 
         static int ComputeSpeedTier(int speed) =>
-            speed >= 650 ? 3 : speed > 500 ? 2 : speed >= 410 ? 1 : 0;
+            speed >= 550 ? 3 : speed > 450 ? 2 : speed >= 400 ? 1 : 0;
 
         void UpdateMasterReticleBadge(Unit controlledMaster, bool isCat)
         {

@@ -980,7 +980,7 @@ namespace Fbt.Core
                 var source = sim.GetUnit(p.SourceId);
                 var attacker = sim.EffectiveProjectileAttacker(p, source);
                 int effProjLvl = p.Params.Level > 0
-                    ? Simulation.BoostLevelAgainst(attacker, owner, p.Params.Level, 0, minLevel: p.Params.CollideWithAttacks ? 0 : 1, isItem: p.SourceItem != ItemId.None)
+                    ? Simulation.EffectiveProjectileLevel(p, attacker, owner)
                     : 0;
 
                 if (effProjLvl > wallLvl)

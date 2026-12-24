@@ -102,6 +102,19 @@ namespace Fbt.Core
             BrunoR.Of(owner)?.OnStandDashFinish(sim, owner, caster, dash, reason);
         }
 
+        internal override bool TryResolveDelegatedAttackAbility(Simulation sim, Unit unit, out Unit ownerHero, out Ability heroAbility)
+        {
+            ownerHero = sim?.GetHero(unit);
+            if (ownerHero == null) { heroAbility = null; return false; }
+            if (BrunoCombo.Of(ownerHero) is BrunoCombo combo && combo.Stage == BrunoComboStage.StandDash)
+            {
+                heroAbility = combo;
+                return true;
+            }
+            heroAbility = BrunoR.Of(ownerHero);
+            return heroAbility != null;
+        }
+
         internal void SetAction(BrunoStandAction action, float duration, Vector2 target)
         {
             Action = action;

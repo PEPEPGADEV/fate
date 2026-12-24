@@ -44,6 +44,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => ValencinaD.Of(caster)?.StrikeLevel(caster, CombatLevel, false, out _) ?? CombatLevel;
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.FlurryCounter;
         public override float RangeHint => Radius;
         public override float AreaHint => Radius;
         public override bool AimOnHudClick => true;

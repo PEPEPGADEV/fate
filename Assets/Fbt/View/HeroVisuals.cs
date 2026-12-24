@@ -717,6 +717,20 @@ namespace Fbt.View
             Portrait = "Hud/kira_f",
             TopBanner = "Hud/kira_f",
         };
+        static readonly HeroVisual Okada = new HeroVisual
+        {
+            Name = "ОКАДА ИДЗО",
+            ShortName = "ОКАДА",
+            RoleSubtitle = "Хитокири Тосы · Клоны Убийцы людей, дуэльная метка и серия Симацукэна",
+            AccentColor = new Color(0.86f, 0.24f, 0.28f, 1f),
+            Portrait = "Hud/okada_portrait",
+            TopBanner = "Hud/okada_top",
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+            },
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(Unit unit, bool isOwnerViewer = true)
@@ -751,6 +765,7 @@ namespace Fbt.View
             Loadouts.Kira => Kira,
             Loadouts.KiraStand => KiraStand,
             Loadouts.SheerHeartAttack => SheerHeartAttack,
+            Loadouts.Okada => Okada,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

@@ -1,0 +1,23 @@
+"DOTAHeroes"
+{
+	//=================================================================================================================
+	// HERO: Okada Izo (Assassin — Hitokiri of Tosa)
+	// Q = Shimatsuken: Reduced Earth, W = Shimatsuken: Flashblade, E = Shimatsuken: Chest,
+	// D = Manslayer, F = Select Prey, R = Shimatsuken, G = Shimatsuken: Calm (no T slot)
+	//=================================================================================================================
+	"npc_dota_hero_okada_template"
+	{
+		"AttributeBaseStrength"		"50"
+		"AttributeBaseAgility"		"72"
+		"AttributeBaseIntelligence"	"44"
+		"StatusHealth"				"1950"
+		"MagicalResistance"			"25"
+		"VisionNighttimeRange"		"1000"
+		"MovementSpeed"				"365"
+		"MovementTurnRate"			"0.8"
+		"HullRadius"				"36"
+		"AttackRange"				"225"
+		"AttackRate"				"1.5"
+		"AttackAnimationPoint"		"0.3"
+	}
+}

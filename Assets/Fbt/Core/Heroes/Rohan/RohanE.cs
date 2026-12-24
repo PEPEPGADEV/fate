@@ -13,6 +13,7 @@ namespace Fbt.Core
     public sealed class RohanE : Ability
     {
         public const string Name = "rohan_e";
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DelayedCut;
         public const int CueStart = 0;
         public const int CueFinish = 1;
         public const int CueAbort = 2;

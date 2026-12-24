@@ -153,19 +153,25 @@ namespace Fbt.View
                 HudChrome.SetDisplay(slot.ChargeTimer, !string.IsNullOrEmpty(chargeText));
             }
 
+            string badgeText = (hideEnemyDetails || cooldownsSpoofed) ? null : ability.SlotBadgeText(unit);
             var (curCount, maxCount) = (hideEnemyDetails || cooldownsSpoofed) ? (0, 0) : ability.SlotCounter(unit);
             bool duelFreeSeal = !inspectedSkillsFogged && !hideAbilityCooldowns && unit.Kind == UnitKind.Master
                 && world.Rounds.Duel.IsFighting && !world.IsMasterAbilityLockedInDuel(unit, ability)
                 && ability is MasterAbilityBase mbDuel && mbDuel.IsCommonSeal && !spent;
-            int sealCost = maxCount != 0 ? 0
+            int sealCost = !string.IsNullOrEmpty(badgeText) || maxCount != 0 ? 0
                 : duelFreeSeal ? -1
                 : (ability is MasterAbilityBase mbCost ? mbCost.EffectiveManaCost(inspectedSkillsFogged ? null : world, inspectedSkillsFogged ? null : unit) : 0);
-            if (curCount != slot.ShownCountCur || maxCount != slot.ShownCountMax || sealCost != slot.ShownSealCost)
+            string counterText = !string.IsNullOrEmpty(badgeText) ? badgeText
+                : maxCount < 0 ? "∞"
+                : maxCount > 0 ? $"{curCount}/{maxCount}"
+                : sealCost < 0 ? "1×"
+                : sealCost > 0 ? FormatWholeInt(sealCost)
+                : "";
+            if (counterText != slot.ShownCounter || curCount != slot.ShownCountCur || maxCount != slot.ShownCountMax || sealCost != slot.ShownSealCost)
             {
                 slot.ShownCountCur = curCount;
                 slot.ShownCountMax = maxCount;
                 slot.ShownSealCost = sealCost;
-                string counterText = maxCount < 0 ? "∞" : maxCount > 0 ? $"{curCount}/{maxCount}" : sealCost < 0 ? "1×" : sealCost > 0 ? FormatWholeInt(sealCost) : "";
                 slot.ShownCounter = counterText;
                 slot.Counter.text = counterText;
                 SetDisplay(slot.Counter, !string.IsNullOrEmpty(counterText) ? DisplayStyle.Flex : DisplayStyle.None);

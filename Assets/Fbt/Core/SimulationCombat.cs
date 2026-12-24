@@ -542,7 +542,7 @@ namespace Fbt.Core
         /// Lua CustomDefense:Apply: replaces the target's regular or persistent defense with a new one. A parry calls
         /// <paramref name="source"/>.OnDefenseParried (Lua on_parry) when the source is the target's own ability.
         /// </summary>
-        public DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false, bool projectilesOnly = false, bool bypassedByUnitTarget = false)
+        public DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false, bool projectilesOnly = false, bool bypassedByUnitTarget = false, bool interceptsUnitTargetCasts = false)
         {
             bool degradedZero = level == 0 && caster != null && caster.AllowsZeroLevelReduction
                 && (source != null ? caster.DefenseLevelBonus : caster.ItemDefenseLevelBonus) < 0;
@@ -563,6 +563,7 @@ namespace Fbt.Core
                 Persistent = persistent,
                 ProjectilesOnly = projectilesOnly,
                 BypassedByUnitTarget = bypassedByUnitTarget,
+                InterceptsUnitTargetCasts = interceptsUnitTargetCasts,
                 SourceKind = srcKind,
                 SourceIndex = srcIndex,
             };
@@ -659,6 +660,13 @@ namespace Fbt.Core
             return bonus;
         }
 
+        internal static int EffectiveProjectileLevel(Projectile p, Unit attacker, Unit opponent) =>
+            p.Params.LevelLocked
+                ? p.Params.Level
+                : BoostLevelAgainst(attacker, opponent, p.Params.Level, 0,
+                    minLevel: p.Params.CollideWithAttacks ? 0 : 1,
+                    isItem: p.SourceItem != ItemId.None);
+
         internal static int BoostLevelAgainst(Unit actor, Unit opponent, int level, int clampDelta = 0, int minLevel = 1, bool isItem = false)
         {
             int lo = Math.Clamp(minLevel, 0, 1);
@@ -679,13 +687,14 @@ namespace Fbt.Core
             bool effectiveZeroBlocked = zeroLevelBlocked || (attackLevel == 0 && attackerAbility != null && attackerAbility.HasCombatLevel);
             var result = ResolveDefenseInternal(target, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, out var resolved, targetPosition, attacker, attackLevelClampDelta, effectiveZeroBlocked, targeted);
             if (result == DefenseResult.Blocked || result == DefenseResult.Parried)
-                NotifyDefenseBlockedDamage(target, resolved, blockedDamage, result == DefenseResult.Parried, attackerAbility, attacker);
+                NotifyDefenseBlockedDamage(target, resolved, blockedDamage, result == DefenseResult.Parried, attackerAbility, attacker,
+                    isProjectile: isProjectile, isDash: attacker?.Dash != null, attackLevel: attackLevel);
             int attackerIndex = AttackingAbilityIndex(attacker, attackerAbility);
             ReportDefenseClash(target, resolved, result, attacker, attackerIndex, CastOfAttack(attacker, attackerIndex));
             return result;
         }
 
-        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false)
+        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false, bool ignoreMatchupLevelBonus = false)
         {
             normal = default;
             resolvedDefense = null;
@@ -693,7 +702,9 @@ namespace Fbt.Core
                 && (isItemAttack ? attacker.ItemCombatLevelBonus : attacker.CombatLevelBonus) < 0;
             bool allowZero = zeroLevelBlocked || degradedZero;
             if (attackLevel < 0 || (attackLevel == 0 && !allowZero)) return DefenseResult.NoDefense;
-            int effectiveAttack = BoostLevelAgainst(attacker, target, attackLevel, attackLevelClampDelta, minLevel: allowZero ? 0 : 1, isItem: isItemAttack);
+            int effectiveAttack = ignoreMatchupLevelBonus
+                ? attackLevel
+                : BoostLevelAgainst(attacker, target, attackLevel, attackLevelClampDelta, minLevel: allowZero ? 0 : 1, isItem: isItemAttack);
             DefenseModifier regular = null, persistent = null;
             foreach (var m in target.modifiers)
             {
@@ -789,15 +800,39 @@ namespace Fbt.Core
                 : source == attackerHero && source?.LastExecuteTick == Tick ? source.LastExecuteAbility
                 : -1;
 
-        internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, float blockedDamage, bool parried, Ability attackerAbility = null, Unit attacker = null)
+        internal void NotifyDefenseBlockedDamage(
+            Unit target, DefenseModifier defense, float blockedDamage, bool parried,
+            Ability attackerAbility = null, Unit attacker = null,
+            bool isProjectile = false, bool isDash = false, int attackLevel = 0, Unit attackerAbilityOwner = null)
         {
             if (target == null) return;
             float safeDmg = Math.Max(0f, blockedDamage);
             var attackerHero = attacker == null ? null : (attacker.Kind == UnitKind.Hero ? attacker : GetHero(attacker));
+            var abilityOwner = attackerAbilityOwner ?? attacker;
+            int resolvedIdx = attackerAbility != null && abilityOwner != null
+                ? abilityOwner.abilities.IndexOf(attackerAbility)
+                : ResolveDamageAbilityCode(abilityOwner, attackerHero);
+            if (resolvedIdx < 0 && attackerAbility != null && attackerHero != null && attackerHero != abilityOwner)
+            {
+                resolvedIdx = attackerHero.abilities.IndexOf(attackerAbility);
+                if (resolvedIdx >= 0) abilityOwner = attackerHero;
+            }
+            var resolvedAbility = attackerAbility ?? (abilityOwner != null && resolvedIdx >= 0 && resolvedIdx < abilityOwner.abilities.Count
+                ? abilityOwner.abilities[resolvedIdx]
+                : null);
+            if (resolvedAbility != null && resolvedAbility.TryResolveDelegatedAttackAbility(this, abilityOwner, out var delegatedOwner, out var delegatedAb)
+                && delegatedOwner != null && delegatedAb != null)
+            {
+                int delegatedIdx = delegatedOwner.abilities.IndexOf(delegatedAb);
+                if (delegatedIdx >= 0)
+                {
+                    abilityOwner = delegatedOwner;
+                    resolvedAbility = delegatedAb;
+                    resolvedIdx = delegatedIdx;
+                }
+            }
             int prevAttackCode = activeDefenseAttackAbilityCode;
-            activeDefenseAttackAbilityCode = attackerAbility != null && attacker != null
-                ? attacker.abilities.IndexOf(attackerAbility)
-                : ResolveDamageAbilityCode(attacker, attackerHero);
+            activeDefenseAttackAbilityCode = resolvedIdx;
             try
             {
                 if (defense != null && defense.SourceAbility >= 0 && defense.SourceAbility < target.abilities.Count)
@@ -806,6 +841,8 @@ namespace Fbt.Core
                     using (BeginAbilityDamageScope(target, defense.SourceAbility))
                     {
                         defAbility.OnDefenseBlocked(this, target, attacker, parried);
+                        defAbility.OnDefenseBlockedAttack(this, target, attacker, abilityOwner, resolvedAbility, resolvedIdx,
+                            parried, isProjectile, isDash, attackLevel > 0 ? attackLevel : (resolvedAbility?.EffectiveCombatLevel(abilityOwner) ?? 1));
                         if (safeDmg > 0f)
                             defAbility.OnDefenseBlockedDamage(this, target, safeDmg, parried, attacker);
                     }
@@ -822,6 +859,57 @@ namespace Fbt.Core
                 using (BeginAbilityDamageScope(attacker, attackerAbility))
                     attackerAbility.OnAttackBlockedByDefense(this, attacker, target, safeDmg, parried);
             }
+        }
+
+        /// <summary>
+        /// Intercepts unit-targeted non-combo enemy casts executing directly onto a defender holding an active
+        /// <see cref="DefenseModifier.InterceptsUnitTargetCasts"/> parry stance. Higher-LVL attacks pierce the stance.
+        /// </summary>
+        internal bool TryInterceptUnitTargetedCast(Unit caster, Ability ability, CastTarget target)
+        {
+            if (!IsAuthority || caster == null || ability == null || ability.IsCombo) return false;
+            var defender = target.Unit;
+            if (defender == null || !defender.IsAlive || defender.Team == caster.Team) return false;
+            if (!ability.RequiresUnitTargetFor(caster)) return false;
+
+            DefenseModifier parryDef = null;
+            for (int i = 0; i < defender.modifiers.Count; i++)
+            {
+                if (defender.modifiers[i] is DefenseModifier dm && dm.InterceptsUnitTargetCasts
+                    && !dm.ProjectilesOnly && !dm.BypassedByUnitTarget && dm.Parry != ParryKind.None)
+                {
+                    if (parryDef == null || dm.Level > parryDef.Level) parryDef = dm;
+                }
+            }
+            if (parryDef == null) return false;
+
+            int rawAtkLvl = Math.Max(0, ability.EffectiveCombatLevel(caster));
+            int effAtkLvl = rawAtkLvl == 0 ? 0 : BoostLevelAgainst(caster, defender, rawAtkLvl, minLevel: 1, isItem: false);
+            int effDefLvl = BoostLevelAgainst(defender, caster, parryDef.Level, minLevel: 0, isItem: parryDef.SourceAbility < 0);
+
+            if (effAtkLvl > effDefLvl)
+            {
+                if (!parryDef.Persistent) defender.modifiers.Remove(parryDef);
+                EmitEvent(defender.Id, SimEventKind.DefensePierced);
+                if (!parryDef.Persistent && parryDef.SourceAbility >= 0 && parryDef.SourceAbility < defender.abilities.Count)
+                {
+                    using (BeginAbilityDamageScope(defender, parryDef.SourceAbility))
+                        defender.abilities[parryDef.SourceAbility].OnDefensePierced(this, defender);
+                }
+                return false;
+            }
+
+            Vector2 travel = SafeDirection(caster.Position, defender.Position, caster.Facing, out _);
+            if (parryDef.SourceAbility >= 0 && parryDef.SourceAbility < defender.abilities.Count)
+            {
+                using (BeginAbilityDamageScope(defender, parryDef.SourceAbility))
+                    defender.abilities[parryDef.SourceAbility].OnDefenseParried(this, defender, travel);
+            }
+            EmitEvent(defender.Id, SimEventKind.DefenseParried);
+            NotifyDefenseBlockedDamage(defender, parryDef, blockedDamage: 0f, parried: true,
+                attackerAbility: ability, attacker: caster,
+                isProjectile: false, isDash: false, attackLevel: Math.Max(1, effAtkLvl), attackerAbilityOwner: caster);
+            return true;
         }
 
         /// <summary>Estimates post-mitigation damage that <paramref name="source"/> would deal to <paramref name="target"/> without mutating state.</summary>

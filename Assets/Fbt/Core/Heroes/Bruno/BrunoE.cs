@@ -184,6 +184,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => Source != null ? Source.CombatLevel : 2;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, BaseCombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.CrossCleaver;
         public override float RangeHint => Source != null ? Source.UnzipRange : 1050f;
         public override bool AimOnHudClick => false;
         public override bool CanBypassCooldown(Unit caster) => true;
@@ -342,6 +343,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.CrossCleaver;
         public override float RangeHint => DashDistance;
         public override float RangeHintFor(Unit caster) => EffectiveDashDistance(caster);
         public override bool AimOnHudClick => true;

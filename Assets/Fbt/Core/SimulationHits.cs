@@ -17,14 +17,16 @@ namespace Fbt.Core
         public readonly int AbilityIndex;
         public readonly int Level;
         public readonly CastRef Cast;
+        public readonly bool LevelLocked;
 
-        public ActiveHit(HitVia via, int sourceId, int abilityIndex, int level, CastRef cast)
+        public ActiveHit(HitVia via, int sourceId, int abilityIndex, int level, CastRef cast, bool levelLocked = false)
         {
             Via = via;
             SourceId = sourceId;
             AbilityIndex = abilityIndex;
             Level = level;
             Cast = cast;
+            LevelLocked = levelLocked;
         }
 
         public bool IsFrom(Unit unit) => Via != HitVia.None && unit != null && SourceId == unit.Id;
@@ -38,10 +40,10 @@ namespace Fbt.Core
         internal ActiveHit activeHit;
         readonly List<(int ownerId, int abilityIndex, ClashInfo info)> pendingClashOutcomes = new List<(int, int, ClashInfo)>();
 
-        internal ActiveHit PushActiveHit(HitVia via, int sourceId, int abilityIndex, int level, CastRef cast)
+        internal ActiveHit PushActiveHit(HitVia via, int sourceId, int abilityIndex, int level, CastRef cast, bool levelLocked = false)
         {
             var previous = activeHit;
-            activeHit = new ActiveHit(via, sourceId, abilityIndex, level, cast);
+            activeHit = new ActiveHit(via, sourceId, abilityIndex, level, cast, levelLocked);
             return previous;
         }
 
@@ -176,7 +178,7 @@ namespace Fbt.Core
             var ability = index >= 0 && index < source.abilities.Count ? source.abilities[index] : null;
             int level = moving ? activeHit.Level : ability?.HitLevel(source) ?? IncomingHit.UnknownLevel;
             if (level <= 0 && ability?.HasCombatLevelFor(source) != true) level = IncomingHit.UnknownLevel;
-            else if (level >= 0)
+            else if (level >= 0 && !(moving && activeHit.LevelLocked))
             {
                 int clampDelta = moving && activeHit.Via == HitVia.Dash && source.Dash != null ? source.Dash.Params.LevelClampDelta : 0;
                 level = BoostLevelAgainst(source, target, level, clampDelta, minLevel: 0);

@@ -325,6 +325,51 @@ namespace Fbt.Vfx
         }
     }
 
+    sealed class ColorInterpolateRandom : Operator
+    {
+        const int RedOffset = 3, GreenOffset = 7, BlueOffset = 9;
+        readonly Vector3 fadeMin, fadeMax;
+        readonly float start, end;
+        readonly Field output;
+        readonly bool ease;
+
+        public ColorInterpolateRandom(Kv kv) : base(kv)
+        {
+            fadeMin = kv.Color("m_ColorFadeMin", Vector3.One);
+            fadeMax = kv.Color("m_ColorFadeMax", Vector3.One);
+            start = kv.Float("m_flFadeStartTime");
+            end = kv.Float("m_flFadeEndTime", 1f);
+            output = kv.Field("m_nFieldOutput", Field.Color);
+            ease = kv.Bool("m_bEaseInOut", true);
+        }
+
+        public override ulong RequiredInitialFields => end != start && Fields.IsVector(output) ? Mask(output) : 0UL;
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (end == start || !Fields.IsVector(output)) return;
+            var b = s.Particles;
+            var c = b.Vectors(output); var initial = b.InitialVectors(output);
+            var life = b.Floats(Field.LifeDuration); var created = b.Floats(Field.CreationTime);
+            var ids = b.Floats(Field.ParticleId);
+            float sysAge = s.Age;
+            for (int i = 0; i < b.Count; i++)
+            {
+                if (life[i] <= 0f) continue;
+                int pid = (int)ids[i];
+                Vector3 target = ease
+                    ? new Vector3(
+                        s.Random.ForParticleBetween(pid, RedOffset, fadeMin.X, fadeMax.X),
+                        s.Random.ForParticleBetween(pid, GreenOffset, fadeMin.Y, fadeMax.Y),
+                        s.Random.ForParticleBetween(pid, BlueOffset, fadeMin.Z, fadeMax.Z))
+                    : Vector3.Lerp(fadeMin, fadeMax, s.Random.ForParticle(pid, RedOffset));
+                float t = Math.Clamp(((sysAge - created[i]) / life[i] - start) / (end - start), 0f, 1f);
+                if (ease) t = (3f - 2f * t) * t * t;
+                c[i] = BlendByStrength(initial[i], Vector3.Lerp(initial[i], target, t), strength);
+            }
+        }
+    }
+
     sealed class PositionLock : Operator
     {
         readonly TransformInput transform;

@@ -100,6 +100,7 @@ namespace Fbt.Core
         internal override bool AllowsMovementDuringCast => true;
         public override bool SuppressesDefaultCastClip(Unit caster) => caster != null && caster.MoveTarget.HasValue;
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DelayedCut;
         public override DamageKind DamageKindFor(Unit caster) => RohanCombo.RohanDamageKindFor(caster);
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);

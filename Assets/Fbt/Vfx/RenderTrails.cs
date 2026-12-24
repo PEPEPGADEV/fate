@@ -76,6 +76,16 @@ namespace Fbt.Vfx
             tailAlphaScale = kv.FloatInput("m_flTailAlphaScale", 1f);
             headColorScale = kv.VectorInput("m_vecHeadColorScale", Vector3.One);
             tailColorScale = kv.VectorInput("m_vecTailColorScale", Vector3.One);
+            if (!kv.Has("m_vecTailColorScale") && !kv.Has("m_flTailAlphaScale") && kv.Has("m_vEndTrailTintFactor"))
+            {
+                var tint = kv.List("m_vEndTrailTintFactor");
+                if (tint.Count >= 3)
+                {
+                    float r = Convert.ToSingle(tint[0]), g = Convert.ToSingle(tint[1]), b = Convert.ToSingle(tint[2]);
+                    tailColorScale = VectorInput.Literal(new Vector3(r, g, b));
+                    if (tint.Count >= 4) tailAlphaScale = FloatInput.Literal(Convert.ToSingle(tint[3]));
+                }
+            }
             allTrailInputsLiteral = headRadiusTaper.IsLiteral && tailRadiusTaper.IsLiteral
                 && headAlphaScale.IsLiteral && tailAlphaScale.IsLiteral;
             if (allTrailInputsLiteral)

@@ -1,0 +1,176 @@
+"DOTAAbilities"
+{
+	"okada_reduced_earth"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.10"
+			"custom_cooldown"			"9.5"
+			"cast_range"				"700"
+			"blink_overshoot"			"460"
+			"dash_speed"				"2750"
+			"stop_after_hit"			"360"
+			"strike_width"				"190"
+			"collision_radius"			"110"
+			"agi_mult"					"2.60"
+			"clones_damage_pct"			"30"
+			"clone_side_offset"			"240"
+			"sa_debuff_duration"		"0.65"
+		}
+	}
+
+	"okada_flashblade"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.08"
+			"custom_cooldown"			"12.5"
+			"distance"					"460"
+			"speed"						"1950"
+			"radius"					"340"
+			"agi_mult"					"2.60"
+			"clone_agi_mult"			"2.00"
+			"max_charge_bonus_pct"		"75"
+			"clone_duration"			"2.6"
+			"clone_trigger_radius"		"280"
+			"clone_arm_delay"			"0.22"
+			"clone_root_duration"		"0.65"
+		}
+	}
+
+	"okada_chest"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.06"
+			"custom_cooldown"			"11.0"
+			"stance_duration"			"2.4"
+			"stance_arm_delay"			"0.20"
+			"trigger_radius"			"280"
+			"dash_distance"				"620"
+			"manslayer_dash_distance"	"740"
+			"dash_speed"				"2850"
+			"strike_width"				"195"
+			"agi_mult"					"3.20"
+			"max_charge_bonus_pct"		"75"
+			"root_duration"				"0.70"
+			"trap_stun_duration"		"0.55"
+			"dmg_reduct"				"35"
+		}
+	}
+
+	"okada_manslayer"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"10.0"
+			"active_duration"			"4.5"
+			"passive_duration"			"7.0"
+			"passive_radius"			"350"
+			"parry_duration"			"0.60"
+			"parry_level"				"2"
+			"parry_grace"				"0.15"
+			"parry_success_cooldown"	"3.0"
+			"parry_manslayer_bonus"		"2.0"
+		}
+	}
+
+	"okada_mark"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.14"
+			"custom_cooldown"			"14.0"
+			"range"						"650"
+			"radius"					"320"
+			"agi_mult"					"3.80"
+			"clones_delay"				"0.36"
+			"clones_dash_time"			"0.16"
+			"clones_side_offset"		"340"
+			"pull_distance"				"180"
+			"stun_duration"				"0.50"
+		}
+	}
+
+	"okada_ult"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.22"
+			"custom_cooldown"			"28.0"
+			"domain_radius"				"380"
+			"domain_duration"			"1.80"
+			"manslayer_domain_duration"	"1.50"
+			"strike_interval"			"0.22"
+			"manslayer_strike_interval"	"0.15"
+			"strike_agi_mult"			"0.55"
+			"last_strike_agi_mult"		"3.60"
+			"finisher_stun"				"0.65"
+			"dmg_reduct"				"45"
+		}
+	}
+
+	"okada_combo"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"CombatLevel"					"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"240.0"
+			"max_invis_duration"		"10.0"
+			"invis_activation_delay"	"3.0"
+			"invis_activation_radius"	"550"
+			"dmg_reduct"				"50"
+			"movespeed"					"275"
+			"slash_agi_mult"			"2.20"
+			"last_total_agi_mult"		"7.20"
+			"last_ticks"				"4"
+			"last_tick_interval"		"0.10"
+			"hold_stun_duration"		"1.30"
+			"execute_duration"			"1.90"
+		}
+	}
+
+	"okada_shimatsuken"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.16"
+			"custom_cooldown"			"1.0"
+			"stolen_cooldown"			"1.0"
+			"stolen_duration"			"25.0"
+			"dash_agi_mult"				"3.10"
+			"wind_agi_mult"				"3.85"
+			"ambush_agi_mult"			"3.60"
+			"cleaver_agi_mult"			"3.80"
+			"flurry_hit1_agi_mult"		"1.65"
+			"flurry_hit2_agi_mult"		"2.65"
+			"delayed_mark_agi_mult"		"1.80"
+			"delayed_boom_agi_mult"		"2.60"
+			"delayed_recast_window"		"4.0"
+		}
+	}
+}

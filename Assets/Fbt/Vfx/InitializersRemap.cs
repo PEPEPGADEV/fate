@@ -254,7 +254,13 @@ namespace Fbt.Vfx
             outMin = kv.FloatInput("m_flOutputMin", 0f);
             outMax = kv.FloatInput("m_flOutputMax", 1f);
             cp = kv.Int("m_nStartCP");
-            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
+            bool scaleInitial = kv.Bool("m_bScaleInitialRange");
+            bool scaleCurrent = kv.Bool("m_bScaleCurrent");
+            method = kv.Has("m_nSetMethod")
+                ? PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"))
+                : scaleCurrent ? SetMethodKind.ScaleCurrent
+                : scaleInitial ? SetMethodKind.ScaleInitial
+                : SetMethodKind.Replace;
             active = kv.Bool("m_bActiveRange");
             scale = kv.Vec("m_vecDistanceScale", Vector3.One);
             bias = kv.Float("m_flRemapBias", 0.5f);

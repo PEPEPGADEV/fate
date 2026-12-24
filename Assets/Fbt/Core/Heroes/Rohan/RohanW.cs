@@ -13,6 +13,7 @@ namespace Fbt.Core
     public sealed class RohanW : Ability, IUnitVectorTargetAbility
     {
         public const string Name = "rohan_w";
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DelayedCut;
 
         public const int CueGrab = 0;
         public const int CueLaunch = 1;

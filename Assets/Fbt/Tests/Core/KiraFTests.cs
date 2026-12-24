@@ -422,13 +422,15 @@ namespace Fbt.Core.Tests
             var kiraD = KiraD.Of(kira);
             int dIdx = SimTest.AbilityIndex<KiraD>(kira);
 
+            var coinPos = new Vector2(220f, -40f); // enemy is inside BlastRadius (235) but offset 145 u from coin!
+            kiraD.TryAddMine(sim, kira, KiraMineKind.Coin, coinPos, 16f, armDelay: 0f);
+            // Age the coin to 4.0 s on the ground before deploying SHA so it is knockback-ready.
+            SimTest.StepSeconds(sim, KiraD.DefaultCoinKnockbackDelay);
+
             // Deploy SHA above-left so it lands outside PounceRange (360) and stays in Chasing, then verify both Chasing and Windup assist.
             var (sha, ab) = DeploySha(sim, kira, new Vector2(0f, 400f));
             SimTest.StepSeconds(sim, 0.30f);
             Assert.AreEqual(ShaStage.Chasing, ab.Stage);
-
-            var coinPos = new Vector2(220f, -40f); // enemy is inside BlastRadius (235) but offset 145 u from coin!
-            kiraD.TryAddMine(sim, kira, KiraMineKind.Coin, coinPos, 16f, armDelay: 0f);
 
             // 0. While SHA is Chasing (offset northwest of enemy), quick-tap default aims toward SHA's live position.
             Assert.IsTrue(kiraD.ComputeVectorRoute(sim, kira, coinPos, null, out var chaseHit, out var chaseDir, out _));

@@ -316,7 +316,7 @@ namespace Fbt.View
                     .Summary("Расширяет запас монет, увеличивает дальность броска и убирает задержку взвода после рикошета.")
                     .TalentPoints("white", "КАРМАННАЯ МЕЛОЧЬ", "Hud/kira_w",
                         $"+{KiraTalents.PocketChangeExtraCharges} к максимуму зарядов монеты W и +{DescriptionBlocks.Num(KiraTalents.PocketChangeBonusRange, "0")} к дальности броска.",
-                        "Отскок монеты от стены взводит её мгновенно — без базовой задержки 0.30 с после приземления.")
+                        "Отскок монеты от стены взводит её для урона мгновенно (без задержки 0.30 с), но не ускоряет 4 с на земле до отбрасывания врагов.")
                     .ToString(),
 
                 KiraTalents.Demolitionist => DescriptionBlocks.Create()

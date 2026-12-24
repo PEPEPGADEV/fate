@@ -161,6 +161,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.FlurryCounter;
         public override float RangeHint => DashDistance + StandDashStartOffset;
         public override bool AimOnHudClick => true;
         internal override bool AllowsMovementDuringCast => true;

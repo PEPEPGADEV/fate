@@ -22,6 +22,7 @@ namespace Fbt.Core
     public sealed partial class HeiR : Ability, ITargetConditionBarAbility
     {
         public const string Name = "hei_r";
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.FlurryCounter;
 
         public const int CueCastStart = 1;
         public const int CueVanish = 2;

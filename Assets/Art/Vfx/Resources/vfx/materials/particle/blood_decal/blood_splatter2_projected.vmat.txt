@@ -10,8 +10,7 @@
 	"g_flAlphaRange"	"0"
 	"g_flFalloffRange"	"1"
 	"g_flFalloffFinal"	"3"
-	"TextureColor"	"materials/particle/blood_decal/blood_splatter2_color.png"
-	"TextureTranslucency"	"materials/particle/blood_decal/blood_splatter2_691d8528_trans.png"
+	"TextureColor"	"materials/particle/blood_decal/blood_splatter2_color_psd_691d8528.png"
 	"Compiled Textures"
 	{
 		"g_tColor"	"materials/particle/blood_decal/blood_splatter2_color_psd_691d8528.vtex"

@@ -1138,6 +1138,158 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sawBatted, "Metal Bat Q must bat the slowed Billy slug.");
         }
 
+        [Test]
+        public void FirstPerson_LmbShotIsHardLockedLevelZero_AndDamageAndBhopCapsMatchBalance()
+        {
+            var sim = new Simulation();
+            var billy = sim.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
+            var enemy = sim.Spawn(1, new Vector2(450f, 0f), 2000f, 330f, Loadouts.Ikki);
+            var allyMb = sim.Spawn(0, new Vector2(200f, 0f), 2000f, 315f, Loadouts.MetalBat);
+            Assert.IsTrue(sim.AddTalentCurrency(billy, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(billy, BillyTalents.FirstPerson));
+
+            var q = BillyQ.Of(billy);
+            var d = BillyD.Of(billy);
+            Assert.IsNotNull(q);
+            Assert.IsNotNull(d);
+
+            // 1. Apply every combat-level buff: Illya F (IlyasvielBlessingModifier), Mang, Rohan Protagonist.
+            var illyaBuff = sim.ApplyModifier<IlyasvielBlessingModifier>(billy, billy, 10f);
+            Assert.IsNotNull(illyaBuff);
+            illyaBuff.LevelBonus = 1;
+            var mang = sim.ApplyModifier<MangModifier>(billy, billy, 10f);
+            Assert.IsNotNull(mang);
+            mang.Stacks = 2;
+            var protag = sim.ApplyModifier<RohanProtagonistModifier>(billy, billy, 10f);
+            Assert.IsNotNull(protag);
+            protag.LevelChargeAvailable = true;
+
+            Assert.AreEqual(0, q.EffectiveCombatLevel(billy),
+                "First-person LMB Q must stay hardcoded LVL 0 despite Illya F, Mang, and Rohan Protagonist.");
+            Assert.Greater(BillyW.Of(billy).EffectiveCombatLevel(billy), 1,
+                "Other Billy abilities (W) must still receive combat level bonuses normally.");
+
+            // Firing FP LMB produces a LVL 0 LevelLocked projectile and must NOT consume Rohan Protagonist's +LVL charge.
+            Assert.IsTrue(sim.Apply(billy, Order.CastLine(0, enemy.Position, 0f)));
+            sim.Step();
+            Assert.AreEqual(1, sim.Projectiles.Count, "FP LMB must spawn a projectile.");
+            var proj = sim.Projectiles[0];
+            Assert.AreEqual(0, proj.Params.Level, "FP LMB projectile must launch at LVL 0.");
+            Assert.IsTrue(proj.Params.CollideWithAttacks, "FP LMB projectile must still clash at LVL 0.");
+            Assert.IsTrue(proj.Params.LevelLocked, "FP LMB projectile must have LevelLocked set.");
+            Assert.IsTrue(protag.LevelChargeAvailable,
+                "Hardcoded LVL 0 FP LMB must not waste Rohan Protagonist's +LVL charge.");
+
+            // Snapshot round-trip must preserve ProjectileParams.LevelLocked.
+            var snap = Snapshot(sim);
+            var mirror = new Simulation();
+            Restore(mirror, snap);
+            Assert.AreEqual(1, mirror.Projectiles.Count);
+            Assert.AreEqual(0, mirror.Projectiles[0].Params.Level);
+            Assert.IsTrue(mirror.Projectiles[0].Params.LevelLocked,
+                "ProjectileParams.LevelLocked must round-trip cleanly through snapshots.");
+
+            // Batting by ally Metal Bat must NOT raise FP LMB projectile above LVL 0.
+            int batted = sim.BatProjectilesInArc(allyMb, new Vector2(1f, 0f), 400f, 360f, maxEnemyLevel: 1,
+                minSpeed: 2900f, speedMultiplier: 1.5f, minRemainingDistance: 600f, bonusDuration: 1f,
+                levelBonus: 2, maxLevelCap: 5, includeOwn: false, includeAlly: true, includeEnemy: false);
+            Assert.AreEqual(1, batted);
+            Assert.AreEqual(0, proj.Params.Level, "Metal Bat batting must not raise LevelLocked FP LMB above LVL 0.");
+
+            // Even with Illya F + Mang + Rohan Protagonist active, FP LMB must still be blocked by a LVL 1 shield
+            // and lose clashes to a LVL 1 enemy projectile.
+            var sim2 = new Simulation();
+            var b2 = sim2.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
+            var e2 = sim2.Spawn(1, new Vector2(500f, 0f), 2000f, 330f, Loadouts.Proto);
+            Assert.IsTrue(sim2.AddTalentCurrency(b2, TalentTier.Red, 1));
+            Assert.IsTrue(sim2.UnlockTalent(b2, BillyTalents.FirstPerson));
+            sim2.ApplyModifier<IlyasvielBlessingModifier>(b2, b2, 10f).LevelBonus = 1;
+            sim2.ApplyDefense(e2, e2, 1, 2f, 360f, ParryKind.None);
+            float hpBeforeShield = e2.Health;
+            float shieldTorsoPitch = MathF.Atan2(95f - BillyCombo.FirstPersonEyeHeight, 500f);
+            Assert.IsTrue(sim2.Apply(b2, Order.CastVector(0, e2.Position, shieldTorsoPitch)));
+            Run(sim2, 0.25);
+            Assert.AreEqual(hpBeforeShield, e2.Health, 1e-3f,
+                "LVL 1 shield must block Illya-buffed FP LMB shot.");
+
+            // Clash against an enemy LVL 1 projectile: LVL 1 wins and survives while FP LMB loses.
+            var sim3 = new Simulation();
+            var b3 = sim3.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
+            var e3 = sim3.Spawn(1, new Vector2(400f, 0f), 2000f, 330f, Loadouts.Proto);
+            Assert.IsTrue(sim3.AddTalentCurrency(b3, TalentTier.Red, 1));
+            Assert.IsTrue(sim3.UnlockTalent(b3, BillyTalents.FirstPerson));
+            sim3.ApplyModifier<IlyasvielBlessingModifier>(b3, b3, 10f).LevelBonus = 1;
+            var enemyProj = sim3.LaunchProjectile(e3, e3.Abilities[0], new Vector2(-1f, 0f), 1500f, 1000f, 2f,
+                ProjectileParams.Linear(radius: 80f, level: 1, destroyOnHit: true));
+            float clashTorsoPitch = MathF.Atan2(95f - BillyCombo.FirstPersonEyeHeight, 400f);
+            Assert.IsTrue(sim3.Apply(b3, Order.CastVector(0, e3.Position, clashTorsoPitch)));
+            Run(sim3, 0.08);
+            Assert.IsTrue(sim3.Projectiles.Contains(enemyProj),
+                "Illya-buffed FP LMB shot must lose clash to an enemy LVL 1 projectile and never cancel it.");
+            Assert.AreEqual(2000f, e3.Health, 1e-3f, "Cancelled FP LMB shot must deal zero damage.");
+
+            // 2. Verify -30% nerfed FP LMB shot damage (0.42x of base Q) on body and headshot.
+            var sim4 = new Simulation();
+            var b4 = sim4.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
+            var e4 = sim4.Spawn(1, new Vector2(400f, 0f), 2000f, 330f, Loadouts.Proto);
+            e4.MagicResistance = 0f;
+            Assert.IsTrue(sim4.AddTalentCurrency(b4, TalentTier.Red, 1));
+            Assert.IsTrue(sim4.UnlockTalent(b4, BillyTalents.FirstPerson));
+            float torsoPitch = MathF.Atan2(95f - BillyCombo.FirstPersonEyeHeight, 400f);
+            Assert.IsTrue(sim4.Apply(b4, Order.CastVector(0, e4.Position, torsoPitch)));
+            Run(sim4, 0.20);
+            float expectedBody = b4.Agility * BillyQ.Of(b4).AgiMult * 0.42f;
+            Assert.AreEqual(expectedBody, 2000f - e4.Health, 1.5f,
+                "FP LMB body shot must deal 0.42x base Q Agility damage.");
+
+            Run(sim4, 0.50);
+            float hpBeforeHead = e4.Health;
+            float headPitch = BillyCombo.HeadshotPitchTo(sim4, b4, e4, BillyTalents.FirstPersonQMaxPitchRad);
+            Assert.IsTrue(sim4.Apply(b4, Order.CastVector(0, e4.Position, headPitch)));
+            Run(sim4, 0.20);
+            Assert.AreEqual(expectedBody * BillyTalents.FirstPersonHeadshotMult, hpBeforeHead - e4.Health, 1.5f,
+                "FP LMB headshot must deal 0.42x * 1.35 base Q Agility damage.");
+
+            // 3. Verify bhop move speed caps: 450 without knife (with & without LuckyCoin) and 650 with knife.
+            var sim5 = new Simulation();
+            var b5 = sim5.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
+            Assert.IsTrue(sim5.AddTalentCurrency(b5, TalentTier.Red, 1));
+            Assert.IsTrue(sim5.AddTalentCurrency(b5, TalentTier.White, 1));
+            Assert.IsTrue(sim5.UnlockTalent(b5, BillyTalents.FirstPerson));
+            var d5 = BillyD.Of(b5);
+            void ChainHops(int count)
+            {
+                for (int h = 0; h < count; h++)
+                {
+                    sim5.Apply(b5, Order.MoveFacing(b5.Position + new Vector2(1000f, 0f), 0f, jump: true));
+                    for (int t = 0; t < TestTime.Ticks(1.0); t++)
+                    {
+                        sim5.Step();
+                        if (!d5.IsAirborne && t > 2) break;
+                    }
+                }
+            }
+
+            ChainHops(12);
+            Assert.AreEqual(450f, b5.CurrentMoveSpeed, 0.5f, "Revolver bhop must cap at 450 MS.");
+
+            // LuckyCoin (+30 MS) must still stay capped at 450 MS during revolver bhop.
+            Assert.IsTrue(sim5.UnlockTalent(b5, BillyTalents.LuckyCoin));
+            ChainHops(4);
+            Assert.AreEqual(450f, b5.CurrentMoveSpeed, 0.5f, "Revolver bhop with LuckyCoin must still cap at 450 MS.");
+
+            // Switch to knife: bhop caps at 650 MS.
+            Assert.IsTrue(sim5.Apply(b5, Order.WeaponSwitch(2)));
+            Assert.IsTrue(d5.KnifeEquipped);
+            ChainHops(15);
+            Assert.AreEqual(650f, b5.CurrentMoveSpeed, 0.5f, "Knife bhop must cap at 650 MS.");
+
+            // Holstering knife clamps bhop bonus back down to 450 MS.
+            Assert.IsTrue(sim5.Apply(b5, Order.WeaponSwitch(1)));
+            Assert.IsFalse(d5.KnifeEquipped);
+            Assert.LessOrEqual(b5.CurrentMoveSpeed, 450.5f, "Returning to revolver must clamp bhop speed to <= 450 MS.");
+        }
+
         [TestCaseSource(nameof(BillyRootEffects))]
         public void BillyVfx_ClosureHasZeroMissingTexturesAndZeroUnreadFields_AndStepsFinitely(string effectPath)
         {

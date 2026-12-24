@@ -161,6 +161,8 @@ namespace Fbt.Core
                 var itemHero = unit.Kind == UnitKind.Hero ? unit : GetHero(unit);
                 if (itemHero != null)
                 {
+                    for (int i = 0; i < itemHero.modifiers.Count; i++)
+                        if (itemHero.modifiers[i].BlocksParentOrder(itemHero, order)) return false;
                     for (int i = 0; i < itemHero.abilities.Count; i++)
                     {
                         using (BeginAbilityDamageScope(itemHero, i))
@@ -990,8 +992,11 @@ namespace Fbt.Core
                 TriggerBleedOnSkillCast(unit);
                 if (!unit.IsAlive) return true;
                 RecordCastExecute(unit, idx);
-                using (Acting(unit, idx)) ability.Execute(this, unit, target);
-                NotifyAbilityExecutedModifiers(unit, ability);
+                if (!TryInterceptUnitTargetedCast(unit, ability, target))
+                {
+                    using (Acting(unit, idx)) ability.Execute(this, unit, target);
+                    NotifyAbilityExecutedModifiers(unit, ability);
+                }
                 return true;
             }
             if (unit.IsAlive && !unit.HasModifierActionBlocker && !(IsEffectivelyStunned(unit) && controlled)
@@ -1436,8 +1441,11 @@ namespace Fbt.Core
                 }
             var prePos = caster.Position;
             var preKb = caster.Knockback;
-            using (Acting(caster, execIdx)) ability.Execute(this, caster, target);
-            NotifyAbilityExecutedModifiers(caster, ability);
+            if (!TryInterceptUnitTargetedCast(caster, ability, target))
+            {
+                using (Acting(caster, execIdx)) ability.Execute(this, caster, target);
+                NotifyAbilityExecutedModifiers(caster, ability);
+            }
             if (caster.IsRooted && !ability.IsCombo && !caster.IsComboAnchored
                 && caster.LastTeleportTick != Tick && caster.LastBlinkTick != Tick)
             {

@@ -630,4 +630,207 @@ namespace Fbt.Vfx
             for (int i = first; i < s.Particles.Count; i++) prev[i] -= scaled;
         }
     }
+
+    sealed class CreateWithinBox : Initializer
+    {
+        readonly VectorInput min, max;
+        readonly int cp;
+        readonly bool localSpace;
+        readonly RangeSampler sampler;
+
+        public CreateWithinBox(Kv kv) : base(kv)
+        {
+            min = kv.VectorInput("m_vecMin", Vector3.Zero);
+            max = kv.VectorInput("m_vecMax", Vector3.Zero);
+            cp = Math.Clamp(kv.Int("m_nControlPointNumber"), 0, ParticleSystem.MaxControlPoints - 1);
+            localSpace = kv.Bool("m_bLocalSpace");
+            sampler = new RangeSampler(kv);
+            kv.Ignore("m_bUseNewCode", "VRF notes m_bUseNewCode only performs redundant random draws");
+        }
+
+        public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var b = s.Particles;
+            var created = b.Floats(Field.CreationTime);
+            var pos = b.Vectors(Field.Position);
+            bool writesPrev = s.IsUnwritten(Field.PositionPrevious);
+            var prev = writesPrev ? b.Vectors(Field.PositionPrevious) : null;
+            bool minPer = min.IsPerParticle, maxPer = max.IsPerParticle;
+            var cMin = minPer ? Vector3.Zero : min.Eval(s);
+            var cMax = maxPer ? Vector3.Zero : max.Eval(s);
+            int sampleIndex = first;
+            for (int i = first; i < b.Count; i++)
+            {
+                var p = sampler.Between(s, s.SpawnIndex(sampleIndex++), minPer ? min.Eval(s, i) : cMin, maxPer ? max.Eval(s, i) : cMax);
+                p = localSpace
+                    ? Vector3.Transform(p, s.ControlPointTransformAt(cp, created[i]))
+                    : p + s.ControlPointPositionAt(cp, created[i]);
+                pos[i] = p;
+                if (prev != null) prev[i] = p;
+            }
+        }
+    }
+
+    sealed class MoveBetweenPoints : Initializer
+    {
+        readonly FloatInput speedMin, speedMax, endSpread, startOffset, endOffset;
+        readonly int endCp;
+        readonly bool trailBias;
+
+        public MoveBetweenPoints(Kv kv) : base(kv)
+        {
+            speedMin = kv.FloatInput("m_flSpeedMin", 1f);
+            speedMax = kv.FloatInput("m_flSpeedMax", 1f);
+            endSpread = kv.FloatInput("m_flEndSpread", 0f);
+            startOffset = kv.FloatInput("m_flStartOffset", 0f);
+            endOffset = kv.FloatInput("m_flEndOffset", 0f);
+            endCp = Math.Clamp(kv.Int("m_nEndControlPointNumber", 1), 0, ParticleSystem.MaxControlPoints - 1);
+            trailBias = kv.Bool("m_bTrailBias");
+        }
+
+        public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious) | Mask(Field.LifeDuration);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var b = s.Particles;
+            var pos = b.Vectors(Field.Position);
+            var prev = b.Vectors(Field.PositionPrevious);
+            var life = b.Floats(Field.LifeDuration);
+            var created = b.Floats(Field.CreationTime);
+            var trails = trailBias ? b.Floats(Field.TrailLength) : null;
+            float prevStep = s.PreviousStep;
+            for (int i = first; i < b.Count; i++)
+            {
+                var start = pos[i];
+                var end = s.ControlPointPositionAt(endCp, created[i]);
+                float spread = endSpread.Eval(s, i);
+                if (spread > 0f) end += s.Random.InUnitBall(out _) * spread;
+                var delta = end - start;
+                float length = delta.Length();
+                float endDist = endOffset.Eval(s, i);
+                if (endDist != 0f)
+                {
+                    end += delta * (endDist / (length + PMath.FloatEpsilon));
+                    delta = end - start;
+                    length = delta.Length();
+                }
+                float startDist = startOffset.Eval(s, i);
+                if (startDist != 0f)
+                {
+                    start += delta * (startDist / (length + PMath.FloatEpsilon));
+                    delta = end - start;
+                    length = delta.Length();
+                    pos[i] = start;
+                }
+                float speed = s.Random.Between(speedMin.Eval(s, i), speedMax.Eval(s, i));
+                float trail = trails != null ? trails[i] : 0f;
+                life[i] = (length / (speed + PMath.FloatEpsilon)) + trail;
+                prev[i] = pos[i] - (delta * (speed / (length + PMath.FloatEpsilon)) * prevStep);
+            }
+        }
+    }
+
+    /// <summary>Legacy vpcf38..40 random scalar initializers upgraded identically to VRF Vpcf38ToVpcf39 / Vpcf39ToVpcf40.</summary>
+    sealed class LegacyRandomFloatInit : Initializer
+    {
+        readonly Field output;
+        readonly float min, max, exponent;
+        readonly bool hasExponent, randomSignFlip, isAngle;
+
+        public LegacyRandomFloatInit(Kv kv, string minKey, float minDefault, string maxKey, float maxDefault,
+            string expKey, Field defaultField, bool readFieldOutput, bool scaleByte = false,
+            bool isRotation = false) : base(kv)
+        {
+            output = readFieldOutput ? kv.Field("m_nFieldOutput", defaultField) : defaultField;
+            if (isRotation)
+            {
+                float deg = kv.Float("m_flDegrees");
+                min = deg + kv.Float(minKey, minDefault);
+                max = deg + kv.Float(maxKey, maxDefault);
+                randomSignFlip = kv.Bool("m_bRandomlyFlipDirection", true);
+                isAngle = Fields.IsAngle(output);
+            }
+            else if (scaleByte)
+            {
+                min = kv.Int(minKey, (int)minDefault) / 255f;
+                max = kv.Int(maxKey, (int)maxDefault) / 255f;
+            }
+            else
+            {
+                min = kv.Float(minKey, minDefault);
+                max = kv.Float(maxKey, maxDefault);
+                isAngle = Fields.IsAngle(output);
+            }
+            hasExponent = kv.Has(expKey);
+            exponent = kv.Float(expKey, 1f);
+            kv.Ignore("m_bRunForParentApplyKillList", "legacy vpcf38 flag discarded on upgrade");
+        }
+
+        public override ulong WrittenFields => Mask(output);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            if (!Fields.IsScalar(output)) return;
+            var o = s.Particles.Floats(output);
+            for (int i = first; i < s.Particles.Count; i++)
+            {
+                float u = s.Random.Next01();
+                if (hasExponent && exponent != 1f) u = MathF.Pow(u, MathF.Max(0.0001f, exponent));
+                float v = min + (max - min) * u;
+                if (randomSignFlip && s.Random.Next01() < 0.5f) v = -v;
+                o[i] = isAngle ? PMath.Deg(v) : v;
+            }
+        }
+    }
+
+    /// <summary>Legacy vpcf43 C_INIT_RemapScalar upgraded identically to VRF Vpcf43ToVpcf44.</summary>
+    sealed class InitRemapScalar : Initializer
+    {
+        readonly float inputMin, inputMax, outputMin, outputMax, startTime, endTime, remapBias;
+        readonly Field fieldOutput, fieldInput;
+        readonly SetMethodKind method;
+        readonly bool disabled, scaleInitial, activeRange;
+
+        public InitRemapScalar(Kv kv) : base(kv)
+        {
+            inputMin = kv.Float("m_flInputMin", 0f);
+            inputMax = kv.Float("m_flInputMax", 1f);
+            outputMin = kv.Float("m_flOutputMin", 0f);
+            outputMax = kv.Float("m_flOutputMax", 1f);
+            startTime = kv.Float("m_flStartTime", -1f);
+            endTime = kv.Float("m_flEndTime", -1f);
+            fieldOutput = kv.Field("m_nFieldOutput", Field.Radius);
+            fieldInput = kv.Field("m_nFieldInput", Field.CreationTime);
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
+            remapBias = kv.Float("m_flRemapBias", 0.5f);
+            scaleInitial = kv.Bool("m_bScaleInitialRange");
+            activeRange = kv.Bool("m_bActiveRange");
+            disabled = startTime != -1f && startTime == endTime;
+            kv.Ignore("m_bInvert", "legacy flag; unused on current output range");
+        }
+
+        public override ulong WrittenFields => disabled ? 0UL : Mask(fieldOutput);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            if (disabled || !Fields.IsScalar(fieldOutput) || !Fields.IsScalar(fieldInput)) return;
+            if ((startTime != -1f || endTime != -1f) && (s.Age < startTime || (endTime >= 0f && s.Age > endTime))) return;
+            var inp = s.Particles.Floats(fieldInput);
+            var outArr = s.Particles.Floats(fieldOutput);
+            float span = inputMax - inputMin;
+            float dt = s.FrameTime;
+            for (int i = first; i < s.Particles.Count; i++)
+            {
+                float raw = inp[i];
+                if (activeRange && (raw < Math.Min(inputMin, inputMax) || raw > Math.Max(inputMin, inputMax))) continue;
+                float t = span != 0f ? Math.Clamp((raw - inputMin) / span, 0f, 1f) : 0f;
+                if (remapBias != 0.5f) t = PMath.Bias(t, remapBias);
+                float val = outputMin + (outputMax - outputMin) * t;
+                float cur = outArr[i];
+                outArr[i] = scaleInitial ? cur * val : PMath.Apply(method, val, cur, cur, dt);
+            }
+        }
+    }
 }

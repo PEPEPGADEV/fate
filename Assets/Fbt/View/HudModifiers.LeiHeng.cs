@@ -24,6 +24,8 @@ namespace Fbt.View
                 return;
             if (TryCollectKiraModifier(unit, m, results, includeTooltipText, viewer))
                 return;
+            if (TryCollectOkadaModifier(unit, m, results, includeTooltipText))
+                return;
 
             switch (m)
             {

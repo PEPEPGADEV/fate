@@ -289,6 +289,8 @@ namespace Fbt.Core
         float MagicResistanceBonus(Unit owner) => 0f;
         bool ForcesZeroMagicResistance(Unit owner) => false;
         float HealingEfficiencyPercent(Unit owner) => 0f;
+        /// <summary>Percentage cooldown reduction applied when this unit starts an item cooldown (e.g. 25 = -25% CD).</summary>
+        float ItemCooldownPercent(Unit owner) => 0f;
         float IncomingDamageAmpPercent(Unit owner) => 0f;
         bool GrantsPersistentInvisibility(Unit owner) => false;
         bool GrantsCamouflage(Unit owner) => false;

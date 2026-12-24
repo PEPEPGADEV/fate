@@ -987,6 +987,31 @@ namespace Fbt.Core
             }
         }
 
+        /// <summary>True while an active modifier shields this unit's invisibility from True Sight.</summary>
+        public bool IgnoresTrueSight
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].IgnoresTrueSight) return true;
+                return false;
+            }
+        }
+
+        /// <summary>Multiplier applied to item cooldowns started by this unit (e.g. 0.75 for 25% item CDR).</summary>
+        public float ItemCooldownMultiplier
+        {
+            get
+            {
+                if (ArePassivesDisabled) return 1f;
+                float pct = 0f;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps)
+                        pct += ps.ItemCooldownPercent(this);
+                return pct > 0f ? Math.Clamp(1f - pct / 100f, 0.2f, 1f) : 1f;
+            }
+        }
+
         /// <summary>True while blended optically into the environment: physically visible without invisibility, unclickable/untargetable by unit-clicks, and free of unit collision.</summary>
         public bool IsCamouflaged
         {

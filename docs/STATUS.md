@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-23.
+Snapshot of the project; history is in git. Last update: 2026-12-24.
 
 ## Where we are
 
@@ -10,8 +10,8 @@ Steps 1–7 done: 14 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Hen
 `Loadouts.Bruno` (`Loadouts.BrunoStand`, `ItemId.BrunoRelic`, `TalentCatalog.BrunoTree`), **Kishibe Rohan**
 `Loadouts.Rohan` (`Loadouts.RohanStand`, `CommandBookPanel`, `ItemId.RohanRelic`, `TalentCatalog.RohanTree`),
 **Valencina** `Loadouts.Valencina` (`ItemId.ValencinaRelic`, `TalentCatalog.ValencinaTree`, `TalentVisuals.ValencinaSwords.cs`),
-**Tohno Shiki** `Loadouts.TohnoShiki` — no personal relic, 6-node evolution tree `TalentCatalog.TohnoShikiTree`, and
-**Yoshikage Kira** `Loadouts.Kira` — `Loadouts.KiraStand`, `Loadouts.SheerHeartAttack`, `ItemId.KiraRelic`, `TalentCatalog.KiraTree`); 13 relic-bearing playable Servants have 14-node custom emblem trees via
+**Tohno Shiki** `Loadouts.TohnoShiki` — no personal relic, 6-node evolution tree `TalentCatalog.TohnoShikiTree`,
+**Yoshikage Kira** `Loadouts.Kira` — `Loadouts.KiraStand`, `Loadouts.SheerHeartAttack`, `ItemId.KiraRelic`, `TalentCatalog.KiraTree`) + sandbox-only **Okada Izo** `Loadouts.Okada` (`ItemId.OkadaRelic`, `TalentCatalog.OkadaTree`); 14 relic-bearing Servants have 14-node custom emblem trees via
 `TalentCatalog`/`TalentTreePanel`/`TalentVisual`,
 batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`,
 `MapNavGrid.DynamicProps.cs`, `MapPropViews`, `CaptureZoneEditorWindow`, `MapNightLight`), 5 Masters & Seals (`Loadouts`,
@@ -30,14 +30,15 @@ Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `I
 (`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`),
 Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-23)
+## Last session (2026-12-24)
 
-- **Ricardo `RicardoTalents.TheMiddle` D cooldown** (`ricardo_abilities.kv.txt`, `RicardoTalents.cs`, `PatchNotesPanel.cs`, `ABILITIES.md`):
-  increased `RicardoDMiddle` («Tatoos Overload») cooldown `28 → 50` s (`RicardoTalents.TheMiddleOverloadCooldown`, updated `0.6.22`).
-- **Master Len balance (`LenSwap` range cap & telegraphs)** (`len.kv.txt`, `MasterLen.cs`, `EnemyVisionConeView.cs`, `UnitViews.cs`, `UnitViews.Billy.cs`, `UnitViews.Ikki.cs`, `UnitViews.Zenitsu.cs`, `AbilityVisuals.Masters.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `MasterAbilitiesTests.cs`):
-  added `2000` `max_range` to `LenSwap` (`LenSwap.IsWithinRange`, hover circle, `"СЛИШКОМ ДАЛЕКО"`), stopped `Simulation.HasLenStealth` from hiding enemy skill telegraphs (kept FoW/audio stealth), archived `0.6.21`, opened `0.6.22`.
-- **Tohno 3rd-route bugfix pass** (`TohnoShikiD.cs`, `TohnoShikiCombo.cs`, `TohnoVoidTrial.cs`, `SatsujinkiF.cs`, `TohnoShikiModifiers.cs`, `TohnoSchizophrenia.cs`, `SimulationItems.cs`, `SimulationItems.Deployables.cs`, `AbilityRoles.cs`, `LocalIllusionOverlay.cs`, `TohnoVoidEventView.cs`, `TohnoShikiLoadoutView.cs`, `PlayerInput.cs`, `UnitBars.cs`, `HeroPanel.MasterAndTooltips.cs`):
-  fixed Round 10 `ItemId.DanteClock` Mystic Eyes re-lock without vision refill, Void sequence-door cues, `TohnoSchizoKind.HostileAllies` `ReactionCharmModifier` retaliation & allied Master/Decoy/camouflage rules, `SatsujinkiF` equal-LVL dash clash + mid-air death settle + banish zone parity, `TohnoSchizoKind.SkillObsession` unready/passive guards, awakening muffle order, overlay/audio cleanup, non-owner tooltip/talent leaks, and `Simulation.RestoreTrainingUnits` from Mansion/Void.
+- **Pulled `origin/main` through `0.6.22`** (`4ac88049`): merged Satsujinki 3rd-route/Void Mansion/Round 10 fixes, `0.6.21` archive, Ricardo `RicardoTalents.TheMiddle` D cooldown (`28 → 50` s), and Master Len `LenSwap` range cap (`2000`) & telegraph visibility under local uncommitted work.
+- **Billy the Kid Red 1 (`BillyTalents.FirstPerson`) balance nerfs** (`BillyQ.cs`, `BillyTalents.cs`, `SimulationProjectile.cs`, `SimulationState.cs`, `SimulationCombat.cs`, `SimulationClashes.cs`, `SimulationHits.cs`, `SimulationProps.cs`, `MetalBatD.cs`, `MetalBatF.cs`, `RohanStory.cs`, `RohanAllyModifiers.cs`, `FirstPersonAimOverlay.ReticleHud.cs`, `AbilityVisuals.Billy.cs`, `TalentVisuals.Billy.cs`, `PatchNotesPanel.cs`, `BillyTests.cs`):
+  hard-locked FP LMB `BillyQ` to LVL 0 (`ProjectileParams.LevelLocked` + `Ability.EffectiveCombatLevel` = `0`), cut FP LMB damage −30% (`BillyTalents.FirstPersonQDamageMult` `0.60 → 0.42`), and lowered bhop speed caps (`500 → 450` revolver / `750 → 650` knife).
+- **Kira W coin 4 s ground-age gate for enemy knockback & flight root** (`KiraContracts.cs`, `KiraW.cs`, `KiraD.cs`, `KiraWView.cs`, `kira_abilities.kv.txt`, `AbilityVisuals.Kira.cs`, `TalentVisuals.Kira.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `KiraTests.cs`, `KiraFTests.cs`):
+  added `KiraMine.GroundAge` (snapshot-serialized) and `KiraW.CoinKnockbackDelay` (`4.0` s) so `KiraMineKind.Coin` blasts only knock back/root enemies after `4` s on the ground; damage, Heat Mark, and self Blast Jump stay immediate.
+- **Okada Izo (`Loadouts.Okada`, `0.6.22`)** (`Assets/Fbt/Core/Heroes/Okada/`, `OkadaLoadoutView.cs`, `OkadaVfxEngine.cs`, `OkadaCloneRig.cs`, `PatchNotesPanel.cs`, `OkadaTests.cs`):
+  Q returns to origin on whiff and passes `360` u through hit target; W decoy matches E `OkadaIaidoStanceModifier` (charge up to `+75%` dmg); F Hitokiri Pincers; T `380` u 3D slash dome; D parry uses `ParryKind.ReflectProjectiles` (stops dashes via `DashEnd.Blocked`, reflects projectiles back, intercepts unit-target casts, `0.35` s close-range melee channel stagger); trimmed HDR VFX + ground-clipping fix; audited `AbilityMimicKind` across all 15 heroes.
 
 ## Not committed
 

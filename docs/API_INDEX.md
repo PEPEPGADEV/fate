@@ -33,6 +33,7 @@ virtual bool IsCombo { get; }
 virtual bool IsInstantToggle { get; }
 virtual bool IsPassive { get; }
 bool IsReady { get; }
+internal virtual AbilityMimicKind MimicKind { get; }
 protected virtual float MinCastTime { get; }
 internal virtual bool NotifiesReactionOnComplete { get; }
 internal virtual bool PreservesAirArcOnWallHit { get; }
@@ -157,6 +158,7 @@ protected internal virtual void OnDashFinish(Simulation sim, Unit caster, DashSt
 protected internal virtual void OnDashHit(Simulation sim, Unit caster, Unit target)
 protected internal virtual void OnDashStep(Simulation sim, Unit caster, DashState dash, Vector2 fromPos, Vector2 toPos)
 protected internal virtual void OnDefenseBlocked(Simulation sim, Unit caster, Unit attacker, bool parried)
+protected internal virtual void OnDefenseBlockedAttack(Simulation sim, Unit caster, Unit attacker, Unit attackerAbilityOwner, Ability attackerAbility, int attackerAbilityIndex, bool parried, bool isProjectile, bool isDash, int attackLevel)
 protected internal virtual void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried)
 protected internal virtual void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried, Unit attacker)
 protected internal virtual void OnDefenseEnded(Simulation sim, Unit caster)
@@ -210,6 +212,7 @@ internal virtual bool RevealsOwnerToEnemiesActive(Unit caster)
 internal virtual bool RevealsTargetWithTrueSight(Unit owner, Unit target)
 internal virtual bool ShouldStopProjectileOnProp(Simulation sim, Unit source, Projectile projectile, int propId, MapPropKind kind)
 virtual bool ShowsDualCooldownSlot(Simulation sim, Unit caster)
+virtual string SlotBadgeText(Unit caster)
 virtual ValueTuple<int, int> SlotCounter(Unit caster)
 virtual bool SnapsToLockedEnemyMaster(Unit caster)
 internal virtual void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
@@ -229,6 +232,7 @@ internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source
 protected internal virtual bool TryInterceptOrder(Simulation sim, Unit caster, Order order)
 internal virtual bool TryModifyVision(Unit owner, float baseRadius, out VisionProfile profile)
 internal virtual bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source, float remainingDamage)
+internal virtual bool TryResolveDelegatedAttackAbility(Simulation sim, Unit unit, out Unit ownerHero, out Ability heroAbility)
 virtual float UnitCastRangeFor(Unit caster)
 virtual float UnitCastRangeFor(Simulation sim, Unit caster, Unit target)
 internal virtual float UnitHeight(Simulation sim, Unit owner, Unit unit)
@@ -407,12 +411,13 @@ const string KiraRelicKey = "item_kira_relic"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.KiraRelic
+const ItemId MaxItemId = ItemId.OkadaRelic
 const float MegaShadowGuardCooldown = 25f
 const float MegaShadowGuardDefenseDuration = 4f
 const float MegaStrashilkaSquashPopDuration = 0.3f
 const string MetalBatRelicKey = "item_metal_bat_relic"
 const int ObserverWardMaxStock = 5
+const string OkadaRelicKey = "item_okada_relic"
 const string PigBrickKey = "item_pig_brick"
 const string PigBrickPointKey = "item_pig_brick_point"
 static readonly ItemId[] ProjectionSpecialItems
@@ -608,6 +613,8 @@ const string LiShuwen = "li_shuwen"
 const string LiShuwenHero = "npc_dota_hero_li_shuwen_template"
 const string MetalBat = "metal_bat"
 const string MetalBatHero = "npc_dota_hero_metal_bat_template"
+const string Okada = "okada"
+const string OkadaHero = "npc_dota_hero_okada_template"
 const string PepsiVending = "pepsi_vending"
 const string Pepsiman = "pepsiman"
 const string PepsimanTargetMachine = "pepsiman_target_machine"
@@ -881,6 +888,7 @@ virtual bool GrantsFreePathing { get; }
 virtual bool GrantsUncancelableInvisibility { get; }
 virtual bool HidesFromMap { get; }
 virtual bool IgnoresMoveSpeedSlows { get; }
+virtual bool IgnoresTrueSight { get; }
 virtual float IncomingDamageAmpPercent { get; }
 virtual float IncomingDamageReductionPercent { get; }
 virtual float IncomingHealingReductionPercent { get; }
@@ -1167,6 +1175,7 @@ internal static float? ContactTime(Vector2 aFrom, Vector2 aTo, Vector2 bFrom, Ve
 internal static Vector2 DashPositionAt(Unit unit, float t, out int segmentIndex)
 static Vector2 DeflectNormal(Vector2 direction, Vector2 offset, bool leftWhenCentred)
 static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
+internal static int EffectiveProjectileLevel(Projectile p, Unit attacker, Unit opponent)
 static void Face(Unit unit, Vector2 direction, bool instant)
 static float FirstPersonSecondaryCooldown(Unit unit)
 internal static bool HasBlockingDefense(Unit target, Unit attacker, int attackLevel, Vector2 travel, bool isProjectile = false, bool isUnitTargeted = false, int attackLevelClampDelta = 0)
@@ -1234,7 +1243,7 @@ bool AllowsAbilityInVoidTrial(Unit unit, Ability ability)
 bool Apply(Unit unit, InputFrame frame)
 bool Apply(Unit unit, Order order)
 float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true, bool breaksInvisibility = true, bool triggerReactions = true)
-DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false, bool projectilesOnly = false, bool bypassedByUnitTarget = false)
+DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false, bool projectilesOnly = false, bool bypassedByUnitTarget = false, bool interceptsUnitTargetCasts = false)
 internal void ApplyHeavySlashSlow(Unit target, Unit caster, IkkiT ability)
 internal void ApplyHitogamiPoisonTick(Unit caster, Unit target, float rawDamage)
 void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f, bool isDirect = true, Ability source = null, bool passThroughTerrain = false, bool sweepEnemies = false)
@@ -1424,7 +1433,7 @@ internal Vector2 MasterHoldingOrigin(int slot, int team)
 internal void NotifyCastObservers(Unit caster, Ability ability)
 internal void NotifyCastStarted(Unit caster)
 internal void NotifyDeathRecapChanged()
-internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, float blockedDamage, bool parried, Ability attackerAbility = null, Unit attacker = null)
+internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, float blockedDamage, bool parried, Ability attackerAbility = null, Unit attacker = null, bool isProjectile = false, bool isDash = false, int attackLevel = 0, Unit attackerAbilityOwner = null)
 internal void NotifyDuelMasterAbilityUsed(Unit casterMaster, MasterAbilityBase ability)
 internal void NotifyItemUsed(Unit caster, ItemId itemId = ItemId.None)
 internal void NotifyMansionEventEnded(int winner, bool restarted = false)
@@ -1443,7 +1452,7 @@ bool PrepareCommandBook(Unit unit, int condSlot, int effSlot, int powSlot, int s
 internal bool ProjectileEngagesIgnoringHigherClash(Projectile p)
 Projectile ProjectileOf(Unit source, Ability ability)
 float ProjectileSpeedScale(Projectile p)
-internal ActiveHit PushActiveHit(HitVia via, int sourceId, int abilityIndex, int level, CastRef cast)
+internal ActiveHit PushActiveHit(HitVia via, int sourceId, int abilityIndex, int level, CastRef cast, bool levelLocked = false)
 internal void QueueClashOutcome(Unit a, DashState da, ClashOutcome aOutcome, Unit b, DashState db, bool viaDefense, int defenseLevel = 0)
 internal void QueueClashOutcome(Unit a, int aAbility, CastRef aCast, ClashOutcome aOutcome, Unit b, int bAbility, CastRef bCast, bool viaDefense, int defenseLevel = 0)
 internal void QueueProjectilePoolReturn(Projectile p)
@@ -1477,7 +1486,7 @@ bool ResetTalents(Unit hero, bool refundCurrency = true)
 internal void ResetUnitTransientEventsAndProjectiles(Unit u)
 void ResolveBlackMarketAuction()
 DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false)
-internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false)
+internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false, bool ignoreMatchupLevelBonus = false)
 internal Vector2 ResolveNearestInCurrentZone(Vector2 origin, Vector2 desired)
 void RestartRound()
 void RestoreTrainingUnits()
@@ -1575,6 +1584,7 @@ bool TryGetMapPropInfo(int propId, out MapPropKind kind, out Vector2 position, o
 bool TryGetPersonalTargetVisionMultiplier(Unit viewer, Unit target, out float multiplier)
 bool TryGetResourceBar(Unit unit, out ResourceBarState state, bool isOwnerViewer = true)
 bool TryGetSecondaryResourceBar(Unit unit, out ResourceBarState state, bool isOwnerViewer = true)
+internal bool TryInterceptUnitTargetedCast(Unit caster, Ability ability, CastTarget target)
 internal DefenseResult TryResolveAirbornePropShield(Unit target, int effectiveAttack, Unit attacker, Vector2 attackPosition, Vector2? targetPosition)
 internal bool TrySlideAlongTerrainBypass(Unit mover, Vector2 from, Vector2 goal, float budget, out Vector2 next)
 internal bool TrySplitSharedPairBlockedHit(Unit hpUnit, Unit struckUnit, Unit attacker, float blockedDamage, out float extraDrain)
@@ -1656,6 +1666,7 @@ static readonly TalentNodeDef[] LiShuwenTree
 const int MaxCurrency = 999
 static readonly TalentNodeDef[] MetalBatTree
 const byte NoExclusiveGroup = 0
+static readonly TalentNodeDef[] OkadaTree
 const int RedCount = 2
 const byte RedGroup = 3
 static readonly TalentNodeDef[] RicardoTree
@@ -1775,6 +1786,7 @@ bool HasUnitCollision { get; }
 bool HealingDisabled { get; }
 float HealingMultiplier { get; }
 bool HidesHealthFromEnemies { get; }
+bool IgnoresTrueSight { get; }
 float IncomingDamageMultiplier { get; }
 float IncomingDamageReduction { get; }
 float IncomingHealingMultiplier { get; }
@@ -1797,6 +1809,7 @@ bool IsStunned { get; }
 bool IsTargetable { get; }
 bool IsTeleportLocked { get; }
 int ItemCombatLevelBonus { get; }
+float ItemCooldownMultiplier { get; }
 int ItemDefenseLevelBonus { get; }
 float MagicResistance { get; set; }
 float MaxBarrier { get; }

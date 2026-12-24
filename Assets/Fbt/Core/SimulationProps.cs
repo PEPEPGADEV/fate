@@ -665,8 +665,7 @@ namespace Fbt.Core
                     if (DistanceToSegment(prop.Position, p.From, p.Position) > hitDist) continue;
 
                     var attacker = EffectiveProjectileAttacker(p, GetUnit(p.SourceId));
-                    int effAtkLvl = BoostLevelAgainst(attacker, owner, p.Params.Level,
-                        minLevel: p.Params.CollideWithAttacks ? 0 : 1, isItem: p.SourceItem != ItemId.None);
+                    int effAtkLvl = EffectiveProjectileLevel(p, attacker, owner);
                     int effDefLvl = BoostLevelAgainst(owner, attacker, prop.ShieldLevel);
 
                     if (effAtkLvl <= effDefLvl)

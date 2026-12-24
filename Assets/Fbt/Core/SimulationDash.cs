@@ -600,7 +600,8 @@ namespace Fbt.Core
                 bool dashTargeted = dash.TargetUnitId >= 0 || (srcAb != null && srcAb.RequiresUnitTarget);
                 var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta, zeroLevelBlocked: p.ClashesAtZeroLevel, isUnitTargeted: dashTargeted);
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
-                    NotifyDefenseBlockedDamage(target, resolvedDefense, srcAb?.EstimateDashHitDamage(this, unit, dash, target) ?? 0f, result == DefenseResult.Parried, srcAb, unit);
+                    NotifyDefenseBlockedDamage(target, resolvedDefense, srcAb?.EstimateDashHitDamage(this, unit, dash, target) ?? 0f, result == DefenseResult.Parried, srcAb, unit,
+                        isProjectile: false, isDash: true, attackLevel: p.Level, attackerAbilityOwner: unit);
                 // An unbreakable dash goes on past a defense that beat it, without hitting that defender; an equal LVL costs it nothing.
                 bool unbroken = (result == DefenseResult.Parried || result == DefenseResult.Blocked) && KeepsUnbreakableDash(unit,
                     lost: resolvedDefense != null && BoostLevelAgainst(target, unit, resolvedDefense.Level, minLevel: 0, isItem: resolvedDefense.SourceAbility < 0)

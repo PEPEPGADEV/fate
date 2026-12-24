@@ -18,6 +18,7 @@ namespace Fbt.Core
     public sealed class HeiT : Ability
     {
         public const string Name = "hei_t";
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DelayedCut;
 
         public const int CueLunge = 1;
         public const int CueGrabStart = 2;

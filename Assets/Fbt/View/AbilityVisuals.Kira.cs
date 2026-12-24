@@ -117,22 +117,24 @@ namespace Fbt.View
             float range = KiraKv("kira_w", "cast_range", 950f) + (pocket ? KiraTalents.PocketChangeBonusRange : 0f);
             float speed = KiraKv("kira_w", "flight_speed", 1450f);
             float armDelay = KiraKv("kira_w", "arm_delay", 0.30f);
+            float kbDelay = KiraKv("kira_w", "coin_knockback_delay", Core.KiraD.DefaultCoinKnockbackDelay);
             float dur = KiraKv("kira_w", "coin_duration", 16.0f);
             float alertRad = KiraKv("kira_w", "coin_alert_radius", 140f);
             int charges = Mathf.RoundToInt(KiraKv("kira_w", "max_charges", 3f)) + (pocket ? KiraTalents.PocketChangeExtraCharges : 0);
             float restore = KiraKv("kira_w", "charge_restore_time", 7.0f);
 
             var desc = DescriptionBlocks.Create()
-                .Summary("Бросает заряженную золотую монету, отскакивающую от стен и замирающую на земле как мина для векторного подрыва D. Звенит и вспыхивает при приближении врага.")
+                .Summary("Бросает заряженную золотую монету, отскакивающую от стен и замирающую на земле как мина для подрыва D. Звенит и вспыхивает при приближении врага.")
                 .Stat("Дальность и скорость", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(range, "0"))} · скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(speed, "0"))}")
                 .Stat("Взвод и время жизни", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(armDelay, "0.##"))} · лежит {DescriptionBlocks.Val(DescriptionBlocks.Sec(dur, "0"))}")
+                .Stat("Отбрасывание врагов", $"только спустя {DescriptionBlocks.Val(DescriptionBlocks.Sec(kbDelay, "0.#"))} на земле {DescriptionBlocks.Muted("(независимо от талантов; урон и прыжок Киры работают сразу)")}")
                 .Stat("Радиус сигнала", DescriptionBlocks.Val(DescriptionBlocks.Num(alertRad, "0")))
                 .Stat("Заряды", $"{DescriptionBlocks.Val(charges.ToString())} · восстановление {DescriptionBlocks.Val(DescriptionBlocks.Sec(restore, "0.#"))}");
 
             if (pocket)
             {
                 desc.Talent("white", "КАРМАННАЯ МЕЛОЧЬ",
-                    $"Зарядов +{KiraTalents.PocketChangeExtraCharges}, дальность +{DescriptionBlocks.Num(KiraTalents.PocketChangeBonusRange, "0")}; отскок монеты от стены убирает задержку взвода {DescriptionBlocks.Sec(armDelay, "0.##")} после падения.",
+                    $"Зарядов +{KiraTalents.PocketChangeExtraCharges}, дальность +{DescriptionBlocks.Num(KiraTalents.PocketChangeBonusRange, "0")}; отскок монеты от стены убирает задержку взвода {DescriptionBlocks.Sec(armDelay, "0.##")} для урона (не ускоряет {DescriptionBlocks.Sec(kbDelay, "0.#")} до отбрасывания врагов).",
                     "Hud/kira_w");
             }
             return desc.ToString();
@@ -218,6 +220,7 @@ namespace Fbt.View
 
             float kbDist = KiraKv("kira_d", "knockback_distance", 330f);
             float kbDur = KiraKv("kira_d", "knockback_duration", 0.42f);
+            float coinKbDelay = KiraKv("kira_w", "coin_knockback_delay", Core.KiraD.DefaultCoinKnockbackDelay);
             float jumpDist = KiraKv("kira_d", "blast_jump_distance", 350f) + (jumpShield ? KiraTalents.BlastJumpBonusDistance : 0f);
             float jumpCd = KiraKv("kira_d", "blast_jump_cooldown", 5.5f);
             float chainPct = KiraKv("kira_d", "chain_bonus_percent", 15f);
@@ -230,7 +233,7 @@ namespace Fbt.View
                 .Stat("Урон заряда контакта", $"{DescriptionBlocks.Damage(KiraIntDmg(u, contactMult), $"{DescriptionBlocks.Num(contactMult, "0.##")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted("за заряд")}")
                 .Stat("Урон мины (W / E)", mineDmgText)
                 .Stat("Урон объекта (Q)", $"{DescriptionBlocks.Damage(KiraIntDmg(u, propMult), $"{DescriptionBlocks.Num(propMult, "0.##")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted($"· радиус {DescriptionBlocks.Num(propRad, "0")}")}")
-                .Stat("Вектор и контроль", $"отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(kbDist, "0"))} · во время полёта ({DescriptionBlocks.Val(DescriptionBlocks.Sec(kbDur, "0.##"))}) {DescriptionBlocks.Ctrl("обездвиживание")} {DescriptionBlocks.Muted("(запрещает ходьбу и останавливает рывки, без оглушения)")}")
+                .Stat("Вектор и контроль", $"отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(kbDist, "0"))} · во время полёта ({DescriptionBlocks.Val(DescriptionBlocks.Sec(kbDur, "0.##"))}) {DescriptionBlocks.Ctrl("обездвиживание")} {DescriptionBlocks.Muted($"(запрещает ходьбу и останавливает рывки, без оглушения; монеты W отбрасывают только спустя {DescriptionBlocks.Sec(coinKbDelay, "0.#")} на земле)")}")
                 .Stat("Ручная серия подрывов", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(chainPct, "0")}%")} урона за звено {DescriptionBlocks.Muted($"(до {Core.KiraD.MaxManualChainStacks} звеньев)")} · «Тепловая метка» {DescriptionBlocks.Val(DescriptionBlocks.Sec(heatDur, "0.#"))}")
                 .Stat("Взрывной прыжок Киры", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(jumpDist, "0"))} · перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(jumpCd, "0.#"))} {DescriptionBlocks.Muted("(от своей монеты W или пузыря E рядом, без урона по себе)")}")
                 .Stat("Управление D", $"клик — подрыв по направлению от Киры (или к следующей мине впереди) · {DescriptionBlocks.Val("удержание D + перетаскивание")} — точный вектор отбрасывания/прыжка")
