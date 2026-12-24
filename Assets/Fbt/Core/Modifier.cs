@@ -688,11 +688,13 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Reaction charm window (items/reaction_charms.lua): taking >75 raw damage triggers dispel + item reaction next frame.</summary>
+    /// <summary>Reaction charm window (items/reaction_charms.lua): taking >75 raw damage in one hit or accumulating >=150 raw non-DoT damage triggers dispel + item reaction next frame.</summary>
     public sealed class ReactionCharmModifier : Modifier
     {
         public ItemId CharmId { get; internal set; }
         public float DamageThreshold { get; internal set; } = 75f;
+        public float AccumulatedThreshold { get; internal set; } = 150f;
+        public float AccumulatedDamage { get; internal set; }
         public float TotalDuration { get; internal set; } = 1f;
         public bool Triggered { get; internal set; }
         public float TriggerDelayRemaining { get; internal set; }
@@ -727,6 +729,8 @@ namespace Fbt.Core
         {
             w.Write((byte)CharmId);
             w.Write(DamageThreshold);
+            w.Write(AccumulatedThreshold);
+            w.Write(AccumulatedDamage);
             w.Write(TotalDuration);
             w.Write(Triggered);
             if (Triggered)
@@ -741,6 +745,8 @@ namespace Fbt.Core
         {
             byte id = r.ReadByte();
             DamageThreshold = r.ReadSingle();
+            AccumulatedThreshold = r.ReadSingle();
+            AccumulatedDamage = r.ReadSingle();
             TotalDuration = r.ReadSingle();
             Triggered = r.ReadBoolean();
             if (Triggered)
@@ -756,6 +762,8 @@ namespace Fbt.Core
                 StunGuardActive = false;
             }
             if (id == 0 || id > (byte)ItemCatalog.MaxItemId || !(DamageThreshold >= 0f && DamageThreshold <= 10000f)
+                || !(AccumulatedThreshold >= 0f && AccumulatedThreshold <= 10000f)
+                || !(AccumulatedDamage >= 0f && AccumulatedDamage <= 10000f)
                 || !(TotalDuration > 0f && TotalDuration <= 30f) || !(TriggerDelayRemaining >= 0f && TriggerDelayRemaining <= 5f)
                 || AttackerId < -1)
                 throw new InvalidDataException("Bad reaction charm modifier.");

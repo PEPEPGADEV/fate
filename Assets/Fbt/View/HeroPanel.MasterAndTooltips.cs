@@ -1045,7 +1045,7 @@ namespace Fbt.View
             string nextStr = stacks >= max
                 ? DescriptionBlocks.Ctrl("достигнут предел")
                 : !running
-                    ? DescriptionBlocks.Muted("на паузе (закуп, дуэль или смерть)")
+                    ? DescriptionBlocks.Muted("на паузе (закуп, подготовка дуэли, Пустота или видение)")
                     : urgent
                         ? $"{DescriptionBlocks.Ctrl($"через {rem:0.0} с")} {DescriptionBlocks.Muted($"(интервал {interval:0.#} с)")}"
                         : $"{DescriptionBlocks.Accent($"через {rem:0.#} с")} {DescriptionBlocks.Muted($"(интервал {interval:0.#} с)")}";
@@ -1055,7 +1055,7 @@ namespace Fbt.View
                 .Stat("Текущий заряд", $"{DescriptionBlocks.Val($"{stacks} / {max}")} {DescriptionBlocks.Muted($"({t1}+: +5%, {t2}+: +10% к шансу Поместья)")}")
                 .Stat("Следующий +1", nextStr)
                 .Stat("Интервал тика", $"{DescriptionBlocks.Val($"раз в {interval:0.#} с")} {DescriptionBlocks.Muted("(ускоряется с раундами и каждыми 10 очками сверх 50)")}")
-                .Note("Утоляйте Жажду крови раз в раунд (+5 с к базовому интервалу), чтобы сдерживать пассивный рост.");
+                .Note("Очки Нанаи тикают даже после смерти (везде, кроме Пустоты и Поместья Тоно). Утоляйте Жажду крови (урон по героям и убийство по +5 с к базовому интервалу), чтобы сдерживать пассивный рост.");
             SetTooltipBody(b.ToString());
         }
 

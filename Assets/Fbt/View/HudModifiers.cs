@@ -611,7 +611,9 @@ namespace Fbt.View
                             Fraction = charm.TotalDuration > 0f ? Mathf.Clamp01(charm.Remaining / charm.TotalDuration) : -1f,
                             Title = ItemVisual.TitleOf(charm.CharmId),
                             Description = includeTooltipText
-                                ? $"Окно реакции: при получении урона > {charm.DamageThreshold:0} снимает дебаффы и активирует эффект предмета."
+                                ? (charm.AccumulatedThreshold > 0f
+                                    ? $"Окно реакции: при получении урона > {charm.DamageThreshold:0} за удар или накоплении ≥ {charm.AccumulatedThreshold:0} за окно ({charm.AccumulatedDamage:0}/{charm.AccumulatedThreshold:0}) снимает негативные эффекты и активирует эффект предмета."
+                                    : $"Окно реакции: при получении урона > {charm.DamageThreshold:0} снимает негативные эффекты и активирует эффект предмета.")
                                 : null,
                         });
                         break;

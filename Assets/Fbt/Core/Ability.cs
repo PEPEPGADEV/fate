@@ -18,9 +18,10 @@ namespace Fbt.Core
         public readonly float Threshold3;
         public readonly float StepTick;
         public readonly float CooldownRemaining;
+        public readonly bool TickRunning;
 
         public ResourceBarState(ResourceBarStyle style, float value, float reserve, float max,
-            float t1 = 0f, float t2 = 0f, float t3 = 0f, float stepTick = 0f, float cooldownRemaining = 0f)
+            float t1 = 0f, float t2 = 0f, float t3 = 0f, float stepTick = 0f, float cooldownRemaining = 0f, bool tickRunning = false)
         {
             Style = style;
             Value = value;
@@ -31,6 +32,7 @@ namespace Fbt.Core
             Threshold3 = t3;
             StepTick = stepTick;
             CooldownRemaining = cooldownRemaining;
+            TickRunning = tickRunning;
         }
     }
 

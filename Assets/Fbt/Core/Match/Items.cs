@@ -275,7 +275,7 @@ namespace Fbt.Core
         static float guardCharmCooldown, guardCharmDuration;
         static int guardCharmLevel;
         static float vanishStepCooldown, vanishStepHideDelay, vanishStepHideDuration, vanishStepBlinkRange;
-        static float reactionCharmCooldown, reactionCharmDuration, reactionCharmThreshold;
+        static float reactionCharmCooldown, reactionCharmDuration, reactionCharmThreshold, reactionCharmAccumulatedThreshold;
         static float tohsakaRadius, tohsakaStunDuration, batBehindDistance, kawarimiMinRadius, kawarimiMaxRadius, kawarimiBaseInvisDuration;
         static float wardObserverLifetime, wardSentryLifetime, wardSentryTrueSightRange;
         static float danteClockCooldown, danteClockDuration;
@@ -348,6 +348,7 @@ namespace Fbt.Core
             reactionCharmCooldown = AbilityVal(TohsakaTokiomiKey, "custom_cooldown", 20f);
             reactionCharmDuration = AbilityVal(TohsakaTokiomiKey, "duration", 1f);
             reactionCharmThreshold = AbilityVal(TohsakaTokiomiKey, "damage_threshold", 75f);
+            reactionCharmAccumulatedThreshold = AbilityVal(TohsakaTokiomiKey, "accumulated_damage_threshold", 150f);
             tohsakaRadius = AbilityVal(TohsakaTokiomiKey, "radius", 350f);
             tohsakaStunDuration = AbilityVal(TohsakaTokiomiKey, "stun_duration", 1f);
             batBehindDistance = AbilityVal(BatKey, "behind_distance", 100f);
@@ -850,6 +851,7 @@ namespace Fbt.Core
         public static float ReactionCharmCooldown { get { EnsureCache(); return reactionCharmCooldown; } }
         public static float ReactionCharmDuration { get { EnsureCache(); return reactionCharmDuration; } }
         public static float ReactionCharmThreshold { get { EnsureCache(); return reactionCharmThreshold; } }
+        public static float ReactionCharmAccumulatedThreshold { get { EnsureCache(); return reactionCharmAccumulatedThreshold; } }
         public static float TohsakaRadius { get { EnsureCache(); return tohsakaRadius; } }
         public static float TohsakaStunDuration { get { EnsureCache(); return tohsakaStunDuration; } }
         public static float BatBehindDistance { get { EnsureCache(); return batBehindDistance; } }

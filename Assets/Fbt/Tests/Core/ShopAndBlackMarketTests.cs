@@ -1253,6 +1253,47 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void ReactionCharm_AccumulatesSubThresholdDamage_AndRoundTripsSnapshot()
+        {
+            var (victim, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, _) = SpawnPair(1, new Vector2(180f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            sim.TryAddItem(victim, ItemId.TohsakaTokiomi);
+            Assert.IsTrue(sim.Apply(victim, Order.UseItem(0)));
+            var charm = ReactionCharmModifier.Of(victim);
+            Assert.IsNotNull(charm);
+            Assert.AreEqual(150f, charm.AccumulatedThreshold, 1e-4f);
+
+            // Two sub-threshold hits (50 + 60 = 110 < 150) accumulate without triggering.
+            sim.ApplyDamage(enemy, victim, 50f);
+            sim.ApplyDamage(enemy, victim, 60f);
+            Assert.IsFalse(charm.Triggered, "110 accumulated damage (< 150) must not trigger yet.");
+            Assert.AreEqual(110f, charm.AccumulatedDamage, 1e-3f);
+
+            // Snapshot round-trip preserves AccumulatedDamage and AccumulatedThreshold.
+            byte[] snap;
+            using (var ms = new System.IO.MemoryStream())
+            using (var w = new System.IO.BinaryWriter(ms))
+            {
+                sim.WriteState(w);
+                snap = ms.ToArray();
+            }
+            var mirror = new Simulation(isAuthority: false);
+            using (var ms = new System.IO.MemoryStream(snap))
+            using (var r = new System.IO.BinaryReader(ms))
+                mirror.ReadState(r);
+            var mirroredCharm = ReactionCharmModifier.Of(mirror.GetUnit(victim.Id));
+            Assert.IsNotNull(mirroredCharm);
+            Assert.AreEqual(150f, mirroredCharm.AccumulatedThreshold, 1e-3f);
+            Assert.AreEqual(110f, mirroredCharm.AccumulatedDamage, 1e-3f);
+
+            // Third sub-threshold hit (+40 => 150 >= 150) triggers Tohsaka Tokiomi!
+            sim.ApplyDamage(enemy, victim, 40f);
+            Assert.IsTrue(charm.Triggered, "Accumulating >= 150 damage across sub-threshold hits must trigger ReactionCharm.");
+            Run(0.06);
+            Assert.IsTrue(enemy.IsStunned, "Triggered Tohsaka Tokiomi must stun the attacking enemy.");
+        }
+
+        [Test]
         public void TeterivBeer_StacksUnbounded_Heals400Over5s_BreaksOnDamage_Cooldown20s_AndRoundTrips()
         {
             var s0 = new Vector2(-2000f, 0f);

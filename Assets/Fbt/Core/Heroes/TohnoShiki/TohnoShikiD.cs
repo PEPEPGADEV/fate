@@ -163,7 +163,7 @@ namespace Fbt.Core
         public bool MansionEventReached { get; internal set; }
         /// <summary>Match-persistent base cooldown (starts at 60 s, +5 s per kill or round damage threshold, max 90 s) for passive +1 Nanaya in Schizophrenia route.</summary>
         public float SchizoPassiveBaseCooldown { get; internal set; }
-        /// <summary>Accumulated effective seconds toward the next passive +1 Nanaya stack in Schizophrenia route (ticks outside Buy Phase, Void Trial, Duel, and Mansion Event; persists across rounds).</summary>
+        /// <summary>Accumulated effective seconds toward the next passive +1 Nanaya stack in Schizophrenia route (ticks while alive or dead outside Buy Phase, Duel pre-fight/intro, Void Trial, QTE, and Mansion Event; persists across rounds).</summary>
         public float SchizoPassiveNanayaElapsed { get; internal set; }
         /// <summary>Completed rounds spent in Schizophrenia route since entry (0 in entry round; each new round applies −5 s CD and +100 damage threshold).</summary>
         public int SchizoRoundsCount { get; internal set; }
@@ -838,6 +838,7 @@ namespace Fbt.Core
                 float remaining = stacks < MaxStacks
                     ? MathF.Max(0f, interval - SchizoPassiveNanayaElapsed)
                     : 0f;
+                bool tickRunning = stacks < MaxStacks && IsSchizoPassiveTickRunning(caster.ownerSim, caster);
                 state = new ResourceBarState(
                     ResourceBarStyle.Nanaya,
                     value: stacks,
@@ -847,7 +848,8 @@ namespace Fbt.Core
                     t2: MadnessTier1Stacks,
                     t3: MadnessTier2Stacks,
                     stepTick: interval,
-                    cooldownRemaining: remaining);
+                    cooldownRemaining: remaining,
+                    tickRunning: tickRunning);
                 return true;
             }
             state = new ResourceBarState(ResourceBarStyle.Tohno, TohnoStacks, 0f, MaxStacks, stepTick: 25f);
@@ -1877,13 +1879,16 @@ namespace Fbt.Core
             StepSchizoPassiveNanaya(sim, caster, dt);
         }
 
+        internal bool IsSchizoPassiveTickRunning(Simulation sim, Unit caster) =>
+            sim != null && caster != null && Evolution == TohnoEvolution.None && SchizoRouteActive
+            && !IsSchizophreniaSuppressed(sim) && !VoidTrial.IsActive && !QteTrial.Active
+            && (!sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.InBuyPhase))
+            && !sim.Rounds.Duel.IsPreFight && !sim.Rounds.Duel.IsIntro;
+
         void StepSchizoPassiveNanaya(Simulation sim, Unit caster, float dt)
         {
             bool schizoSuppressed = IsSchizophreniaSuppressed(sim);
-            if (sim != null && caster != null && Evolution == TohnoEvolution.None && SchizoRouteActive
-                && !schizoSuppressed && !VoidTrial.IsActive && !QteTrial.Active
-                && (!sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.InBuyPhase))
-                && !sim.Rounds.Duel.IsPreFight && !sim.Rounds.Duel.IsIntro)
+            if (IsSchizoPassiveTickRunning(sim, caster))
             {
                 if (NanayaStacks(caster) < MaxStacks)
                 {

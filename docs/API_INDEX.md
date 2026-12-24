@@ -502,6 +502,7 @@ static float PigBrickPointDistance { get; }
 static float PigBrickRadius { get; }
 static float PigBrickSpeed { get; }
 static float PigBrickStunDuration { get; }
+static float ReactionCharmAccumulatedThreshold { get; }
 static float ReactionCharmCooldown { get; }
 static float ReactionCharmDuration { get; }
 static float ReactionCharmThreshold { get; }

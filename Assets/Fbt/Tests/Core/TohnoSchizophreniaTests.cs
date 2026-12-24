@@ -2898,6 +2898,8 @@ namespace Fbt.Core.Tests
             d.SchizoRoundsCount = 0;
             d.NanayaBaseStacks = 50;
             d.SchizoPassiveNanayaElapsed = 0f;
+            Assert.IsTrue(sim.TryGetResourceBar(shiki, out var deadBar) && deadBar.Style == ResourceBarStyle.Nanaya && deadBar.TickRunning,
+                "HUD resource bar must report TickRunning=true while Tohno is dead during an active round.");
             int stacksWhileDeadBefore = d.NanayaStacks(shiki);
             StepSeconds(sim, 30.0f);
             Assert.IsFalse(shiki.IsAlive, "Tohno must still be dead during the dead-stacking check.");

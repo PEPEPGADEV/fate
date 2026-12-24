@@ -853,6 +853,8 @@ namespace Fbt.Core
                     Caster = hero,
                     CharmId = charmId,
                     DamageThreshold = ItemCatalog.ReactionCharmThreshold,
+                    AccumulatedThreshold = ItemCatalog.ReactionCharmAccumulatedThreshold,
+                    AccumulatedDamage = 0f,
                     TotalDuration = ItemCatalog.ReactionCharmDuration,
                     Remaining = ItemCatalog.ReactionCharmDuration,
                 });
@@ -863,7 +865,17 @@ namespace Fbt.Core
         void OnReactionCharmDamage(Unit attacker, Unit target, float rawAmount)
         {
             var charm = ReactionCharmModifier.Of(target);
-            if (charm == null || charm.Triggered || rawAmount <= charm.DamageThreshold) return;
+            if (charm == null || charm.Triggered || !(rawAmount > 0f)) return;
+            bool singleHit = rawAmount > charm.DamageThreshold;
+            bool accumulatedHit = !singleHit && charm.AccumulatedThreshold > 0f
+                && charm.AccumulatedDamage + rawAmount >= charm.AccumulatedThreshold - 1e-4f;
+            if (!singleHit && !accumulatedHit)
+            {
+                if (charm.AccumulatedThreshold > 0f)
+                    charm.AccumulatedDamage = Math.Min(charm.AccumulatedThreshold, charm.AccumulatedDamage + rawAmount);
+                return;
+            }
+            charm.AccumulatedDamage = 0f;
             charm.Triggered = true;
             charm.AttackerId = attacker?.Id ?? -1;
             charm.TriggerDelayRemaining = 0.03f;
