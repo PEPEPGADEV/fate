@@ -176,7 +176,7 @@ namespace Fbt.Core
             if (sim == null || caster == null || !caster.IsAlive || caster.IsStunned || caster.IsSilenced || attacker == null) return;
             if (!MeetsCounterDamageThreshold(receivedDamage) || sim.activeDamageSource == DamageSourceKind.DamageOverTime) return;
             var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetHero(attacker);
-            if (attackerHero == null || !attackerHero.IsAlive || attackerHero.Team == caster.Team) return;
+            if (attackerHero == null || !attackerHero.IsAlive || !sim.AreHostile(caster, attackerHero)) return;
             if (!sim.CanHitEnemy(caster, attackerHero, isDirect: true)) return;
             if (Vector2.DistanceSquared(caster.Position, attackerHero.Position) > CounterMaxRange * CounterMaxRange) return;
 
@@ -270,9 +270,9 @@ namespace Fbt.Core
             attackerHero = null;
             if (Stage != RicardoFStage.Guard || owner == null || !owner.IsAlive || source == null || !(amount > 0f)) return false;
             if (sim.activeDamageSource == DamageSourceKind.DamageOverTime) return false;
-            if (source.Team == owner.Team) return false;
+            if (!sim.AreHostile(owner, source)) return false;
             attackerHero = source.Kind == UnitKind.Hero ? source : sim.GetHero(source);
-            return attackerHero != null && attackerHero.IsAlive && attackerHero.Team != owner.Team;
+            return attackerHero != null && attackerHero.IsAlive && sim.AreHostile(owner, attackerHero);
         }
 
         bool IsInCounterRange(Unit owner, Unit attackerHero)

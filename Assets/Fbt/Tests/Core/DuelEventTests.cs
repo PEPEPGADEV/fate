@@ -1492,17 +1492,18 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)), "Tohno must not be able to disable locked Mystic Eyes.");
             Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
 
-            // Every pair of teammates spawns far apart (>= 2800 u).
-            Unit[] team0 = { shiki, ally1, ally2 };
-            Unit[] team1 = { enemy1, enemy2, enemy3 };
-            for (int i = 0; i < team0.Length; i++)
-                for (int j = i + 1; j < team0.Length; j++)
-                    Assert.GreaterOrEqual(Vector2.Distance(team0[i].Position, team0[j].Position), 2800f,
-                        "Team 0 allies must not spawn near each other.");
-            for (int i = 0; i < team1.Length; i++)
-                for (int j = i + 1; j < team1.Length; j++)
-                    Assert.GreaterOrEqual(Vector2.Distance(team1[i].Position, team1[j].Position), 2800f,
-                        "Team 1 allies must not spawn near each other.");
+            // FFA: every pair of heroes spawns well separated across mansion rooms.
+            Unit[] allHeroes = { shiki, ally1, ally2, enemy1, enemy2, enemy3 };
+            for (int i = 0; i < allHeroes.Length; i++)
+                for (int j = i + 1; j < allHeroes.Length; j++)
+                    Assert.GreaterOrEqual(Vector2.Distance(allHeroes[i].Position, allHeroes[j].Position), 1600f,
+                        "All FFA heroes must spawn separated across mansion rooms.");
+
+            Assert.IsTrue(sim.IsFreeForAll, "Round 10 Mansion Event must run in FFA mode.");
+            Assert.IsTrue(sim.AreHostile(shiki, ally1), "Former teammates must be hostile in Mansion FFA.");
+            Assert.IsTrue(sim.AreHostile(ally1, ally2), "All non-self heroes must be hostile in Mansion FFA.");
+            Assert.IsFalse(sim.AreAllies(shiki, ally1), "No teammates exist in Mansion FFA.");
+            Assert.IsTrue(sim.AreAllies(shiki, shiki), "Self remains allied in Mansion FFA.");
 
             // Personal-only 600 u vision for other heroes & full eroding Mystic Eyes vision for Tohno; hidden out-of-sight allies.
             Assert.IsTrue(sim.IsVisionIsolated(ally1));
@@ -1558,20 +1559,53 @@ namespace Fbt.Core.Tests
             sim.Rounds.BuyTimeRemaining = 0f;
             var ev = sim.Rounds.TohnoMansionEvent;
 
-            // 1. Lighting Beacon 0 expands personal vision to 1100 u for 6 s.
+            // 1. Lighting Beacon 0 expands personal vision to 1300 u for 10 s, heals 35% max HP over 7 s (cancelled on damage),
+            //    and reveals the nearest alive rival hero.
             Assert.IsFalse(ev.Beacons[0].Lit);
+            ally.Health = ally.MaxHealth * 0.40f;
+            float allyHpAtBeacon = ally.Health;
             ally.Position = ev.Beacons[0].Position;
+            enemy.Position = ev.Beacons[0].Position + new Vector2(900f, 0f);
+            shiki.Position = ev.Beacons[0].Position + new Vector2(2400f, 0f);
             sim.Step();
             Assert.IsTrue(ev.Beacons[0].Lit, "Walking onto a beacon must light it.");
             Assert.AreEqual(ally.Id, ev.Beacons[0].LitByUnitId);
-            Assert.IsNotNull(MansionBeaconVisionModifier.Of(ally));
+            Assert.AreEqual(enemy.Id, ev.Beacons[0].RevealedTargetId, "FFA beacon must reveal the nearest alive rival hero.");
+            var beaconMod = MansionBeaconVisionModifier.Of(ally);
+            var healMod = MansionBeaconHealModifier.Of(ally);
+            Assert.IsNotNull(beaconMod);
+            Assert.IsNotNull(healMod, "Lighting a candelabra beacon must grant gradual 35% HP heal modifier.");
+            Assert.AreEqual(TohnoMansionEventState.BeaconBuffDuration, beaconMod.Remaining, 0.25f);
+            Assert.AreEqual(TohnoMansionEventState.BeaconHealDuration, healMod.Remaining, 0.25f);
+            Assert.AreEqual(enemy.Id, beaconMod.NearestTargetId);
             Assert.AreEqual(TohnoMansionEventState.BeaconVisionCap, sim.GetUnitVision(ally).MaxRadius, 1e-2f,
-                "Lit beacon buff must expand personal vision to 1100 u.");
+                "Lit beacon buff must expand personal vision to 1300 u.");
             var beaconClone = new Simulation(nav: nav);
             RoundTrip(sim, beaconClone);
             Assert.IsNotNull(MansionBeaconVisionModifier.Of(beaconClone.GetUnit(ally.Id)),
                 "Active MansionBeaconVisionModifier must round-trip in snapshots.");
+            Assert.IsNotNull(MansionBeaconHealModifier.Of(beaconClone.GetUnit(ally.Id)),
+                "Active MansionBeaconHealModifier must round-trip in snapshots.");
             Assert.IsTrue(beaconClone.Rounds.TohnoMansionEvent.Beacons[0].Lit);
+            Assert.AreEqual(enemy.Id, beaconClone.Rounds.TohnoMansionEvent.Beacons[0].RevealedTargetId);
+
+            // Stepping 3.5 s heals roughly half of 35% max HP; taking damage cancels heal immediately while preserving vision buff!
+            SimTest.StepSeconds(sim, 3.5f);
+            float expectedHalfHeal = ally.MaxHealth * TohnoMansionEventState.BeaconHealFraction * 0.5f;
+            Assert.AreEqual(allyHpAtBeacon + expectedHalfHeal, ally.Health, 25f, "Beacon must gradually restore ~17.5% max HP at half duration.");
+            sim.ApplyDamage(enemy, ally, 50f, bypassInvulnerability: true);
+            Assert.IsNull(MansionBeaconHealModifier.Of(ally), "Taking damage must immediately cancel candelabra gradual heal.");
+            Assert.IsNotNull(MansionBeaconVisionModifier.Of(ally), "Taking damage must preserve candelabra vision buff.");
+            Assert.AreEqual(TohnoMansionEventState.BeaconVisionCap, sim.GetUnitVision(ally).MaxRadius, 1e-2f);
+            // Full uninterrupted heal on Beacon 1 restores exact 35% max HP over 7 s.
+            enemy.Health = enemy.MaxHealth * 0.50f;
+            float enemyHpStart = enemy.Health;
+            enemy.Position = ev.Beacons[1].Position;
+            SimTest.StepSeconds(sim, TohnoMansionEventState.BeaconHealDuration + 0.15f);
+            Assert.AreEqual(enemyHpStart + enemy.MaxHealth * TohnoMansionEventState.BeaconHealFraction, enemy.Health, 10f,
+                "Uninterrupted candelabra heal must restore 35% max HP over BeaconHealDuration.");
+            Assert.IsNull(MansionBeaconHealModifier.Of(enemy));
+            Assert.IsNotNull(MansionBeaconVisionModifier.Of(enemy), "10 s vision buff must outlast 7 s heal.");
 
             // 2. After 60 s Phase 1, fire begins (no timeout draw!), shrinks safe zone, and burns units outside.
             sim.Rounds.Remaining = 0.1f;
@@ -1608,20 +1642,52 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(ev.OpenDoorMask, cev.OpenDoorMask);
             Assert.IsTrue(cev.Beacons[0].Lit);
 
-            // 4. Winning Round 10 enters the Victory Finale movie (Intercept -> Satsujinki), round-trips snapshot, then unlocks Eyes & evolves!
-            sim.EndRound(shiki.Team, RoundEndReason.Elimination);
+            // 4. FFA Kills & Post-Battle Satsujinki Roll:
+            //    killing only Team 1 enemy adds +5% Satsujinki chance (TriggerKills == 1) without ending the battle;
+            //    killing former teammate too leaves only Tohno alive (TriggerKills == 2 -> +10%), rolling Satsujinki at 100% -> Victory Finale!
+            // Guarantee 100% chance after 2 Mansion kills (10 base + 10*3.5=35 + 15 diff + 17.5 shards + 5 escape + 10 madness + 10 kills >= 100%).
+            sim.Rounds.Team0Score = 0;
+            sim.Rounds.Team1Score = 6;
+            d.SchizoRoundsCount = 10;
+            d.MemoryShardsCollected = 10;
+            d.VoidMansionEscaped = true;
+            d.NanayaBaseStacks = 90;
+            int score0Before = sim.Rounds.Team0Score;
+            int score1Before = sim.Rounds.Team1Score;
+            int enemyWhiteBefore = enemy.WhiteTalentCurrency;
+            sim.ApplyDamage(shiki, enemy, 9999f, bypassInvulnerability: true);
+            SimTest.StepSeconds(sim, 0.2f);
+            Assert.AreEqual(1, ev.TriggerKills, "Killing a hero in Mansion FFA must increment TriggerKills (+5% Satsujinki chance).");
+            Assert.IsTrue(ev.Active && !ev.FinaleActive,
+                "In FFA Mansion, killing only Team 1 enemies must NOT end the battle while a former teammate is still alive.");
+
+            var killClone = new Simulation(nav: nav);
+            RoundTrip(sim, killClone);
+            Assert.AreEqual(1, killClone.Rounds.TohnoMansionEvent.TriggerKills, "TriggerKills must round-trip in snapshots.");
+
+            sim.ApplyDamage(shiki, ally, 9999f, bypassInvulnerability: true);
+            Assert.AreEqual(2, ev.TriggerKills, "Killing a former teammate in Mansion FFA must also grant +5% Satsujinki chance.");
+            SimTest.StepSeconds(sim, 0.1f);
             Assert.IsTrue(ev.Active && ev.FinaleActive && ev.FinaleIsVictory,
-                "Winning Round 10 Mansion Event must start the Tohno Intercept finale movie before ending the round.");
+                "100% Satsujinki chance after Round 10 Mansion FFA must start the Tohno Intercept finale movie.");
+            Assert.AreEqual(100f, ev.RolledChancePercent, 1e-2f);
+            Assert.AreEqual(-1, ev.FinaleWinnerTeam, "Scoreless Mansion FFA finale must not assign a team winner.");
+            Assert.AreEqual(RoundEndReason.MansionSurvived, ev.FinaleEndReason);
             var finaleClone = new Simulation(nav: nav);
             RoundTrip(sim, finaleClone);
             Assert.IsTrue(finaleClone.Rounds.TohnoMansionEvent.FinaleActive && finaleClone.Rounds.TohnoMansionEvent.FinaleIsVictory,
                 "Active Mansion Finale movie state must round-trip in snapshots.");
             SimTest.StepSeconds(sim, ev.FinaleDuration + 0.1f);
             Assert.IsFalse(ev.Active);
+            Assert.AreEqual(score0Before, sim.Rounds.Team0Score, "Mansion FFA must not award Team 0 a round point.");
+            Assert.AreEqual(score1Before, sim.Rounds.Team1Score, "Mansion FFA must not award Team 1 a round point.");
+            Assert.AreEqual(-1, sim.Rounds.LastRoundWinner);
+            Assert.AreEqual(RoundEndReason.MansionSurvived, sim.Rounds.LastEndReason);
+            Assert.AreEqual(enemyWhiteBefore, enemy.WhiteTalentCurrency, "Scoreless Mansion FFA must not grant lost-round white talents.");
             Assert.IsFalse(TohnoShikiCombo.IsLockedOn(shiki), "Mystic Eyes lock must clear after Round 10.");
-            Assert.AreEqual(TohnoEvolution.Satsujinki, d.Evolution, "Winning Round 10 Mansion Event must evolve Tohno into Satsujinki.");
+            Assert.AreEqual(TohnoEvolution.Satsujinki, d.Evolution, "Surviving Round 10 Mansion FFA must evolve Tohno into Satsujinki.");
             Assert.IsTrue(d.IsSatsujinkiAwakening || d.PendingSatsujinkiAwakening,
-                "Winning Round 10 Mansion Event must trigger Satsujinki awakening at Round 11 start.");
+                "Surviving Round 10 Mansion FFA must trigger Satsujinki awakening at Round 11 start.");
 
             // Stepping into Round 11 starts the 13.50 s accelerating Satsujinki awakening on Fuyuki (and round-trips cleanly).
             if (d.PendingSatsujinkiAwakening)
@@ -1668,65 +1734,115 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Round10Mansion_DefeatOnDeathOrEyesExhausted_PlaysLastArcAndEvolvesPureNanayaWithoutAwakening_AndMultiTohnoVision()
+        public void Round10Mansion_PostBattleSatsujinkiRoll_KillsBoostChance_EyesExhaustDoesNotEnd_AndMultiTohnoVision()
         {
             var nav = TestData.FuyukiNav();
 
-            // 1. Trigger Tohno dies while his ally is still alive -> immediate defeat finale (LastArc) -> PureNanaya without awakening!
-            var simDeath = new Simulation(nav: nav);
-            simDeath.Rounds.Enabled = true;
-            var shiki1 = simDeath.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
-            var shiki2 = simDeath.Spawn(0, new Vector2(120f, 0f), 2000f, 340f, Loadouts.TohnoShiki);
-            var ally = simDeath.Spawn(0, new Vector2(240f, 0f), 2000f, 340f, Loadouts.Ikki);
-            var enemy = simDeath.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Zenitsu);
+            // 1. Trigger Tohno gets a kill (+5%), another hero kills someone (+0% for Tohno), eyes hitting min vision does NOT end Mansion;
+            //    Tohno dying while 2+ other heroes remain alive does NOT end Mansion early;
+            //    once only 1 hero survives, post-battle roll runs with Tohno's accumulated chance -> Satsujinki (Intercept Finale)!
+            var simRoll = new Simulation(nav: nav);
+            simRoll.Rounds.Enabled = true;
+            var shiki1 = simRoll.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var shiki2 = simRoll.Spawn(0, new Vector2(120f, 0f), 2000f, 340f, Loadouts.TohnoShiki);
+            var ally = simRoll.Spawn(0, new Vector2(240f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var enemy = simRoll.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Zenitsu);
+            var enemy2 = simRoll.Spawn(1, new Vector2(520f, 0f), 2000f, 340f, Loadouts.Vespa);
             var d1 = TohnoShikiD.Of(shiki1);
-            d1.TohnoStacks = 50; d1.NanayaBaseStacks = 50; d1.EnterSchizoRoute(simDeath, shiki1);
+            d1.TohnoStacks = 50; d1.NanayaBaseStacks = 50; d1.EnterSchizoRoute(simRoll, shiki1);
             var d2 = TohnoShikiD.Of(shiki2);
-            d2.TohnoStacks = 50; d2.NanayaBaseStacks = 50; d2.EnterSchizoRoute(simDeath, shiki2);
+            d2.TohnoStacks = 50; d2.NanayaBaseStacks = 50; d2.EnterSchizoRoute(simRoll, shiki2);
 
-            simDeath.StartTohnoMansionEventRound(showBriefing: false);
-            simDeath.Rounds.BuyTimeRemaining = 0f;
-            var evDeath = simDeath.Rounds.TohnoMansionEvent;
+            simRoll.StartTohnoMansionEventRound(showBriefing: false);
+            simRoll.Rounds.BuyTimeRemaining = 0f;
+            var evRoll = simRoll.Rounds.TohnoMansionEvent;
 
-            // Multi-Tohno fix: second schizo Tohno also keeps full Eyes vision (>600 u) and does NOT get ally paranoia illusions.
-            Assert.Greater(simDeath.GetUnitVision(shiki2).MaxRadius, TohnoMansionEventState.DefaultVisionCap + 400f,
+            // Multi-Tohno fix: second schizo Tohno also keeps full Eyes vision (>600 u) and does NOT get ally paranoia illusions or heartbeat pings.
+            Assert.Greater(simRoll.GetUnitVision(shiki2).MaxRadius, TohnoMansionEventState.DefaultVisionCap + 400f,
                 "Second Schizo Tohno must keep full Mystic Eyes vision in Round 10 Mansion.");
-            Assert.IsNull(evDeath.FindIllusionSlot(shiki2.Id), "Second Schizo Tohno must not receive ally paranoia illusion slots.");
-            Assert.IsNotNull(evDeath.FindIllusionSlot(ally.Id));
+            Assert.IsNull(evRoll.FindIllusionSlot(shiki2.Id), "Second Schizo Tohno must not receive ally paranoia illusion slots.");
+            Assert.IsNull(evRoll.FindHeartbeatPingSlot(shiki1.Id), "Trigger Tohno must not be highlighted by Mansion heartbeat echoes.");
+            Assert.IsNull(evRoll.FindHeartbeatPingSlot(shiki2.Id), "Second Schizo Tohno must not be highlighted by Mansion heartbeat echoes.");
+            Assert.IsNotNull(evRoll.FindIllusionSlot(ally.Id));
 
-            // Kill trigger Tohno while ally & shiki2 are still alive -> immediate defeat finale movie!
-            simDeath.ApplyDamage(enemy, shiki1, 9999f, bypassInvulnerability: true);
-            SimTest.StepSeconds(simDeath, 0.1f);
-            Assert.IsTrue(evDeath.Active && evDeath.FinaleActive && !evDeath.FinaleIsVictory,
-                "Trigger Tohno dying in Round 10 Mansion must immediately start the Nanaya LastArc defeat finale movie.");
-            Assert.AreEqual(enemy.Team, evDeath.FinaleWinnerTeam);
-            SimTest.StepSeconds(simDeath, evDeath.FinaleDuration + 0.1f);
-            Assert.IsFalse(evDeath.Active);
-            Assert.AreEqual(TohnoEvolution.PureNanaya, d1.Evolution, "Losing Round 10 Mansion must evolve Tohno into PureNanaya.");
-            Assert.IsFalse(d1.IsPureNanayaAwakening, "Round 10 defeat evolution into PureNanaya must skip the sitting awakening cutscene.");
-
-            // 2. Trigger Tohno's Mystic Eyes run out -> immediate defeat finale -> PureNanaya without awakening!
-            var simEyes = new Simulation(nav: nav);
-            simEyes.Rounds.Enabled = true;
-            var shikiE = simEyes.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
-            var enemyE = simEyes.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Ikki);
-            var dE = TohnoShikiD.Of(shikiE);
-            dE.TohnoStacks = 50; dE.NanayaBaseStacks = 50; dE.EnterSchizoRoute(simEyes, shikiE);
-
-            simEyes.StartTohnoMansionEventRound(showBriefing: false);
-            simEyes.Rounds.BuyTimeRemaining = 0f;
-            var evEyes = simEyes.Rounds.TohnoMansionEvent;
-            var modEyes = TohnoMysticEyesModifier.Of(shikiE);
+            // Eyes hitting minimum vision no longer ends Mansion in defeat.
+            var modEyes = TohnoMysticEyesModifier.Of(shiki1);
             Assert.IsNotNull(modEyes);
-            modEyes.CurrentVisionRadius = modEyes.MinVisionRadius + 0.1f;
-            SimTest.StepSeconds(simEyes, 0.1f);
-            Assert.IsTrue(evEyes.Active && evEyes.FinaleActive && !evEyes.FinaleIsVictory,
-                "Running out of Mystic Eyes in Round 10 Mansion must immediately start the defeat finale movie.");
-            Assert.AreEqual(enemyE.Team, evEyes.FinaleWinnerTeam);
-            SimTest.StepSeconds(simEyes, evEyes.FinaleDuration + 0.1f);
-            Assert.IsFalse(evEyes.Active);
-            Assert.AreEqual(TohnoEvolution.PureNanaya, dE.Evolution);
-            Assert.IsFalse(dE.IsPureNanayaAwakening);
+            modEyes.CurrentVisionRadius = modEyes.MinVisionRadius;
+            SimTest.StepSeconds(simRoll, 0.2f);
+            Assert.IsTrue(evRoll.Active && !evRoll.FinaleActive,
+                "Mystic Eyes reaching minimum vision must NOT instantly end the Mansion Event.");
+
+            // Another hero killing shiki2 does NOT grant Tohno +5%, while Tohno killing enemy DOES grant +5%.
+            float chanceBefore = d1.ComputeTohnoMansionEventChance(simRoll, shiki1);
+            simRoll.ApplyDamage(ally, shiki2, 9999f, bypassInvulnerability: true);
+            Assert.AreEqual(0, evRoll.TriggerKills, "Kills by non-Tohno heroes must NOT add Satsujinki chance.");
+            Assert.AreEqual(chanceBefore, d1.ComputeTohnoMansionEventChance(simRoll, shiki1), 1e-4f);
+
+            simRoll.ApplyDamage(shiki1, enemy, 9999f, bypassInvulnerability: true);
+            Assert.AreEqual(1, evRoll.TriggerKills, "Kill by trigger Tohno must add +5% Satsujinki chance.");
+            Assert.AreEqual(chanceBefore + 5.0f, d1.ComputeTohnoMansionEventChance(simRoll, shiki1), 1e-4f);
+
+            // Boost total chance to 100%, then kill Tohno while ally & enemy2 are BOTH still alive -> Mansion must NOT end early!
+            simRoll.Rounds.Team0Score = 0;
+            simRoll.Rounds.Team1Score = 6;
+            d1.SchizoRoundsCount = 20;
+            int score0Before = simRoll.Rounds.Team0Score;
+            int score1Before = simRoll.Rounds.Team1Score;
+            simRoll.ApplyDamage(ally, shiki1, 9999f, bypassInvulnerability: true);
+            SimTest.StepSeconds(simRoll, 0.2f);
+            Assert.IsTrue(evRoll.Active && !evRoll.FinaleActive,
+                "Tohno dying must NOT end Round 10 Mansion FFA while 2+ other heroes are still alive.");
+
+            // Once only 1 hero survives (ally kills enemy2), the battle ends and rolls Satsujinki -> Intercept Finale!
+            simRoll.ApplyDamage(ally, enemy2, 9999f, bypassInvulnerability: true);
+            SimTest.StepSeconds(simRoll, 0.1f);
+            Assert.IsTrue(evRoll.Active && evRoll.FinaleActive && evRoll.FinaleIsVictory,
+                "Even if Tohno died earlier in Mansion, once the last survivor remains a winning post-battle Satsujinki roll must play the Intercept finale movie.");
+            Assert.AreEqual(-1, evRoll.FinaleWinnerTeam);
+            Assert.AreEqual(RoundEndReason.MansionSurvived, evRoll.FinaleEndReason);
+            SimTest.StepSeconds(simRoll, evRoll.FinaleDuration + 0.1f);
+            Assert.IsFalse(evRoll.Active);
+            Assert.AreEqual(score0Before, simRoll.Rounds.Team0Score);
+            Assert.AreEqual(score1Before, simRoll.Rounds.Team1Score);
+            Assert.AreEqual(TohnoEvolution.Satsujinki, d1.Evolution);
+
+            // 2. Failed post-battle roll -> LastArc defeat finale -> PureNanaya without awakening!
+            var simFail = new Simulation(nav: nav);
+            simFail.Rounds.Enabled = true;
+            var shikiF = simFail.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var enemyF = simFail.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var dF = TohnoShikiD.Of(shikiF);
+            dF.TohnoStacks = 50; dF.NanayaBaseStacks = 50; dF.EnterSchizoRoute(simFail, shikiF);
+
+            simFail.StartTohnoMansionEventRound(showBriefing: false);
+            simFail.Rounds.BuyTimeRemaining = 0f;
+            var evFail = simFail.Rounds.TohnoMansionEvent;
+            // Step a few ticks so Tick+1 (when CheckMansionFfaOutcome evaluates Roll) deterministically rolls >= 10%.
+            // Compute exact Tick+1 roll using a temporary probe or advance until Roll on the next tick fails cleanly.
+            static float PeekNextTickRollPct(Simulation s, Unit u)
+            {
+                uint h = unchecked((uint)(s.Tick + 1) * 2654435761u ^ (uint)u.Id * 2246822519u ^ (uint)1010 * 3266489917u);
+                h = unchecked((h ^ (h >> 16)) * 2246822507u);
+                h = unchecked((h ^ (h >> 13)) * 3266489909u);
+                h ^= h >> 16;
+                return (h >> 8) * (1f / 16777216f) * 100f;
+            }
+            int guard = 0;
+            while (PeekNextTickRollPct(simFail, shikiF) < dF.ComputeTohnoMansionEventChance(simFail, shikiF) + 1f && guard++ < 60)
+                simFail.Step();
+            simFail.ApplyDamage(enemyF, shikiF, 9999f, bypassInvulnerability: true);
+            simFail.Step();
+            Assert.IsTrue(evFail.Active && evFail.FinaleActive && !evFail.FinaleIsVictory,
+                "Failing the post-battle Satsujinki chance roll must play the Nanaya LastArc finale movie.");
+            Assert.AreEqual(-1, evFail.FinaleWinnerTeam);
+            Assert.AreEqual(RoundEndReason.MansionDefeat, evFail.FinaleEndReason);
+            SimTest.StepSeconds(simFail, evFail.FinaleDuration + 0.1f);
+            Assert.IsFalse(evFail.Active);
+            Assert.AreEqual(0, simFail.Rounds.Team0Score);
+            Assert.AreEqual(0, simFail.Rounds.Team1Score);
+            Assert.AreEqual(TohnoEvolution.PureNanaya, dF.Evolution);
+            Assert.IsFalse(dF.IsPureNanayaAwakening, "Round 10 failed Satsujinki roll must evolve into PureNanaya without sitting awakening.");
         }
 
         [Test]
@@ -1751,10 +1867,10 @@ namespace Fbt.Core.Tests
             var ev = simTeam.Rounds.TohnoMansionEvent;
 
             var slot = ev.FindIllusionSlot(ally.Id);
-            Assert.IsNotNull(slot, "Tohno's ally must have a Mansion illusion slot.");
+            Assert.IsNotNull(slot, "Non-Tohno hero must have a Mansion illusion slot.");
             Assert.IsNull(ev.FindIllusionSlot(shiki.Id), "Trigger Tohno must never have a Mansion illusion slot.");
-            Assert.IsNull(ev.FindIllusionSlot(enemy.Id), "Enemy heroes must never have Mansion illusion slots.");
-            Assert.IsNull(ev.FindIllusionSlot(enemy2.Id), "Enemy heroes must never have Mansion illusion slots.");
+            Assert.IsNotNull(ev.FindIllusionSlot(enemy.Id), "FFA: all non-Tohno heroes must receive Mansion illusion slots.");
+            Assert.IsNotNull(ev.FindIllusionSlot(enemy2.Id), "FFA: all non-Tohno heroes must receive Mansion illusion slots.");
 
             // Force PhantomNanaya QTE on ally and test wrong-key punishment without affecting Tohno's stacks.
             slot.Kind = MansionIllusionKind.PhantomNanaya;
@@ -1881,7 +1997,7 @@ namespace Fbt.Core.Tests
                 "Failing burning-Mansion Double QTE must apply 2x stun duration.");
             Assert.AreEqual(nanayaBefore, d.NanayaStacks(shiki), "Burning Double QTE fail must still NOT grant Nanaya stacks to Tohno.");
 
-            // 1v1 game (no alive allies): enemy must NEVER receive any Mansion illusion slot or heartbeat slot.
+            // 1v1 game in FFA: the rival hero receives a Mansion illusion slot, and BOTH heroes receive heartbeat slots.
             var sim1v1 = new Simulation(nav: nav);
             sim1v1.Rounds.Enabled = true;
             var shiki1 = sim1v1.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
@@ -1893,19 +2009,16 @@ namespace Fbt.Core.Tests
 
             sim1v1.StartTohnoMansionEventRound(showBriefing: false);
             sim1v1.Rounds.BuyTimeRemaining = 0f;
-            SimTest.StepSeconds(sim1v1, 25f);
-            Assert.IsNull(sim1v1.Rounds.TohnoMansionEvent.FindIllusionSlot(enemy1.Id),
-                "Enemy heroes must NEVER receive Mansion illusion slots, even in 1v1.");
-            Assert.AreEqual(0, sim1v1.Rounds.TohnoMansionEvent.IllusionSlots.Count,
-                "1v1 without Tohno allies must have zero Mansion illusion slots.");
-            Assert.IsFalse(sim1v1.TryGetLocalIllusionState(enemy1, out _),
-                "Enemy heroes must never get local Mansion illusions.");
+            Assert.IsNull(sim1v1.Rounds.TohnoMansionEvent.FindIllusionSlot(shiki1.Id),
+                "Trigger Tohno must never receive Mansion illusion slots.");
+            Assert.IsNotNull(sim1v1.Rounds.TohnoMansionEvent.FindIllusionSlot(enemy1.Id),
+                "FFA: rival hero must receive a Mansion illusion slot in 1v1 too.");
+            Assert.AreEqual(1, sim1v1.Rounds.TohnoMansionEvent.IllusionSlots.Count);
             Assert.AreEqual(1, sim1v1.Rounds.TohnoMansionEvent.HeartbeatPingSlots.Count,
-                "1v1 must still give Tohno himself a heartbeat ping slot (enemies never get one).");
-            Assert.IsNotNull(sim1v1.Rounds.TohnoMansionEvent.FindHeartbeatPingSlot(shiki1.Id),
-                "Trigger Tohno must receive a heartbeat ping slot in 1v1 too.");
-            Assert.IsNull(sim1v1.Rounds.TohnoMansionEvent.FindHeartbeatPingSlot(enemy1.Id),
-                "Enemy heroes must never receive heartbeat ping slots.");
+                "FFA must give every alive non-Tohno hero a heartbeat ping slot while excluding Tohno.");
+            Assert.IsNull(sim1v1.Rounds.TohnoMansionEvent.FindHeartbeatPingSlot(shiki1.Id),
+                "Trigger Tohno must never be highlighted by heartbeat echoes.");
+            Assert.IsNotNull(sim1v1.Rounds.TohnoMansionEvent.FindHeartbeatPingSlot(enemy1.Id));
         }
 
         [Test]
@@ -1927,10 +2040,10 @@ namespace Fbt.Core.Tests
             sim.Rounds.BuyTimeRemaining = 0f;
             var ev = sim.Rounds.TohnoMansionEvent;
 
-            var shikiHb = ev.FindHeartbeatPingSlot(shiki.Id);
-            Assert.IsNotNull(shikiHb, "Trigger Tohno himself must also receive a heartbeat ping slot.");
-            Assert.IsFalse(shikiHb.Active);
-            Assert.IsNull(ev.FindHeartbeatPingSlot(enemy.Id), "Enemies must not get heartbeat ping slots.");
+            Assert.IsNull(ev.FindHeartbeatPingSlot(shiki.Id), "Trigger Tohno must NOT receive a heartbeat ping slot.");
+            var enemyHb = ev.FindHeartbeatPingSlot(enemy.Id);
+            Assert.IsNotNull(enemyHb, "FFA: every alive non-Tohno hero (including Team 1 rivals) must receive a heartbeat ping slot.");
+            Assert.IsFalse(enemyHb.Active);
             Assert.IsNull(RoundStartHasteModifier.Of(shiki), "Round-start haste must be stripped on Round 10 Mansion Event.");
             Assert.IsNull(RoundStartHasteModifier.Of(ally), "Round-start haste must be stripped on Round 10 Mansion Event.");
             Assert.IsNull(RoundStartHasteModifier.Of(enemy), "Round-start haste must be stripped on Round 10 Mansion Event.");
@@ -1997,20 +2110,93 @@ namespace Fbt.Core.Tests
             // Stepping past duration cleanly clears the active echo and schedules the next cooldown.
             SimTest.StepSeconds(sim, TohnoMansionEventState.HeartbeatPingDuration + 0.1f);
             Assert.IsFalse(hb.Active, "Heartbeat echo must expire cleanly after HeartbeatPingDuration.");
+            Assert.IsNull(ev.FindHeartbeatPingSlot(shiki.Id), "Trigger Tohno must remain excluded from heartbeat ping slots across ticks.");
 
-            // Trigger Tohno's own heartbeat ping activates cleanly too.
-            shikiHb.Cooldown = 0.05f;
-            SimTest.StepSeconds(sim, 0.12f);
-            Assert.IsTrue(shikiHb.Active, "Trigger Tohno's own heartbeat ping must activate when its cooldown elapses.");
-
-            // Spawning a new Hero ally of Tohno mid-event (e.g. via F10 sandbox) must dynamically receive a heartbeat slot and trigger.
-            var lateAlly = sim.Spawn(0, MapNavGrid.MansionCenter + TohnoMansionEventState.RoomAnchors[1].LocalPos, 2000f, 340f, Loadouts.Vespa);
+            // Spawning a new Hero of either team mid-event (e.g. via F10 sandbox) must dynamically receive a heartbeat slot and trigger.
+            var lateRival = sim.Spawn(1, MapNavGrid.MansionCenter + TohnoMansionEventState.RoomAnchors[1].LocalPos, 2000f, 340f, Loadouts.Vespa);
             SimTest.StepSeconds(sim, 0.05f);
-            var lateHb = ev.FindHeartbeatPingSlot(lateAlly.Id);
-            Assert.IsNotNull(lateHb, "A Hero ally spawned mid-event (e.g. F10) must dynamically get a heartbeat ping slot.");
+            var lateHb = ev.FindHeartbeatPingSlot(lateRival.Id);
+            Assert.IsNotNull(lateHb, "Any Hero spawned mid-event (e.g. F10) must dynamically get a heartbeat ping slot.");
             lateHb.Cooldown = 0.05f;
             SimTest.StepSeconds(sim, 0.12f);
-            Assert.IsTrue(lateHb.Active, "Dynamically added ally heartbeat slot must activate when its cooldown elapses.");
+            Assert.IsTrue(lateHb.Active, "Dynamically added FFA heartbeat slot must activate when its cooldown elapses.");
+        }
+
+        [Test]
+        public void Round10Mansion_FfaCombat_FormerTeammatesFightParryInvisDustKillsAndSoloSandboxGuard()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            sim.Rounds.Enabled = true;
+
+            var shiki = sim.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var allyA = sim.Spawn(0, new Vector2(120f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var allyB = sim.Spawn(0, new Vector2(240f, 0f), 2000f, 340f, Loadouts.Vespa);
+            var allyC = sim.Spawn(0, new Vector2(360f, 0f), 2000f, 340f, Loadouts.Billy);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Zenitsu);
+            shiki.Gold = 5000;
+            allyA.Gold = 5000;
+            var d = TohnoShikiD.Of(shiki);
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            d.EnterSchizoRoute(sim, shiki);
+
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            sim.Rounds.BuyTimeRemaining = 0f;
+
+            // 1. Gold & item transfers between former teammates are blocked during FFA.
+            Assert.IsFalse(sim.TransferGold(shiki, allyA, 500), "Gold transfer between former teammates must be blocked in Mansion FFA.");
+            allyA.inventory[0] = new ItemSlot { Id = ItemId.DanteClock, Charges = 1 };
+            Assert.IsFalse(sim.CanTransferItem(allyA, 0, shiki, out _), "Item transfer between former teammates must be blocked in Mansion FFA.");
+
+            // 2. Former teammates on Team 0 can hit each other with skills, projectiles, and parries; kill credits Kills & damage.
+            Vector2 arenaSpot = MapNavGrid.MansionCenter + TohnoMansionEventState.SafeZoneLocalPos;
+            allyA.Position = arenaSpot;
+            allyB.Position = arenaSpot + new Vector2(180f, 0f);
+            shiki.Position = arenaSpot + new Vector2(1200f, 0f);
+            enemy.Position = arenaSpot + new Vector2(-1200f, 0f);
+            Assert.IsTrue(sim.CanHitEnemy(allyA, allyB, isDirect: true), "Former teammates must be valid combat targets in FFA.");
+
+            // Invisible former teammate is hidden without True Sight, and Dust from allyA reveals allyB to allyA ONLY.
+            allyC.Position = arenaSpot + new Vector2(220f, 0f);
+            sim.ApplyModifier<InvisibleModifier>(allyB, allyB, 5f, bypassInvulnerability: true);
+            Assert.IsFalse(sim.IsVisibleTo(allyB, allyA), "Invisible former teammate must be hidden in Mansion FFA.");
+            Assert.IsFalse(sim.IsVisibleTo(allyB, allyC), "Invisible former teammate must be hidden from other Team 0 heroes in Mansion FFA.");
+            allyA.inventory[1] = new ItemSlot { Id = ItemId.DustOfAppearance, Charges = 1 };
+            Assert.IsTrue(sim.Apply(allyA, Order.UseItem(1, allyA.Position)), "Dust of Appearance must cast in Mansion FFA.");
+            Assert.IsTrue(sim.IsVisibleTo(allyB, allyA), "Dust cast by allyA must reveal invisible former teammate allyB to allyA.");
+            Assert.IsFalse(sim.IsVisibleTo(allyB, allyC), "Dust cast by allyA must NOT share True Sight with former Team 0 teammate allyC in FFA.");
+            allyB.modifiers.RemoveAll(m => m is InvisibleModifier || m is DustRevealModifier);
+
+            // Parrying a former teammate's projectile reflects it back onto the original Team 0 caster!
+            var projParams = new ProjectileParams { Radius = 70f, HitUnits = true, CollideWithAttacks = true, Level = 1 };
+            var proj = sim.LaunchProjectile(allyA, null, new Vector2(1f, 0f), 1200f, 900f, 2f, projParams);
+            Assert.IsTrue(sim.IsProjectileHostileTo(proj, allyB), "Projectile from Team 0 must be hostile to former Team 0 teammate in FFA.");
+            Assert.IsTrue(sim.ParryProjectile(proj, allyB.Team, new Vector2(-1f, 0f), allyB));
+            Assert.IsTrue(sim.IsProjectileHostileTo(proj, allyA), "Parried projectile must become hostile to original Team 0 shooter in FFA.");
+            Assert.IsFalse(sim.IsProjectileHostileTo(proj, allyB), "Parried projectile must not be hostile to the parrier.");
+
+            // Killing a former teammate credits Kills and RoundDamageDealt.
+            ushort killsBefore = allyA.Kills;
+            float dmgBefore = allyA.RoundDamageDealt;
+            sim.ApplyDamage(allyA, allyB, 9999f, bypassInvulnerability: true);
+            Assert.IsFalse(allyB.IsAlive);
+            Assert.AreEqual(killsBefore + 1, allyA.Kills, "Killing a former teammate in Mansion FFA must credit a kill.");
+            Assert.Greater(allyA.RoundDamageDealt, dmgBefore, "Damaging a former teammate in Mansion FFA must count toward round damage.");
+
+            // 3. Solo F10 sandbox (only Tohno spawned, 0 rivals) must NOT immediately auto-win!
+            var soloSim = new Simulation(nav: nav);
+            soloSim.Rounds.Enabled = true;
+            var soloShiki = soloSim.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var soloD = TohnoShikiD.Of(soloShiki);
+            soloD.TohnoStacks = 50;
+            soloD.NanayaBaseStacks = 50;
+            soloD.EnterSchizoRoute(soloSim, soloShiki);
+            soloSim.StartTohnoMansionEventRound(showBriefing: false);
+            soloSim.Rounds.BuyTimeRemaining = 0f;
+            SimTest.StepSeconds(soloSim, 2.0f);
+            Assert.IsTrue(soloSim.Rounds.TohnoMansionEvent.Active && !soloSim.Rounds.TohnoMansionEvent.FinaleActive,
+                "Solo sandbox Mansion Event with zero other heroes must not auto-end into victory finale.");
         }
 
         [Test]
@@ -2064,6 +2250,9 @@ namespace Fbt.Core.Tests
             shiro.MasterUpgraded = true;
             var enemyIkki = sim.Spawn(1, new Vector2(7280f, 4096f), 2000f, 340f, Loadouts.Ikki);
             var kiritsugu = sim.SpawnMaster(enemyIkki, Loadouts.Kiritsugu);
+            var rohan = sim.Spawn(1, new Vector2(7200f, 4096f), 2000f, 340f, Loadouts.Rohan);
+            var rohanRin = sim.SpawnMaster(rohan, Loadouts.Rin);
+            rohanRin.MasterUpgraded = true;
 
             sim.StartMatch(
                 team0Spawn: new Vector2(-5305f, 633f),
@@ -2075,9 +2264,14 @@ namespace Fbt.Core.Tests
 
             Assert.IsTrue(sim.GiveHeroRelic(allyHei));
             Assert.IsTrue(sim.GiveHeroRelic(enemyIkki));
+            Assert.IsTrue(sim.GiveHeroRelic(rohan));
             sim.SyncZelretchSword(rin);
+            sim.SyncZelretchSword(rohanRin);
 
             sim.StartTohnoMansionEventRound(showBriefing: false);
+            Assert.IsTrue(sim.Rounds.InBuyPhase, "Mansion must start in the 5 s buy phase.");
+            Assert.IsFalse(sim.Apply(rohan, Order.Cast(0, rohan.Position).WithMaster(true)),
+                "Even Rohan's Master orders must wait until the 5 s Mansion buy phase finishes.");
             sim.Rounds.BuyTimeRemaining = 0f;
             Assert.IsTrue(sim.Rounds.TohnoMansionEvent.Active);
 
@@ -2126,6 +2320,22 @@ namespace Fbt.Core.Tests
             Assert.GreaterOrEqual(zelSlot, 0, "Rin hero should carry non-projected ZelretchSword.");
             Assert.IsTrue(sim.IsItemLockedInDuel(shiki, shiki.Inventory[zelSlot]), "Rin's non-projected ZelretchSword must be locked during Mansion.");
             Assert.IsFalse(sim.Apply(shiki, Order.UseItem(zelSlot, shiki.Position)), "Using Rin's ZelretchSword must be rejected during Mansion.");
+
+            // 2b. Kishibe Rohan is exempt from the Mansion Master lock: seals, Master abilities, passive toggles, activation, and ZelretchSword remain usable (G combo stays blocked).
+            int rohanComboIdx = SimTest.AbilityIndex<RohanCombo>(rohan);
+            Assert.IsTrue(sim.IsAbilityBlockedInDuel(rohan, rohan.Abilities[rohanComboIdx]), "Rohan's own G combo stays blocked in Mansion.");
+            Assert.IsFalse(sim.IsMasterBlockedInMansionEvent(rohan), "Rohan must be exempt from Mansion Master block.");
+            Assert.IsFalse(sim.IsMasterBlockedInMansionEvent(rohanRin), "Rohan's Master must be exempt from Mansion Master block.");
+            Assert.IsFalse(sim.IsMasterAbilityLockedInDuel(rohanRin, rohanRin.Abilities[0]), "Rohan's Master seals must remain unlocked in Mansion.");
+            Assert.IsTrue(sim.ToggleMasterPassive(rohan), "Rohan's Rin passive toggle must remain usable in Mansion.");
+            int rohanZelSlot = rohan.FindItemSlot(ItemId.ZelretchSword);
+            Assert.GreaterOrEqual(rohanZelSlot, 0);
+            Assert.IsFalse(sim.IsItemLockedInDuel(rohan, rohan.Inventory[rohanZelSlot]), "Rohan's Rin ZelretchSword must remain unlocked in Mansion.");
+            rohanRin.MasterMana = rohanRin.MasterMaxMana;
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(0, rohan.Position).WithMaster(true)),
+                "Rohan must be able to issue ForMaster orders in Round 10 Mansion after buy phase.");
+            Assert.IsTrue(MasterCore.Activate(sim, rohanRin, 5f, rohan.Position),
+                "Rohan's Master must be able to activate/manifest inside Round 10 Mansion.");
 
             // 3. Ending the Round 10 Mansion Event unlocks combos, Masters, and Rin's ZelretchSword on Round 11.
             sim.Rounds.TohnoMansionEvent.EndActive();
@@ -2477,9 +2687,9 @@ namespace Fbt.Core.Tests
                 "Base Shop purchases during Mansion pause must use 1x base pricing (no 1.5x remote surcharge).");
             Assert.IsTrue(sim.BuyHeroRelic(ally), "Hero must be able to buy their Hero Relic during Mansion 5 s pause.");
 
-            // Cross-room item transfers between scattered unseen allies remain blocked during Mansion Buy Phase.
+            // Item transfers between former teammates are disabled during Mansion FFA Buy Phase (no allies).
             Assert.IsFalse(sim.CanTransferItem(ally, 0, shiki, out var transferReason, wholeStack: false));
-            Assert.AreEqual(ItemTransferFailReason.OutOfRange, transferReason);
+            Assert.AreEqual(ItemTransferFailReason.InvalidUnit, transferReason);
 
             // Movement, attacks, and items stay frozen in place (never clamped toward Fuyuki spawn), and timers/eyes do not tick.
             Vector2 shikiSpawn = shiki.Position;
@@ -2505,6 +2715,73 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.IsInBaseShop(ally), "Base Shop access must close immediately after Mansion Buy Phase.");
             Assert.IsTrue(sim.Apply(shiki, Order.Move(shikiSpawn + new Vector2(0f, 220f))),
                 "Movement in the Mansion must unlock once the 5 s Buy Phase ends.");
+        }
+
+        [Test]
+        public void CaptureZone_RestoresAfterRound10MansionEvent_AndRound8DuelVoidHold()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            Vector2 s0 = new Vector2(-3800f, -600f);
+            Vector2 s1 = new Vector2(3800f, 600f);
+            var shiki = sim.Spawn(0, s0, 2000f, 340f, Loadouts.TohnoShiki);
+            var ally = sim.Spawn(0, s0 + new Vector2(100f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, s1, 2000f, 340f, Loadouts.Zenitsu);
+            sim.StartMatch(s0, s1, buyTime: 0f, zoneActivationDelay: 10f);
+            Assert.IsTrue(sim.Rounds.HasCaptureZone, "Normal match must start with capture zone enabled.");
+
+            // 1) Round 10 Tohno Mansion Event disables capture zone during Round 10, then Round 11 MUST restore it (including across mid-event snapshot).
+            var d = TohnoShikiD.Of(shiki);
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            d.EnterSchizoRoute(sim, shiki);
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            Assert.IsTrue(sim.Rounds.TohnoMansionEvent.Active);
+            Assert.IsFalse(sim.Rounds.HasCaptureZone, "Round 10 Mansion Event must hide capture zone.");
+
+            var restored = new Simulation(nav: nav);
+            restored.Rounds.ConfigureCaptureZone(s0, s1, fixedCenter: null, grid: null, nav: nav, activationDelay: 10f);
+            RoundTrip(sim, restored);
+            Assert.IsTrue(restored.Rounds.TohnoMansionEvent.Active);
+            Assert.IsFalse(restored.Rounds.HasCaptureZone);
+
+            restored.EndRound(0, RoundEndReason.Elimination);
+            // Skip Mansion Finale movie if entered.
+            if (restored.Rounds.TohnoMansionEvent.FinaleActive)
+                Assert.IsTrue(restored.SkipTohnoMansionTimer());
+            SimTest.StepSeconds(restored, 0.25f);
+            Assert.AreEqual(11, restored.Rounds.RoundNumber);
+            Assert.IsFalse(restored.Rounds.TohnoMansionEvent.Active);
+            Assert.IsTrue(restored.Rounds.HasCaptureZone, "Round 11 after Tohno Mansion Event MUST restore HasCaptureZone.");
+            Assert.AreEqual(10f, restored.Rounds.ZoneActivationDuration, 1e-3f);
+            Assert.GreaterOrEqual(restored.Rounds.ZoneColumn, 0, "Round 11 must pick a valid capture-zone column.");
+            SimTest.StepSeconds(restored, 10.25f);
+            Assert.IsTrue(restored.Rounds.IsCaptureZoneActive, "Round 11 capture zone must activate after delay.");
+
+            // 2) RestartRound during Round 10 Mansion Event must also restore HasCaptureZone cleanly.
+            var sim2 = new Simulation(nav: nav);
+            var shiki2 = sim2.Spawn(0, s0, 2000f, 340f, Loadouts.TohnoShiki);
+            var ally2 = sim2.Spawn(0, s0 + new Vector2(100f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var enemy2 = sim2.Spawn(1, s1, 2000f, 340f, Loadouts.Zenitsu);
+            sim2.StartMatch(s0, s1, buyTime: 0f, zoneActivationDelay: 10f);
+            var d2 = TohnoShikiD.Of(shiki2);
+            d2.TohnoStacks = 50;
+            d2.NanayaBaseStacks = 50;
+            d2.EnterSchizoRoute(sim2, shiki2);
+            sim2.StartDuelEventRound(showBriefing: false);
+            Assert.IsTrue(d2.VoidTrial.IsActive, "Schizo Tohno must enter Round 8 Void Trial.");
+            Assert.IsTrue(sim2.SkipDuelEventTimer(), "Skip Duel Selection into Intro.");
+            SimTest.StepSeconds(sim2, DuelState.IntroDuration + 0.1f);
+            Assert.IsTrue(sim2.Rounds.Duel.IsFighting);
+
+            // End Round 8 Duel while Tohno is in Void -> Round 9 MUST restore normal capture zone & activation delay.
+            sim2.ApplyDamage(ally2, enemy2, enemy2.MaxHealth * 10f, bypassInvulnerability: true);
+            SimTest.StepSeconds(sim2, RoundState.DefeatConfirmDuration + 0.25f);
+            Assert.AreEqual(9, sim2.Rounds.RoundNumber);
+            Assert.IsFalse(sim2.Rounds.Duel.IsActive);
+            Assert.IsTrue(sim2.Rounds.HasCaptureZone, "Round 9 after Round 8 Duel + Void Trial MUST restore HasCaptureZone.");
+            Assert.AreEqual(10f, sim2.Rounds.ZoneActivationDuration, 1e-3f);
+            Assert.GreaterOrEqual(sim2.Rounds.ZoneColumn, 0);
         }
 
         static byte[] WriteBytes(Simulation src)

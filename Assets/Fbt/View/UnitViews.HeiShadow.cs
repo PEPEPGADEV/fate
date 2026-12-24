@@ -1169,7 +1169,7 @@ namespace Fbt.View
             }
 
             var ownUnit = boundClient?.World?.GetUnit(boundClient.OwnUnitId);
-            bool sameTeam = ownHeroUnit || ownUnit == null || ownUnit.Team == heiUnit.Team;
+            bool sameTeam = ownHeroUnit || ownUnit == null || ownUnit.IsAlly(heiUnit);
             if (!sameTeam || hostEntry?.Transform == null)
             {
                 HideHeiShadowHostMarkRig(hv);

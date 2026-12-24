@@ -6,7 +6,7 @@
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.16"
-			"custom_cooldown"			"10.0"
+			"custom_cooldown"			"12.5"
 			"dash_distance"				"620"
 			"dash_speed"				"2400"
 			"dash_hit_radius"			"105"
@@ -28,7 +28,7 @@
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.06"
-			"custom_cooldown"			"10.0"
+			"custom_cooldown"			"12.5"
 			"flurry_duration"			"0.72"
 			"slash_count"				"7"
 			"first_slash_delay"			"0.02"
@@ -51,7 +51,7 @@
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.10"
-			"custom_cooldown"			"10.0"
+			"custom_cooldown"			"12.5"
 			"cast_range"				"130"
 			"cast_leash_bonus"			"50"
 			"run_up_range"				"600"
@@ -62,7 +62,7 @@
 			"run_up_collision_radius"	"90"
 			"launch_windup_duration"	"0.26"
 			"launch_damage_mult"		"1.25"
-			"launch_stun_duration"		"0.55"
+			"launch_stun_duration"		"0"
 			"launch_distance"			"145"
 			"launch_duration"			"0.72"
 			"launch_height"				"185"
@@ -72,7 +72,7 @@
 			"air_caster_offset"			"85"
 			"air_caster_height_bonus"	"45"
 			"slam_damage_mult"			"1.85"
-			"slam_stun_duration"		"0.35"
+			"slam_stun_duration"		"0"
 			"slam_distance"				"105"
 			"slam_duration"				"0.12"
 			"fall_duration"				"0.24"
@@ -220,10 +220,10 @@
 			"peak_height"				"420"
 			"landing_freeze_duration"	"0.24"
 			"impact_forward_offset"		"100"
-			"impact_radius"				"400"
-			"impact_stun_duration"		"1.50"
+			"impact_radius"				"280"
+			"impact_stun_duration"		"0"
 			"fissure_delay"				"1.00"
-			"fissure_radius"			"400"
+			"fissure_radius"			"280"
 			"banish_duration"			"2.00"
 			"drop_duration"				"0.50"
 			"drop_start_height"			"1600"
@@ -262,11 +262,12 @@
 
 	"nanaya_w"
 	{
-		"CombatLevel"					"2"
+		"CombatLevel"					"1"
 		"AbilityValues"
 		{
+			"pure_nanaya_combat_level"	"2"
 			"custom_cast_time"			"0.0"
-			"custom_cooldown"			"11.0"
+			"custom_cooldown"			"12.5"
 			"back_distance"				"520"
 			"back_speed"				"1400"
 			"throw_trigger_fraction"	"0.55"
@@ -366,7 +367,7 @@
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.18"
-			"custom_cooldown"			"12.0"
+			"custom_cooldown"			"12.5"
 			"dash_speed_ms_mult"		"8.2"
 			"dash_min_speed"			"2200"
 			"dash_max_speed"			"3500"
@@ -541,7 +542,7 @@
 
 	"true_tohno_t"
 	{
-		"CombatLevel"					"3"
+		"CombatLevel"					"2"
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.22"

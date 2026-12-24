@@ -178,7 +178,7 @@ namespace Fbt.Core
         internal override bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount)
         {
             if (!IsArmed || owner == null || !owner.IsAlive || !HeiTalents.HasFakeDeath(owner)) return false;
-            if (!(amount > 0f) || source == null || source == owner || source.Team == owner.Team) return false;
+            if (!(amount > 0f) || source == null || source == owner || !sim.AreHostile(owner, source)) return false;
 
             ArmedRemaining = 0f;
             LastFakeDeathTick = sim.Tick;

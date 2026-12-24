@@ -204,13 +204,13 @@ namespace Fbt.Core
                             for (int u = 0; u < units.Count; u++)
                             {
                                 var enemy = units[u];
-                                if (enemy == null || !enemy.IsAlive || enemy.Team == entry.Team) continue;
+                                if (enemy == null || !enemy.IsAlive || !AreHostile(caster, enemy)) continue;
                                 if (enemy.Kind != UnitKind.Hero && (enemy.Kind != UnitKind.Master || enemy.MasterState != MasterState.Active)) continue;
                                 float dSq = Vector2.DistanceSquared(enemy.Position, propPos);
                                 if (dSq > reachSq || dSq >= bestDistSq) continue;
                                 if (enemy.IsHiddenFromMap || enemy.IsProtected || enemy.IsComboProtected) continue;
                                 if (IsElectrifiedTargetOnCooldown(enemy.Id)) continue;
-                                if (IsCamouflagedFrom(enemy, entry.Team)) continue;
+                                if (IsCamouflagedFrom(enemy, caster)) continue;
                                 if (!CanAffect(caster, enemy)) continue;
 
                                 bestDistSq = dSq;
@@ -264,7 +264,7 @@ namespace Fbt.Core
                         for (int u = 0; u < units.Count; u++)
                         {
                             var unit = units[u];
-                            if (unit == null || !unit.IsAlive || unit.Team != entry.Team || unit.Kind != UnitKind.Hero) continue;
+                            if (unit == null || !unit.IsAlive || !AreAllies(unit, caster) || unit.Kind != UnitKind.Hero) continue;
                             if (Vector2.DistanceSquared(unit.Position, propPos) > reachSq) continue;
                             if (unit.IsHiddenFromMap || IsElectrifiedTargetOnCooldown(unit.Id)) continue;
 

@@ -444,7 +444,7 @@ namespace Fbt.View
             float dt = wasWorldPaused ? 0f : frameDt * ViewClock.GlobalTimeScale;
             rig.Phase += dt;
 
-            bool sameTeam = viewer == null || unit.Team == viewer.Team;
+            bool sameTeam = viewer == null || unit.IsAlly(viewer);
             var cam = HudChrome.MainCamera;
             Vector3 camPos = cam != null ? cam.transform.position : WorldScale.ToWorld(unit.Position) + new Vector3(0f, 12f, -10f);
             Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.Euler(50f, 0f, 0f);

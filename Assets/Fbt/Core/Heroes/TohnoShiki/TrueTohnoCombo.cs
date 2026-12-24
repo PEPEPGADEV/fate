@@ -44,6 +44,8 @@ namespace Fbt.Core
         public const uint FlagKnifeGlint = 1u << 2;     // 2.60 s
         public const uint FlagVoiceKills = 1u << 3;     // 3.00 s
         public const uint FlagPlungeExecute = 1u << 4;  // 3.20 s: target met execute threshold at plunge
+        public const uint FlagMasterExecution = 1u << 5; // Scripted Satsujinki awakening execution of own Master (free, no CD/round usage, permanent Master death)
+        public const uint FlagLinkedOtherGWasReady = 1u << 6; // Satsujinki: PureNanayaCombo had no CD when this G was pressed; refund it if this G kills
 
         public const float OpenerDuration = 1.00f;           // 0.00 -> 1.00 s
         public const float RushAndSlash1Duration = 0.84f;    // 1.00 -> 1.84 s
@@ -78,6 +80,7 @@ namespace Fbt.Core
         public bool UsedThisRound { get; internal set; }
 
         public bool Active => Stage != TrueTohnoComboStage.None;
+        public bool IsMasterExecution => Active && (PhaseFlags & FlagMasterExecution) != 0;
         public bool IsVictimHeld => VictimId >= 0 && Active;
         public float TotalDuration =>
             OpenerDuration + RushAndSlash1Duration + Slash2Duration + CloseupRaiseDuration + PlungeDuration; // 4.20 s
@@ -109,6 +112,31 @@ namespace Fbt.Core
             float deferred = TohnoDeferredDamageModifier.TotalOn(target, caster);
             float effectiveHp = target.Health - deferred;
             return effectiveHp < target.MaxHealth * (executeHpPercent * 0.01f);
+        }
+
+        internal static float EstimateDirectPureDamage(Simulation sim, Unit caster, Unit victim, float rawBaseDamage)
+        {
+            if (!(rawBaseDamage > 0f) || caster == null || victim == null) return 0f;
+            float mult = caster.OutgoingDamageMultiplierFor(victim, isDamageOverTime: false, isItem: false);
+            float overtimeMult = sim != null ? sim.Rounds.OvertimeDamageMultiplier : 1f;
+            if (overtimeMult > 1f) mult *= overtimeMult;
+            float dmg = rawBaseDamage * mult;
+            float dr = victim.IncomingDamageReduction;
+            if (dr > 0f) dmg *= 1f - dr;
+            float amp = victim.IncomingDamageMultiplierFor(caster, caster);
+            if (amp != 1f) dmg *= amp;
+            return MathF.Max(0f, dmg);
+        }
+
+        public bool WillKillVictim(Simulation sim, Unit caster, Unit victim)
+        {
+            if (caster == null || victim == null || !victim.IsAlive) return false;
+            if (IsExecuteThresholdMet(caster, victim, ExecuteHpPercent)) return true;
+            float baseFinal = EstimateDirectPureDamage(sim, caster, victim, RawDamage(caster));
+            float deferredPool = TohnoDeferredDamageModifier.TotalOn(victim, caster);
+            var hpUnit = victim.SharesOwnerHealth ? (sim?.GetHero(victim) ?? victim) : victim;
+            float hpAndBarrier = hpUnit.Health + hpUnit.BarrierFor(caster, isDamageOverTime: false);
+            return baseFinal + deferredPool >= hpAndBarrier - 1e-3f;
         }
 
         public override int BaseCombatLevel => CombatLevel;
@@ -195,12 +223,57 @@ namespace Fbt.Core
             Simulation.Face(caster, dir, instant: true);
         }
 
+        protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster)
+        {
+            base.ApplyCompleteCooldown(sim, caster);
+            if (caster == null || !TohnoShikiD.IsSatsujinki(caster) || (sim != null && sim.Wtf))
+                return;
+            var other = PureNanayaCombo.Of(caster);
+            if (other != null && other.CooldownRemaining <= 1e-4f)
+            {
+                other.CooldownRemaining = other.EffectiveCooldown(caster);
+                PhaseFlags |= FlagLinkedOtherGWasReady;
+            }
+            else
+            {
+                PhaseFlags &= ~FlagLinkedOtherGWasReady;
+            }
+        }
+
+        protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
+        {
+            base.ApplyInterruptCooldown(sim, caster, startCooldown, beforeCastStart);
+            PhaseFlags &= ~FlagLinkedOtherGWasReady;
+            if (!startCooldown || caster == null || !TohnoShikiD.IsSatsujinki(caster) || (sim != null && sim.Wtf))
+                return;
+            var other = PureNanayaCombo.Of(caster);
+            if (other != null && other.CooldownRemaining <= 1e-4f)
+                other.CooldownRemaining = other.EffectiveCooldown(caster);
+        }
+
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster)
+        {
+            PhaseFlags &= ~FlagLinkedOtherGWasReady;
+            base.OnCastInterrupted(sim, caster);
+        }
+
+        void TryRefundLinkedSatsujinkiOtherG(Simulation sim, Unit caster)
+        {
+            if (caster == null || !TohnoShikiD.IsSatsujinki(caster)) return;
+            if ((PhaseFlags & FlagLinkedOtherGWasReady) == 0) return;
+            PhaseFlags &= ~FlagLinkedOtherGWasReady;
+            var other = PureNanayaCombo.Of(caster);
+            if (other != null)
+                other.CooldownRemaining = 0f;
+        }
+
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             var victim = target.Unit;
             if (sim == null || caster == null || !caster.IsAlive || !IsValidVictim(caster, victim)
                 || !sim.CanAffect(caster, victim, isDirect: true))
             {
+                PhaseFlags &= ~FlagLinkedOtherGWasReady;
                 return;
             }
 
@@ -217,6 +290,7 @@ namespace Fbt.Core
                     isUnitTargeted: true);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
                 {
+                    PhaseFlags &= ~FlagLinkedOtherGWasReady;
                     EmitCue(sim, caster, CueBlocked, victim.Position);
                     return;
                 }
@@ -264,23 +338,141 @@ namespace Fbt.Core
             CasterAnchorPos = anchorPos;
             VictimPos = victimPos;
             FacingDir = dir;
-            PhaseFlags = 0u;
+            PhaseFlags &= FlagLinkedOtherGWasReady;
 
             if (sim.IsAuthority)
             {
                 // Preserve deferred Death-Line pool across the 4.20 s cutscene so it cannot decay before the finisher.
-                float holdDecay = TotalDuration + 0.50f;
+                float holdDur = TotalDuration + 0.50f;
                 for (int i = 0; i < victim.modifiers.Count; i++)
                 {
                     if (victim.modifiers[i] is TohnoDeferredDamageModifier dm && (dm.Caster == null || dm.Caster == caster))
-                        dm.DecayDelayRemaining = MathF.Max(dm.DecayDelayRemaining, MathF.Max(dm.DecayDelay, holdDecay));
+                        dm.DecayDelayRemaining = MathF.Max(dm.DecayDelayRemaining, MathF.Max(dm.DecayDelay, holdDur));
                 }
 
+                bool lethal = victim.Kind == UnitKind.Hero && WillKillVictim(sim, caster, victim);
                 using (sim.BeginAbilityDamageScope(caster, this))
-                    sim.ApplyModifier<StunModifier>(victim, caster, TotalDuration + 0.50f, isDirect: true);
+                {
+                    sim.ApplyModifier<StunModifier>(victim, caster, holdDur, isDirect: true);
+                    if (lethal)
+                    {
+                        var revoke = sim.ApplyModifier<RevokeModifier>(victim, caster, holdDur, isDirect: true);
+                        if (revoke != null)
+                        {
+                            revoke.BlocksMasterAbilities = true;
+                            revoke.TotalDuration = holdDur;
+                        }
+                    }
+                }
             }
 
             EmitCue(sim, caster, CueStart, victimPos);
+        }
+
+        internal static void ResolveMasterExecutionPlacement(
+            Simulation sim,
+            Vector2 casterPos,
+            Vector2 preferredFacing,
+            out Vector2 dir,
+            out Vector2 anchorPos,
+            out Vector2 victimPos)
+        {
+            float sep = SeparationWc3 * Wc3ToSim;
+            Vector2 baseDir = Simulation.SafeForwardOr(preferredFacing, Vector2.UnitX);
+            anchorPos = sim?.Nav != null && sim.Nav.IsLoaded ? sim.SettleOnNav(casterPos) : casterPos;
+            dir = baseDir;
+            victimPos = anchorPos + dir * sep;
+
+            if (sim?.Nav == null || !sim.Nav.IsLoaded)
+                return;
+
+            // Prefer the caster's current facing if the full separation segment is cleanly walkable;
+            // otherwise probe 8 compass offsets so the Master never spawns clipped inside a wall/building.
+            byte anchorZone = sim.Nav.ZoneId(anchorPos.X, anchorPos.Y);
+            float baseAngle = MathF.Atan2(baseDir.Y, baseDir.X);
+            float bestDistSq = -1f;
+            Vector2 bestDir = baseDir;
+            Vector2 bestVictim = sim.ClampBlink(anchorPos, victimPos);
+            for (int i = 0; i < 8; i++)
+            {
+                float ang = baseAngle + i * (MathF.PI * 0.25f);
+                var candDir = new Vector2(MathF.Cos(ang), MathF.Sin(ang));
+                var desired = anchorPos + candDir * sep;
+                var clamped = sim.ClampBlink(anchorPos, desired);
+                bool sameZone = sim.Nav.IsWalkablePoint(clamped.X, clamped.Y)
+                    && sim.Nav.ZoneId(clamped.X, clamped.Y) == anchorZone;
+                float distSq = Vector2.DistanceSquared(anchorPos, clamped);
+                if (sameZone && distSq >= (sep * 0.90f) * (sep * 0.90f))
+                {
+                    dir = Simulation.SafeDirection(anchorPos, clamped, candDir, out _);
+                    victimPos = clamped;
+                    return;
+                }
+                if (sameZone && distSq > bestDistSq)
+                {
+                    bestDistSq = distSq;
+                    bestDir = Simulation.SafeDirection(anchorPos, clamped, candDir, out _);
+                    bestVictim = clamped;
+                }
+            }
+            dir = bestDir;
+            victimPos = bestVictim;
+        }
+
+        internal bool StartMasterExecution(Simulation sim, Unit caster, Unit master)
+        {
+            if (sim == null || caster == null || !caster.IsAlive
+                || master == null || master.Kind != UnitKind.Master || MasterCore.IsPermanentlyDead(master))
+            {
+                return false;
+            }
+
+            if (caster.Casting != null) sim.CancelCast(caster, startCooldown: false);
+            if (caster.Dash != null) sim.EndDash(caster, DashEnd.Interrupted);
+            caster.MoveTarget = null;
+            caster.Knockback = null;
+            caster.AttackWardId = -1;
+            caster.AttackSwingRemaining = 0f;
+            caster.ClearPendingItem();
+            caster.ClearPendingCast();
+            caster.ClearBufferedOrders();
+
+            float sep = SeparationWc3 * Wc3ToSim;
+            Vector2 dir;
+            Vector2 anchorPos;
+            Vector2 victimPos;
+            if (MasterCore.IsExecutionLocked(master) && master.MasterState == MasterState.Active
+                && Vector2.Distance(caster.Position, master.Position) >= sep * 0.55f)
+            {
+                anchorPos = caster.Position;
+                victimPos = master.Position;
+                dir = Simulation.SafeDirection(anchorPos, victimPos, caster.Facing, out _);
+            }
+            else
+            {
+                ResolveMasterExecutionPlacement(sim, caster.Position, caster.Facing, out dir, out anchorPos, out victimPos);
+                if (!MasterCore.PrepareForExecution(sim, master, victimPos, -dir))
+                    return false;
+            }
+
+            caster.Position = anchorPos;
+            master.Position = victimPos;
+            for (int h = 0; h < caster.history.Length; h++) caster.history[h] = anchorPos;
+            for (int h = 0; h < master.history.Length; h++) master.history[h] = victimPos;
+            Simulation.Face(caster, dir, instant: true);
+            Simulation.Face(master, -dir, instant: true);
+
+            Stage = TrueTohnoComboStage.Opener;
+            VictimId = master.Id;
+            StageElapsed = 0f;
+            TotalElapsed = 0f;
+            CasterAnchorPos = anchorPos;
+            VictimPos = victimPos;
+            FacingDir = dir;
+            PhaseFlags = FlagMasterExecution | FlagPlungeExecute;
+
+            EmitCue(sim, caster, CueStart, victimPos);
+            return true;
         }
 
         internal override void StepWhileDead(Simulation sim, Unit caster, float dt)
@@ -404,9 +596,20 @@ namespace Fbt.Core
 
         void ExecuteFatalStrike(Simulation sim, Unit caster, Unit victim)
         {
-            if (sim == null || !sim.IsAuthority || caster == null || victim == null || !victim.IsAlive)
+            if (sim == null || caster == null || victim == null)
                 return;
 
+            if ((PhaseFlags & FlagMasterExecution) != 0)
+            {
+                if (victim.Kind == UnitKind.Master)
+                    MasterCore.KillMasterPermanently(sim, victim);
+                return;
+            }
+
+            if (!sim.IsAuthority || !victim.IsAlive)
+                return;
+
+            bool wasHeroAlive = victim.Kind == UnitKind.Hero && victim.IsAlive;
             bool execute = (PhaseFlags & FlagPlungeExecute) != 0
                 || IsExecuteThresholdMet(caster, victim, ExecuteHpPercent);
 
@@ -429,6 +632,8 @@ namespace Fbt.Core
 
                 using (sim.BeginAbilityDamageScope(caster, this))
                     sim.ApplyStoredDamage(caster, victim, executeDmg, bypassInvulnerability: true, isDirect: true);
+                if (wasHeroAlive && !victim.IsAlive)
+                    TryRefundLinkedSatsujinkiOtherG(sim, caster);
                 return;
             }
 
@@ -446,6 +651,9 @@ namespace Fbt.Core
                     sim.ApplyStoredDamage(caster, victim, deferredPool, isDirect: false, breaksInvisibility: false);
                 TohnoShikiD.EmitDeferredPopCue(sim, caster, victim.Position);
             }
+
+            if (wasHeroAlive && !victim.IsAlive)
+                TryRefundLinkedSatsujinkiOtherG(sim, caster);
         }
 
         void End(Simulation sim, Unit caster, bool completedNormally = false)
@@ -455,6 +663,7 @@ namespace Fbt.Core
             var prevAnchorPos = CasterAnchorPos;
             var prevVictimPos = VictimPos;
             var prevDir = FacingDir;
+            bool wasMasterExecution = (PhaseFlags & FlagMasterExecution) != 0;
 
             Stage = TrueTohnoComboStage.None;
             VictimId = -1;
@@ -465,13 +674,24 @@ namespace Fbt.Core
             if (sim != null && prevVictimId >= 0 && prevStage != TrueTohnoComboStage.None)
             {
                 var victim = sim.GetUnit(prevVictimId);
-                if (victim != null && victim.IsAlive)
+                if (wasMasterExecution)
+                {
+                    if (victim != null && victim.Kind == UnitKind.Master)
+                    {
+                        if (!MasterCore.IsPermanentlyDead(victim))
+                            MasterCore.KillMasterPermanently(sim, victim);
+                        else
+                            MasterCore.ReleaseExecutionLock(victim);
+                    }
+                }
+                else if (victim != null && victim.IsAlive)
                 {
                     if (sim.IsAuthority)
                     {
                         for (int i = victim.modifiers.Count - 1; i >= 0; i--)
                         {
-                            if (victim.modifiers[i] is StunModifier sm && (caster == null || sm.Caster == caster))
+                            var m = victim.modifiers[i];
+                            if ((m is StunModifier || m is RevokeModifier) && (caster == null || m.Caster == caster))
                                 victim.modifiers.RemoveAt(i);
                         }
                     }
@@ -525,7 +745,7 @@ namespace Fbt.Core
             UsedThisRound = false;
         }
 
-        internal override bool HasSnapshotState => Stage != TrueTohnoComboStage.None || UsedThisRound;
+        internal override bool HasSnapshotState => Stage != TrueTohnoComboStage.None || UsedThisRound || PhaseFlags != 0u;
 
         internal override void ResetSnapshotState()
         {

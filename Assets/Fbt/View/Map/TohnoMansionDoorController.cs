@@ -198,7 +198,7 @@ namespace Fbt.View
                     if (unit == null || !unit.IsAlive || unit.Kind == UnitKind.Ward) continue;
                     if (ownOnly && (ownUnit == null || unit.Id != ownUnit.Id)) continue;
                     if (unit.Kind == UnitKind.Master && unit.MasterState != MasterState.Active) continue;
-                    if (fowActive && ownTeam >= 0 && unit.Team != ownTeam && FogOfWarView.TrySampleSimPointVisible(unit.Position, out bool unitVis, ownTeam) && !unitVis)
+                    if (fowActive && ownUnit != null && !world.AreAllies(unit, ownUnit) && FogOfWarView.TrySampleSimPointVisible(unit.Position, out bool unitVis, ownTeam) && !unitVis)
                         continue;
 
                     float ux = unit.Position.X * WorldScale.MetersPerUnit;

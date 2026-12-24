@@ -32,7 +32,7 @@ namespace Fbt.View
         void UpdateResourceBar(Simulation world, Unit unit)
         {
             bool isOwnerViewer = ownHero != null && unit != null && unit.Id == ownHero.Id;
-            bool hideEnemySeals = isInspecting && ownHero != null && unit != null && unit.Team != ownHero.Team
+            bool hideEnemySeals = isInspecting && ownHero != null && unit != null && unit.IsHostile(ownHero)
                 && !(net != null && net.CanPreview);
 
             ResourceBarState res = default, secRes = default;

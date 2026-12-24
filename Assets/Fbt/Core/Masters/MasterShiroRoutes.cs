@@ -151,7 +151,7 @@ namespace Fbt.Core
                     for (int i = 0; i < sim.Units.Count; i++)
                     {
                         var ally = sim.Units[i];
-                        if (ally.Kind != UnitKind.Hero || ally.Team != hero.Team || !ally.IsAlive || ally.HealingDisabled) continue;
+                        if (ally.Kind != UnitKind.Hero || !sim.AreAllies(hero, ally) || !ally.IsAlive || ally.HealingDisabled) continue;
                         bool inRange = ally == hero || Vector2.Distance(origin, ally.Position) <= 360f;
                         if (!inRange)
                         {
@@ -200,7 +200,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var enemy = sim.Units[i];
-                if (enemy.Team == hero.Team || !sim.CanHitEnemy(hero, enemy, isDirect: false)) continue;
+                if (!sim.AreHostile(hero, enemy) || !sim.CanHitEnemy(hero, enemy, isDirect: false)) continue;
                 if (waveHitIds.Contains(enemy.Id)) continue;
                 var delta = enemy.Position - WaveOrigin;
                 float proj = Vector2.Dot(delta, dir);
@@ -393,7 +393,7 @@ namespace Fbt.Core
             var hero = sim?.GetMasterTargetHero(caster);
             var enemy = target.Unit;
             return hero != null && hero.IsAlive
-                && enemy != null && enemy.IsAlive && enemy.Team != hero.Team
+                && enemy != null && enemy.IsAlive && sim.AreHostile(hero, enemy)
                 && sim.CanHitEnemy(hero, enemy, isDirect: true)
                 && sim.IsVisibleTo(enemy, hero)
                 && Vector2.Distance(hero.Position, sim.SeenPosition(caster, enemy)) <= Range;
@@ -404,7 +404,7 @@ namespace Fbt.Core
             var hero = sim?.GetMasterTargetHero(caster);
             var enemy = sim?.GetUnit(TargetUnitId) ?? target.Unit;
             return hero != null && hero.IsAlive
-                && enemy != null && enemy.IsAlive && enemy.Team != hero.Team
+                && enemy != null && enemy.IsAlive && sim.AreHostile(hero, enemy)
                 && sim.CanHitEnemy(hero, enemy, isDirect: true)
                 && sim.IsVisibleTo(enemy, hero);
         }
@@ -743,7 +743,7 @@ namespace Fbt.Core
             var hero = sim?.GetMasterTargetHero(caster);
             var enemy = target.Unit;
             return hero != null && hero.IsAlive
-                && enemy != null && enemy.IsAlive && enemy.Team != hero.Team
+                && enemy != null && enemy.IsAlive && sim.AreHostile(hero, enemy)
                 && sim.CanHitEnemy(hero, enemy, isDirect: true)
                 && sim.IsVisibleTo(enemy, hero)
                 && Vector2.Distance(hero.Position, sim.SeenPosition(caster, enemy)) <= Range;
@@ -754,7 +754,7 @@ namespace Fbt.Core
             var hero = sim?.GetMasterTargetHero(caster);
             var enemy = sim?.GetUnit(TargetUnitId) ?? target.Unit;
             return hero != null && hero.IsAlive
-                && enemy != null && enemy.IsAlive && enemy.Team != hero.Team
+                && enemy != null && enemy.IsAlive && sim.AreHostile(hero, enemy)
                 && sim.CanHitEnemy(hero, enemy, isDirect: true)
                 && sim.IsVisibleTo(enemy, hero);
         }
@@ -933,7 +933,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var enemy = sim.Units[i];
-                if (enemy.Team == target.Team || !sim.CanHitEnemy(target, enemy, isDirect: false)) continue;
+                if (!sim.AreHostile(target, enemy) || !sim.CanHitEnemy(target, enemy, isDirect: false)) continue;
                 float dist = Vector2.Distance(origin, enemy.Position);
                 if (dist > CounterRadius + 36f) continue;
 
@@ -1083,7 +1083,7 @@ namespace Fbt.Core
         {
             var hero = sim?.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return null;
-            if (target.Unit != null && target.Unit.Team == hero.Team && target.Unit.Kind == UnitKind.Hero
+            if (target.Unit != null && sim.AreAllies(hero, target.Unit) && target.Unit.Kind == UnitKind.Hero
                 && target.Unit.IsAlive && Vector2.Distance(hero.Position, target.Unit.Position) <= Range)
                 return target.Unit;
             return hero;
@@ -1095,7 +1095,7 @@ namespace Fbt.Core
             if (hero == null || !hero.IsAlive) return false;
             if (target.Unit == null) return true;
             return target.Unit == caster || target.Unit == hero
-                || (target.Unit.Team == hero.Team && target.Unit.Kind == UnitKind.Hero
+                || (sim.AreAllies(hero, target.Unit) && target.Unit.Kind == UnitKind.Hero
                     && target.Unit.IsAlive && Vector2.Distance(hero.Position, target.Unit.Position) <= Range);
         }
 
@@ -1140,7 +1140,7 @@ namespace Fbt.Core
             var ownerHero = sim.GetMasterTargetHero(caster);
             if (ownerHero == null || !ownerHero.IsAlive) return;
             var ally = sim.GetUnit(targetId);
-            if (ally == null || !ally.IsAlive || ally.Team != ownerHero.Team || ally.Kind != UnitKind.Hero)
+            if (ally == null || !ally.IsAlive || !sim.AreAllies(ownerHero, ally) || ally.Kind != UnitKind.Hero)
                 ally = ownerHero;
 
             if (sim.IsAuthority)

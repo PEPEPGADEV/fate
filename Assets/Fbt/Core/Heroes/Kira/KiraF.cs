@@ -661,7 +661,7 @@ namespace Fbt.Core
             var ownerHero = sim.GetUnit(shaUnit.OwnerUnitId);
             var kiraF = KiraF.Of(ownerHero);
             if (ownerHero == null || kiraF == null) return;
-            if (source != null && source.Team == shaUnit.Team) return;
+            if (source != null && !sim.AreHostile(shaUnit, source)) return;
             // Red 12 (NoWeaknesses): immune to damage punts and damage-intercept flips (still takes HP damage).
             if (ownerHero.HasTalent(KiraTalents.NoWeaknesses)) return;
 

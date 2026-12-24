@@ -267,7 +267,7 @@ namespace Fbt.View
                 if (lockedId >= 0 && world.GetUnit(lockedId) is Unit lockedUnit)
                 {
                     pingPos = lockedUnit.Position;
-                    if (lockedUnit.Team != commandHero.Team) pingKind = Fbt.Net.MapPingKind.Danger;
+                    if (world.AreHostile(lockedUnit, commandHero)) pingKind = Fbt.Net.MapPingKind.Danger;
                 }
                 hud?.SendQuickMapPing(pingKind, pingPos, lockedId);
             }
@@ -689,7 +689,7 @@ namespace Fbt.View
                         NotifyRejected(-1, "НУЖНО ЗДАНИЕ");
                         return true;
                     }
-                    if (world.HasTeamInfestedBuilding(commandHero.Team, bId))
+                    if (world.HasTeamInfestedBuilding(commandHero, bId))
                     {
                         NotifyRejected(-1, "УЖЕ ЗАРАЖЕНО");
                         return true;
@@ -711,7 +711,7 @@ namespace Fbt.View
                     }
                     int targetId = FirstPersonLockedTargetId;
                     var target = targetId >= 0 ? world.GetUnit(targetId) : null;
-                    if (target?.Team == commandHero.Team || !IsValidFirstPersonEnemyTarget(world, commandHero, target))
+                    if (target == null || !world.AreHostile(commandHero, target) || !IsValidFirstPersonEnemyTarget(world, commandHero, target))
                     {
                         NotifyRejected(-1, "НЕТ ЦЕЛИ");
                         return true;

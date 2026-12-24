@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-23.
+Snapshot of the project; history is in git. Last update: 2026-12-24.
 
 ## Where we are
 
@@ -30,14 +30,14 @@ Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `I
 (`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`),
 Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-23)
+## Last session (2026-12-24)
 
-- **Ricardo `RicardoTalents.TheMiddle` D cooldown** (`ricardo_abilities.kv.txt`, `RicardoTalents.cs`, `PatchNotesPanel.cs`, `ABILITIES.md`):
-  increased `RicardoDMiddle` («Tatoos Overload») cooldown `28 → 50` s (`RicardoTalents.TheMiddleOverloadCooldown`, updated `0.6.22`).
-- **Master Len balance (`LenSwap` range cap & telegraphs)** (`len.kv.txt`, `MasterLen.cs`, `EnemyVisionConeView.cs`, `UnitViews.cs`, `UnitViews.Billy.cs`, `UnitViews.Ikki.cs`, `UnitViews.Zenitsu.cs`, `AbilityVisuals.Masters.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `MasterAbilitiesTests.cs`):
-  added `2000` `max_range` to `LenSwap` (`LenSwap.IsWithinRange`, hover circle, `"СЛИШКОМ ДАЛЕКО"`), stopped `Simulation.HasLenStealth` from hiding enemy skill telegraphs (kept FoW/audio stealth), archived `0.6.21`, opened `0.6.22`.
-- **Tohno 3rd-route bugfix pass** (`TohnoShikiD.cs`, `TohnoShikiCombo.cs`, `TohnoVoidTrial.cs`, `SatsujinkiF.cs`, `TohnoShikiModifiers.cs`, `TohnoSchizophrenia.cs`, `SimulationItems.cs`, `SimulationItems.Deployables.cs`, `AbilityRoles.cs`, `LocalIllusionOverlay.cs`, `TohnoVoidEventView.cs`, `TohnoShikiLoadoutView.cs`, `PlayerInput.cs`, `UnitBars.cs`, `HeroPanel.MasterAndTooltips.cs`):
-  fixed Round 10 `ItemId.DanteClock` Mystic Eyes re-lock without vision refill, Void sequence-door cues, `TohnoSchizoKind.HostileAllies` `ReactionCharmModifier` retaliation & allied Master/Decoy/camouflage rules, `SatsujinkiF` equal-LVL dash clash + mid-air death settle + banish zone parity, `TohnoSchizoKind.SkillObsession` unready/passive guards, awakening muffle order, overlay/audio cleanup, non-owner tooltip/talent leaks, and `Simulation.RestoreTrainingUnits` from Mansion/Void.
+- **Tohno Void 2D chasing apparition (Nextbot)** (`TohnoVoidNextbot.cs`, `TohnoVoidTrial.cs`, `AbilityRoles.cs`, `TohnoShikiD.cs`, `TohnoVoidNextbot.shader`, `TohnoVoidNextbotView.cs`, `TohnoVoidEventView.cs`, `TohnoVoidAudioView.cs`, `UnitViews.Precache.cs`, `void_nextbot_face.png`, `VoidNextbotLoop.ogg`, `VoidNextbotScare.ogg`, `TohnoSchizophreniaTests.cs`, `PatchNotesPanel.cs`):
+  added corridor-chasing sinister 2D apparition (analog-horror VHS shader, piercing sclera in darkness, crimson chasing afterimages, jumpscare slam, 3D low-pass horror-adapted choir audio, +3 Nanaya stacks & 5 s glasses CD on catch, full snapshot round-trip) (`0.6.22`).
+- **Satsujinki G CDs, lethal-only seal lock & Tohno Mansion / Schizo rework** (`TrueTohnoCombo.cs`, `PureNanayaCombo.cs`, `SimulationMatch.TohnoMansion.cs`, `TohnoShikiD.cs`, `EventEncyclopediaCatalog.cs`, `PatchNotesPanel.cs`, `DuelEventTests.cs`, `TohnoShikiTests.cs`):
+  Satsujinki G puts both G on CD (refunding ready other G on hero kill); both G combos lock target Seals/Master only on lethal; Round 10 Mansion always triggers on Schizo route, runs FFA until last survivor (Tohno death/eyes exhaustion don't end early), and rolls Satsujinki post-battle (`10%` base, `+3.5%`/round, `+5%`/Tohno kill); candelabras grant `1300` vision/`10 s` + gradual `35%` HP heal/`7 s` (`MansionBeaconHealModifier`); Tohno excluded from heartbeat echoes; top hero bar hidden; Rohan Master allowed in Mansion (`IMansionMasterExemptionAbility`); Satsujinki & events unhidden in Encyclopedia/Patch Notes; Schizo passive Nanaya stacks (`60 s`) tick while dead (except Void/Mansion) with independent damage/kill `+5 s` bonuses (`0.6.22`).
+- **Tohno/Nanaya balance, Billy FPS Q & Len Snowstorm capture** (`tohno_shiki_abilities.kv.txt`, `TohnoShikiW.cs`, `TohnoShikiR.cs`, `NanayaW.cs`, `SatsujinkiF.cs`, `TrueTohnoT.cs`, `BillyQ.cs`, `TohnoShikiD.cs`, `MasterCore.cs`, `MasterLen.Snowstorm.cs`, `RoundState.cs`, `SimulationMatch.cs`, `PatchNotesPanel.cs`):
+  Tohno Q/W/E & Nanaya W/E CDs `12.5` s, `TohnoShikiW` dash-LVL guard, `TohnoShikiR` slow clear, `NanayaW` LVL 1 (Pure LVL 2), `SatsujinkiF` `280`/no stun, `TohnoShikiE` no stun, `TrueTohnoT` LVL 2; FPS `BillyQ` non-clashable; 50/50 Schizo entry & allied Duelist Master; `LenSnowstorm` capture suspension holds overtime/timeout, skips Void-trial enemies, avoids 1-tick activation flicker (`0.6.22`).
 
 ## Not committed
 

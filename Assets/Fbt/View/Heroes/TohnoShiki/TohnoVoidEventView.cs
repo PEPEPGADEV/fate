@@ -51,6 +51,7 @@ namespace Fbt.View
         readonly TohnoVoidViewmodelView viewmodelView = new TohnoVoidViewmodelView();
         readonly TohnoVoidStrashilkaView strashilkaView = new TohnoVoidStrashilkaView();
         readonly TohnoVoidSquashView squashView = new TohnoVoidSquashView();
+        readonly TohnoVoidNextbotView nextbotView = new TohnoVoidNextbotView();
 
         GameObject rootGo;
         GameObject groundHaloGo;
@@ -107,6 +108,7 @@ namespace Fbt.View
             paused = isPaused;
             horrorAudio.OnPauseChanged(isPaused);
             strashilkaView.OnPauseChanged(isPaused);
+            nextbotView.OnPauseChanged(isPaused);
             if (audioSource != null)
             {
                 if (isPaused && audioSource.isPlaying) audioSource.Pause();
@@ -228,11 +230,15 @@ namespace Fbt.View
                 ? Mathf.Max(0.28f, state.StrashilkaStareProgress01)
                 : (state.StrashilkaPhase == VoidStrashilkaPhase.Jumpscare ? 1f : 0f);
             bool squashStriking = squashView.IsSquashStriking;
+            bool nextbotChasing = nextbotView.IsNextbotChasing;
             float nanayaProx = Mathf.Max(
-                phantomView.NearestNanayaProximity01,
-                squashStriking ? Mathf.Max(0.72f, squashView.NearestSquashProximity01) : squashView.NearestSquashProximity01 * 0.78f);
-            float nanayaTremorPitch = nanayaProx > 0.08f ? Mathf.Sin(pulseClock * 34f) * (squashStriking ? 0.85f : 0.35f) * nanayaProx : 0f;
-            float nanayaTremorRoll = nanayaProx > 0.08f ? Mathf.Cos(pulseClock * 27f) * (squashStriking ? 1.45f : 0.60f) * nanayaProx : 0f;
+                Mathf.Max(
+                    phantomView.NearestNanayaProximity01,
+                    squashStriking ? Mathf.Max(0.72f, squashView.NearestSquashProximity01) : squashView.NearestSquashProximity01 * 0.78f),
+                nextbotChasing ? Mathf.Max(0.68f, nextbotView.NearestNextbotProximity01) : nextbotView.NearestNextbotProximity01 * 0.72f);
+            bool predatorAlert = squashStriking || nextbotChasing;
+            float nanayaTremorPitch = nanayaProx > 0.08f ? Mathf.Sin(pulseClock * 34f) * (predatorAlert ? 0.85f : 0.35f) * nanayaProx : 0f;
+            float nanayaTremorRoll = nanayaProx > 0.08f ? Mathf.Cos(pulseClock * 27f) * (predatorAlert ? 1.45f : 0.60f) * nanayaProx : 0f;
             // Creeping unsettling Dutch-angle tilt + claustrophobic Glasses-ON breathing FOV + tunnel-vision zoom under threat!
             float strashDutchRoll = state.StrashilkaPhase == VoidStrashilkaPhase.Stalking
                 ? Mathf.Sin(pulseClock * 1.4f) * (1.2f + 2.8f * dread) + dread * 2.6f
@@ -243,7 +249,7 @@ namespace Fbt.View
             float anemiaPitch = Mathf.Cos(pulseClock * 2.40f) * (0.35f * visionStrain + 0.55f * dread)
                 + Mathf.Sin(fpBumpStagger * 26f) * 2.4f * fpBumpStagger + nanayaTremorPitch;
             float targetFov = VoidFpTargetFov + fpSprintFov + glassesOppressBreath - (state.IsCrouching ? 2.0f : 0f)
-                - visionStrain * 2.5f - dread * 8.2f - nanayaProx * (squashStriking ? 5.8f : 2.6f);
+                - visionStrain * 2.5f - dread * 8.2f - nanayaProx * (predatorAlert ? 5.8f : 2.6f);
 
             Vector3 initFwd = Vector3.zero;
             if (wpCount >= 2)
@@ -378,8 +384,14 @@ namespace Fbt.View
             propsView.Step(rootGo.transform, unit, provider, in state, heroWorld, revealAlpha, baseHorizonMeters, activeHorizonMeters, waveRadius, escapeLift, pulseClock, udt);
             phantomView.Step(owner, rootGo.transform, sharedQuadMesh, sharedHaloMat, unit, provider, heroWorld, revealAlpha, baseHorizonMeters, activeHorizonMeters, waveRadius, escapeLift, pulseClock, udt);
             squashView.Step(rootGo.transform, in state, heroWorld, revealAlpha, baseHorizonMeters, activeHorizonMeters, waveRadius, escapeLift, pulseClock, udt);
-            float liveVoidThreat = Mathf.Max(Mathf.Max(phantomView.NearestNanayaProximity01, squashView.NearestSquashProximity01 * 0.85f), dread);
-            LocalIllusionOverlay.SetVoidPhantomProximity(Mathf.Max(phantomView.NearestNanayaProximity01, squashView.NearestSquashProximity01 * 0.82f));
+            nextbotView.Step(rootGo.transform, in state, heroWorld, revealAlpha, baseHorizonMeters, activeHorizonMeters, waveRadius, escapeLift, pulseClock, udt);
+            float predatorProx = Mathf.Max(
+                Mathf.Max(phantomView.NearestNanayaProximity01, squashView.NearestSquashProximity01 * 0.85f),
+                nextbotView.NearestNextbotProximity01 * 0.92f);
+            float liveVoidThreat = Mathf.Max(predatorProx, dread);
+            LocalIllusionOverlay.SetVoidPhantomProximity(Mathf.Max(
+                Mathf.Max(phantomView.NearestNanayaProximity01, squashView.NearestSquashProximity01 * 0.82f),
+                nextbotView.NearestNextbotProximity01 * 0.88f));
             TohnoMysticEyesOverlay.SetVoidThreatIntensity(liveVoidThreat);
             strashilkaView.Step(owner, in state, heroWorld, revealAlpha, pulseClock, udt);
             viewmodelView.Step(in state, owner != null && owner.ActiveFirstPersonCamera.Active, fpWalkBobPhase, fpWalkBobAmp, exitProx01, pulseClock, udt);
@@ -478,8 +490,11 @@ namespace Fbt.View
 
         public bool OnAbilityCue(UnitViews owner, Unit unit, in SimEvent ev, bool own)
         {
-            if (ev.SecondaryId == TohnoShikiD.CueSchizoRouteEnter
-                || ev.SecondaryId < TohnoShikiD.CueVoidEnter || ev.SecondaryId > TohnoShikiD.CueVoidSequenceDoorUnlock)
+            bool isNextbotCue = ev.SecondaryId == TohnoShikiD.CueVoidNextbotSpot
+                || ev.SecondaryId == TohnoShikiD.CueVoidNextbotCatch;
+            if (!isNextbotCue
+                && (ev.SecondaryId == TohnoShikiD.CueSchizoRouteEnter
+                    || ev.SecondaryId < TohnoShikiD.CueVoidEnter || ev.SecondaryId > TohnoShikiD.CueVoidSequenceDoorUnlock))
                 return false;
             if (!own || unit == null)
                 return true;
@@ -647,6 +662,15 @@ namespace Fbt.View
                     }
                     break;
                 }
+                case TohnoShikiD.CueVoidNextbotSpot:
+                    FollowCamera.Shake(0.32f, 0.08f);
+                    NotifyVoidDiscoveryOnce(5, "«...Что-то несётся по коридору... этот вой всё ближе...»", new Color(0.96f, 0.34f, 0.40f, 1f), 3.2f);
+                    break;
+                case TohnoShikiD.CueVoidNextbotCatch:
+                    fpBumpStagger = 1.0f;
+                    nextbotView.OnNextbotCue(ev.SecondaryId);
+                    LocalIllusionOverlay.NotifyVoidWhisper("«...Оно догнало... этот взгляд выжег глаза...»", new Color(1.00f, 0.24f, 0.32f, 1f), 3.2f);
+                    break;
             }
             return true;
         }
@@ -761,6 +785,7 @@ namespace Fbt.View
             propsView.HideAll();
             phantomView.HideAll();
             squashView.Hide();
+            nextbotView.Hide();
             LocalIllusionOverlay.SetVoidPhantomProximity(0f);
             TohnoMysticEyesOverlay.SetVoidThreatIntensity(0f);
             strashilkaView.Hide();
@@ -798,6 +823,7 @@ namespace Fbt.View
             propsView.Reset(destroyImmediate);
             phantomView.Reset(destroyImmediate);
             squashView.Reset(destroyImmediate);
+            nextbotView.Reset(destroyImmediate);
             strashilkaView.Reset(destroyImmediate);
             viewmodelView.Reset(destroyImmediate);
             horrorAudio.Reset(destroyImmediate);
@@ -1164,6 +1190,7 @@ namespace Fbt.View
             TohnoVoidViewmodelView.DisposeSharedAssets();
             TohnoVoidStrashilkaView.DisposeSharedAssets();
             TohnoVoidSquashView.DisposeSharedAssets();
+            TohnoVoidNextbotView.DisposeSharedAssets();
             TohnoVoidAudioView.DisposeSharedClips();
             ViewRuntimeUtils.DestroySafe(ref sharedQuadMesh);
             ViewRuntimeUtils.DestroySafe(ref sharedExitSplintersMesh);

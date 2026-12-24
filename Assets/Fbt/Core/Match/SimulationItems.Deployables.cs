@@ -61,7 +61,7 @@ namespace Fbt.Core
         }
 
         internal bool IsValidAttackTarget(Unit hero, Unit target) =>
-            hero != null && target != null && target != hero && target.IsAlive && hero.IsSkillOpponent(target) && !IsCamouflagedFrom(target, hero.Team)
+            hero != null && target != null && target != hero && target.IsAlive && hero.IsSkillOpponent(target) && !IsCamouflagedFrom(target, hero)
             && !IsHarmPrevented(hero, target)
             && (target.Kind == UnitKind.Ward || (target.IsTargetable && !target.IsProtected && !target.IsComboProtected));
 
@@ -602,6 +602,21 @@ namespace Fbt.Core
             return false;
         }
 
+        public bool HasTeamInfestedBuilding(Unit viewer, int buildingId)
+        {
+            if (viewer == null || buildingId < 0) return false;
+            if (!IsFreeForAll) return HasTeamInfestedBuilding(viewer.Team, buildingId);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || !AreAllies(u, viewer) || u.Loadout != Loadouts.HitogamiRat) continue;
+                var ratAb = HitogamiRatAbility.Of(u);
+                if (ratAb != null && ratAb.Stage == HitogamiRatStage.Infested && ratAb.BuildingId == buildingId)
+                    return true;
+            }
+            return false;
+        }
+
         bool TryResolveInfestableBuilding(Unit hero, Vector2 point, out MapBuildingDef building)
         {
             building = null;
@@ -609,7 +624,7 @@ namespace Fbt.Core
             if (!Nav.TryFindBuildingAtOrNear(point, maxDist: 160f, out var b)) return false;
             byte heroZone = Nav.ZoneId(hero.Position.X, hero.Position.Y);
             if (heroZone != MapNavGrid.ZoneOutside && b.Zone != heroZone) return false;
-            if (HasTeamInfestedBuilding(hero.Team, b.Id)) return false;
+            if (HasTeamInfestedBuilding(hero, b.Id)) return false;
             building = b;
             return true;
         }
@@ -983,6 +998,35 @@ namespace Fbt.Core
             return isolated;
         }
 
+        /// <summary>
+        /// True when an opposing hero's active ability strips shared ally vision from <paramref name="viewer"/>
+        /// and optionally caps personal vision radius via <paramref name="visionCap"/> (FFA-aware).
+        /// </summary>
+        public bool TryGetEnemyVisionIsolation(Unit viewer, out float visionCap)
+        {
+            visionCap = -1f;
+            if (viewer == null) return false;
+            if (!IsFreeForAll) return TryGetEnemyVisionIsolation(viewer.Team, out visionCap);
+            EnsureAbilityCapabilities();
+            if (!anyVisionIsolation) return false;
+            bool isolated = false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == null || !u.hasVisionIsolation || u.Kind != UnitKind.Hero || !AreHostile(u, viewer)) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    if (u.abilities[a].IsolatesEnemyVisionActive(u, out float cap))
+                    {
+                        isolated = true;
+                        if (cap >= 0f && (visionCap < 0f || cap < visionCap))
+                            visionCap = cap;
+                    }
+                }
+            }
+            return isolated;
+        }
+
         /// <summary>True when <paramref name="viewer"/> cannot see teammates outside personal line of sight (Round 10 Mansion Event).</summary>
         public bool HidesOutOfSightAllies(Unit viewer) =>
             viewer != null && Rounds.TohnoMansionEvent.Active;
@@ -992,7 +1036,7 @@ namespace Fbt.Core
         {
             if (viewer == null) return false;
             if (Rounds.TohnoMansionEvent.Active) return true;
-            if (TryGetEnemyVisionIsolation(viewer.Team, out _)) return true;
+            if (TryGetEnemyVisionIsolation(viewer, out _)) return true;
             for (int i = 0; i < viewer.modifiers.Count; i++)
                 if (viewer.modifiers[i].IsolatesOwnerVision) return true;
             return false;
@@ -1015,7 +1059,7 @@ namespace Fbt.Core
             float baseRadius = BaseUnitVisionRadius(unit);
             if (baseRadius <= 0f) return default;
             float visionPct = 0f, visionFlat = 0f, visionCap = -1f;
-            if (TryGetEnemyVisionIsolation(unit.Team, out float isolatedCap) && isolatedCap >= 0f)
+            if (TryGetEnemyVisionIsolation(unit, out float isolatedCap) && isolatedCap >= 0f)
                 visionCap = isolatedCap;
             if (unit.hasVisionModifierAbility)
             {
@@ -1145,6 +1189,20 @@ namespace Fbt.Core
             return false;
         }
 
+        public bool HasModifierTrueSightRevealFor(Unit target, Unit viewer)
+        {
+            if (target == null || !target.IsAlive || viewer == null) return false;
+            if (!IsFreeForAll) return HasModifierTrueSightReveal(target, viewer.Team);
+            for (int i = 0; i < target.modifiers.Count; i++)
+            {
+                var m = target.modifiers[i];
+                if (m.Caster != null && viewer.SharesOwner(m.Caster)
+                    && (m is DustRevealModifier || m.RevealsParentWithTrueSightToTeam(viewer.Team)))
+                    return true;
+            }
+            return false;
+        }
+
         public bool HasTeamSight(Vector2 point, int viewerTeam, bool ignoreWardsAndZone = false)
         {
             if (Nav == null || !Nav.IsLoaded) return true;
@@ -1207,6 +1265,7 @@ namespace Fbt.Core
             public Vector2 Center;
             public float Radius;
             public int Team;
+            public int OwnerId;
             public float Remaining;
         }
 
@@ -1214,7 +1273,7 @@ namespace Fbt.Core
         readonly DustTrueSightZone[] dustTrueSightZones = new DustTrueSightZone[MaxDustTrueSightZones];
         int dustTrueSightZoneCount;
 
-        internal void RegisterDustTrueSightZone(Vector2 center, float radius, int team, float duration)
+        internal void RegisterDustTrueSightZone(Vector2 center, float radius, int team, float duration, int ownerId = -1)
         {
             if (duration <= 0f || radius <= 0f) return;
             if (dustTrueSightZoneCount >= MaxDustTrueSightZones)
@@ -1228,6 +1287,7 @@ namespace Fbt.Core
                 Center = center,
                 Radius = radius,
                 Team = team,
+                OwnerId = ownerId,
                 Remaining = duration,
             };
         }
@@ -1257,6 +1317,7 @@ namespace Fbt.Core
                 w.Write(z.Center.X); w.Write(z.Center.Y);
                 w.Write(z.Radius);
                 w.Write((sbyte)z.Team);
+                w.Write((short)z.OwnerId);
                 w.Write(z.Remaining);
             }
         }
@@ -1272,18 +1333,67 @@ namespace Fbt.Core
                 float x = r.ReadSingle(), y = r.ReadSingle();
                 float rad = r.ReadSingle();
                 sbyte team = r.ReadSByte();
+                short ownerId = r.ReadInt16();
                 float rem = r.ReadSingle();
                 if (!float.IsFinite(x) || !float.IsFinite(y) || !(rad > 0f && rad <= 5000f)
-                    || team < -1 || team > 2 || !(rem >= 0f && rem <= 120f))
+                    || team < -1 || team > 2 || ownerId < -1 || !(rem >= 0f && rem <= 120f))
                     throw new System.IO.InvalidDataException("Bad dust true-sight zone.");
                 dustTrueSightZones[i] = new DustTrueSightZone
                 {
                     Center = new Vector2(x, y),
                     Radius = rad,
                     Team = team,
+                    OwnerId = ownerId,
                     Remaining = rem,
                 };
             }
+        }
+
+        /// <summary>True if <paramref name="viewer"/> has True Sight over world point <paramref name="point"/> (FFA-aware).</summary>
+        public bool HasTrueSightAtPoint(Vector2 point, Unit viewer)
+        {
+            if (viewer == null) return false;
+            if (!IsFreeForAll) return HasTrueSightAtPoint(point, viewer.Team);
+            int viewerOwnerId = Perception.OwnerHeroId(viewer);
+            for (int i = 0; i < dustTrueSightZoneCount; i++)
+            {
+                var z = dustTrueSightZones[i];
+                bool zoneMatch = z.OwnerId >= 0 && (z.OwnerId == viewerOwnerId || (GetUnit(z.OwnerId) is Unit zu && AreAllies(zu, viewer)));
+                if (zoneMatch && Vector2.DistanceSquared(z.Center, point) <= z.Radius * z.Radius)
+                    return true;
+            }
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || !AreAllies(u, viewer) || u.IsHiddenByItem) continue;
+                if (u.Kind == UnitKind.Ward)
+                {
+                    var wm = WardModifier.Of(u);
+                    if (wm != null && wm.TrueSightRadius > 0f
+                        && Vector2.DistanceSquared(u.Position, point) <= wm.TrueSightRadius * wm.TrueSightRadius)
+                        return true;
+                    continue;
+                }
+                float modTsRadius = MaxModifierTrueSightAuraRadius(u);
+                if (modTsRadius > 0f && Vector2.DistanceSquared(u.Position, point) <= modTsRadius * modTsRadius)
+                    return true;
+                if (!u.hasTrueSightAbility) continue;
+                bool grantsTrueSight = false;
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    if (u.abilities[a].GrantsTrueSightInVision(u))
+                    {
+                        grantsTrueSight = true;
+                        break;
+                    }
+                }
+                if (!grantsTrueSight) continue;
+                var vision = GetUnitVision(u);
+                if (vision.MaxRadius > 0f && vision.Contains(u.Position, point)
+                    && (vision.Unobstructed || Nav == null || !Nav.IsLoaded || Nav.HasLineOfSight(u.Position, point)))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>True if <paramref name="viewerTeam"/> has True Sight over world point <paramref name="point"/> (Sentry ward, Dust of Appearance zone, or True Sight vision aura).</summary>
@@ -1383,11 +1493,15 @@ namespace Fbt.Core
 
         /// <summary>True when <paramref name="target"/> is optically camouflaged and not exposed by True Sight for <paramref name="viewer"/>.</summary>
         public bool IsCamouflagedFrom(Unit target, Unit viewer) =>
-            target != null && target.IsCamouflaged && (viewer == null || (target.Team != viewer.Team && !HasTrueSightFor(target, viewer)));
+            target != null && target.IsCamouflaged && (viewer == null || (AreHostile(target, viewer) && !HasTrueSightFor(target, viewer)));
 
         /// <summary>True when <paramref name="target"/> ignores non-direct AoE hits from <paramref name="attackerTeam"/>.</summary>
         public bool IsDirectOnlyFrom(Unit target, int attackerTeam) =>
             target != null && (target.IsDirectOnly || IsCamouflagedFrom(target, attackerTeam));
+
+        /// <summary>True when <paramref name="target"/> ignores non-direct AoE hits from <paramref name="attacker"/>.</summary>
+        public bool IsDirectOnlyFrom(Unit target, Unit attacker) =>
+            target != null && (target.IsDirectOnly || IsCamouflagedFrom(target, attacker));
 
         public bool HasTeamEnemyFogVision(int viewerTeam)
         {
@@ -1418,7 +1532,7 @@ namespace Fbt.Core
             if (target == null) return false;
             if (viewer == null) return false;
             if (!IsVisionIsolated(viewer)) return HasTrueSight(target, viewer.Team);
-            if (HasUnitTargetReveal(viewer, target) || HasModifierTrueSightReveal(target, viewer.Team)) return true;
+            if (HasUnitTargetReveal(viewer, target) || HasModifierTrueSightRevealFor(target, viewer)) return true;
             if (!viewer.IsAlive || viewer.IsHiddenByItem) return false;
             float selfAura = MaxModifierTrueSightAuraRadius(viewer);
             if (selfAura > 0f)
@@ -1465,7 +1579,7 @@ namespace Fbt.Core
 
         internal bool HasTeamSharedEnemyInspection(int viewerTeam, Unit excludeUnit = null)
         {
-            if (viewerTeam < 0) return false;
+            if (viewerTeam < 0 || IsFreeForAll) return false;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -1479,7 +1593,7 @@ namespace Fbt.Core
 
         internal bool HasTeamSharedEnemyGold(int viewerTeam, Unit excludeUnit = null)
         {
-            if (viewerTeam < 0) return false;
+            if (viewerTeam < 0 || IsFreeForAll) return false;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -1514,9 +1628,9 @@ namespace Fbt.Core
                 return HasSightFor(viewer, target.Position);
             }
             if (viewer == null) return true;
-            if (target.Team == viewer.Team)
+            if (AreAllies(target, viewer))
             {
-                if (target == viewer) return true;
+                if (target == viewer || target.SharesOwner(viewer)) return true;
                 if (!HidesOutOfSightAllies(viewer)) return true;
                 if (target.Kind == UnitKind.Master && target.MasterState != MasterState.Active && target.MasterState != MasterState.LenLastStand)
                     return false;
@@ -1556,6 +1670,16 @@ namespace Fbt.Core
             if (target == null || !target.IsAlive || target.IsHiddenFromMap) return false;
             if (target.Loadout == Loadouts.Squash && SquashAbility.Of(target)?.IsPrivateHallucination == true)
                 return false;
+            if (IsFreeForAll)
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!u.IsAlive || u.IsHiddenByItem || u.Kind == UnitKind.Ward || !AreHostile(u, target)) continue;
+                    if (IsVisibleTo(target, u)) return true;
+                }
+                return false;
+            }
             if (target.Team == viewerTeam) return true;
             if (target.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(target)?.Stage != StrashilkaMineStage.Opening)
                 return false;
@@ -1578,6 +1702,16 @@ namespace Fbt.Core
                 return false;
             if (target.Loadout == Loadouts.Squash && SquashAbility.Of(target)?.IsPrivateHallucination == true)
                 return false;
+            if (IsFreeForAll)
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!u.IsAlive || u.IsHiddenByItem || u.Kind == UnitKind.Ward || !AreHostile(u, target)) continue;
+                    if (IsVisibleTo(target, u)) return true;
+                }
+                return false;
+            }
             if (Nav != null && Nav.IsLoaded)
             {
                 uint checkedTeams = 0u;

@@ -217,7 +217,7 @@ namespace Fbt.Core
             var hero = sim?.GetMasterTargetHero(caster);
             var enemy = sim?.GetUnit(AimTargetUnitId) ?? target.Unit;
             return hero != null && hero.IsAlive
-                && enemy != null && enemy.IsAlive && enemy.Team != hero.Team
+                && enemy != null && enemy.IsAlive && sim.AreHostile(hero, enemy)
                 && sim.CanHitEnemy(hero, enemy, isDirect: true)
                 && sim.IsVisibleTo(enemy, hero);
         }
@@ -265,7 +265,7 @@ namespace Fbt.Core
             resolvedTarget = null;
             if (target.Unit == null) return ShiroCastMode.Point;
             if (ShiroEvolution.HasStage(caster, 7)
-                && target.Unit.Team != hero.Team
+                && sim.AreHostile(hero, target.Unit)
                 && sim.CanHitEnemy(hero, target.Unit, isDirect: true)
                 && sim.IsVisibleTo(target.Unit, hero)
                 && Vector2.Distance(hero.Position, sim.SeenPosition(caster, target.Unit)) <= EnemyCastRange)
@@ -280,7 +280,7 @@ namespace Fbt.Core
                     resolvedTarget = hero;
                     return ShiroCastMode.SelfOrbit;
                 }
-                if (target.Unit.Team == hero.Team
+                if (sim.AreAllies(hero, target.Unit)
                     && target.Unit.Kind == UnitKind.Hero
                     && target.Unit.IsAlive
                     && target.Unit.IsTargetable
@@ -364,7 +364,7 @@ namespace Fbt.Core
             if (mode == ShiroCastMode.SelfOrbit)
             {
                 var orbitTarget = sim.GetUnit(targetId);
-                if (orbitTarget == null || !orbitTarget.IsAlive || orbitTarget.Team != hero.Team || orbitTarget.Kind != UnitKind.Hero)
+                if (orbitTarget == null || !orbitTarget.IsAlive || !sim.AreAllies(hero, orbitTarget) || orbitTarget.Kind != UnitKind.Hero)
                 {
                     if (targetId == hero.Id) orbitTarget = hero;
                     else return;
@@ -390,7 +390,7 @@ namespace Fbt.Core
             if (mode == ShiroCastMode.EnemyHoming)
             {
                 var enemy = sim.GetUnit(targetId);
-                if (enemy == null || !enemy.IsAlive || enemy.Team == hero.Team
+                if (enemy == null || !enemy.IsAlive || !sim.AreHostile(hero, enemy)
                     || !sim.CanHitEnemy(hero, enemy, isDirect: true)
                     || !sim.IsVisibleTo(enemy, hero))
                     return;
@@ -561,7 +561,7 @@ namespace Fbt.Core
             if (orbitSpawnCooldown > 0f) orbitSpawnCooldown = MathF.Max(0f, orbitSpawnCooldown - dt);
             if (!orbitMayBeActive || orbitSpawnCooldown > 1e-4f) return;
 
-            int team = hero != null ? hero.Team : master.Team;
+            var ownerRef = hero ?? master;
             float detectSq = OrbitDetectRadius * OrbitDetectRadius;
             const float closeDetectSq = 320f * 320f;
             bool stage7 = ShiroEvolution.HasStage(master, 7);
@@ -570,7 +570,7 @@ namespace Fbt.Core
             for (int h = 0; h < sim.Units.Count && orbitSpawnCooldown <= 1e-4f; h++)
             {
                 var orbitHolder = sim.Units[h];
-                if (!orbitHolder.IsAlive || orbitHolder.Team != team || orbitHolder.modifiers.Count == 0) continue;
+                if (!orbitHolder.IsAlive || !sim.AreAllies(orbitHolder, ownerRef) || orbitHolder.modifiers.Count == 0) continue;
                 for (int m = 0; m < orbitHolder.modifiers.Count && orbitSpawnCooldown <= 1e-4f; m++)
                 {
                     if (!(orbitHolder.modifiers[m] is ShiroSwordOrbitModifier orbit) || orbit.MasterUnitId != master.Id)
@@ -582,7 +582,7 @@ namespace Fbt.Core
                     for (int i = 0; i < sim.Units.Count && orbit.Swords > 0 && orbitSpawnCooldown <= 1e-4f; i++)
                     {
                         var u = sim.Units[i];
-                        if (u.Team == team || !u.IsAlive || u.Dash == null || u.Dash.Params.Level < 0
+                        if (!sim.AreHostile(orbitHolder, u) || !u.IsAlive || u.Dash == null || u.Dash.Params.Level < 0
                             || (u.Dash.Params.Level == 0 && !u.Dash.Params.ClashesAtZeroLevel)
                             || u.Dash.PendingEnd != null) continue;
 
@@ -604,7 +604,7 @@ namespace Fbt.Core
                     for (int i = 0; i < sim.Projectiles.Count && orbit.Swords > 0 && orbitSpawnCooldown <= 1e-4f; i++)
                     {
                         var pr = sim.Projectiles[i];
-                        if (pr.Team == team || !pr.Params.CollideWithAttacks || pr.Params.Level < 0 || pr.PendingEnd != null) continue;
+                        if (!sim.IsProjectileHostileTo(pr, orbitHolder) || !pr.Params.CollideWithAttacks || pr.Params.Level < 0 || pr.PendingEnd != null) continue;
 
                         var toHolder = orbitHolder.Position - pr.Position;
                         float distSq = toHolder.LengthSquared();

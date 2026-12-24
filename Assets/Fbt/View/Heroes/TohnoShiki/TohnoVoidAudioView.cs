@@ -130,7 +130,7 @@ namespace Fbt.View
         float phantomStepTimer;
         float guideEchoCooldown;
         float phantomVoiceCooldown;
-        float distantHauntTimer = 10.0f;
+        float distantHauntTimer = 5.0f;
         Vector3 distantHauntOffset;
         float doorAudioCooldown;
         float decoyVoiceEchoTimer;
@@ -274,10 +274,21 @@ namespace Fbt.View
                     state.SquashElevationY > 1f ? state.SquashElevationY * WorldScale.MetersPerUnit : heroWorld.y,
                     state.SquashPosition.Y * WorldScale.MetersPerUnit))
                 : float.MaxValue;
+            bool nextbotChasing = state.NextbotActive
+                && (state.NextbotStage == VoidNextbotStage.Chasing || state.NextbotStage == VoidNextbotStage.Jumpscare);
+            float nextbotDist = state.NextbotActive
+                ? Vector3.Distance(heroWorld, new Vector3(
+                    state.NextbotPosition.X * WorldScale.MetersPerUnit,
+                    state.NextbotElevationY > 1f ? state.NextbotElevationY * WorldScale.MetersPerUnit : heroWorld.y,
+                    state.NextbotPosition.Y * WorldScale.MetersPerUnit))
+                : float.MaxValue;
             float threatSilence01 = 0f;
-            if (state.StrashilkaPhase != VoidStrashilkaPhase.Inactive || (squashStriking && squashDist < 12.0f) || threatSilenceHold > 0f)
+            if (state.StrashilkaPhase != VoidStrashilkaPhase.Inactive
+                || (squashStriking && squashDist < 12.0f)
+                || (nextbotChasing && nextbotDist < 14.0f)
+                || threatSilenceHold > 0f)
                 threatSilence01 = 1.0f;
-            else if (nearestPhDist < 6.5f || squashDist < 6.5f || slamTrapRemaining > 0f)
+            else if (nearestPhDist < 6.5f || squashDist < 6.5f || nextbotDist < 9.5f || slamTrapRemaining > 0f)
                 threatSilence01 = 0.65f;
 
             float targetDuck = Mathf.Lerp(1.0f, 0.15f, threatSilence01);
@@ -300,7 +311,7 @@ namespace Fbt.View
 
             // 3b2. Disembodied eerie Void haunting voices/wails (dedicated timer so walking phantoms/landmarks never starve them,
             // and 3D offset follows Shiki so running down a hall never leaves a 6..11 s clip out of earshot).
-            UpdateDistantHauntVoices(in state, heroWorld, sfxVol, squashStriking, squashDist, udt);
+            UpdateDistantHauntVoices(in state, heroWorld, sfxVol, squashStriking, squashDist, nextbotChasing, nextbotDist, udt);
 
             // 3c. Delayed ghostly 3D "Nanaya..." echo behind Shiki's shoulder following a decoy crimson shard trap.
             if (decoyVoiceEchoTimer > 0f)
@@ -361,11 +372,15 @@ namespace Fbt.View
                 ? 0.72f
                 : (squashDist < 7.5f ? (1f - Mathf.Clamp01((squashDist - 1.8f) / 5.7f)) * 0.62f : 0f);
 
+            float nextbotThreat = nextbotChasing && nextbotDist < 14.0f
+                ? Mathf.Lerp(0.48f, 0.92f, 1f - Mathf.Clamp01((nextbotDist - 2.0f) / 12.0f))
+                : (nextbotDist < 9.5f ? (1f - Mathf.Clamp01((nextbotDist - 2.0f) / 7.5f)) * 0.56f : 0f);
+
             float strashilkaStareDread = state.StrashilkaPhase == VoidStrashilkaPhase.Stalking
                 ? (0.30f + 0.70f * Mathf.Clamp01(state.StrashilkaStareProgress01))
                 : 0f;
 
-            float fear = Mathf.Clamp01(Mathf.Max(Mathf.Max(nanayaThreat, squashThreat), strashilkaStareDread));
+            float fear = Mathf.Clamp01(Mathf.Max(Mathf.Max(nanayaThreat, squashThreat), Mathf.Max(nextbotThreat, strashilkaStareDread)));
             if (fear > 0.04f)
             {
                 heartbeatTimer -= udt;
@@ -426,7 +441,8 @@ namespace Fbt.View
                     ? (0.25f + 0.75f * Mathf.Clamp01(state.StrashilkaStareProgress01))
                     : 0f;
                 float squashDread = (squashStriking && squashDist < 12.0f) ? 0.65f : 0f;
-                float dread = Mathf.Max(eyeCritical, Mathf.Max(strashDread, squashDread));
+                float nextbotDread = (nextbotChasing && nextbotDist < 14.0f) ? 0.70f : 0f;
+                float dread = Mathf.Max(eyeCritical, Mathf.Max(Mathf.Max(strashDread, squashDread), nextbotDread));
                 if (dread > 0.02f)
                 {
                     if (!tinnitusSrc.isPlaying) tinnitusSrc.Play();
@@ -1076,6 +1092,8 @@ namespace Fbt.View
             float sfxVol,
             bool squashStriking,
             float squashDist,
+            bool nextbotChasing,
+            float nextbotDist,
             float udt)
         {
             if (distantHaunt3DSrc == null) return;
@@ -1083,7 +1101,7 @@ namespace Fbt.View
             if (distantHaunt3DSrc.isPlaying)
             {
                 distantHaunt3DSrc.transform.position = heroWorld + distantHauntOffset;
-                float targetHauntVol = sfxVol * 0.96f * Mathf.Lerp(0.32f, 1.0f, mixDuck);
+                float targetHauntVol = sfxVol * Mathf.Lerp(0.58f, 1.0f, mixDuck);
                 distantHaunt3DSrc.volume = Mathf.MoveTowards(distantHaunt3DSrc.volume, targetHauntVol, udt * 2.6f);
                 return;
             }
@@ -1091,8 +1109,8 @@ namespace Fbt.View
             if (state.Escaped || state.Failed) return;
 
             bool acutePredator = state.StrashilkaPhase != VoidStrashilkaPhase.Inactive
-                || (squashStriking && squashDist < 12.0f)
-                || threatSilenceHold > 0f;
+                || (squashStriking && squashDist < 10.0f)
+                || (nextbotChasing && nextbotDist < 14.0f);
             if (acutePredator) return;
 
             distantHauntTimer -= udt;
@@ -1101,12 +1119,13 @@ namespace Fbt.View
             float clipLen = FireDistantHauntVoice(heroWorld, sfxVol);
             if (clipLen > 0f)
             {
-                distantHauntTimer = clipLen + UnityEngine.Random.Range(14.0f, 22.0f);
-                globalAmbEventCooldown = Mathf.Max(globalAmbEventCooldown, clipLen + 3.5f);
+                // Timer only decrements after playback finishes, so store the post-clip silence gap directly (no +clipLen double-count).
+                distantHauntTimer = UnityEngine.Random.Range(9.0f, 15.0f);
+                globalAmbEventCooldown = Mathf.Max(globalAmbEventCooldown, clipLen + 2.5f);
             }
             else
             {
-                distantHauntTimer = 12.0f;
+                distantHauntTimer = 8.0f;
             }
         }
 
@@ -1131,20 +1150,20 @@ namespace Fbt.View
             else fwd.Normalize();
             Vector3 right = Vector3.Cross(Vector3.up, fwd);
 
-            // Echo from a dark side/rear direction (3.6..5.4 m) and follow Shiki's movement so running never cuts off the voice.
+            // Echo from a dark side/rear direction (3.0..4.6 m, inside minDist for full presence) and follow Shiki's movement.
             float side = UnityEngine.Random.value < 0.5f ? -1f : 1f;
             float angleDeg = UnityEngine.Random.Range(45f, 145f) * side;
             float rad = angleDeg * Mathf.Deg2Rad;
             Vector3 dir = fwd * Mathf.Cos(rad) + right * Mathf.Sin(rad);
-            float dist = UnityEngine.Random.Range(3.6f, 5.4f);
-            float height = UnityEngine.Random.Range(1.0f, 2.0f);
+            float dist = UnityEngine.Random.Range(3.0f, 4.6f);
+            float height = UnityEngine.Random.Range(1.2f, 1.9f);
             distantHauntOffset = dir * dist + Vector3.up * height;
             distantHaunt3DSrc.transform.position = heroWorld + distantHauntOffset;
 
             float pitch = UnityEngine.Random.Range(0.97f, 1.03f);
             distantHaunt3DSrc.clip = clip;
             distantHaunt3DSrc.pitch = pitch;
-            distantHaunt3DSrc.volume = sfxVol * 0.96f * Mathf.Lerp(0.32f, 1.0f, mixDuck);
+            distantHaunt3DSrc.volume = sfxVol * Mathf.Lerp(0.58f, 1.0f, mixDuck);
             distantHaunt3DSrc.Play();
             return clip.length / Mathf.Max(0.5f, pitch);
         }
@@ -1418,7 +1437,7 @@ namespace Fbt.View
             mixDuck = 1.0f;
             globalAmbEventCooldown = 9.0f;
             decoyVoiceEchoTimer = 0f;
-            distantHauntTimer = UnityEngine.Random.Range(7.5f, 13.5f);
+            distantHauntTimer = UnityEngine.Random.Range(4.0f, 7.0f);
             slamTrapRemaining = 0f;
             slamTrapElapsed = 0f;
             ceilingStepsRemaining = 0;
@@ -1471,7 +1490,7 @@ namespace Fbt.View
             phantomStepTimer = 0f;
             guideEchoCooldown = 0f;
             phantomVoiceCooldown = 0f;
-            distantHauntTimer = UnityEngine.Random.Range(7.5f, 13.5f);
+            distantHauntTimer = UnityEngine.Random.Range(4.0f, 7.0f);
             doorAudioCooldown = 0f;
             decoyVoiceEchoTimer = 0f;
             slamTrapRemaining = 0f;
@@ -1545,8 +1564,9 @@ namespace Fbt.View
             door3DSrc = AddAudioSource(rootGo.transform, "DoorSwing3D", spatial: true, loop: false, clip: null, minDist: 1.8f, maxDist: 15.0f);
             paranoia3DSrc = AddAudioSource(rootGo.transform, "ParanoiaRear3D", spatial: true, loop: false, clip: null, minDist: 0.8f, maxDist: 7.0f);
             floorEvent3DSrc = AddAudioSource(rootGo.transform, "ArchitecturalHaunting3D", spatial: true, loop: false, clip: null, minDist: 2.0f, maxDist: 18.0f);
-            distantHaunt3DSrc = AddAudioSource(rootGo.transform, "DistantHauntVoice3D", spatial: true, loop: false, clip: null, minDist: 4.5f, maxDist: 24.0f);
-            distantHaunt3DSrc.spatialBlend = 0.75f;
+            distantHaunt3DSrc = AddAudioSource(rootGo.transform, "DistantHauntVoice3D", spatial: true, loop: false, clip: null, minDist: 5.5f, maxDist: 24.0f);
+            distantHaunt3DSrc.spatialBlend = 0.55f;
+            distantHaunt3DSrc.bypassListenerEffects = true;
             tinnitusSrc = AddAudioSource(rootGo.transform, "OcularDreadBed2D", spatial: false, loop: true, clip: tinnitusClip);
             tinnitusSrc.volume = 0f;
             breathSrc = AddAudioSource(rootGo.transform, "CrouchPantBreath2D", spatial: false, loop: true, clip: breathClip);

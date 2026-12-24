@@ -197,7 +197,7 @@ namespace Fbt.Core
             ulong stateHash = 14695981039346656037UL;
             stateHash = (stateHash ^ (uint)units.Count) * 1099511628211UL;
             stateHash = (stateHash ^ (uint)BitConverter.SingleToInt32Bits(EnemyVisionCap)) * 1099511628211UL;
-            stateHash = (stateHash ^ (hitsAllies ? 1u : 0u)) * 1099511628211UL;
+            stateHash = (stateHash ^ ((hitsAllies ? 1u : 0u) | (sim.IsFreeForAll ? 2u : 0u))) * 1099511628211UL;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];

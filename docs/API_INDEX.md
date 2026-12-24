@@ -1098,7 +1098,7 @@ CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, D
 
 ### Simulation
 ```csharp
-const bool AllowSoloSecretShowcase = false
+const bool AllowSoloSecretShowcase = true
 const float AssistWindowSeconds = 15f
 const int BleedDamageCode = -20
 const float DefaultArenaHalfSize = 1500f
@@ -1178,6 +1178,7 @@ static bool IsEffectivelyStunned(Unit unit)
 internal static bool IsFinite(Vector2 v)
 static bool IsFirstPersonSecondaryWeapon(Unit unit)
 internal static bool IsMoveableCast(Unit unit)
+internal static bool IsProtectedByActiveDash(Unit caster, Unit target, int attackLevel, int clampDelta = 0, bool blocksEqualLevel = true)
 internal static bool IsRootImmuneDash(Unit unit, DashState dash)
 static bool IsRoundHero(Unit u)
 internal static int ItemDamageCode(ItemId itemId)
@@ -1211,6 +1212,7 @@ bool HideSecretSoloSandboxContent { get; }
 bool IsCombatFrozenByRoundEvent { get; }
 internal bool IsCurrentActionCombo { get; }
 bool IsEventBriefingPaused { get; }
+bool IsFreeForAll { get; }
 internal bool IsInRedirectedDamage { get; }
 bool IsMansionFinaleActive { get; }
 bool IsNight { get; }
@@ -1243,7 +1245,9 @@ T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = tru
 float ApplyRedirectedDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false)
 VespaBleedModifier ApplySkillBleed(Unit caster, Unit target, int stacks, float duration = 9f, int maxStacks = 10, float statMultiplier = 0.15f, int stackDecay = 2, bool scaleWithStrength = false, bool allowFriendly = false)
 float ApplyStoredDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true)
+bool AreAllies(Unit a, Unit b)
 bool AreDashesBlockedByBuildings(Unit unit = null)
+bool AreHostile(Unit a, Unit b)
 internal int AttackingAbilityIndex(Unit attacker, Ability hint)
 internal int BatProjectilesInArc(Unit batter, Vector2 aimDirection, float radius, float angle, int maxEnemyLevel, float minSpeed, float speedMultiplier, float minRemainingDistance, float bonusDuration, int levelBonus, int maxLevelCap, bool includeOwn, bool includeAlly, bool includeEnemy, List<Projectile> outBatted = null, bool skipUnitTargetedEnemy = false, List<int> skipProjectileIds = null)
 internal Simulation.DamageAttributionScope BeginAbilityDamageScope(Unit owner, Ability ability)
@@ -1358,14 +1362,17 @@ bool HasLenStealth(Unit unit)
 internal bool HasMansionFullVision(Unit unit)
 bool HasModifierFogReveal(Unit target, int viewerTeam)
 bool HasModifierTrueSightReveal(Unit target, int viewerTeam)
+bool HasModifierTrueSightRevealFor(Unit target, Unit viewer)
 bool HasSightFor(Unit viewer, Vector2 point, bool ignoreWardsAndZone = false)
 bool HasTeamEnemyFogVision(int viewerTeam)
+bool HasTeamInfestedBuilding(Unit viewer, int buildingId)
 bool HasTeamInfestedBuilding(int team, int buildingId)
 internal bool HasTeamSharedEnemyGold(int viewerTeam, Unit excludeUnit = null)
 internal bool HasTeamSharedEnemyInspection(int viewerTeam, Unit excludeUnit = null)
 bool HasTeamSight(Vector2 point, int viewerTeam, bool ignoreWardsAndZone = false)
 bool HasTeamTargetReveal(Unit target, int viewerTeam)
 bool HasTrueSight(Unit target, int viewerTeam)
+bool HasTrueSightAtPoint(Vector2 point, Unit viewer)
 bool HasTrueSightAtPoint(Vector2 point, int viewerTeam)
 bool HasTrueSightFor(Unit target, Unit viewer)
 bool HasUnitCollision(Unit unit)
@@ -1382,6 +1389,7 @@ bool IsCamouflagedFrom(Unit target, Unit viewer)
 bool IsCamouflagedFrom(Unit target, int viewerTeam)
 internal bool IsComboStun(Unit caster, Modifier stunModifier)
 internal bool IsCounterBlocked(Unit attacker, Unit target)
+bool IsDirectOnlyFrom(Unit target, Unit attacker)
 bool IsDirectOnlyFrom(Unit target, int attackerTeam)
 bool IsDuelDirectBlackMarketOpen(Unit hero)
 bool IsDuelistOwnMasterInDuel(Unit master)
@@ -1397,9 +1405,11 @@ bool IsMapPropAtOrigin(int propId)
 bool IsMapPropAvailable(int propId)
 bool IsMapPropIntact(int propId)
 bool IsMasterAbilityLockedInDuel(Unit master, Ability ability)
+bool IsMasterBlockedInMansionEvent(Unit unit)
 bool IsPhysicallyInOwnBase(Unit hero)
 internal bool IsPointBlockedByDynamicObstacle(Unit mover, Vector2 point, float moverRadius)
 internal bool IsPointInTerrainBypass(Unit mover, Vector2 point)
+bool IsProjectileHostileTo(Projectile p, Unit target)
 bool IsPropElectrified(int propId)
 internal bool IsSkillControlIntercepted(Unit source, Unit target, Ability sourceAbility)
 internal bool IsSkillFollowUpBlocked(Unit attacker, Unit target, bool includeGraze)
@@ -1427,10 +1437,9 @@ internal void NotifyDeathRecapChanged()
 internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, float blockedDamage, bool parried, Ability attackerAbility = null, Unit attacker = null)
 internal void NotifyDuelMasterAbilityUsed(Unit casterMaster, MasterAbilityBase ability)
 internal void NotifyItemUsed(Unit caster, ItemId itemId = ItemId.None)
-internal void NotifyMansionEventEnded(int winner, bool restarted = false)
+internal void NotifyMansionEventEnded(int mansionOutcome, bool restarted = false)
 internal void NotifyMapPropUnitImpact(int propId, Unit hitTarget, Vector2 impactPos, Vector2 travelDir)
 internal bool NotifyProjectileLostClash(Projectile losing, Projectile winningProjectile, Unit winningDasher, float contactT)
-internal void NotifyRound10MansionEventMissed()
 internal void NotifyUnitStunned(Unit target, Unit caster, Modifier stunModifier)
 internal void OnPepsimanCanProjectileHit(Unit source, Projectile proj)
 internal void OnPepsimanHeroTookDamage(Unit hero, Unit source, float dealt)
@@ -1460,7 +1469,7 @@ internal void RecordDashEnd(Unit unit, int abilityIndex, DashEnd reason)
 internal void RecordParry(Unit unit)
 internal int ReflectProjectilesInArc(Unit parrier, Vector2 direction, float radius, float angle, int maxLevel)
 bool RefreshMasterSeals(Unit hero)
-internal void RegisterDustTrueSightZone(Vector2 center, float radius, int team, float duration)
+internal void RegisterDustTrueSightZone(Vector2 center, float radius, int team, float duration, int ownerId = -1)
 void ReleaseDynamicOverlay()
 void Rematch()
 void RemoveDefense(Unit target, Ability source)
@@ -1477,7 +1486,7 @@ bool ResetTalents(Unit hero, bool refundCurrency = true)
 internal void ResetUnitTransientEventsAndProjectiles(Unit u)
 void ResolveBlackMarketAuction()
 DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false)
-internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false)
+internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false, bool allowDegradedZero = true)
 internal Vector2 ResolveNearestInCurrentZone(Vector2 origin, Vector2 desired)
 void RestartRound()
 void RestoreTrainingUnits()
@@ -1555,7 +1564,7 @@ bool TransferItem(Unit sender, int fromSlot, Unit recipient, bool wholeStack = f
 bool TransferStashToInventory(Unit hero)
 internal void TriggerBleedOnSkillCast(Unit unit)
 bool TryAddItem(Unit hero, ItemId id, bool preferMain = true)
-internal bool TryBeginTohnoMansionFinale(int winner, RoundEndReason reason)
+internal bool TryBeginTohnoMansionFinale(bool isVictory, RoundEndReason reason)
 internal bool TryBreachDynamicObstacles(Unit mover, Vector2 from, Vector2 to, float moverRadius, int attackLevel, int attackLevelClampDelta = 0)
 internal bool TryBuildTerrainBypassPath(Unit mover, Vector2 from, Vector2 goal, List<Vector2> outWaypoints)
 internal bool TryCarveTerrainBypassOnDash(Unit mover, DashState dash, Vector2 from, Vector2 wallStop, Vector2 dir)
@@ -1567,6 +1576,7 @@ bool TryFindPropSegmentHit(Vector2 from, Vector2 to, float radius, out int hitPr
 bool TryFindPropSegmentHit(Vector2 from, Vector2 to, float radius, Func<int, MapPropKind, bool> filter, out int hitPropId, out Vector2 hitPoint, out Vector2 hitNormal)
 bool TryFindSynthesisSlots(Unit hero, ItemId resultId, out int slotA, out int slotB, out ItemCombineFailReason reason)
 bool TryGetElectrifiedProp(int propId, out ElectrifiedMapProp entry)
+bool TryGetEnemyVisionIsolation(Unit viewer, out float visionCap)
 bool TryGetEnemyVisionIsolation(int team, out float visionCap)
 bool TryGetItemCastOrigin(Unit unit, ItemId id, Vector2 targetPoint, out Vector2 origin)
 bool TryGetLiveMapPropPosition(int propId, out Vector2 position, out DynamicPropState state)
@@ -1775,6 +1785,7 @@ bool HasUnitCollision { get; }
 bool HealingDisabled { get; }
 float HealingMultiplier { get; }
 bool HidesHealthFromEnemies { get; }
+bool InFreeForAll { get; }
 float IncomingDamageMultiplier { get; }
 float IncomingDamageReduction { get; }
 float IncomingHealingMultiplier { get; }
@@ -1895,6 +1906,7 @@ internal interface IClashEvader
 internal interface IClashOutcomeListener
 public interface ICommandBookAbility
 internal interface IDashStopFilter
+public interface IDuelReplacementMasterAbility
 internal interface IDynamicTerrainAbility
 internal interface IEnemyCastReactionAbility
 public interface IEnemyHealInterceptorAbility
@@ -1914,6 +1926,7 @@ public interface IItemProjectionAbility
 internal interface IKillListener
 public interface IKiraStandDashOwner
 public interface ILocalIllusionAbility
+public interface IMansionMasterExemptionAbility
 internal interface IMapPropImpactListener
 public interface IMasterRouteAbility
 internal interface INonComboKnockbackGuardAbility

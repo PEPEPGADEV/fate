@@ -52,7 +52,7 @@ namespace Fbt.Core
             presets[14] = new SandboxPresetInfo("Все — враги (огонь по своим)", $"После {s.HostileAlliesGraceDuration:0.#} с предупреждения (защита от миссклика) на {s.HostileAlliesDuration:0.#} с все союзники отображаются как враги (красные полоски здоровья, кольца, миникарта, мелькание моделей в алый силуэт), а Тоно может бить их атаками и способностями (+1 Наная за удар, до +{s.HostileAlliesMaxGain})", s.ActiveKind == TohnoSchizoKind.HostileAllies, isChoice: true);
             presets[15] = new SandboxPresetInfo("Невидимый Боб (60+)", "Призвать невидимого Большого Боба, идущего за Тоно (появляется каждый раунд с 60+ Нанаи; виден и слышен только с Мистическими Глазами)", s.HasActiveBigBob, isChoice: true);
             presets[16] = new SandboxPresetInfo("Выкл. шизу", "Немедленно завершить текущее видение шизофрении, убрать кабачков/Боба, сбросить разворот раунда или выйти из Пустоты", !s.IsActive && !s.RoundCameraFlipped && !s.HasActiveFakeSquashes && !s.HasActiveBigBob && !d.VoidTrial.IsActive);
-            presets[17] = new SandboxPresetInfo("Пустота (8 раунд)", "Перенести Тоно в заброшенный особняк Пустоты (вижен 500 без очков, фейк-двери, 10 осколков воспоминаний +1,75%, ключ к выходу, раздельные фантомы Нанаи +3 и Кабачок-преследователь с 60+ Нанаи)", d.VoidTrial.IsActive);
+            presets[17] = new SandboxPresetInfo("Пустота (8 раунд)", "Перенести Тоно в заброшенный особняк Пустоты (вижен 500 без очков, фейк-двери, 10 осколков воспоминаний +1,75%, ключ к выходу, фантомы Нанаи +3, 2D-преследователь с хоровым воем и Кабачок с 60+ Нанаи)", d.VoidTrial.IsActive);
             return 18;
         }
 
@@ -171,6 +171,11 @@ namespace Fbt.Core
                     caster.modifiers.RemoveAll(m => m is TohnoMysticEyesModifier || m is TohnoResonanceModifier);
                     for (int i = 0; i < sim.Units.Count; i++)
                         sim.Units[i].modifiers.RemoveAll(m => m is TohnoDeferredDamageModifier dm && (dm.Caster == null || dm.Caster == caster));
+                    if (sim.GetMaster(caster) is Unit resetMaster
+                        && (MasterCore.IsPermanentlyDead(resetMaster) || MasterCore.IsExecutionLocked(resetMaster)))
+                    {
+                        MasterCore.RevivePermanentDeath(sim, resetMaster);
+                    }
                     break;
 
                 case 1: // +10 Tohno
@@ -201,17 +206,17 @@ namespace Fbt.Core
                         d.Schizophrenia.AutoTriggersEnabled = !sim.Rounds.TohnoMansionEvent.Active;
                     break;
 
-                case 4: // Satsujinki (disabled in Solo Polygon unless showcase enabled; instant swap without awakening staging in Solo Polygon)
+                case 4: // Satsujinki (disabled in Solo Polygon unless showcase enabled; plays full awakening + Master G execution staging)
                     if (sim.HideSecretSoloSandboxContent) break;
                     if (d.VoidTrial.IsActive) d.VoidTrial.ExitImmediate(sim, caster);
                     d.QteTrial.Reset();
-                    if (!sim.IsSoloSandbox && !caster.IsComboProtected && !caster.IsComboAnchored && !caster.IsHiddenFromMap)
+                    if (!caster.IsComboProtected && !caster.IsComboAnchored && !caster.IsHiddenFromMap)
                         CancelTohnoActiveSkills(sim, caster);
                     d.NanayaStance = false;
                     d.TohnoStacks = d.MaxStacks;
                     d.NanayaBaseStacks = Math.Max(0, d.MaxStacks - d.NanayaFloor(caster));
                     d.CompleteEvolution(sim, caster, TohnoEvolution.Satsujinki,
-                        playAwakening: !sim.IsSoloSandbox && !caster.IsComboProtected && !caster.IsComboAnchored && !caster.IsHiddenFromMap);
+                        playAwakening: !caster.IsComboProtected && !caster.IsComboAnchored && !caster.IsHiddenFromMap);
                     break;
 
                 case 5: // Pure Nanaya (with jo_fbt QY_G awakening visual)

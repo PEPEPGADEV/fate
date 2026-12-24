@@ -15,7 +15,8 @@ namespace Fbt.Core
     /// <summary>
     /// Nanaya Shiki W (<c>nanaya_w</c>, Island Lord · Suwol): instant direct-only backflip
     /// jump that throws a LVL 1 knife forward mid-air (pierces buildings); on hit, teleports behind
-    /// the target for a brief stalking pause, and surges through in a piercing LVL 2 pass-through dash.
+    /// the target for a brief stalking pause, and surges through in a piercing pass-through dash
+    /// (LVL 1 in Base/Satsujinki Nanaya stance, LVL 2 in Pure Nanaya).
     /// In Pure Nanaya and Satsujinki (<see cref="PassesBuildings"/>), both backflip and pass-through dash
     /// pass through buildings; in base form they stop on walls.
     /// </summary>
@@ -32,7 +33,8 @@ namespace Fbt.Core
         public const int CueBackflipLand = 8;
         public const int CuePassEnd = 9;
 
-        public int CombatLevel { get; set; } = 2;
+        public int CombatLevel { get; set; } = 1;
+        public int PureNanayaCombatLevel { get; private set; } = 2;
         public float BackDistance { get; private set; } = 520f;
         public float BackSpeed { get; private set; } = 1400f;
         public float ThrowTriggerFraction { get; private set; } = 0.55f;
@@ -78,9 +80,10 @@ namespace Fbt.Core
             float passMaxSpeed = Math.Max(passMinSpeed, Kv1.Float(values, "pass_max_speed", 3200f));
             return new NanayaW
             {
-                CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
+                CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 1f)),
+                PureNanayaCombatLevel = Math.Max(1, (int)Kv1.Float(values, "pure_nanaya_combat_level", 2f)),
                 CastTime = Math.Max(0f, Kv1.Float(values, "custom_cast_time", 0.0f)),
-                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 11.0f)),
+                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 12.5f)),
                 BackDistance = Math.Max(50f, Kv1.Float(values, "back_distance", 520f)),
                 BackSpeed = Math.Max(200f, Kv1.Float(values, "back_speed", 1400f)),
                 ThrowTriggerFraction = Math.Clamp(Kv1.Float(values, "throw_trigger_fraction", 0.55f), 0f, 1f),
@@ -106,8 +109,11 @@ namespace Fbt.Core
             };
         }
 
+        public int RawCombatLevel(Unit caster) =>
+            TohnoShikiD.IsPureNanaya(caster) ? PureNanayaCombatLevel : CombatLevel;
+
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, RawCombatLevel(caster));
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => KnifeRange;
         public override bool AimOnHudClick => true;
@@ -408,7 +414,7 @@ namespace Fbt.Core
             var dir = Simulation.SafeForwardOr(KnifeDir, caster.Facing);
             Simulation.Face(caster, dir, instant: true);
             float speed = EffectivePassSpeed(caster);
-            int level = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            int level = Simulation.BoostCombatLevel(caster, RawCombatLevel(caster), out int clampDelta);
             var dp = new DashParams
             {
                 Duration = speed > 0f ? PassDistance / speed + Simulation.TickDt : 0.30f,

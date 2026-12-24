@@ -200,13 +200,47 @@ namespace Fbt.Core
             return false;
         }
 
+        Unit ResolveAttackSourceUnit(AttackClock clock, int sourceUnitId)
+        {
+            if (sourceUnitId >= 0) return GetUnit(sourceUnitId);
+            for (int i = 0; i < units.Count; i++)
+                if (units[i].Dash?.Clock == clock) return units[i];
+            for (int i = 0; i < projectiles.Count; i++)
+            {
+                var p = projectiles[i];
+                if (p.Clock == clock) return EffectiveProjectileAttacker(p, GetUnit(p.SourceId));
+            }
+            return null;
+        }
+
         void TrySlowAttack(AttackClock clock, int team, Vector2 position, int sourceUnitId = -1)
         {
             if (clock.SlowImmune || clock.SlowOwnerId >= 0) return;
+            Unit attackSource = null;
+            bool resolvedSource = false;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!u.hasAttackClockCaptor || !u.IsAlive || u.ArePassivesDisabled || u.Id == sourceUnitId || u.Team == team || clock.IsCapturedBy(u.Id)) continue;
+                if (!u.hasAttackClockCaptor || !u.IsAlive || u.ArePassivesDisabled || u.Id == sourceUnitId || clock.IsCapturedBy(u.Id)) continue;
+                if (IsFreeForAll)
+                {
+                    if (!resolvedSource)
+                    {
+                        attackSource = ResolveAttackSourceUnit(clock, sourceUnitId);
+                        resolvedSource = true;
+                    }
+                    // Parried dashes pass team < 0 (capturable by anyone except the dasher);
+                    // normal attacks in FFA are hostile to every other owner (excluding self and own Stand/Master/summons).
+                    if (attackSource != null)
+                    {
+                        if (team < 0 ? u == attackSource : !AreHostile(u, attackSource)) continue;
+                    }
+                    else if (u.Team == team) continue;
+                }
+                else if (u.Team == team)
+                {
+                    continue;
+                }
                 var d = IkkiD.Of(u);
                 if (d == null) continue;
                 float radius = d.EffectiveRadius(u);
@@ -310,7 +344,10 @@ namespace Fbt.Core
             {
                 var p = projectiles[i];
                 if (!p.Clock.SlowImmune && p.Clock.SlowOwnerId < 0)
-                    movingAttacks.Add((p.Clock, p.Team, p.Position, -1));
+                {
+                    var projAttacker = EffectiveProjectileAttacker(p, GetUnit(p.SourceId));
+                    movingAttacks.Add((p.Clock, p.Team, p.Position, projAttacker?.Id ?? -1));
+                }
             }
             if (movingAttacks.Count == 0) return;
             if (movingAttacks.Count > 1) movingAttacks.Sort(CompareMovingAttacks);

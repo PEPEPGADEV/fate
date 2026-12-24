@@ -1330,9 +1330,10 @@ namespace Fbt.View
                     {
                         inspected = cand;
                     }
-                    bool hideInspectedAlly = own != null && visUnit.Team == own.Team && visUnit.Id != own.Id
+                    bool sameInspectedAlly = own != null && inspectedSim.AreAllies(visUnit, own);
+                    bool hideInspectedAlly = sameInspectedAlly && visUnit.Id != own.Id
                         && visUnit.Id != inspectedSim.GetMaster(own)?.Id && inspectedSim.HidesOutOfSightAllies(own);
-                    inspectedVisible = own == null || (visUnit.Team == own.Team && !hideInspectedAlly) || inspectedSim.IsVisibleTo(visUnit, own);
+                    inspectedVisible = own == null || (sameInspectedAlly && !hideInspectedAlly) || inspectedSim.IsVisibleTo(visUnit, own);
                 }
             }
             bool inspecting = inspected != null;
@@ -1688,8 +1689,8 @@ namespace Fbt.View
                         : phaseKind == 6 ? "ДУЭЛЬ 1×1"
                         : phaseKind == 7 ? "ДУЭЛЬ · ОВЕРТАЙМ"
                         : phaseKind == 1 ? "ЗАКУПКА"
-                        : phaseKind == 10 ? "ПОМЕСТЬЕ ТОНО · ТУМАН"
-                        : phaseKind == 11 ? "ПОМЕСТЬЕ В ОГНЕ"
+                        : phaseKind == 10 ? "ПОМЕСТЬЕ ТОНО · ФФА"
+                        : phaseKind == 11 ? "ПОМЕСТЬЕ В ОГНЕ · ФФА"
                         : phaseKind == 4 ? "ОВЕРТАЙМ"
                         : "БОЙ";
                 }
@@ -1765,15 +1766,22 @@ namespace Fbt.View
                     goalKind = duel.IsVoidEscapeHold ? 8 : (duel.IsActive ? 6 : 0);
                 }
 
-                if (goalKind != shownGoalKind || ((goalKind == 1 || goalKind == 7) && fireRemSec != shownMansionGoalSec))
+                bool ownIsMansionTrigger = mansionActive && own != null && own.Id == mansion.TriggerUnitId;
+                int chanceTenths = ownIsMansionTrigger ? Mathf.RoundToInt(Mathf.Clamp(mansion.RolledChancePercent, 0f, 100f) * 10f) : 0;
+                int goalKey = goalKind + (ownIsMansionTrigger ? 100 + chanceTenths * 1000 : 0);
+                if (goalKey != shownGoalKind || ((goalKind == 1 || goalKind == 7) && fireRemSec != shownMansionGoalSec))
                 {
-                    shownGoalKind = goalKind;
+                    shownGoalKind = goalKey;
                     shownMansionGoalSec = fireRemSec;
-                    goalLabel.text = goalKind == 1 ? $"ПОЖАР ЧЕРЕЗ {fireRemSec / 60:00}:{fireRemSec % 60:00}"
+                    string chanceStr = (chanceTenths % 10 == 0)
+                        ? $"{chanceTenths / 10}%"
+                        : $"{(chanceTenths * 0.1f):0.#}%";
+                    string ffaHint = ownIsMansionTrigger ? $"ШАНС САЦУ {chanceStr} (+5%/УБ.)" : "ВСЕ ПРОТИВ ВСЕХ · ОСТАНОВИ ТОНО";
+                    goalLabel.text = goalKind == 1 ? $"{ffaHint} · ПОЖАР {fireRemSec / 60:00}:{fireRemSec % 60:00}"
                         : goalKind == 7 ? $"ОСОБНЯК ГОРИТ · {fireRemSec / 60:00}:{fireRemSec % 60:00}"
-                        : goalKind == 2 ? "Поместье Тоно · закупка перед началом"
+                        : goalKind == 2 ? $"Поместье Тоно (ФФА) · {ffaHint}"
                         : goalKind == 3 ? "ВНЕ БЕЗОПАСНОГО КРУГА — ГОРЕНИЕ!"
-                        : goalKind == 4 ? "В БЕЗОПАСНОМ КРУГЕ"
+                        : goalKind == 4 ? (ownIsMansionTrigger ? $"В БЕЗОПАСНОМ КРУГЕ · САЦУ {chanceStr}" : "В БЕЗОПАСНОМ КРУГЕ · ФФА")
                         : goalKind == 5 ? "СЛЕДУЙ ПО СТРЕЛКЕ К БЕЗОПАСНОМУ КРУГУ"
                         : goalKind == 8 ? "Завершение раунда"
                         : goalKind == 6 ? "+1 жёлтый талант"

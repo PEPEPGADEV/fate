@@ -634,7 +634,7 @@ namespace Fbt.View
                 var unit = isOwn ? predicted : (remote?.GetUnit(predicted.Id) ?? predicted);
                 if (unit == null || !unit.IsAlive) continue;
 
-                bool sameTeam = unit.Team == ownTeam;
+                bool sameTeam = own != null ? drawnSim.AreAllies(unit, own) : unit.Team == ownTeam;
                 if (!net.CanPreview && !sameTeam && own != null && !drawnSim.IsVisibleTo(unit, own))
                     continue;
 
@@ -661,7 +661,7 @@ namespace Fbt.View
             {
                 if (net.CanPreview || own == null) return true;
                 var src = sim.GetUnit(p.SourceId);
-                return (src != null && src.Team == ownTeam) || sim.HasSightFor(own, p.Position);
+                return (src != null && sim.AreAllies(src, own)) || sim.HasSightFor(own, p.Position);
             }
 
             void DrawProjectileHitbox(Projectile p)
@@ -1381,7 +1381,7 @@ namespace Fbt.View
                 var drawnSim = remoteUnit != null ? remote : world;
                 var unit = remoteUnit ?? predicted;
                 if (unit == null || !unit.IsTargetable || unit.IsProtected
-                    || (unit.IsCamouflaged && (own == null || unit.Team == own.Team || drawnSim.IsCamouflagedFrom(unit, own)))) continue;
+                    || (unit.IsCamouflaged && (own == null || drawnSim.AreAllies(unit, own) || drawnSim.IsCamouflagedFrom(unit, own)))) continue;
                 if (!views.TryGetHudAnchor(unit.Id, out var groundPos, out _)) continue;
 
                 var forward = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);

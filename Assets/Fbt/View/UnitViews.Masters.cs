@@ -85,7 +85,7 @@ namespace Fbt.View
                 var worldPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
                 var ownUnit = owner.boundClient?.World?.GetUnit(owner.boundClient.OwnUnitId);
                 int ownTeam = ownUnit != null ? ownUnit.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
-                bool friendly = own || unit.Team == ownTeam;
+                bool friendly = own || (ownUnit != null ? ownUnit.IsAlly(unit) : unit.Team == ownTeam);
 
                 switch (ev.SecondaryId)
                 {
@@ -540,7 +540,7 @@ namespace Fbt.View
             {
                 if (sq.PreviewEvent < mv.SeenSealQPreview) mv.SeenSealQPreview = sq.PreviewEvent;
                 if (sq.ArrivalEvent < mv.SeenSealQArrival) mv.SeenSealQArrival = sq.ArrivalEvent;
-                bool allyView = viewer != null && unit.Team == viewer.Team;
+                bool allyView = viewer != null && unit.IsAlly(viewer);
                 if (sq.PreviewEvent > mv.SeenSealQPreview)
                 {
                     mv.SeenSealQPreview = sq.PreviewEvent;

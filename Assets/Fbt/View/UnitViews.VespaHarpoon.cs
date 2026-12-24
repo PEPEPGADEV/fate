@@ -251,7 +251,7 @@ namespace Fbt.View
                 }
                 else if (anchoredPlanted)
                 {
-                    bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(t.PlantedPosition);
+                    bool visible = viewer == null || unit.IsAlly(viewer) || IsPointVisible(t.PlantedPosition);
                     if (visible)
                     {
                         plantedGround = WorldScale.ToWorld(t.PlantedPosition);
@@ -283,7 +283,7 @@ namespace Fbt.View
                     {
                         bool ownProj = boundClient != null && IsLocalOwned(drawnWorld, drawnWorld.GetUnit(activeProj.SourceId), boundClient.OwnUnitId);
                         activeProjSimPos = SampleTrackedProjectileSimPos(activeProj, drawnWorld, frameInterpT, ownProj, out _, out _);
-                        bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(activeProjSimPos);
+                        bool visible = viewer == null || unit.IsAlly(viewer) || IsPointVisible(activeProjSimPos);
                         if (visible)
                         {
                             worldPos = WorldScale.ToWorld(activeProjSimPos) + Vector3.up * VespaHarpoonHeight;

@@ -598,7 +598,7 @@ namespace Fbt.View
         void DrawArmedMapProps(UnitViews owner, Simulation world, Unit kira, Unit ownUnit)
         {
             var kd = KiraD.Of(kira);
-            bool showFullMark = (ownUnit != null && ownUnit.Team == kira.Team) || ownUnit == null;
+            bool showFullMark = (ownUnit != null && ownUnit.IsAlly(kira)) || ownUnit == null;
             var camRot = KiraWorldVfx.CameraRotation;
 
             // Draw glowing Killer Queen bomb mark above allies carrying a live bomb (Red 13: AlreadyTouched, ally team only).
@@ -607,7 +607,7 @@ namespace Fbt.View
                 for (int uIdx = 0; uIdx < world.Units.Count; uIdx++)
                 {
                     var u = world.Units[uIdx];
-                    if (u == null || !u.IsAlive || u.Team != kira.Team) continue;
+                    if (u == null || !u.IsAlive || !world.AreAllies(u, kira)) continue;
                     if (KiraAllyBombModifier.Of(u, kira) == null) continue;
                     var uPos = WorldScale.ToWorld(u.Position) + Vector3.up * 2.15f;
                     float pulse = 0.5f + 0.5f * Mathf.Sin(animClock * 4.2f + u.Id);
@@ -714,7 +714,7 @@ namespace Fbt.View
                 {
                     if (ownUnit == null || !ownUnit.IsAlive) continue;
                     if (kira.HasTalent(KiraTalents.AlreadyTouched)
-                        && (world == null || !world.HasTrueSightAtPoint(m.Position, ownUnit.Team)))
+                        && (world == null || !world.HasTrueSightAtPoint(m.Position, ownUnit)))
                         continue;
                     if (System.Numerics.Vector2.DistanceSquared(ownUnit.Position, m.Position) > EnemyPropGlintSimRangeSq)
                         continue;

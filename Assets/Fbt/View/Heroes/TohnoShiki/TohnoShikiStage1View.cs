@@ -455,15 +455,15 @@ namespace Fbt.View
                     case SatsujinkiF.CueImpact:
                         if (IsCuePositionVisible(hidden, ev.Position))
                         {
-                            // Exact jo_fbt YY_F2 (L58838-L58847):
-                            // 1) cleave2.mdx (File00003021.mdx, scale 1.85) tears 11 blazing white fissure cracks across the 400 u circle over 1.00 s,
-                            //    then plays its native 0.50 s Death fade when Stop() triggers at 1.00 s.
-                            // 2) tx.mdx (laid flat at scale 2.60 = ~400 u radius so it never turns edge-on to East/West casts) overlays cyan Death Lines.
+                            // Exact jo_fbt YY_F2 (L58838-L58847) scaled proportionally to live FissureRadius (baseline 400 u):
+                            // 1) cleave2.mdx tears 11 blazing white fissure cracks across the circle over 1.00 s, then fades on Stop().
+                            // 2) tx.mdx (laid flat so it never turns edge-on to East/West casts) overlays cyan Death Lines.
+                            float radiusScale = sf.FissureRadius / 400f;
                             var impactBase = evPos + Vector3.up * 0.05f;
                             var cracks = owner.SpawnTimed(MdxFissureTelegraph, unit, -1, null, 1.00f, impactBase, fissureRot, destroyImmediate: false);
-                            if (cracks != null) { cracks.Scale = 1.85f; cracks.BindClock(unit.Id, 1.00f); cracks.TimeScale = 1.00f; }
+                            if (cracks != null) { cracks.Scale = 1.85f * radiusScale; cracks.BindClock(unit.Id, 1.00f); cracks.TimeScale = 1.00f; }
                             var web = owner.SpawnTimed(MdxImpactWeb, unit, -1, null, 1.00f, evPos + Vector3.up * 0.08f, fissureRot * Quaternion.Euler(90f, 0f, 0f), destroyImmediate: true);
-                            if (web != null) { web.Scale = 2.60f; web.BindClock(unit.Id, 1.00f); web.TimeScale = 1.00f; }
+                            if (web != null) { web.Scale = 2.60f * radiusScale; web.BindClock(unit.Id, 1.00f); web.TimeScale = 1.00f; }
                             owner.PlayPositionalSound(SfxHeavySlam, evPos, unit.TimeScale, unit.Id, 0.72f);
                         }
                         if (own) FollowCamera.Shake(1.35f, 0.14f);
@@ -472,14 +472,15 @@ namespace Fbt.View
                     case SatsujinkiF.CueFissureErupt:
                         if (IsCuePositionVisible(hidden, ev.Position))
                         {
-                            // Exact jo_fbt YY_F2 (L58544-L58567): cleave.mdx (scale 1.85, exact same fissureRot as cleave2.mdx)
-                            // erupts straight upward out of the exact same 11 ground crack branches + positional YY-F4.mp3.
+                            // Exact jo_fbt YY_F2 (L58544-L58567) scaled proportionally to live FissureRadius (baseline 400 u):
+                            // cleave.mdx erupts straight upward out of the exact same 11 ground crack branches + positional YY-F4.mp3.
+                            float radiusScale = sf.FissureRadius / 400f;
                             var cleave = owner.SpawnTimed(MdxFissureCleave, unit, -1, null, 1.00f, evPos + Vector3.up * 0.05f, fissureRot, destroyImmediate: true);
-                            if (cleave != null) { cleave.Scale = 1.85f; cleave.BindClock(unit.Id, 1.00f); cleave.TimeScale = 1.00f; }
+                            if (cleave != null) { cleave.Scale = 1.85f * radiusScale; cleave.BindClock(unit.Id, 1.00f); cleave.TimeScale = 1.00f; }
                             owner.PlayPositionalSound(SfxErupt, evPos, unit.TimeScale, unit.Id, 1.00f);
                         }
                         // Exact jo_fbt YY_F2 (L58586-L58592): shake local victim's camera (0.16 s) as well as caster's camera.
-                        if (own || (hasOwnUnit && System.Numerics.Vector2.Distance(lastOwnUnitPos, ev.Position) <= 420f))
+                        if (own || (hasOwnUnit && System.Numerics.Vector2.Distance(lastOwnUnitPos, ev.Position) <= sf.FissureRadius + 20f))
                         {
                             GameHud.TriggerScreenFlash(new Color(0.88f, 0.95f, 1.00f, 0.22f), new Color(0.06f, 0.10f, 0.14f, 0f), 0.16f);
                             FollowCamera.Shake(1.90f, 0.16f);

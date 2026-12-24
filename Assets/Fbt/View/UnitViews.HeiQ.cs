@@ -303,7 +303,7 @@ namespace Fbt.View
             bool ownProj = boundClient != null && IsLocalOwned(drawnWorld, ownerUnit, boundClient.OwnUnitId);
             var simPos = SampleTrackedProjectileSimPos(liveProj, drawnWorld, frameInterpT, ownProj, out _, out _);
             var viewer = boundClient != null ? drawnWorld.GetUnit(boundClient.OwnUnitId) : null;
-            bool tipVisible = viewer == null || ownerUnit.Team == viewer.Team || IsPointVisible(simPos);
+            bool tipVisible = viewer == null || ownerUnit.IsAlly(viewer) || IsPointVisible(simPos);
             if (!tipVisible) { HideHeiQShootWireRig(hv); return; }
 
             if (hv.QShootRig == null) hv.QShootRig = CreateHeiQShootWireRig();

@@ -958,7 +958,7 @@ namespace Fbt.View
             bool matchEnded = roundsOn && drawnWorld.Rounds.MatchEnded;
 
             var viewer = boundClient != null && boundClient.OwnUnitId >= 0 ? boundClient.World?.GetUnit(boundClient.OwnUnitId) : null;
-            bool sameTeam = viewer != null && unit != null && unit.Team == viewer.Team;
+            bool sameTeam = viewer != null && unit != null && unit.IsAlly(viewer);
             bool localMusic = !sameTeam && drawnWorld != null && drawnWorld.HasLenStealth(unit);
             if (e.ComboMusic != null && (e.ComboMusic.spatialBlend > 0.5f) != localMusic)
                 ConfigureAudioSource(e.ComboMusic, localMusic);

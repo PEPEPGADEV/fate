@@ -324,14 +324,15 @@ namespace Fbt.Core
                     else
                     {
                         float bestD2 = float.MaxValue;
+                        var squashViewer = sim.GetHero(squash) ?? squash;
                         for (int i = 0; i < sim.Units.Count; i++)
                         {
                             var u = sim.Units[i];
-                            if (!u.IsAlive || u.Team == squash.Team || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
+                            if (!u.IsAlive || !sim.AreHostile(squash, u) || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
                             float d2 = Vector2.DistanceSquared(u.Position, squash.Position);
                             if (d2 > detR2 || d2 >= bestD2) continue;
                             if (!sim.CanHitEnemy(squash, u, isDirect: false)) continue;
-                            if (!sim.IsVisibleToTeam(u, squash.Team)) continue;
+                            if (!(sim.IsFreeForAll ? sim.IsVisibleTo(u, squashViewer) : sim.IsVisibleToTeam(u, squash.Team))) continue;
                             bestD2 = d2;
                             closest = u;
                         }
@@ -458,7 +459,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsAlive || u.Team == squash.Team || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
+                if (!u.IsAlive || !sim.AreHostile(squash, u) || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
                 if (u.IsHiddenFromMap || sim.IsBenchedInDuel(u)) continue;
                 float d2 = Vector2.DistanceSquared(u.Position, squash.Position);
                 if (d2 >= bestD2) continue;
@@ -487,7 +488,8 @@ namespace Fbt.Core
             }
             else
             {
-                if (!sim.IsVisibleToTeam(target, squash.Team))
+                var squashViewer = sim.GetHero(squash) ?? squash;
+                if (!(sim.IsFreeForAll ? sim.IsVisibleTo(target, squashViewer) : sim.IsVisibleToTeam(target, squash.Team)))
                     return;
                 LandPosition = ClampJumpDestination(sim, StartPosition, target.Position, ItemCatalog.SquashMaxJumpRange);
             }

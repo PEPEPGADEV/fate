@@ -106,10 +106,16 @@ namespace Fbt.Core
             return sim.ClampBlink(anchor, destination);
         }
 
+        public static bool IsPermanentlyDead(Unit master) =>
+            master != null && master.Kind == UnitKind.Master && MasterCoreAbility.Of(master)?.PermanentlyDead == true;
+
+        public static bool IsExecutionLocked(Unit master) =>
+            master != null && master.Kind == UnitKind.Master && MasterCoreAbility.Of(master)?.ExecutionLocked == true;
+
         public static bool Activate(Simulation sim, Unit master, float? duration, Vector2 destination)
         {
-            if (sim == null || sim.Rounds.TohnoMansionEvent.Active) return false;
-            if (master == null || master.Kind != UnitKind.Master || master.MasterState != MasterState.Parked) return false;
+            if (sim == null || sim.IsMasterBlockedInMansionEvent(master)) return false;
+            if (master == null || master.Kind != UnitKind.Master || master.MasterState != MasterState.Parked || IsPermanentlyDead(master)) return false;
             var hero = sim.GetMasterTargetHero(master);
             if (hero == null || !hero.IsAlive) return false;
 
@@ -128,8 +134,8 @@ namespace Fbt.Core
 
         public static bool Manifest(Simulation sim, Unit master, float duration, Vector2 destination)
         {
-            if (sim == null || sim.Rounds.TohnoMansionEvent.Active) return false;
-            if (master == null || master.Kind != UnitKind.Master) return false;
+            if (sim == null || sim.IsMasterBlockedInMansionEvent(master)) return false;
+            if (master == null || master.Kind != UnitKind.Master || IsPermanentlyDead(master) || IsExecutionLocked(master)) return false;
             if (master.MasterState == MasterState.Downed || master.MasterState == MasterState.LenLastStand) return false;
             var hero = sim.GetMasterTargetHero(master);
             if (hero == null || !hero.IsAlive) return false;
@@ -153,7 +159,7 @@ namespace Fbt.Core
 
         public static bool ReturnToHolding(Simulation sim, Unit master)
         {
-            if (master == null || master.Kind != UnitKind.Master || master.MasterState == MasterState.Downed) return false;
+            if (master == null || master.Kind != UnitKind.Master || master.MasterState == MasterState.Downed || IsPermanentlyDead(master) || IsExecutionLocked(master)) return false;
             var core = MasterCoreAbility.Of(master);
             if (core == null) return false;
 
@@ -193,6 +199,65 @@ namespace Fbt.Core
             master.BaseTimeScale = 1f;
             sim.SyncTimeScales();
             core?.RecordFall(sim.Tick);
+        }
+
+        public static bool PrepareForExecution(Simulation sim, Unit master, Vector2 position, Vector2 facing)
+        {
+            if (sim == null || master == null || master.Kind != UnitKind.Master || IsPermanentlyDead(master)) return false;
+            var core = MasterCoreAbility.Of(master);
+            if (core == null) return false;
+
+            if (master.Casting != null) sim.CancelCast(master, startCooldown: false);
+            core.ClearTimers();
+            StopMasterActions(sim, master);
+            if (sim.IsAuthority)
+            {
+                sim.Dispel(master, strong: true, buffs: true, debuffs: true);
+                master.modifiers.Clear();
+            }
+            master.MasterState = MasterState.Active;
+            master.MasterIsLenCat = false;
+            master.MasterCastFacingLocked = false;
+            master.BaseTimeScale = 1f;
+            core.ExecutionLocked = true;
+            sim.SyncTimeScales();
+            SnapUnit(sim, master, position);
+            Simulation.Face(master, facing, instant: true);
+            return true;
+        }
+
+        public static void ReleaseExecutionLock(Unit master)
+        {
+            if (master != null && master.Kind == UnitKind.Master && MasterCoreAbility.Of(master) is MasterCoreAbility core)
+                core.ExecutionLocked = false;
+        }
+
+        public static void KillMasterPermanently(Simulation sim, Unit master)
+        {
+            if (sim == null || master == null || master.Kind != UnitKind.Master) return;
+            DownMaster(sim, master);
+            master.MasterMana = 0;
+            if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
+            {
+                core.ExecutionLocked = false;
+                core.PermanentlyDead = true;
+                SnapUnit(sim, master, core.HoldingPosition);
+            }
+        }
+
+        public static void RevivePermanentDeath(Simulation sim, Unit master)
+        {
+            if (sim == null || master == null || master.Kind != UnitKind.Master) return;
+            if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
+            {
+                core.PermanentlyDead = false;
+                core.ExecutionLocked = false;
+                core.ClearTimers();
+                master.MasterState = MasterState.Parked;
+                master.Health = master.MaxHealth;
+                master.MasterMana = master.MasterMaxMana;
+                SnapUnit(sim, master, core.HoldingPosition);
+            }
         }
 
         public static void StartLenLastStand(Simulation sim, Unit master, bool keepsHealth)
@@ -447,7 +512,7 @@ namespace Fbt.Core
 
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
-            if (Cooldown <= 0f) return;
+            if (Cooldown <= 0f || MasterCore.IsPermanentlyDead(master)) return;
             if (CooldownRemaining <= 0f) CooldownRemaining = Cooldown;
             CooldownRemaining -= heroDt;
             while (CooldownRemaining <= 1e-4f)
@@ -474,6 +539,16 @@ namespace Fbt.Core
         public byte DuelSealUsedMask { get; internal set; }
         /// <summary>Remaining seconds of the 1 s anti-overlap lockout triggered when another allied Master acts during the Round 8 Duel.</summary>
         public float DuelLockoutRemaining { get; internal set; }
+        /// <summary>True once this Master has been permanently killed for the rest of the match (never revives on round reset).</summary>
+        public bool PermanentlyDead { get; internal set; }
+        /// <summary>True while this Master is locked and invulnerable inside a scripted execution sequence.</summary>
+        public bool ExecutionLocked { get; internal set; }
+
+        internal override bool BlocksActions(Unit caster) => ExecutionLocked;
+        internal override bool BlocksOrder(Unit caster, Order order) => ExecutionLocked && order.Kind != OrderKind.Aim;
+        internal override bool IsComboProtectedActive(Unit caster) => ExecutionLocked;
+        internal override bool IgnoresStunDuringActive(Unit caster) => ExecutionLocked;
+        internal override bool IsComboAnchoredActive(Unit caster) => ExecutionLocked;
 
         public bool IsDuelSealUsed(Unit master, Ability ability)
         {
@@ -567,6 +642,7 @@ namespace Fbt.Core
             }
             if (master.Loadout == Loadouts.Shiro) ShiroEvolution.Sync(sim, master);
             else if (master.Loadout == Loadouts.Len) LenPassive.Sync(sim, master);
+            if (PermanentlyDead || ExecutionLocked) return;
             if (master.MasterState == MasterState.LenLastStand)
             {
                 LastStandRemaining = Math.Max(0f, LastStandRemaining - masterDt);
@@ -590,6 +666,16 @@ namespace Fbt.Core
         internal void OnRoundStart(Simulation sim, Unit master)
         {
             ClearDuelState();
+            ExecutionLocked = false;
+            if (PermanentlyDead)
+            {
+                ClearTimers();
+                master.MasterState = MasterState.Downed;
+                master.Health = 1f;
+                master.MasterMana = 0;
+                MasterCore.SnapUnit(sim, master, HoldingPosition);
+                return;
+            }
             int targetMax = MasterCore.MaxManaForRound(master.Loadout, sim.Rounds.RoundNumber, master.MasterUpgraded);
             if (master.Loadout == Loadouts.Shiro)
             {
@@ -621,7 +707,7 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState => HoldingPosition != default || HasReturnTimer || ReturnRemaining != 0f
             || LastStandRemaining != 0f || KeepsHealth || LastFallTick != -1 || TotalManaSpent != 0
-            || DuelSealUsedMask != 0 || DuelLockoutRemaining != 0f;
+            || DuelSealUsedMask != 0 || DuelLockoutRemaining != 0f || PermanentlyDead || ExecutionLocked;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -635,6 +721,8 @@ namespace Fbt.Core
             w.Write(TotalManaSpent);
             w.Write(DuelSealUsedMask);
             w.Write(DuelLockoutRemaining);
+            w.Write(PermanentlyDead);
+            w.Write(ExecutionLocked);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -648,6 +736,8 @@ namespace Fbt.Core
             TotalManaSpent = r.ReadInt32();
             DuelSealUsedMask = r.ReadByte();
             DuelLockoutRemaining = r.ReadSingle();
+            PermanentlyDead = r.ReadBoolean();
+            ExecutionLocked = r.ReadBoolean();
             if (!Simulation.IsFinite(HoldingPosition)
                 || !(ReturnRemaining >= 0f) || float.IsInfinity(ReturnRemaining)
                 || !(LastStandRemaining >= 0f && LastStandRemaining <= MasterCore.LenLastStandDuration + 0.1f)
@@ -669,6 +759,8 @@ namespace Fbt.Core
             TotalManaSpent = 0;
             DuelSealUsedMask = 0;
             DuelLockoutRemaining = 0f;
+            PermanentlyDead = false;
+            ExecutionLocked = false;
         }
     }
 }

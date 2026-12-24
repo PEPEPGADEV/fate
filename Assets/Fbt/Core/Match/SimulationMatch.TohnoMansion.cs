@@ -49,22 +49,6 @@ namespace Fbt.Core
             return true;
         }
 
-        internal void NotifyRound10MansionEventMissed()
-        {
-            if (!IsAuthority || Rounds.RoundNumber != TohnoMansionEventState.EventRound || Rounds.TohnoMansionEvent.Active)
-                return;
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                if (!IsRoundHero(u)) continue;
-                for (int a = 0; a < u.abilities.Count; a++)
-                {
-                    if (u.abilities[a] is IVoidTrialAbility vt)
-                        vt.OnRound10MansionEventMissed(this, u);
-                }
-            }
-        }
-
         int FindFallbackMansionTriggerUnitId()
         {
             int anyVoidCarrier = -1;
@@ -86,20 +70,20 @@ namespace Fbt.Core
         }
 
         /// <summary>
-        /// Evaluates whether the Round 10 Tohno Mansion Event procs at the start of Round 10.
-        /// Strictly returns false unless at least one round hero is on the 3rd (Schizophrenic) route
-        /// with a non-zero proc chance and the deterministic roll succeeds.
+        /// Evaluates whether the Round 10 Tohno Mansion Event triggers at the start of Round 10.
+        /// Always returns true whenever at least one round hero is on the 3rd (Schizophrenic) route;
+        /// the accumulated percentage determines the Satsujinki transformation roll after the Mansion battle.
         /// </summary>
         internal bool ShouldTriggerTohnoMansionRound(out int triggerUnitId, out float chancePct, out float rollPct)
         {
             triggerUnitId = -1;
             chancePct = 0f;
-            rollPct = 100f;
+            rollPct = 0f;
             if (Rounds.RoundNumber != TohnoMansionEventState.EventRound)
                 return false;
 
             Unit bestUnit = null;
-            float bestChance = 0f;
+            float bestChance = -1f;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -108,7 +92,7 @@ namespace Fbt.Core
                 {
                     if (u.abilities[a] is IVoidTrialAbility vt
                         && vt.TryGetRound10MansionEventChance(this, u, out float ch)
-                        && ch > bestChance)
+                        && (bestUnit == null || ch > bestChance))
                     {
                         bestChance = ch;
                         bestUnit = u;
@@ -116,14 +100,13 @@ namespace Fbt.Core
                 }
             }
 
-            if (bestUnit == null || bestChance <= 0f)
+            if (bestUnit == null)
                 return false;
 
-            float roll = Roll(bestUnit, 1010) * 100f;
             triggerUnitId = bestUnit.Id;
-            chancePct = bestChance;
-            rollPct = roll;
-            return bestChance >= 100f || roll < bestChance;
+            chancePct = Math.Clamp(bestChance, 0f, 100f);
+            rollPct = 0f;
+            return true;
         }
 
         /// <summary>
@@ -152,6 +135,7 @@ namespace Fbt.Core
                 CleanupPepsimanRace(keepLastResult: false);
             if (Rounds.TohnoMansionEvent.Active)
             {
+                RestoreMansionZoneOverrides();
                 Rounds.TohnoMansionEvent.EndActive();
                 SyncTimeScales();
             }
@@ -192,25 +176,34 @@ namespace Fbt.Core
             return false;
         }
 
-        static bool IsMansionEyesExhausted(Unit unit)
+        bool HasOtherMansionHeroes(TohnoMansionEventState ev)
         {
-            if (unit == null || unit.Kind != UnitKind.Hero) return false;
-            for (int i = 0; i < unit.abilities.Count; i++)
-                if (unit.abilities[i] is IVoidTrialAbility vt && vt.IsMansionEyesExhausted(unit))
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (IsRoundHero(u) && u.Id != ev.TriggerUnitId)
                     return true;
+            }
             return false;
+        }
+
+        int CountAliveMansionHeroes()
+        {
+            int count = 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (IsRoundHero(u) && (u.IsAlive || u.RoundRevivePending))
+                    count++;
+            }
+            return count;
         }
 
         internal bool IsMansionTriggerVictoryPending()
         {
             var ev = Rounds.TohnoMansionEvent;
             if (!Rounds.Enabled || !Rounds.Active || !ev.Active || ev.FinaleActive) return false;
-            if (ev.TriggerTeam != 0 && ev.TriggerTeam != 1) return false;
-            int enemyTeam = 1 - ev.TriggerTeam;
-            bool enemyHadDeath = enemyTeam == 0 ? Rounds.Team0HadDeath : Rounds.Team1HadDeath;
-            if (!enemyHadDeath || !IsTeamDefeated(enemyTeam)) return false;
-            var trig = ev.TriggerUnitId >= 0 ? GetUnit(ev.TriggerUnitId) : null;
-            return trig != null && trig.IsAlive && !IsMansionEyesExhausted(trig);
+            return HasOtherMansionHeroes(ev) && CountAliveMansionHeroes() <= 1;
         }
 
         /// <summary>Sandbox F10 helper: advances the active Round 10 Mansion Event phase (Briefing -&gt; Buy -&gt; Fire -&gt; Finale finish).</summary>
@@ -227,7 +220,7 @@ namespace Fbt.Core
             if (ev.FinaleActive)
             {
                 ev.FinaleElapsed = ev.FinaleDuration;
-                EndRound(ev.FinaleWinnerTeam, ev.FinaleEndReason);
+                EndRound(-1, ev.FinaleEndReason);
                 return true;
             }
             if (Rounds.BuyTimeRemaining > 0f)
@@ -252,7 +245,13 @@ namespace Fbt.Core
             if (seed == 0u) seed = 0x51A7F319u;
 
             var ev = Rounds.TohnoMansionEvent;
+            bool prevHasCap = ev.Active ? ev.SavedHasCaptureZone : Rounds.HasCaptureZone;
+            float prevActDur = ev.Active ? ev.SavedZoneActivationDuration : Rounds.ZoneActivationDuration;
+            Vector2 prevCenter = ev.Active ? ev.SavedZoneCenter : Rounds.ZoneCenter;
             ev.Begin(triggerUnitId, trigTeam, chancePct, rollPct, seed);
+            ev.SavedHasCaptureZone = prevHasCap;
+            ev.SavedZoneActivationDuration = prevActDur;
+            ev.SavedZoneCenter = prevCenter;
 
             // Round 10 rules: no capture zone; 1 minute of night-fog hunting, then burning mansion with shrinking safe circle.
             Rounds.HasCaptureZone = false;
@@ -318,8 +317,6 @@ namespace Fbt.Core
         List<Vector2> PlaceHeroesInTohnoMansionEvent(int triggerUnitId, uint rngSeed)
         {
             var placedAll = new List<Vector2>(10);
-            var placedByTeam0 = new List<Vector2>(5);
-            var placedByTeam1 = new List<Vector2>(5);
             bool hasMansionNav = Nav != null && Nav.IsLoaded && Nav.MansionSubGrid != null;
 
             uint rng = rngSeed == 0u ? 0x6C8E9CF5u : rngSeed;
@@ -341,7 +338,6 @@ namespace Fbt.Core
                 MasterCore.SnapUnit(this, trigHero, entrancePos);
                 Face(trigHero, new Vector2(0f, 1f), instant: true);
                 placedAll.Add(entrancePos);
-                (trigHero.Team == 1 ? placedByTeam1 : placedByTeam0).Add(entrancePos);
             }
 
             // 2. Collect all remaining alive heroes & shuffle candidate room anchors.
@@ -371,14 +367,11 @@ namespace Fbt.Core
                 (order[i], order[j]) = (order[j], order[i]);
             }
 
-            // Spawn order: alternate teams so neither team monopolizes corners.
+            // FFA placement: maximize spacing from every already-placed hero equally.
             for (int i = 0; i < remaining.Count; i++)
             {
                 var hero = remaining[i];
-                var allies = hero.Team == 1 ? placedByTeam1 : placedByTeam0;
-                var enemies = hero.Team == 1 ? placedByTeam0 : placedByTeam1;
-
-                int chosen = PickMansionSpawnAnchor(anchorPos, anchorUsed, order, allies, enemies, hasMansionNav);
+                int chosen = PickMansionFfaSpawnAnchor(anchorPos, anchorUsed, order, placedAll, hasMansionNav);
                 Vector2 dest;
                 if (chosen >= 0)
                 {
@@ -397,28 +390,24 @@ namespace Fbt.Core
                     Face(hero, inward, instant: true);
 
                 placedAll.Add(dest);
-                allies.Add(dest);
             }
 
             return placedAll;
         }
 
-        int PickMansionSpawnAnchor(
+        int PickMansionFfaSpawnAnchor(
             Vector2[] anchorPos,
             bool[] anchorUsed,
             int[] order,
-            List<Vector2> allies,
-            List<Vector2> enemies,
+            List<Vector2> placed,
             bool hasMansionNav)
         {
-            // Strict-to-relaxed passes: always prioritize >= 3000 u ally separation + >= 1500 u enemy buffer + no initial LoS.
-            float[] allyMinDists = { TohnoMansionEventState.MinAllySpawnDistance, 2400f, 1800f, 0f };
-            float[] enemyMinDists = { TohnoMansionEventState.MinEnemySpawnDistance, 1100f, 600f, 0f };
+            // Strict-to-relaxed passes: maximize uniform FFA spacing across all heroes with no initial LoS.
+            float[] minDists = { TohnoMansionEventState.MinFfaSpawnDistance, 1800f, 1200f, 0f };
 
-            for (int pass = 0; pass < allyMinDists.Length; pass++)
+            for (int pass = 0; pass < minDists.Length; pass++)
             {
-                float minAllySq = allyMinDists[pass] * allyMinDists[pass];
-                float minEnemySq = enemyMinDists[pass] * enemyMinDists[pass];
+                float minDistSq = minDists[pass] * minDists[pass];
                 bool requireNoLos = pass <= 1 && hasMansionNav;
 
                 int bestIdx = -1;
@@ -429,40 +418,29 @@ namespace Fbt.Core
                     if (anchorUsed[idx]) continue;
                     var cand = anchorPos[idx];
 
-                    float nearestAllySq = float.MaxValue;
-                    bool allyTooClose = false;
-                    for (int a = 0; a < allies.Count; a++)
+                    float nearestSq = float.MaxValue;
+                    bool tooClose = false;
+                    for (int p = 0; p < placed.Count; p++)
                     {
-                        float dSq = Vector2.DistanceSquared(cand, allies[a]);
-                        if (dSq < nearestAllySq) nearestAllySq = dSq;
-                        if (dSq < minAllySq) { allyTooClose = true; break; }
-                    }
-                    if (allyTooClose) continue;
-
-                    float nearestEnemySq = float.MaxValue;
-                    bool enemyTooClose = false;
-                    for (int e = 0; e < enemies.Count; e++)
-                    {
-                        float dSq = Vector2.DistanceSquared(cand, enemies[e]);
-                        if (dSq < nearestEnemySq) nearestEnemySq = dSq;
-                        if (dSq < minEnemySq) { enemyTooClose = true; break; }
-                        if (requireNoLos && dSq < 900f * 900f
-                            && Nav.HasLineOfSight(cand, enemies[e], TohnoMansionEventState.AllDoorsMask))
+                        float dSq = Vector2.DistanceSquared(cand, placed[p]);
+                        if (dSq < nearestSq) nearestSq = dSq;
+                        if (dSq < minDistSq) { tooClose = true; break; }
+                        if (requireNoLos && dSq < 1100f * 1100f
+                            && Nav.HasLineOfSight(cand, placed[p], TohnoMansionEventState.AllDoorsMask))
                         {
-                            enemyTooClose = true;
+                            tooClose = true;
                             break;
                         }
                     }
-                    if (enemyTooClose) continue;
+                    if (tooClose) continue;
 
-                    // Prefer anchors that maximize ally spacing while keeping healthy room diversity.
-                    float score = MathF.Min(nearestAllySq, 6000f * 6000f) + MathF.Min(nearestEnemySq, 2500f * 2500f) * 0.25f;
+                    float score = MathF.Min(nearestSq, 6000f * 6000f);
                     if (bestIdx < 0 || score > bestScore)
                     {
                         bestIdx = idx;
                         bestScore = score;
-                        if (pass == 0 && allies.Count == 0 && enemies.Count == 0)
-                            return bestIdx; // keep random first-pick order when unconstrained
+                        if (pass == 0 && placed.Count == 0)
+                            return bestIdx;
                     }
                 }
                 if (bestIdx >= 0) return bestIdx;
@@ -519,14 +497,13 @@ namespace Fbt.Core
         void InitMansionIllusionSlots(TohnoMansionEventState ev)
         {
             ev.IllusionSlots.Clear();
-            if (ev.TriggerTeam < 0) return;
 
-            // Only alive teammates of trigger Tohno receive Mansion Event illusions — never enemies.
+            // FFA: every alive hero except trigger Tohno (and any Schizo Tohno with full eyes) receives contagious illusions.
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
                 if (u == null || u.Kind != UnitKind.Hero || !u.IsAlive) continue;
-                if (u.Team != ev.TriggerTeam || u.Id == ev.TriggerUnitId || HasMansionFullVision(u)) continue;
+                if (u.Id == ev.TriggerUnitId || HasMansionFullVision(u)) continue;
                 if (ev.IllusionSlots.Count >= TohnoMansionEventState.MaxIllusionSlots) break;
                 ev.IllusionSlots.Add(new MansionIllusionSlot
                 {
@@ -539,14 +516,14 @@ namespace Fbt.Core
         void InitMansionHeartbeatPingSlots(TohnoMansionEventState ev)
         {
             ev.HeartbeatPingSlots.Clear();
-            if (ev.TriggerTeam < 0) return;
 
+            // FFA: every alive hero EXCEPT trigger Tohno (and any Schizo Tohno with full eyes) pulses heartbeat echoes in Fog of War.
             int idx = 0;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
                 if (u == null || u.Kind != UnitKind.Hero || !u.IsAlive) continue;
-                if (u.Team != ev.TriggerTeam) continue;
+                if (u.Id == ev.TriggerUnitId || HasMansionFullVision(u)) continue;
                 if (ev.HeartbeatPingSlots.Count >= TohnoMansionEventState.MaxHeartbeatPingSlots) break;
                 ev.HeartbeatPingSlots.Add(new MansionHeartbeatPingSlot
                 {
@@ -560,10 +537,24 @@ namespace Fbt.Core
             }
         }
 
-        internal void NotifyMansionEventEnded(int winner, bool restarted = false)
+        void RestoreMansionZoneOverrides()
         {
             var ev = Rounds.TohnoMansionEvent;
             if (!ev.Active) return;
+            Rounds.HasCaptureZone = ev.SavedHasCaptureZone;
+            if (ev.SavedHasCaptureZone)
+            {
+                Rounds.ZoneActivationDuration = ev.SavedZoneActivationDuration;
+                if (!Rounds.HasZoneLayout)
+                    Rounds.ZoneCenter = ev.SavedZoneCenter;
+            }
+        }
+
+        internal void NotifyMansionEventEnded(int mansionOutcome, bool restarted = false)
+        {
+            var ev = Rounds.TohnoMansionEvent;
+            if (!ev.Active) return;
+            RestoreMansionZoneOverrides();
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -572,7 +563,7 @@ namespace Fbt.Core
                 bool isTrig = u.Id == ev.TriggerUnitId;
                 for (int a = 0; a < u.abilities.Count; a++)
                     if (u.abilities[a] is IVoidTrialAbility vt)
-                        vt.OnMansionEventEnded(this, u, winner, isTrig, restarted);
+                        vt.OnMansionEventEnded(this, u, mansionOutcome, isTrig, restarted);
             }
         }
 
@@ -581,6 +572,22 @@ namespace Fbt.Core
             if (hero == null || hero.Kind != UnitKind.Hero) return;
             if (MansionEventHeroModifier.Of(hero) == null)
                 hero.modifiers.Add(new MansionEventHeroModifier { Parent = hero, Caster = hero });
+        }
+
+        void SyncMansionTriggerChance(TohnoMansionEventState ev)
+        {
+            if (ev.TriggerUnitId < 0) return;
+            var trig = GetUnit(ev.TriggerUnitId);
+            if (trig == null) return;
+            for (int a = 0; a < trig.abilities.Count; a++)
+            {
+                if (trig.abilities[a] is IVoidTrialAbility vt
+                    && vt.TryGetRound10MansionEventChance(this, trig, out float ch))
+                {
+                    ev.RolledChancePercent = Math.Clamp(ch, 0f, 100f);
+                    return;
+                }
+            }
         }
 
         void EnsureMansionEventHeroModifiers()
@@ -604,11 +611,11 @@ namespace Fbt.Core
             EmitEvent(-1, SimEventKind.MansionCue, abilityIndex: ev.SafeZoneRoomId, position: ev.SafeZoneCenter, secondaryId: TohnoMansionEventState.CueFireStarted);
         }
 
-        internal bool TryBeginTohnoMansionFinale(int winner, RoundEndReason reason)
+        internal bool TryBeginTohnoMansionFinale(bool isVictory, RoundEndReason reason)
         {
             var ev = Rounds.TohnoMansionEvent;
             if (!IsAuthority || !ev.Active || ev.FinaleActive) return false;
-            if (ev.TriggerUnitId < 0 || (ev.TriggerTeam != 0 && ev.TriggerTeam != 1)) return false;
+            if (ev.TriggerUnitId < 0) return false;
 
             var trig = GetUnit(ev.TriggerUnitId);
             if (trig == null) return false;
@@ -624,7 +631,6 @@ namespace Fbt.Core
             }
             if (vt == null) return false;
 
-            bool isVictory = winner == ev.TriggerTeam;
             vt.GetMansionFinaleDurations(out float defeatDur, out float victoryDur);
             float duration = isVictory ? victoryDur : defeatDur;
 
@@ -657,7 +663,7 @@ namespace Fbt.Core
                 u.ClearBufferedOrders();
             }
 
-            ev.BeginFinale(winner, reason, isVictory, duration);
+            ev.BeginFinale(-1, reason, isVictory, duration);
             SyncTimeScales();
             return true;
         }
@@ -668,22 +674,42 @@ namespace Fbt.Core
             if (!ev.Active || !ev.FinaleActive) return;
             ev.FinaleElapsed += dt;
             if (ev.FinaleElapsed >= ev.FinaleDuration - Epsilon)
-                EndRound(ev.FinaleWinnerTeam, ev.FinaleEndReason);
+                EndRound(-1, ev.FinaleEndReason);
         }
 
-        bool CheckMansionTriggerDefeat(TohnoMansionEventState ev)
+        bool CheckMansionFfaOutcome(TohnoMansionEventState ev)
         {
             if (!IsAuthority || !ev.Active || ev.FinaleActive) return false;
-            if (ev.TriggerUnitId < 0 || (ev.TriggerTeam != 0 && ev.TriggerTeam != 1)) return false;
+            if (ev.TriggerUnitId < 0) return false;
 
             var trig = GetUnit(ev.TriggerUnitId);
             if (trig == null) return false;
 
-            bool trigDead = !trig.IsAlive && !trig.RoundRevivePending;
-            bool eyesExhausted = !trigDead && !IsMansionTriggerVictoryPending() && IsMansionEyesExhausted(trig);
-            if (!trigDead && !eyesExhausted) return false;
+            int aliveCount = CountAliveMansionHeroes();
+            bool hasOthers = HasOtherMansionHeroes(ev);
+            bool battleOver = hasOthers ? aliveCount <= 1 : aliveCount == 0;
+            if (!battleOver)
+                return false;
+            if (HasRoundEndBlocker())
+                return false;
 
-            EndRound(1 - ev.TriggerTeam, RoundEndReason.Elimination);
+            float finalChance = ev.RolledChancePercent;
+            for (int a = 0; a < trig.abilities.Count; a++)
+            {
+                if (trig.abilities[a] is IVoidTrialAbility vt
+                    && vt.TryGetRound10MansionEventChance(this, trig, out float ch))
+                {
+                    finalChance = ch;
+                    break;
+                }
+            }
+            finalChance = Math.Clamp(finalChance, 0f, 100f);
+            float roll = Roll(trig, 1010) * 100f;
+            ev.RolledChancePercent = finalChance;
+            ev.RollPercent = Math.Clamp(roll, 0f, 100f);
+            bool becameSatsujinki = finalChance >= 100f || (finalChance > 0f && roll < finalChance);
+
+            EndRound(-1, becameSatsujinki ? RoundEndReason.MansionSurvived : RoundEndReason.MansionDefeat);
             return true;
         }
 
@@ -693,14 +719,17 @@ namespace Fbt.Core
             if (!ev.Active || ev.FinaleActive) return;
 
             if (IsAuthority)
+            {
                 EnsureMansionEventHeroModifiers();
+                SyncMansionTriggerChance(ev);
+            }
 
             StepMansionDoors(ev, dt, emitCues: !inBuyPhase);
             if (inBuyPhase) return;
 
             ev.Elapsed += dt;
             StepMansionDistantDeaths(ev);
-            if (CheckMansionTriggerDefeat(ev)) return;
+            if (CheckMansionFfaOutcome(ev)) return;
 
             StepMansionPhantomDoorSlams(ev, dt);
             StepMansionBeacons(ev, dt);
@@ -708,7 +737,7 @@ namespace Fbt.Core
             StepMansionHeartbeatPings(ev, dt);
             if (ev.FireActive && !IsMansionTriggerVictoryPending())
                 StepMansionFire(ev, dt);
-            CheckMansionTriggerDefeat(ev);
+            CheckMansionFfaOutcome(ev);
         }
 
         void StepMansionDoors(TohnoMansionEventState ev, float dt, bool emitCues)
@@ -877,26 +906,33 @@ namespace Fbt.Core
                     b.LitByUnitId = hero.Id;
                     b.LitElapsed = 0f;
 
-                    Unit nearestAlly = null;
-                    float bestAllySq = float.MaxValue;
+                    Unit nearestTarget = null;
+                    float bestTargetSq = float.MaxValue;
                     for (int a = 0; a < units.Count; a++)
                     {
                         var cand = units[a];
-                        if (cand == null || cand == hero || cand.Kind != UnitKind.Hero || !cand.IsAlive || cand.Team != hero.Team) continue;
+                        if (cand == null || cand == hero || cand.Kind != UnitKind.Hero || !cand.IsAlive || cand.IsHiddenFromMap) continue;
                         float dSq = Vector2.DistanceSquared(hero.Position, cand.Position);
-                        if (dSq < bestAllySq) { bestAllySq = dSq; nearestAlly = cand; }
+                        if (dSq < bestTargetSq) { bestTargetSq = dSq; nearestTarget = cand; }
                     }
-                    b.RevealedAllyId = nearestAlly != null ? nearestAlly.Id : -1;
-                    b.RevealedAllyPos = nearestAlly != null ? nearestAlly.Position : default;
+                    b.RevealedTargetId = nearestTarget != null ? nearestTarget.Id : -1;
+                    b.RevealedTargetPos = nearestTarget != null ? nearestTarget.Position : default;
 
                     var mod = ApplyModifier<MansionBeaconVisionModifier>(hero, hero, TohnoMansionEventState.BeaconBuffDuration, bypassInvulnerability: true);
                     if (mod != null)
                     {
                         mod.BeaconPos = b.Position;
-                        mod.NearestAllyId = b.RevealedAllyId;
-                        mod.NearestAllyPos = b.RevealedAllyPos;
-                        mod.AllyRevealRemaining = nearestAlly != null ? TohnoMansionEventState.BeaconAllyRevealDuration : 0f;
+                        mod.NearestTargetId = b.RevealedTargetId;
+                        mod.NearestTargetPos = b.RevealedTargetPos;
+                        mod.TargetRevealRemaining = nearestTarget != null ? TohnoMansionEventState.BeaconTargetRevealDuration : 0f;
                         mod.EnemyFlareRemaining = TohnoMansionEventState.BeaconEnemyFlareDuration;
+                    }
+
+                    var healMod = ApplyModifier<MansionBeaconHealModifier>(hero, hero, TohnoMansionEventState.BeaconHealDuration, bypassInvulnerability: true);
+                    if (healMod != null)
+                    {
+                        healMod.TotalDuration = TohnoMansionEventState.BeaconHealDuration;
+                        healMod.HealPerSecond = hero.MaxHealth * TohnoMansionEventState.BeaconHealFraction / TohnoMansionEventState.BeaconHealDuration;
                     }
 
                     EmitEvent(hero.Id, SimEventKind.MansionCue, abilityIndex: i, position: b.Position, secondaryId: TohnoMansionEventState.CueBeaconLit);
@@ -938,13 +974,11 @@ namespace Fbt.Core
 
         void SyncMansionIllusionSlots(TohnoMansionEventState ev)
         {
-            if (ev.TriggerTeam < 0) return;
-
             for (int i = ev.IllusionSlots.Count - 1; i >= 0; i--)
             {
                 var slot = ev.IllusionSlots[i];
                 var u = GetUnit(slot.VictimUnitId);
-                if (u == null || u.Kind != UnitKind.Hero || u.Team != ev.TriggerTeam
+                if (u == null || u.Kind != UnitKind.Hero
                     || u.Id == ev.TriggerUnitId || HasMansionFullVision(u))
                 {
                     ev.IllusionSlots.RemoveAt(i);
@@ -956,7 +990,7 @@ namespace Fbt.Core
                 if (ev.IllusionSlots.Count >= TohnoMansionEventState.MaxIllusionSlots) break;
                 var u = units[i];
                 if (u == null || u.Kind != UnitKind.Hero || !u.IsAlive) continue;
-                if (u.Team != ev.TriggerTeam || u.Id == ev.TriggerUnitId || HasMansionFullVision(u)) continue;
+                if (u.Id == ev.TriggerUnitId || HasMansionFullVision(u)) continue;
                 if (ev.FindIllusionSlot(u.Id) != null) continue;
                 ev.IllusionSlots.Add(new MansionIllusionSlot
                 {
@@ -1007,8 +1041,8 @@ namespace Fbt.Core
 
         void TryStartMansionIllusion(TohnoMansionEventState ev, Unit victim, MansionIllusionSlot slot)
         {
-            // Never ambush someone mid-combo or stunned, and never target enemy heroes.
-            if (victim.Team != ev.TriggerTeam || victim.Id == ev.TriggerUnitId || HasMansionFullVision(victim))
+            // Never ambush trigger Tohno (or any Schizo Tohno with full eyes) or someone mid-combo/stunned.
+            if (victim.Id == ev.TriggerUnitId || HasMansionFullVision(victim))
             {
                 slot.ClearActive(999f);
                 return;
@@ -1039,14 +1073,14 @@ namespace Fbt.Core
 
         bool TryStartMansionFakeGank(TohnoMansionEventState ev, Unit victim, MansionIllusionSlot slot)
         {
-            // Pick a mimicked enemy hero (prefer one currently unseen by victim).
+            // FFA: pick any other hero to mimic (prefer one currently unseen by victim).
             int mimicId = -1;
             int unseenCount = 0;
             int anyCount = 0;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || u.Kind != UnitKind.Hero || u.Team == victim.Team) continue;
+                if (u == null || u.Kind != UnitKind.Hero || u.Id == victim.Id) continue;
                 bool unseen = !u.IsAlive || !IsVisibleTo(u, victim);
                 if (unseen)
                 {
@@ -1361,13 +1395,11 @@ namespace Fbt.Core
 
         void SyncMansionHeartbeatPingSlots(TohnoMansionEventState ev)
         {
-            if (ev.TriggerTeam < 0) return;
-
             for (int i = ev.HeartbeatPingSlots.Count - 1; i >= 0; i--)
             {
                 var slot = ev.HeartbeatPingSlots[i];
                 var u = GetUnit(slot.UnitId);
-                if (u == null || u.Kind != UnitKind.Hero || u.Team != ev.TriggerTeam)
+                if (u == null || u.Kind != UnitKind.Hero || u.Id == ev.TriggerUnitId || HasMansionFullVision(u))
                 {
                     ev.HeartbeatPingSlots.RemoveAt(i);
                 }
@@ -1378,7 +1410,7 @@ namespace Fbt.Core
                 if (ev.HeartbeatPingSlots.Count >= TohnoMansionEventState.MaxHeartbeatPingSlots) break;
                 var u = units[i];
                 if (u == null || u.Kind != UnitKind.Hero || !u.IsAlive) continue;
-                if (u.Team != ev.TriggerTeam) continue;
+                if (u.Id == ev.TriggerUnitId || HasMansionFullVision(u)) continue;
                 if (ev.FindHeartbeatPingSlot(u.Id) != null) continue;
                 ev.HeartbeatPingSlots.Add(new MansionHeartbeatPingSlot
                 {

@@ -57,8 +57,9 @@ namespace Fbt.View
         readonly PlayerInput playerInput;
         readonly VisualElement hudRoot;
         readonly DuelHeaderChrome headerChrome;
-        readonly VisualElement alliesContainer, enemiesContainer, bountyPickBanner;
+        readonly VisualElement teamInfoAlly, teamInfoEnemy, alliesContainer, enemiesContainer, bountyPickBanner;
         readonly Label scoreAlly, scoreEnemy, aliveAlly, aliveEnemy, bountyPickText;
+        bool shownHideHeroesWings;
         readonly struct BountyMarkInfo
         {
             public readonly bool Claimed;
@@ -103,6 +104,8 @@ namespace Fbt.View
             this.playerInput = playerInput;
             hudRoot = root?.Q("hud-root") ?? root;
             headerChrome = root?.Q<DuelHeaderChrome>();
+            teamInfoAlly = root.Q("team-info-ally");
+            teamInfoEnemy = root.Q("team-info-enemy");
             alliesContainer = root.Q("top-allies");
             enemiesContainer = root.Q("top-enemies");
             scoreAlly = root.Q<Label>("score-ally");
@@ -168,6 +171,27 @@ namespace Fbt.View
             lastSenderHero = commandHero ?? own;
             if (alliesContainer == null || enemiesContainer == null) return;
 
+            bool hideHeroesWings = world != null && world.Rounds.TohnoMansionEvent.Active;
+            if (hideHeroesWings != shownHideHeroesWings)
+            {
+                shownHideHeroesWings = hideHeroesWings;
+                var wingDisp = hideHeroesWings ? DisplayStyle.None : DisplayStyle.Flex;
+                HudChrome.SetDisplay(teamInfoAlly, wingDisp);
+                HudChrome.SetDisplay(teamInfoEnemy, wingDisp);
+                HudChrome.SetDisplay(alliesContainer, wingDisp);
+                HudChrome.SetDisplay(enemiesContainer, wingDisp);
+                HudChrome.SetDisplay(scoreAlly, wingDisp);
+                HudChrome.SetDisplay(scoreEnemy, wingDisp);
+                headerChrome?.SetHideWings(hideHeroesWings);
+            }
+            if (hideHeroesWings)
+            {
+                ClosePopover();
+                hoveredUnitId = -1;
+                HudChrome.SetDisplay(bountyPickBanner, DisplayStyle.None);
+                return;
+            }
+
             var units = world?.Units;
             int count = units != null ? units.Count : 0;
 
@@ -232,7 +256,7 @@ namespace Fbt.View
                 HudChrome.SetDisplay(card.Root, DisplayStyle.Flex);
 
                 bool isLeftSide = unit.Team == leftTeam;
-                bool isFriendly = own == null || unit.Team == ownTeam;
+                bool isFriendly = own == null || drawnSim.AreAllies(unit, own);
                 bool fakeDead = !isFriendly && unit.IsAlive && unit.AppearsDeadToEnemies
                     && (own == null || !drawnSim.HasTrueSightFor(unit, own));
                 bool dead = !unit.IsAlive || fakeDead;
@@ -268,7 +292,8 @@ namespace Fbt.View
                         }
                     }
                 }
-                bool shroudAlly = isFriendly && !isOwn && hideOutOfSightAllies && fogged && !dead;
+                bool shroudFfa = !isOwn && own != null && drawnSim.IsFreeForAll && fogged && !dead;
+                bool shroudAlly = (isFriendly && !isOwn && hideOutOfSightAllies && fogged && !dead) || shroudFfa;
                 card.ShroudAlly = shroudAlly;
 
                 bool canPickBounty = ownPickOpen && own != null && ownBounty.CanPickBountyTarget(world, own, predicted);
@@ -276,7 +301,7 @@ namespace Fbt.View
                     && topBarBook.CanCastViaTopBarOn(world, lastSenderHero, predicted);
                 card.CanPickBounty = canPickBounty;
                 card.CanCastTopBarBook = canCastBook;
-                bool canRightClickGold = lastSenderHero != null && unit.Team == lastSenderHero.Team && unit.Id != lastSenderHero.Id && !shroudAlly;
+                bool canRightClickGold = lastSenderHero != null && world.AreAllies(unit, lastSenderHero) && unit.Id != lastSenderHero.Id && !shroudAlly;
                 var nextPick = (canSelect || playerInput != null || canPickBounty || canCastBook || canRightClickGold) ? PickingMode.Position : PickingMode.Ignore;
                 if (card.Root.pickingMode != nextPick) card.Root.pickingMode = nextPick;
 
@@ -321,11 +346,13 @@ namespace Fbt.View
                 }
 
                 bool disguisedHostile = !isOwn && own != null && UnitViews.TryGetLocalHostileDisguise(own, unit, out _);
+                bool ffaHostile = !isOwn && own != null && drawnSim.IsFreeForAll;
+                bool treatHostile = disguisedHostile || ffaHostile;
                 HudChrome.SetClass(card.Root, "own-card", isOwn);
-                HudChrome.SetClass(card.Root, "ally-card", isLeftSide && !isOwn && !disguisedHostile);
-                HudChrome.SetClass(card.Root, "enemy-card", !isLeftSide || disguisedHostile);
-                HudChrome.SetClass(card.Root, "team-blue", !disguisedHostile && unit.Team == 0);
-                HudChrome.SetClass(card.Root, "team-red", disguisedHostile || unit.Team != 0);
+                HudChrome.SetClass(card.Root, "ally-card", isLeftSide && !isOwn && !treatHostile);
+                HudChrome.SetClass(card.Root, "enemy-card", !isLeftSide || treatHostile);
+                HudChrome.SetClass(card.Root, "team-blue", !treatHostile && unit.Team == 0);
+                HudChrome.SetClass(card.Root, "team-red", treatHostile || unit.Team != 0);
                 HudChrome.SetClass(card.Root, "dead", dead);
                 HudChrome.SetClass(card.Root, "fogged", fogged);
                 HudChrome.SetClass(card.Root, "stunned", !dead && !fogged && unit.IsStunned);
@@ -357,7 +384,7 @@ namespace Fbt.View
                 bool shroudHp = hideEnemyHp || shroudAlly;
                 bool isSpectatorAlly = own == null && HudChrome.SpectatorTeam >= 0 && isLeftSide;
                 var hpTeam = (isOwn || isSpectatorAlly) ? HealthBarTeam.Own
-                    : (isLeftSide && !disguisedHostile) ? HealthBarTeam.Ally
+                    : (isLeftSide && !treatHostile) ? HealthBarTeam.Ally
                     : HealthBarTeam.Enemy;
                 int hpPaletteKey = ((int)hpTeam << 3) | (shroudAlly ? 4 : 0) | (fogged ? 2 : 0) | (hideEnemyHp ? 1 : 0);
                 var activeUiStyle = HudStyleEngine.ActiveStyle;
@@ -801,7 +828,7 @@ namespace Fbt.View
             if (goldPopoverUnitId < 0) return;
             if (world == null || lastSenderHero == null || (world.Rounds.Enabled && world.Rounds.MatchEnded)
                 || !(world.GetUnit(goldPopoverUnitId) is Unit ally)
-                || ally.Kind != UnitKind.Hero || ally.Team != lastSenderHero.Team || ally.Id == lastSenderHero.Id
+                || ally.Kind != UnitKind.Hero || !world.AreAllies(ally, lastSenderHero) || ally.Id == lastSenderHero.Id
                 || (world.HidesOutOfSightAllies(lastSenderHero) && !world.IsVisibleTo(ally, lastSenderHero)))
             {
                 ClosePopover();

@@ -40,7 +40,7 @@ namespace Fbt.View
             if (own != null)
             {
                 isTeamColorMode = false;
-                isAlly = unit.Team == own.Team;
+                isAlly = unit.IsAlly(own);
                 return;
             }
             if (SpectatorTeam == 0 || SpectatorTeam == 1)

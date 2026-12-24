@@ -223,7 +223,7 @@ namespace Fbt.View
             currentHero = hero;
             currentMaster = master;
             if (!IsOpen) return;
-            if (world == null || hero == null || master == null || world.Rounds.TohnoMansionEvent.Active || ResolveAbility(master) == null) { Close(); return; }
+            if (world == null || hero == null || master == null || world.IsMasterBlockedInMansionEvent(master) || ResolveAbility(master) == null) { Close(); return; }
             Refresh(world, hero, master);
         }
 

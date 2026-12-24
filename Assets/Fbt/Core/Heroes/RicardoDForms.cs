@@ -62,7 +62,7 @@ namespace Fbt.Core
             target.Unit != null
             && target.Unit != caster
             && target.Unit.Kind == UnitKind.Hero
-            && target.Unit.Team == caster.Team
+            && sim.AreAllies(caster, target.Unit)
             && target.Unit.IsAlive;
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target) =>
@@ -75,7 +75,7 @@ namespace Fbt.Core
                 for (int i = 0; i < sim.Units.Count; i++)
                 {
                     var u = sim.Units[i];
-                    if (u == caster || u.Team != caster.Team || !u.IsAlive) continue;
+                    if (u == caster || !sim.AreAllies(caster, u) || !u.IsAlive) continue;
                     var guard = RicardoFamilyGuardModifier.Of(u, caster);
                     if (guard != null && guard.TotalDuration > 1e-4f)
                     {
@@ -524,7 +524,7 @@ namespace Fbt.Core
                 violatorIds.Add(violatorHero.Id);
 
             bool isSelf = violatorHero == owner;
-            bool isAlly = !isSelf && violatorHero.Team == owner.Team;
+            bool isAlly = !isSelf && sim.AreAllies(owner, violatorHero);
             bool hasStrictMark = !isSelf && !isAlly;
             bool revealsToEnemies = !isSelf;
 

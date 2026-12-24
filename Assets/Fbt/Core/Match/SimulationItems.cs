@@ -65,7 +65,7 @@ namespace Fbt.Core
 
         internal void StartTeamItemCooldown(Unit caster, ItemId id, float cd)
         {
-            if (Wtf || caster == null || cd <= 0f) return;
+            if (Wtf || caster == null || cd <= 0f || IsFreeForAll) return;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -358,7 +358,7 @@ namespace Fbt.Core
         {
             bool isProjected = hero.inventory[slot].Projected;
             var master = GetMaster(hero);
-            bool upgraded = !isProjected && master?.MasterUpgraded == true;
+            bool upgraded = !isProjected && master?.MasterUpgraded == true && !MasterCore.IsPermanentlyDead(master);
             bool refreshCombo = upgraded && MasterProvisionPassive.Of(master)?.DisableZelretchComboRefresh != true;
 
             float refreshed = 0f;
@@ -451,18 +451,18 @@ namespace Fbt.Core
             EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.DustOfAppearance, position: origin);
             if (!IsAuthority) return;
 
-            RegisterDustTrueSightZone(origin, ItemCatalog.DustRadius, hero.Team, ItemCatalog.DustDuration);
+            RegisterDustTrueSightZone(origin, ItemCatalog.DustRadius, hero.Team, ItemCatalog.DustDuration, hero.Id);
             float r2 = ItemCatalog.DustRadius * ItemCatalog.DustRadius;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!u.IsTargetable || u.Team == hero.Team) continue;
+                if (!u.IsTargetable || !AreHostile(hero, u)) continue;
                 if (Vector2.DistanceSquared(origin, SeenPosition(hero, u)) > r2) continue;
                 float dur = ItemCatalog.DustDuration * (HasUpgradedLenStealth(u) ? 0.5f : 1f);
                 DustRevealModifier existing = null;
                 for (int m = 0; m < u.modifiers.Count; m++)
                 {
-                    if (u.modifiers[m] is DustRevealModifier dm && dm.ViewerTeam == hero.Team)
+                    if (u.modifiers[m] is DustRevealModifier dm && (IsFreeForAll ? dm.Caster == hero : dm.ViewerTeam == hero.Team))
                     {
                         existing = dm;
                         break;
@@ -494,7 +494,7 @@ namespace Fbt.Core
                 if (IsAuthority) hero.modifiers.Remove(recast);
                 return false;
             }
-            if (target.Team == hero.Team || target.IsComboProtected || !hero.IsAlive || hero.IsComboProtected || hero.IsAnchored) return false;
+            if (!AreHostile(hero, target) || target.IsComboProtected || !hero.IsAlive || hero.IsComboProtected || hero.IsAnchored) return false;
             hero.modifiers.Remove(recast);
             BreakInvisForItem(hero);
             NotifyItemUsed(hero);
@@ -622,8 +622,8 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
-                    if (!u.IsTargetable || u.IsProtected || u.IsComboProtected || IsDirectOnlyFrom(u, attacker?.Team ?? -1)) continue;
-                    var uPos = attacker != null && !p.Parried && u.Team != attacker.Team ? SeenPosition(attacker, u) : u.Position;
+                    if (!u.IsTargetable || u.IsProtected || u.IsComboProtected || IsDirectOnlyFrom(u, attacker)) continue;
+                    var uPos = attacker != null && !p.Parried && AreHostile(attacker, u) ? SeenPosition(attacker, u) : u.Position;
                     float d2 = Vector2.DistanceSquared(uPos, p.Position);
                     if (d2 > r2) continue;
                     float falloff = Math.Max(0f, 1f - MathF.Sqrt(d2) / radius);
@@ -681,7 +681,7 @@ namespace Fbt.Core
                     var u = units[i];
                     if (!u.IsAlive || !u.IsTargetable || u.IsProtected || u.IsComboProtected || u.Kind == UnitKind.Ward) continue;
                     if (u == attacker) continue;
-                    if (attacker != null && u.Team != attacker.Team && IsDirectOnlyFrom(u, attacker.Team)) continue;
+                    if (attacker != null && AreHostile(attacker, u) && IsDirectOnlyFrom(u, attacker)) continue;
                     float d2 = Vector2.DistanceSquared(u.Position, p.Position);
                     if (d2 > outerR2) continue;
                     bool inner = d2 <= innerR2;
@@ -886,7 +886,7 @@ namespace Fbt.Core
                     for (int i = 0; i < units.Count; i++)
                     {
                         var enemy = units[i];
-                        bool canHit = enemy.Team != parent.Team
+                        bool canHit = AreHostile(parent, enemy)
                             ? CanHitEnemy(parent, enemy, isDirect: false)
                             : (enemy.Id == charm.AttackerId && SkillOpponent(enemy, parent)
                                 && !enemy.IsProtected && !enemy.IsComboProtected && !IsHarmPrevented(parent, enemy)
@@ -913,7 +913,7 @@ namespace Fbt.Core
                 {
                     var attacker = charm.AttackerId >= 0 ? GetUnit(charm.AttackerId) : null;
                     if (attacker == null || !attacker.IsAlive
-                        || (attacker.Team == parent.Team && !SkillOpponent(attacker, parent))
+                        || (!AreHostile(attacker, parent) && !SkillOpponent(attacker, parent))
                         || attacker.IsComboProtected || !IsVisibleTo(attacker, parent)) return;
                     var behind = attacker.Position - MasterCore.SafeForward(attacker) * ItemCatalog.BatBehindDistance;
                     if (!MasterCore.TryTeleportHero(this, parent, behind)) return;
@@ -921,9 +921,9 @@ namespace Fbt.Core
                     EmitEvent(parent.Id, SimEventKind.ItemEffect, (int)ItemId.Bat, position: parent.Position);
                     if (parent.HasBlackMarketGuard)
                     {
-                        if (attacker.Team != parent.Team || !attacker.IsProtected)
+                        if (AreHostile(attacker, parent) || !attacker.IsProtected)
                             ApplyModifier<StunModifier>(attacker, parent, ItemCatalog.BatGuardMicroStunDuration);
-                        attacker.modifiers.RemoveAll(m => m is BatMarkModifier bm && bm.ViewerTeam == parent.Team);
+                        attacker.modifiers.RemoveAll(m => m is BatMarkModifier bm && (IsFreeForAll ? bm.Caster == parent : bm.ViewerTeam == parent.Team));
                         attacker.modifiers.Add(new BatMarkModifier
                         {
                             Parent = attacker,
@@ -1104,12 +1104,12 @@ namespace Fbt.Core
 
         bool IsUpgradedKiritsuguOwner(Unit hero) =>
             hero != null && hero.Kind == UnitKind.Hero
-            && GetMaster(hero) is Unit m && m.Loadout == Loadouts.Kiritsugu && m.MasterUpgraded;
+            && GetMaster(hero) is Unit m && m.Loadout == Loadouts.Kiritsugu && m.MasterUpgraded && !MasterCore.IsPermanentlyDead(m);
 
         /// <summary>True when <paramref name="hero"/>'s Master is Kiritsugu (grants access to the Duel Selection Direct Black Market).</summary>
         public bool HasKiritsuguMaster(Unit hero) =>
             hero != null && hero.Kind == UnitKind.Hero
-            && GetMaster(hero) is Unit m && m.Loadout == Loadouts.Kiritsugu;
+            && GetMaster(hero) is Unit m && m.Loadout == Loadouts.Kiritsugu && !MasterCore.IsPermanentlyDead(m);
 
         /// <summary>
         /// True when the Duel Direct Black Market is open for <paramref name="hero"/>:

@@ -216,7 +216,7 @@ namespace Fbt.Core
             if (source == null || !source.IsAlive || source.ArePassivesDisabled
                 || !ZenitsuTalents.HasThunderRetaliation(source))
                 return false;
-            if (targetHero == null || targetHero.Kind != UnitKind.Hero || !targetHero.IsAlive || targetHero.Team == source.Team)
+            if (targetHero == null || targetHero.Kind != UnitKind.Hero || !targetHero.IsAlive || !source.IsHostile(targetHero))
                 return false;
             if (sourceKind != DamageSourceKind.Ability || abilityCode < 0 || abilityCode >= source.abilities.Count)
                 return false;
@@ -250,7 +250,7 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
-                    if (u.Kind != UnitKind.Hero || !u.IsAlive || u.Team == caster.Team) continue;
+                    if (u.Kind != UnitKind.Hero || !u.IsAlive || !sim.AreHostile(caster, u)) continue;
                     var stored = ZenitsuStoredDamageModifier.Find(u, caster);
                     if (stored != null && stored.StoredDamage > 0.5f)
                     {
@@ -277,7 +277,7 @@ namespace Fbt.Core
                 return false;
 
             var hpTarget = target.SharesOwnerHealth ? sim.GetHero(target) : target;
-            if (hpTarget == null || hpTarget.Kind != UnitKind.Hero || !hpTarget.IsAlive || hpTarget.Team == caster.Team)
+            if (hpTarget == null || hpTarget.Kind != UnitKind.Hero || !hpTarget.IsAlive || !sim.AreHostile(caster, hpTarget))
                 return false;
             if (!target.IsTargetable || target.IsProtected || target.IsComboProtected || !sim.IsVisibleTo(target, caster))
                 return false;
@@ -645,7 +645,7 @@ namespace Fbt.Core
             {
                 int id = finisherScratch[i];
                 var target = sim.GetUnit(id);
-                if (target == null || !target.IsTargetable || target.IsProtected || target.IsComboProtected || sim.IsDirectOnlyFrom(target, caster.Team)) continue;
+                if (target == null || !target.IsTargetable || target.IsProtected || target.IsComboProtected || sim.IsDirectOnlyFrom(target, caster)) continue;
                 burstTargets.Add(id);
                 float rawDamage = caster.Agility * EffectiveDamageMultiplier(caster);
                 float damage = rawDamage * (1f - target.MagicResistance);

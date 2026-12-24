@@ -966,7 +966,7 @@ namespace Fbt.View
             bv.LastWallSlideOffset = Vector3.zero;
 
             var d = BrunoD.Of(unit);
-            bool sameTeam = viewer == null || viewer.Team == unit.Team;
+            bool sameTeam = viewer == null || viewer.IsAlly(unit);
             bv.LastSameTeam = sameTeam;
             bv.LastArmDt = dt;
 

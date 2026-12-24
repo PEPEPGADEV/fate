@@ -76,7 +76,7 @@ namespace Fbt.Core
             bool rootedCandidate = unit.IsRooted && !unit.IsComboAnchored && !unit.IsComboProtected
                 && (source == null || !source.IsCombo);
             if (!rootedCandidate) DisplaceUnit(unit, source);
-            if (p.Level == 0 && !p.ClashesAtZeroLevel && source != null && source.HasCombatLevel && unit.CombatLevelBonus < 0)
+            if (p.Level == 0 && !p.ClashesAtZeroLevel && source != null && source.HasCombatLevelFor(unit) && unit.CombatLevelBonus < 0)
                 p.ClashesAtZeroLevel = true;
             unit.MoveTarget = null;
             int sourceIndex = unit.abilities.IndexOf(source);
@@ -101,7 +101,7 @@ namespace Fbt.Core
             else
                 dash.Clock.ResetForLaunch(nextAttackId++, slowImmune);
             unit.Dash = dash;
-            TrySlowAttack(dash.Clock, unit.Team, unit.Position);
+            TrySlowAttack(dash.Clock, unit.Team, unit.Position, unit.Id);
             if (!p.KeepFacing) Face(unit, destination - unit.Position, instant: true);
             if (rootedCandidate && !IsRootImmuneDash(unit, dash))
                 dash.PendingEnd = DashEnd.Interrupted;
@@ -536,14 +536,16 @@ namespace Fbt.Core
             {
                 var other = units[i];
                 if (other == unit || !other.IsAlive || other.Id == dash.IgnoreId) continue;
-                if (!dash.Parried && other.Team == unit.Team && (dash.AbilityIndex < 0 || !SkillOpponent(unit, other))) continue;
+                if (!dash.Parried && (IsFreeForAll ? !SkillOpponent(unit, other) : (other.Team == unit.Team && (dash.AbilityIndex < 0 || !SkillOpponent(unit, other))))) continue;
                 if (!dash.Parried && IsHarmPrevented(unit, other)) continue;
                 if (IsBenchedInDuel(other)) continue;
                 // Targets where the dasher's player saw them (lag compensation).
                 var seen = SeenPosition(unit, other);
                 if (DistanceToSegment(seen, from, to) > baseWidth + other.HullRadius) continue;
                 if (!other.IsTargetable || other.IsProtected || other.IsComboProtected) continue;
-                if (IsDirectOnlyFrom(other, dash.Parried ? (other.Team == 0 ? 1 : 0) : unit.Team)
+                if ((IsFreeForAll
+                        ? IsDirectOnlyFrom(other, dash.Parried ? null : unit)
+                        : IsDirectOnlyFrom(other, dash.Parried ? (other.Team == 0 ? 1 : 0) : unit.Team))
                     && !(dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex].IsDirectDashHitFor(dash, other.Id)))
                     continue;
                 hitCandidates.Add((other, seen));
@@ -598,7 +600,7 @@ namespace Fbt.Core
                     dash.hitIds.Add(sharedPartner.Id);
 
                 bool dashTargeted = dash.TargetUnitId >= 0 || (srcAb != null && srcAb.RequiresUnitTarget);
-                var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta, zeroLevelBlocked: p.ClashesAtZeroLevel, isUnitTargeted: dashTargeted);
+                var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta, zeroLevelBlocked: p.ClashesAtZeroLevel, isUnitTargeted: dashTargeted, allowDegradedZero: false);
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                     NotifyDefenseBlockedDamage(target, resolvedDefense, srcAb?.EstimateDashHitDamage(this, unit, dash, target) ?? 0f, result == DefenseResult.Parried, srcAb, unit);
                 // An unbreakable dash goes on past a defense that beat it, without hitting that defender; an equal LVL costs it nothing.

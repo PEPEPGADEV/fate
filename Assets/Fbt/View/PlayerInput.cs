@@ -435,7 +435,7 @@ namespace Fbt.View
                         if (!(prevDuelPhase == DuelPhase.Intro && curDuelPhase == DuelPhase.Fighting))
                             SetControllingMaster(false);
                     }
-                    else if (world.IsBenchedInDuel(own) && !world.IsInVoidTrial(own) && master != null)
+                    else if (world.IsBenchedInDuel(own) && !world.IsInVoidTrial(own) && master != null && !MasterCore.IsPermanentlyDead(master))
                     {
                         SetControllingMaster(true);
                     }
@@ -451,7 +451,7 @@ namespace Fbt.View
                 lastOwnDuelIntruding = curIntruding;
                 if (curIntruding)
                     SetControllingMaster(false);
-                else if (curDuelPhase == DuelPhase.Fighting && own != null && world != null && world.IsBenchedInDuel(own) && !world.IsInVoidTrial(own) && master != null)
+                else if (curDuelPhase == DuelPhase.Fighting && own != null && world != null && world.IsBenchedInDuel(own) && !world.IsInVoidTrial(own) && master != null && !MasterCore.IsPermanentlyDead(master))
                     SetControllingMaster(true);
             }
             bool ownInVoidTrialNow = own != null && world != null && world.IsInVoidTrial(own);
@@ -461,6 +461,8 @@ namespace Fbt.View
                 inspectedUnitId = -1;
                 ClearAimAndHoverState();
             }
+            if (controllingMaster && master != null && MasterCore.IsExecutionLocked(master))
+                SetControllingMaster(false);
             bool deferSwitchToHero = false;
             if (own != null && !ownInVoidTrialNow && !(hudAlive && hud.LobbyBlocking) && !(hudAlive && hud.SuppressCombatInput))
             {
@@ -649,7 +651,7 @@ namespace Fbt.View
                 {
                     var u = world.Units[i];
                     if (u == null || !u.IsAlive || u == commandHero || u.Kind != UnitKind.Hero || u.IsHiddenFromMap) continue;
-                    if (u.Team != commandHero.Team && !world.IsVisibleTo(u, commandHero)) continue;
+                    if (!world.AreAllies(u, commandHero) && !world.IsVisibleTo(u, commandHero)) continue;
                     float dSq = System.Numerics.Vector2.DistanceSquared(camSim, u.Position);
                     if (dSq < minDistSq) minDistSq = dSq;
                     anyHero = true;
@@ -1309,7 +1311,7 @@ namespace Fbt.View
                             {
                                 int hoveredRmb = HoverUnitUnderCursor(world, commandHero, mousePos);
                                 if (hoveredRmb >= 0 && (controlled == null || hoveredRmb != controlled.Id)
-                                    && world.GetUnit(hoveredRmb) is Unit rmbUnit && rmbUnit.Team == commandHero.Team)
+                                    && world.GetUnit(hoveredRmb) is Unit rmbUnit && world.AreAllies(rmbUnit, commandHero))
                                 {
                                     allyClickId = hoveredRmb;
                                     allyClickHostile = UnitViews.TryGetLocalHostileDisguise(commandHero, rmbUnit, out _);
@@ -1801,7 +1803,7 @@ namespace Fbt.View
                     NotifyRejected(-1, "НУЖНО ЗДАНИЕ");
                     return;
                 }
-                if (world.HasTeamInfestedBuilding(commandHero.Team, buildingId))
+                if (world.HasTeamInfestedBuilding(commandHero, buildingId))
                 {
                     NotifyRejected(-1, "УЖЕ ЗАРАЖЕНО");
                     return;
@@ -2031,7 +2033,7 @@ namespace Fbt.View
                         if ((!hoveredSelf || allowSelf) && directPick >= 0 && world.GetUnit(directPick) is Unit directUnit
                             && directUnit.Kind == UnitKind.Hero
                             && (preferAlly
-                                ? (directUnit.Team == caster.Team && (allowSelf || directUnit.Id != caster.Id))
+                                ? (world.AreAllies(directUnit, caster) && (allowSelf || directUnit.Id != caster.Id))
                                 : (world.CanHitEnemy(caster, directUnit, isDirect: true) && world.IsVisibleTo(directUnit, caster))))
                         {
                             float targetCd = world.Wtf ? 0f : cmdBook.TargetCooldownRemaining(directUnit.Id);

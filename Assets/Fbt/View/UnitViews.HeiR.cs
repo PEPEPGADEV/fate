@@ -139,7 +139,7 @@ namespace Fbt.View
             {
                 var targetEntry = entries[i];
                 var u = targetEntry.CurrentUnit;
-                if (u == null || !u.IsAlive || u.Team == heiUnit.Team
+                if (u == null || !u.IsAlive || !heiUnit.IsHostile(u)
                     || targetEntry.HiddenByFog || targetEntry.MeshHidden || targetEntry.Renderers == null)
                     continue;
                 var mark = HeiRMarkModifier.Of(u, heiUnit);
@@ -1004,7 +1004,7 @@ namespace Fbt.View
         void HandleHeiDCue(HeiLoadoutView hv, Entry e, Unit unit, HeiD d, in SimEvent ev, bool own, bool hidden)
         {
             var ownUnit = boundClient?.World?.GetUnit(boundClient.OwnUnitId);
-            bool sameTeam = own || ownUnit == null || ownUnit.Team == unit.Team;
+            bool sameTeam = own || ownUnit == null || ownUnit.IsAlly(unit);
 
             if (ev.SecondaryId == HeiD.CueArm)
             {

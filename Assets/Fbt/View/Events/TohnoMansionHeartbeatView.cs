@@ -102,8 +102,8 @@ namespace Fbt.View
             }
 
             var ev = world.Rounds.TohnoMansionEvent;
-            // Only opponents of Tohno's team see Tohno's and his allies' crimson heartbeat echoes in Fog of War.
-            if (ev.TriggerTeam < 0 || ownUnit.Team == ev.TriggerTeam || ev.HeartbeatPingSlots.Count == 0)
+            // FFA: every hero (including Tohno) sees crimson Fog-of-War heartbeat echoes of every OTHER hero.
+            if (ev.HeartbeatPingSlots.Count == 0)
             {
                 HideAll();
                 return;
@@ -128,7 +128,7 @@ namespace Fbt.View
                 var simSlot = ev.HeartbeatPingSlots[i];
                 var rigSlot = rigSlots[i] ??= new EchoRigSlot();
 
-                if (!simSlot.Active || simSlot.Duration <= 1e-4f || simSlot.Elapsed >= simSlot.Duration)
+                if (!simSlot.Active || simSlot.UnitId == ownUnit.Id || simSlot.UnitId == ev.TriggerUnitId || simSlot.Duration <= 1e-4f || simSlot.Elapsed >= simSlot.Duration)
                 {
                     rigSlot.WasActive = false;
                     rigSlot.LastElapsed = 0f;

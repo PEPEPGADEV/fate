@@ -317,7 +317,7 @@ namespace Fbt.View
                             : Order.Cast(abilityIndex, chainXY);
                     QueueCommandOrder(chainOrder.WithMaster(forMaster));
                     if (chainUnitId >= 0 && views != null)
-                        views.FlashOrderRing(chainUnitId, isEnemy: world.GetUnit(chainUnitId) is Unit cu && cu.Team != caster.Team);
+                        views.FlashOrderRing(chainUnitId, isEnemy: world.GetUnit(chainUnitId) is Unit cu && world.AreHostile(caster, cu));
                     return true;
                 }
 
@@ -335,7 +335,7 @@ namespace Fbt.View
                         : Order.Cast(abilityIndex, anchorXY);
                 QueueCommandOrder(order.WithMaster(forMaster));
                 if (targetUnitId >= 0 && views != null)
-                    views.FlashOrderRing(targetUnitId, isEnemy: world.GetUnit(targetUnitId) is Unit tu && tu.Team != caster.Team);
+                    views.FlashOrderRing(targetUnitId, isEnemy: world.GetUnit(targetUnitId) is Unit tu && world.AreHostile(caster, tu));
                 return true;
             }
 

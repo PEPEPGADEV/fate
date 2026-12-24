@@ -351,7 +351,7 @@ namespace Fbt.Core
                 return false;
             if (sim.activeDamageSource != DamageSourceKind.Ability || sim.activeDamageIsProjectile)
                 return false;
-            if (source == null || source == owner || source.Team == owner.Team
+            if (source == null || source == owner || !sim.AreHostile(owner, source)
                 || !source.IsAlive || !source.IsTargetable || source.IsComboProtected)
                 return false;
             float maxRange = LeiHengTalents.CapoCounterTriggerRange;
@@ -599,7 +599,7 @@ namespace Fbt.Core
             if (SlashDeflectRemaining <= 1e-4f || owner == null || !owner.IsAlive
                 || Simulation.IsEffectivelyStunned(owner) || !LeiHengTalents.HasBladeDeflection(owner))
                 return false;
-            if (projectile == null || projectile.PendingEnd != null || projectile.Team == owner.Team || projectile.Speed <= 1e-4f)
+            if (projectile == null || projectile.PendingEnd != null || !sim.IsProjectileHostileTo(projectile, owner) || projectile.Speed <= 1e-4f)
                 return false;
             if (projectile.Params.Level < 0 || (projectile.Params.Level == 0 && !projectile.Params.CollideWithAttacks)
                 || projectile.Params.Level > LeiHengTalents.BladeDeflectionMaxLevel)
@@ -673,7 +673,7 @@ namespace Fbt.Core
         {
             if (!sim.IsAuthority || owner == null || !owner.IsAlive || !(damage > 0f)) return;
             if (sim.activeDamageSource != DamageSourceKind.Ability) return;
-            if (target == null || target.Kind == UnitKind.Ward || target.Team == owner.Team) return;
+            if (target == null || target.Kind == UnitKind.Ward || !sim.AreHostile(owner, target)) return;
             if (LeiHengShinModifier.Of(owner) is LeiHengShinModifier shin && shin.SkillLifestealPercent > 0f)
                 sim.Heal(owner, damage * (shin.SkillLifestealPercent * 0.01f));
         }

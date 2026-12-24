@@ -139,7 +139,7 @@ namespace Fbt.Net
             if (sim == null || sender == null || targetUnitId < 0) return -1;
             var target = sim.GetUnit(targetUnitId);
             if (target == null) return -1;
-            if (target.Team != sender.Team && (target.IsHiddenFromMap || sim.IsCamouflagedFrom(target, sender) || !sim.IsVisibleTo(target, sender)))
+            if (!sim.AreAllies(target, sender) && (target.IsHiddenFromMap || sim.IsCamouflagedFrom(target, sender) || !sim.IsVisibleTo(target, sender)))
                 return -1;
             return target.Id;
         }
@@ -172,8 +172,11 @@ namespace Fbt.Net
                 {
                     var recipient = players[i];
                     if (!IsRecipientReady(recipient)) continue;
-                    // Team-only privacy: deliver only to teammates (including sender) and spectators.
-                    if (recipient.Team != senderTeam && recipient.Team != 2) continue;
+                    // Team-only privacy (and sender+spectator only during FFA): never leak pings to enemies.
+                    bool allowPing = server.IsFreeForAll
+                        ? (recipient == player || recipient.Team == 2)
+                        : (recipient.Team == senderTeam || recipient.Team == 2);
+                    if (!allowPing) continue;
                     network.ServerManager.Broadcast(recipient.Connection, outgoing, channel: Channel.Reliable);
                     pendingServerSocketFlush = true;
                 }

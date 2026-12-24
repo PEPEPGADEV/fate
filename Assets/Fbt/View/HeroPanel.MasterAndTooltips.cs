@@ -121,7 +121,7 @@ namespace Fbt.View
 
             var cardUnit = inMaster ? ownHero : master;
             masterCardUnit = cardUnit;
-            bool fogged = isCommandingInspected && this.ownHero != null && cardUnit.Team != this.ownHero.Team
+            bool fogged = isCommandingInspected && this.ownHero != null && world.AreHostile(cardUnit, this.ownHero)
                 && this.ownHero.CanInspectEnemies && !world.IsVisibleTo(cardUnit, this.ownHero);
             if (masterCardSkillsFogged != fogged) nextTooltipRefresh = 0f;
             masterCardSkillsFogged = fogged;
@@ -149,13 +149,13 @@ namespace Fbt.View
                 ? (benchSupport ? "ПОМОЩЬ" : !ownHero.IsAlive ? "ПОГИБ" : ownHero.IsStunned ? "СТАН" : "СЛУГА")
                 : (masterBlocked ? "БЛОК"
                     : duelOwnMaster ? "F / R"
-                    : master.MasterState == MasterState.Downed ? "ПАЛ"
+                    : master.MasterState == MasterState.Downed ? (MasterCore.IsPermanentlyDead(master) ? "МЁРТВ" : "ПАЛ")
                     : master.MasterState == MasterState.LenLastStand ? "СОН"
                     : master.MasterState == MasterState.Active ? "В БОЮ" : "ЗАПАС");
             if (masterCardState != null)
             {
                 if (st != shownCardState) masterCardState.text = shownCardState = st;
-                HudChrome.SetClass(masterCardState, "danger", st == "ПАЛ" || st == "ПОГИБ" || st == "СТАН" || st == "БЛОК");
+                HudChrome.SetClass(masterCardState, "danger", st == "ПАЛ" || st == "МЁРТВ" || st == "ПОГИБ" || st == "СТАН" || st == "БЛОК");
                 HudChrome.SetClass(masterCardState, "live", st == "В БОЮ" || st == "СЛУГА" || st == "ПОМОЩЬ");
             }
 
@@ -174,7 +174,7 @@ namespace Fbt.View
 
             float cardHealth = HudPerception.Health(world, this.ownHero, cardUnit, cardUnit.MaxHealth);
             float hpFrac = cardUnit.MaxHealth > 0f ? Mathf.Clamp01(cardHealth / cardUnit.MaxHealth) : 0f;
-            if (!cardUnit.IsAlive) hpFrac = 0f;
+            if (!cardUnit.IsAlive || MasterCore.IsPermanentlyDead(cardUnit)) hpFrac = 0f;
             masterHpBar?.SetColor(downed || hpFrac <= 0.3f ? HudTheme.LowHealthFill : HudTheme.HealthFill);
             masterHpBar?.SetFill(hpFrac);
 
@@ -752,7 +752,7 @@ namespace Fbt.View
                     for (int i = 0; i < world.Units.Count; i++)
                     {
                         var u = world.Units[i];
-                        if (u.Kind == UnitKind.Hero && u.Team == economyHero.Team && u.Id != economyHero.Id)
+                        if (u.Kind == UnitKind.Hero && world.AreAllies(u, economyHero) && u.Id != economyHero.Id)
                         {
                             hasAlly = true;
                             break;
@@ -945,11 +945,13 @@ namespace Fbt.View
                 return;
             }
 
-            bool sated = secRes.Reserve > 0.5f;
+            int bonusMask = Mathf.RoundToInt(secRes.Reserve);
+            bool dmgDone = (bonusMask & 1) != 0;
+            bool killDone = (bonusMask & 2) != 0;
+            bool sated = dmgDone && killDone;
             float maxVal = Mathf.Max(1f, secRes.Max);
             int dealt = Mathf.Clamp(Mathf.FloorToInt(secRes.Value + 0.001f), 0, Mathf.Max(1, Mathf.RoundToInt(maxVal)));
             int threshold = Mathf.Max(1, Mathf.RoundToInt(maxVal));
-            bool byKill = sated && secRes.Value < maxVal - 1f;
             float bonusSec = secRes.Threshold1 > 0f ? secRes.Threshold1 : 5f;
             float intervalSec = secRes.Threshold2;
             float baseCdSec = secRes.Threshold3;
@@ -957,10 +959,10 @@ namespace Fbt.View
             float nextTickRem = secRes.CooldownRemaining;
 
             SetLabelText(tooltipTitle, sated ? "Жажда крови · Утолена" : "Жажда крови");
-            SetLabelText(tooltipKey, sated ? "ГОТОВО" : "РАУНД");
+            SetLabelText(tooltipKey, sated ? "2 / 2" : (dmgDone || killDone ? "1 / 2" : "0 / 2"));
             ApplyLvlBadge(0);
             SetDisplay(tooltipMeta, DisplayStyle.Flex);
-            SetLabelText(tooltipType, "Условие раунда");
+            SetLabelText(tooltipType, "Условия раунда");
             HudChrome.SetClass(tooltipType, "dmg-magical", false);
             HudChrome.SetClass(tooltipType, "dmg-pure", sated);
             HudChrome.SetClass(tooltipType, "dmg-adaptive", false);
@@ -971,15 +973,17 @@ namespace Fbt.View
 
             var b = DescriptionBlocks.Create()
                 .Summary(sated
-                    ? "Жажда крови утолена в этом раунде. Базовый интервал пассивного роста безумия увеличен до конца матча."
-                    : "Нанесите достаточно урона вражеским героям или убейте врага в этом раунде, чтобы замедлить пассивный рост безумия.")
-                .Stat("Статус", sated
-                    ? $"{DescriptionBlocks.Guard("выполнено в этом раунде")} {DescriptionBlocks.Muted(byKill ? "(через убийство)" : "(через урон)")}"
-                    : DescriptionBlocks.Ctrl("не выполнено"))
-                .Stat("Условие", $"{DescriptionBlocks.Val($"{dealt:N0} / {threshold:N0}".Replace(',', ' '))} {DescriptionBlocks.Muted("урона по героям или 1 убийство")}")
-                .Stat("Награда", maxBaseCdSec > 0f
-                    ? $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Sec(bonusSec, "0.#")}")} {DescriptionBlocks.Muted($"к базе ({baseCdSec:0.#} / {maxBaseCdSec:0} с · 1 раз за раунд)")}"
-                    : $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Sec(bonusSec, "0.#")}")} {DescriptionBlocks.Muted("(1 раз за раунд)")}");
+                    ? "Оба условия раунда выполнены. Базовый интервал пассивного роста безумия увеличен до конца матча."
+                    : "В одном раунде можно выполнить оба условия независимо: нанести достаточно урона по героям и убить вражеского героя — каждое увеличивает базовую перезарядку стака на +5 с.")
+                .Stat("Урон по героям", dmgDone
+                    ? $"{DescriptionBlocks.Guard("выполнено")} {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Sec(bonusSec, "0.#")} к базе)")}"
+                    : $"{DescriptionBlocks.Val($"{dealt:N0} / {threshold:N0}".Replace(',', ' '))} {DescriptionBlocks.Muted($"→ +{DescriptionBlocks.Sec(bonusSec, "0.#")} к базе")}")
+                .Stat("Убийство героя", killDone
+                    ? $"{DescriptionBlocks.Guard("выполнено")} {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Sec(bonusSec, "0.#")} к базе)")}"
+                    : $"{DescriptionBlocks.Ctrl("не выполнено")} {DescriptionBlocks.Muted($"→ +{DescriptionBlocks.Sec(bonusSec, "0.#")} к базе")}")
+                .Stat("База интервала", maxBaseCdSec > 0f
+                    ? $"{DescriptionBlocks.Accent($"{baseCdSec:0.#} / {maxBaseCdSec:0} с")} {DescriptionBlocks.Muted($"(до +{DescriptionBlocks.Sec(bonusSec * 2f, "0.#")} за раунд)")}"
+                    : $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Sec(bonusSec, "0.#")}")} {DescriptionBlocks.Muted("за каждое условие")}");
             if (intervalSec > 0.1f)
             {
                 string nextPart = nextTickRem > 0.05f
@@ -987,7 +991,7 @@ namespace Fbt.View
                     : "";
                 b.Stat("Пассивный тик", $"{DescriptionBlocks.Val($"раз в {intervalSec:0.#} с")}{nextPart}");
             }
-            b.Note("Сбрасывается в начале каждого нового раунда. Порог урона растёт с каждым раундом.");
+            b.Note("Очки Нанаи тикают даже после смерти (везде, кроме Пустоты и Поместья Тоно). Условия сбрасываются каждый раунд.");
             SetTooltipBody(b.ToString());
         }
 
@@ -1219,7 +1223,7 @@ namespace Fbt.View
             if (!u.IsAlive) { danger = true; return "ПОГИБ"; }
             if (u.Kind == UnitKind.Master)
             {
-                if (u.MasterState == MasterState.Downed) { danger = true; return "ПОВЕРЖЕН"; }
+                if (u.MasterState == MasterState.Downed) { danger = true; return MasterCore.IsPermanentlyDead(u) ? "УБИТ" : "ПОВЕРЖЕН"; }
                 if (u.MasterState == MasterState.LenLastStand) { buffed = true; return "СОН"; }
                 if (u.IsStunned) { danger = true; return "СТАН"; }
                 if (u.IsSilenced) { danger = true; return "НЕМОТА"; }

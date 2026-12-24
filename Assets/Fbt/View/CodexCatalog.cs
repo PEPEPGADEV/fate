@@ -991,7 +991,7 @@ namespace Fbt.View
                     if (NanayaW.Of(unit) is NanayaW nw)
                     {
                         var nwNode = CreateNode(nw, unit, -1, "W · Наная", "СТОЙКА НАНАИ · отскок, бросок ножа и сквозной проход", CodexLinkKind.StanceForm);
-                        nwNode.Tags.Add(new CodexTag("Чистый Наная: отскок и проход сквозь здания · попадание ножом открывает Q2 на Q", CodexTagKind.Synergy));
+                        nwNode.Tags.Add(new CodexTag("Чистый Наная: проход LVL 2, отскок и проход сквозь здания · попадание ножом открывает Q2 на Q", CodexTagKind.Synergy));
                         node.Children.Add(nwNode);
                         if (nw.FollowUpQ2 != null)
                         {

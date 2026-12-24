@@ -275,6 +275,8 @@ namespace Fbt.Core
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.Active) return;
 
+            if (Rounds.Duel.SavedNormalHasCaptureZone < 0)
+                Rounds.Duel.SavedNormalHasCaptureZone = Rounds.HasCaptureZone ? (sbyte)1 : (sbyte)0;
             if (Rounds.Duel.SavedNormalZoneActivationDuration < 0f)
                 Rounds.Duel.SavedNormalZoneActivationDuration = Rounds.ZoneActivationDuration;
             if (Rounds.Duel.SavedNormalZoneRadius < 0f)
@@ -1012,6 +1014,11 @@ namespace Fbt.Core
 
         void RestoreDuelZoneOverrides()
         {
+            if (Rounds.Duel.SavedNormalHasCaptureZone >= 0)
+            {
+                Rounds.HasCaptureZone = Rounds.Duel.SavedNormalHasCaptureZone != 0;
+                Rounds.Duel.SavedNormalHasCaptureZone = -1;
+            }
             if (Rounds.Duel.SavedNormalZoneActivationDuration >= 0f)
             {
                 Rounds.ZoneActivationDuration = Rounds.Duel.SavedNormalZoneActivationDuration;

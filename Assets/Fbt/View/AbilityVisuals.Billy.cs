@@ -170,7 +170,7 @@ namespace Fbt.View
                     .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(range, "0")))
                     .Stat("Расход", $"{DescriptionBlocks.Val("1")} патрон {DescriptionBlocks.Muted("· без рикошета · повреждает варды")}")
                     .Talent("red", "ГЛАЗАМИ СТРЕЛКА",
-                        $"Мгновенный выстрел без задержки, остановки движения и рикошета; боевой уровень {DescriptionBlocks.Ctrl("LVL 0")} {DescriptionBlocks.Muted("(блокируется защитой LVL 1+ и уступает атакам LVL 1+)")}, перезарядка {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BillyTalents.FirstPersonQCooldown, "0.##"))}, урон снижен на {DescriptionBlocks.Ctrl($"{Mathf.RoundToInt((1f - BillyTalents.FirstPersonQDamageMult) * 100f)}%")}, попадание в голову наносит {DescriptionBlocks.Accent($"×{DescriptionBlocks.Num(BillyTalents.FirstPersonHeadshotMult, "0.##")}")} урона. Общая дальность с W отмечена кругом на земле.")
+                        $"Мгновенный выстрел без задержки, остановки движения, рикошета и боевого уровня {DescriptionBlocks.Muted("(не сталкивается со способностями, игнорирует защиту по LVL и не усиливается бонусами +LVL)")}, перезарядка {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BillyTalents.FirstPersonQCooldown, "0.##"))}, урон снижен на {DescriptionBlocks.Ctrl($"{Mathf.RoundToInt((1f - BillyTalents.FirstPersonQDamageMult) * 100f)}%")}, попадание в голову наносит {DescriptionBlocks.Accent($"×{DescriptionBlocks.Num(BillyTalents.FirstPersonHeadshotMult, "0.##")}")} урона. Общая дальность с W отмечена кругом на земле.")
                     .ToString();
             }
             float primaryDisplayMult = BillyTalents.HasQuickdraw(u)

@@ -149,13 +149,14 @@ namespace Fbt.Core
                     Vector2 bestExit = default;
                     Vector2 bestOutward = Vector2.UnitX;
 
+                    var ratViewer = sim.GetHero(rat) ?? rat;
                     for (int i = 0; i < sim.Units.Count; i++)
                     {
                         var u = sim.Units[i];
-                        if (!u.IsAlive || u.Team == rat.Team || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
+                        if (!u.IsAlive || !sim.AreHostile(rat, u) || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
                         if (u.IsHiddenFromMap || sim.IsBenchedInDuel(u)) continue;
                         if (!sim.CanHitEnemy(rat, u, isDirect: false)) continue;
-                        if (u.IsInvisible && !sim.HasTrueSight(u, rat.Team)) continue;
+                        if (u.IsInvisible && !(sim.IsFreeForAll ? sim.HasTrueSightFor(u, ratViewer) : sim.HasTrueSight(u, rat.Team))) continue;
                         if (building.AabbDistanceSq(u.Position) > triggerR2) continue;
                         if (nav.ZoneId(u.Position.X, u.Position.Y) != building.Zone) continue;
 
@@ -349,7 +350,7 @@ namespace Fbt.Core
             if (TargetUnitId >= 0)
             {
                 var cur = sim.GetUnit(TargetUnitId);
-                if (cur != null && cur.IsAlive && cur.Team != rat.Team
+                if (cur != null && cur.IsAlive && sim.AreHostile(rat, cur)
                     && !cur.IsHiddenFromMap && !sim.IsBenchedInDuel(cur)
                     && (cur.Kind == UnitKind.Hero || cur.Kind == UnitKind.Decoy))
                     return cur;
@@ -358,12 +359,13 @@ namespace Fbt.Core
             float r2 = RetargetRadius * RetargetRadius;
             Unit closest = null;
             float bestD2 = float.MaxValue;
+            var ratViewer = sim.GetHero(rat) ?? rat;
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsAlive || u.Team == rat.Team || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
+                if (!u.IsAlive || !sim.AreHostile(rat, u) || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
                 if (u.IsHiddenFromMap || sim.IsBenchedInDuel(u)) continue;
-                if (u.IsInvisible && !sim.HasTrueSight(u, rat.Team)) continue;
+                if (u.IsInvisible && !(sim.IsFreeForAll ? sim.HasTrueSightFor(u, ratViewer) : sim.HasTrueSight(u, rat.Team))) continue;
                 float d2 = Vector2.DistanceSquared(u.Position, rat.Position);
                 if (d2 > r2 || d2 >= bestD2) continue;
                 bestD2 = d2;

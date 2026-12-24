@@ -286,6 +286,7 @@ namespace Fbt.View
         readonly Vector2[] shieldPts = new Vector2[8];
         VisualElement clockBox;
         int leftTeam;
+        bool hideWings;
 
         public DuelHeaderChrome()
         {
@@ -315,6 +316,13 @@ namespace Fbt.View
             MarkDirtyRepaint();
         }
 
+        public void SetHideWings(bool hide)
+        {
+            if (hideWings == hide) return;
+            hideWings = hide;
+            MarkDirtyRepaint();
+        }
+
         void Draw(MeshGenerationContext ctx)
         {
             var r = contentRect;
@@ -330,52 +338,55 @@ namespace Fbt.View
             float shieldDrop = spec.Style == HudVisualStyle.Chaldea ? 0f : 6f;
             float outerSlant = HudStyleEngine.IsBlade(spec.Style) ? 26f : spec.Style == HudVisualStyle.Grimoire ? 16f : 6f;
 
-            bool leftIsRed = leftTeam == 1;
-            Color leftInnerTop = leftIsRed ? RedWingInnerTop : BlueWingInnerTop;
-            Color leftInnerBot = leftIsRed ? RedWingInnerBot : BlueWingInnerBot;
-            Color leftAccent = leftIsRed ? RedWingAccent : BlueWingAccent;
-            Color rightInnerTop = leftIsRed ? BlueWingInnerTop : RedWingInnerTop;
-            Color rightInnerBot = leftIsRed ? BlueWingInnerBot : RedWingInnerBot;
-            Color rightAccent = leftIsRed ? BlueWingAccent : RedWingAccent;
+            if (!hideWings)
+            {
+                bool leftIsRed = leftTeam == 1;
+                Color leftInnerTop = leftIsRed ? RedWingInnerTop : BlueWingInnerTop;
+                Color leftInnerBot = leftIsRed ? RedWingInnerBot : BlueWingInnerBot;
+                Color leftAccent = leftIsRed ? RedWingAccent : BlueWingAccent;
+                Color rightInnerTop = leftIsRed ? BlueWingInnerTop : RedWingInnerTop;
+                Color rightInnerBot = leftIsRed ? BlueWingInnerBot : RedWingInnerBot;
+                Color rightAccent = leftIsRed ? BlueWingAccent : RedWingAccent;
 
-            // Left Wing (own team, colored by actual Team 0 = Blue / Team 1 = Red)
-            wingPts[0] = new Vector2(r.xMin, r.yMin);
-            wingPts[1] = new Vector2(cx - shieldHalfW + 8f, r.yMin);
-            wingPts[2] = new Vector2(cx - shieldHalfW + 2f, wingBottom);
-            wingPts[3] = new Vector2(r.xMin + outerSlant, wingBottom);
-            ChamferFrame.DrawQuadGradient(ctx, wingPts[0], wingPts[1], wingPts[2], wingPts[3],
-                spec.FrameTop, leftInnerTop,
-                leftInnerBot, spec.FrameBottom);
+                // Left Wing (own team, colored by actual Team 0 = Blue / Team 1 = Red)
+                wingPts[0] = new Vector2(r.xMin, r.yMin);
+                wingPts[1] = new Vector2(cx - shieldHalfW + 8f, r.yMin);
+                wingPts[2] = new Vector2(cx - shieldHalfW + 2f, wingBottom);
+                wingPts[3] = new Vector2(r.xMin + outerSlant, wingBottom);
+                ChamferFrame.DrawQuadGradient(ctx, wingPts[0], wingPts[1], wingPts[2], wingPts[3],
+                    spec.FrameTop, leftInnerTop,
+                    leftInnerBot, spec.FrameBottom);
 
-            // Right Wing (opposing team, colored by actual Team 0 = Blue / Team 1 = Red)
-            wingPts[4] = new Vector2(cx + shieldHalfW - 8f, r.yMin);
-            wingPts[5] = new Vector2(r.xMax, r.yMin);
-            wingPts[6] = new Vector2(r.xMax - outerSlant, wingBottom);
-            wingPts[7] = new Vector2(cx + shieldHalfW - 2f, wingBottom);
-            ChamferFrame.DrawQuadGradient(ctx, wingPts[4], wingPts[5], wingPts[6], wingPts[7],
-                rightInnerTop, spec.FrameTop,
-                spec.FrameBottom, rightInnerBot);
+                // Right Wing (opposing team, colored by actual Team 0 = Blue / Team 1 = Red)
+                wingPts[4] = new Vector2(cx + shieldHalfW - 8f, r.yMin);
+                wingPts[5] = new Vector2(r.xMax, r.yMin);
+                wingPts[6] = new Vector2(r.xMax - outerSlant, wingBottom);
+                wingPts[7] = new Vector2(cx + shieldHalfW - 2f, wingBottom);
+                ChamferFrame.DrawQuadGradient(ctx, wingPts[4], wingPts[5], wingPts[6], wingPts[7],
+                    rightInnerTop, spec.FrameTop,
+                    spec.FrameBottom, rightInnerBot);
 
-            // Top team color accent bars along left & right wings
-            GradientBar.FillSolidRect(ctx, new Rect(r.xMin + 2f, r.yMin, cx - shieldHalfW - r.xMin, 2.5f), leftAccent);
-            GradientBar.FillSolidRect(ctx, new Rect(cx + shieldHalfW, r.yMin, r.xMax - (cx + shieldHalfW) - 2f, 2.5f), rightAccent);
+                // Top team color accent bars along left & right wings
+                GradientBar.FillSolidRect(ctx, new Rect(r.xMin + 2f, r.yMin, cx - shieldHalfW - r.xMin, 2.5f), leftAccent);
+                GradientBar.FillSolidRect(ctx, new Rect(cx + shieldHalfW, r.yMin, r.xMax - (cx + shieldHalfW) - 2f, 2.5f), rightAccent);
 
-            // Wing outlines
-            p.lineJoin = LineJoin.Miter;
-            p.strokeColor = spec.Style == HudVisualStyle.Chaldea ? new Color(1f, 1f, 1f, 0.18f) : spec.FrameBorder;
-            p.lineWidth = spec.Style == HudVisualStyle.Chaldea ? 1f : 1.6f;
+                // Wing outlines
+                p.lineJoin = LineJoin.Miter;
+                p.strokeColor = spec.Style == HudVisualStyle.Chaldea ? new Color(1f, 1f, 1f, 0.18f) : spec.FrameBorder;
+                p.lineWidth = spec.Style == HudVisualStyle.Chaldea ? 1f : 1.6f;
 
-            p.BeginPath();
-            p.MoveTo(wingPts[0]);
-            p.LineTo(wingPts[3]);
-            p.LineTo(wingPts[2]);
-            p.Stroke();
+                p.BeginPath();
+                p.MoveTo(wingPts[0]);
+                p.LineTo(wingPts[3]);
+                p.LineTo(wingPts[2]);
+                p.Stroke();
 
-            p.BeginPath();
-            p.MoveTo(wingPts[5]);
-            p.LineTo(wingPts[6]);
-            p.LineTo(wingPts[7]);
-            p.Stroke();
+                p.BeginPath();
+                p.MoveTo(wingPts[5]);
+                p.LineTo(wingPts[6]);
+                p.LineTo(wingPts[7]);
+                p.Stroke();
+            }
 
             // Central Protruding Round / Clock Shield (visibly drops 14-18px below side wings!)
             float shBottom = r.yMax + shieldDrop;

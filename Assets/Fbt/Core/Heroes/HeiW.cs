@@ -937,7 +937,7 @@ namespace Fbt.Core
 
             bool lowAnchor = IsLowAnchor(sim);
             Unit anchorUnit = AnchorUnitId >= 0 ? sim.GetUnit(AnchorUnitId) : null;
-            bool pullingToEnemy = anchorUnit != null && anchorUnit.Team != caster.Team;
+            bool pullingToEnemy = anchorUnit != null && sim.AreHostile(caster, anchorUnit);
             // Pull inside SkyReaperGrabRadius (135 u) when grappling directly onto an enemy so the grab reliably connects.
             float effectiveReleaseRadius = pullingToEnemy
                 ? MathF.Min(ReleaseRadius, HeiTalents.SkyReaperGrabRadius * 0.78f)

@@ -234,7 +234,7 @@ namespace Fbt.View
             StepAndDrawTransientBursts(stepDt);
 
             // Beat 1 — Secret Implanted Host Ward (strictly visible ONLY to Kira's team!).
-            bool isAllyViewer = ownUnit == null || ownUnit.Team == kira.Team;
+            bool isAllyViewer = ownUnit == null || ownUnit.IsAlly(kira);
             if (isAllyViewer && kira.IsAlive && combo != null && combo.Stage == KiraBtdStage.Implanted)
                 DrawAllyImplantWard(owner, e, world, kira, combo);
 
@@ -279,7 +279,7 @@ namespace Fbt.View
                 {
                     var world = owner?.boundClient?.World;
                     var ownUnit = world != null && owner.boundClient != null ? world.GetUnit(owner.boundClient.OwnUnitId) : null;
-                    bool allyViewer = ownUnit == null || ownUnit.Team == kira.Team;
+                    bool allyViewer = ownUnit == null || ownUnit.IsAlly(kira);
 
                     // Audio strictly for Kira himself; zero telegraph pose animation; ground pulse strictly for Kira's team.
                     if (own)

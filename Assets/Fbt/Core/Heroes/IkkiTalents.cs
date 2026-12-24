@@ -123,7 +123,7 @@ namespace Fbt.Core
         internal static bool TryChooseParryRedirectTarget(Simulation sim, Unit defender, Unit attacker, Vector2 attackPosition, out Unit redirectTarget)
         {
             redirectTarget = null;
-            if (!HasBladeParry(defender) || sim == null || attacker == null || attacker.Team == defender.Team)
+            if (!HasBladeParry(defender) || sim == null || attacker == null || !sim.AreHostile(defender, attacker))
                 return false;
             var anchor = attacker.Position;
             float bestDistSq = float.PositiveInfinity;
@@ -132,7 +132,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == attacker || u == defender || u.Team != attacker.Team || u.Kind != UnitKind.Hero) continue;
+                if (u == attacker || u == defender || !sim.AreHostile(defender, u) || u.Kind != UnitKind.Hero) continue;
                 if (!u.IsAlive || !u.IsTargetable || u.IsProtected || u.IsComboProtected || u.IsHiddenFromMap) continue;
                 if (!sim.IsVisibleTo(u, defender)) continue;
                 float d2 = Vector2.DistanceSquared(anchor, u.Position);

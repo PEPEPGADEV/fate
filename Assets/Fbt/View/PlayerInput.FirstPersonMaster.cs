@@ -157,7 +157,7 @@ namespace Fbt.View
                             }
                             if (stopsCatMove) fpMasterWasMoving = false;
                             QueueCommandOrder(Order.CastOn(abIdx, eu.Id, seenPos).WithMaster(true));
-                            views?.FlashOrderRing(eu.Id, isEnemy: eu.Team != commandHero.Team);
+                            views?.FlashOrderRing(eu.Id, isEnemy: world.AreHostile(eu, commandHero));
                             return;
                         }
                         string targetReason = AbilityVisual.For(ab)?.TargetRejectReason?.Invoke(world, commandHero, master, ab, eu);
@@ -469,7 +469,7 @@ namespace Fbt.View
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.Id == commandHero.Id || u.Kind != UnitKind.Hero || u.Team != commandHero.Team) continue;
+                if (u.Id == commandHero.Id || u.Kind != UnitKind.Hero || !world.AreAllies(u, commandHero)) continue;
                 if (!u.IsAlive || !u.IsTargetable) continue;
 
                 float dist = System.Numerics.Vector2.Distance(commandHero.Position, u.Position);

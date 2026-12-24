@@ -297,7 +297,7 @@ namespace Fbt.View
                         burnIcon = AbilityVisual.LeiHengBurnIcon;
                         break;
                     case LiShuwenShredModifier shred when shred.Stacks > 0
-                        && viewer != null && viewer.Team != unit.Team
+                        && viewer != null && viewer.IsHostile(unit)
                         && shred.Caster != null && shred.Caster.Id == viewer.Id:
                         shredStacks = shred.Stacks;
                         shredIcon = AbilityVisual.LiShuwenShredIconFor(viewer, shred);
@@ -1170,21 +1170,47 @@ namespace Fbt.View
                     case MansionBeaconVisionModifier beaconVis:
                     {
                         float rem = Mathf.Max(0f, beaconVis.Remaining);
+                        int visCap = Mathf.RoundToInt(TohnoMansionEventState.BeaconVisionCap);
                         results.Add(new HudBuffInfo
                         {
                             Key = "mansion-beacon-vision",
                             Kind = HudBuffKind.Buff,
                             Icon = null,
                             Glyph = "СВЕТ",
-                            Badge = "1100",
+                            Badge = visCap.ToString(),
                             Remaining = rem,
                             Fraction = Mathf.Clamp01(rem / TohnoMansionEventState.BeaconBuffDuration),
                             Title = "Очаг света · Поместье Тоно",
                             Description = includeTooltipText
                                 ? DescriptionBlocks.Create()
-                                    .Summary("Свет канделябра пробивает ночной туман поместья и на миг проявляет силуэт ближайшего союзника.")
-                                    .Stat("Личный обзор", DescriptionBlocks.Val("1100"))
-                                    .Stat("Внимание врагов", "вспышка и звон заметны ближайшим соперникам")
+                                    .Summary("Свет канделябра пробивает ночной туман поместья и на миг проявляет силуэт ближайшего живого соперника.")
+                                    .Stat("Личный обзор", DescriptionBlocks.Val(visCap.ToString()))
+                                    .Stat("Длительность", DescriptionBlocks.Sec(TohnoMansionEventState.BeaconBuffDuration, "0.#"))
+                                    .Stat("Внимание соперников", "вспышка и звон выдают комнату бойцам поблизости")
+                                    .ToString()
+                                : null,
+                        });
+                        break;
+                    }
+                    case MansionBeaconHealModifier beaconHeal:
+                    {
+                        float rem = Mathf.Max(0f, beaconHeal.Remaining);
+                        float totalDur = Mathf.Max(0.1f, beaconHeal.TotalDuration);
+                        int pct = Mathf.RoundToInt(TohnoMansionEventState.BeaconHealFraction * 100f);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "mansion-beacon-heal",
+                            Kind = HudBuffKind.Buff,
+                            Icon = null,
+                            Glyph = "ХИЛ",
+                            Badge = $"+{pct}%",
+                            Remaining = rem,
+                            Fraction = Mathf.Clamp01(rem / totalDur),
+                            Title = "Тепло канделябра · Исцеление",
+                            Description = includeTooltipText
+                                ? DescriptionBlocks.Create()
+                                    .Summary($"Постепенно восстанавливает {DescriptionBlocks.Guard($"{pct}%")} от максимального здоровья за {DescriptionBlocks.Sec(totalDur, "0.#")}.")
+                                    .Stat("Сброс", DescriptionBlocks.Ctrl("прерывается при получении любого урона"))
                                     .ToString()
                                 : null,
                         });
@@ -1194,6 +1220,7 @@ namespace Fbt.View
                     {
                         var mansionIcon = HudAssets.LoadTexture("Hud/tohno_eyes");
                         int ms = Mathf.RoundToInt(TohnoMansionEventState.HeroMoveSpeedBonus);
+                        int killPct = Mathf.RoundToInt(TohnoMansionEventState.KillSatsujinkiChancePercent);
                         results.Add(new HudBuffInfo
                         {
                             Key = "mansion-event-ms",
@@ -1205,7 +1232,7 @@ namespace Fbt.View
                             Fraction = -1f,
                             Title = "Поместье Тоно",
                             Description = includeTooltipText
-                                ? $"+{ms} к скорости передвижения всех Слуг на всё время ивента «Поместье Тоно»."
+                                ? $"ФФА «Поместье Тоно» (все против всех): +{ms} к скорости передвижения. Каждое убийство, совершённое Тоно, повышает его шанс превращения в Сацудзинки на +{killPct}%; после битвы в финальной сцене решается исход эволюции. Раунд не даёт очков команде."
                                 : null,
                         });
                         break;
@@ -1607,7 +1634,7 @@ namespace Fbt.View
             for (int u = 0; u < world.Units.Count; u++)
             {
                 var other = world.Units[u];
-                if (other == null || other.Team == unit.Team) continue;
+                if (other == null || world.AreAllies(other, unit)) continue;
                 for (int a = 0; a < other.Abilities.Count; a++)
                 {
                     var ability = other.Abilities[a];

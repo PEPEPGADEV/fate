@@ -188,6 +188,15 @@ namespace Fbt.Core
         bool TrySelectRoute(Simulation sim, Unit caster, int routeId);
     }
 
+    /// <summary>
+    /// Role interface for hero passives that keep an ALLIED Duelist's own Master fully open in the Round 8/16 Duel:
+    /// that Master acts as a benched ally's replacement Master (Q/W/E/D seals usable once per duel, shared 1 s team lockout).
+    /// </summary>
+    public interface IDuelReplacementMasterAbility
+    {
+        bool OpensAllyDuelistMaster(Simulation sim, Unit owner);
+    }
+
     /// <summary>Role interface for abilities that spawn a clickable ground/surface zone the owner can interact with.</summary>
     public interface IGroundZoneInteractAbility
     {
@@ -654,13 +663,40 @@ namespace Fbt.Core
             return false;
         }
 
+        public static int OwnerHeroId(this Unit unit)
+        {
+            if (unit == null) return -1;
+            if (unit.Kind == UnitKind.Hero) return unit.Id;
+            var hero = unit.ownerSim?.GetHero(unit);
+            if (hero != null) return hero.Id;
+            return unit.OwnerUnitId;
+        }
+
+        public static bool SharesOwner(this Unit a, Unit b)
+        {
+            if (a == null || b == null) return false;
+            if (a == b) return true;
+            int oa = a.OwnerHeroId();
+            int ob = b.OwnerHeroId();
+            return oa >= 0 && oa == ob;
+        }
+
+        public static bool IsHostile(this Unit a, Unit b) =>
+            a != null && b != null && !a.SharesOwner(b)
+            && (a.InFreeForAll || b.InFreeForAll || a.Team != b.Team);
+
+        public static bool IsAlly(this Unit a, Unit b) =>
+            a != null && b != null
+            && (a.SharesOwner(b) || (!a.InFreeForAll && !b.InFreeForAll && a.Team == b.Team));
+
         public static bool IsSkillOpponent(this Unit caster, Unit target) =>
-            caster != null && target != null && caster != target
-            && (caster.Team != target.Team || (caster.HitsAllies()
-                && !(target.SharesOwnerHealth && target.OwnerUnitId == caster.Id)
-                && target.Kind != UnitKind.Master
-                && target.Kind != UnitKind.Decoy
-                && target.Kind != UnitKind.Ward));
+            caster != null && target != null && !caster.SharesOwner(target)
+            && (caster.InFreeForAll || target.InFreeForAll || caster.Team != target.Team
+                || (caster.HitsAllies()
+                    && !(target.SharesOwnerHealth && target.OwnerUnitId == caster.Id)
+                    && target.Kind != UnitKind.Master
+                    && target.Kind != UnitKind.Decoy
+                    && target.Kind != UnitKind.Ward));
     }
 
     public enum CommandBookSlotStatus : byte
@@ -1586,6 +1622,14 @@ namespace Fbt.Core
         Slammed = 4,
     }
 
+    /// <summary>Behavioral stage of the Void Mansion 2D chasing apparition (Nextbot).</summary>
+    public enum VoidNextbotStage : byte
+    {
+        Stalking = 0,
+        Chasing = 1,
+        Jumpscare = 2,
+    }
+
     /// <summary>Hero-agnostic view snapshot of a personal black-void trail event (e.g. Round 8 hidden trail).</summary>
     public readonly struct VoidTrialViewState
     {
@@ -1652,6 +1696,13 @@ namespace Fbt.Core
         public readonly int MadnessMaxStacks;
         public readonly int MadnessTier1Threshold;
         public readonly int MadnessTier2Threshold;
+        public readonly bool NextbotActive;
+        public readonly VoidNextbotStage NextbotStage;
+        public readonly Vector2 NextbotPosition;
+        public readonly Vector2 NextbotFacing;
+        public readonly float NextbotElevationY;
+        public readonly float NextbotSpeed;
+        public readonly float NextbotJumpscareElapsed;
 
         public VoidTrialViewState(
             bool active,
@@ -1716,7 +1767,14 @@ namespace Fbt.Core
             int madnessStacks = 0,
             int madnessMaxStacks = 0,
             int madnessTier1Threshold = 0,
-            int madnessTier2Threshold = 0)
+            int madnessTier2Threshold = 0,
+            bool nextbotActive = false,
+            VoidNextbotStage nextbotStage = VoidNextbotStage.Stalking,
+            Vector2 nextbotPosition = default,
+            Vector2 nextbotFacing = default,
+            float nextbotElevationY = 0f,
+            float nextbotSpeed = 0f,
+            float nextbotJumpscareElapsed = 0f)
         {
             Active = active;
             RevealTrail = revealTrail;
@@ -1781,6 +1839,13 @@ namespace Fbt.Core
             MadnessMaxStacks = madnessMaxStacks;
             MadnessTier1Threshold = madnessTier1Threshold;
             MadnessTier2Threshold = madnessTier2Threshold;
+            NextbotActive = nextbotActive;
+            NextbotStage = nextbotStage;
+            NextbotPosition = nextbotPosition;
+            NextbotFacing = nextbotFacing;
+            NextbotElevationY = nextbotElevationY;
+            NextbotSpeed = nextbotSpeed;
+            NextbotJumpscareElapsed = nextbotJumpscareElapsed;
         }
     }
 
@@ -1965,12 +2030,19 @@ namespace Fbt.Core
         void ExitVoidTrialImmediate(Simulation sim, Unit caster) { }
         bool TryGetRound10MansionEventChance(Simulation sim, Unit caster, out float chancePercent);
         bool HasMansionFullVision(Unit caster) => false;
-        bool IsMansionEyesExhausted(Unit caster) => false;
         void GetMansionFinaleDurations(out float defeatDuration, out float victoryDuration) { defeatDuration = 9.85f; victoryDuration = 12.05f; }
         void PrepareForForcedMansionEvent(Simulation sim, Unit caster) { }
         void OnMansionEventStarted(Simulation sim, Unit caster, bool isTriggerUnit) { }
-        void OnMansionEventEnded(Simulation sim, Unit caster, int winnerTeam, bool isTriggerUnit, bool restarted = false) { }
-        void OnRound10MansionEventMissed(Simulation sim, Unit caster) { }
+        void OnMansionEventEnded(Simulation sim, Unit caster, int mansionOutcome, bool isTriggerUnit, bool restarted = false) { }
+    }
+
+    /// <summary>
+    /// Role interface for heroes whose paired Master (Command Seals, Master abilities, and passive items)
+    /// remains usable during the Round 10 Tohno Mansion Event.
+    /// </summary>
+    public interface IMansionMasterExemptionAbility
+    {
+        bool AllowsMasterInMansionEvent(Simulation sim, Unit hero) => true;
     }
 
     /// <summary>

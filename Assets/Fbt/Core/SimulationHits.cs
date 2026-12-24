@@ -195,7 +195,7 @@ namespace Fbt.Core
         {
             int ability = victim.LastDamageAbilityCode;
             Kill(victim);
-            if (!victim.IsAlive && attackerHero != null && victim.Kind == UnitKind.Hero && attackerHero.Team != victim.Team)
+            if (!victim.IsAlive && attackerHero != null && victim.Kind == UnitKind.Hero && AreHostile(attackerHero, victim))
                 NotifyKillListeners(attackerHero, victim, ability);
         }
 

@@ -40,7 +40,7 @@ namespace Fbt.Core
         public float RunUpCollisionRadius { get; private set; } = 90f;
         public float LaunchWindupDuration { get; private set; } = 0.26f;
         public float LaunchDamageMult { get; private set; } = 1.25f;
-        public float LaunchStunDuration { get; private set; } = 0.55f;
+        public float LaunchStunDuration { get; private set; } = 0f;
         public float LaunchDistance { get; private set; } = 145f;
         public float LaunchDuration { get; private set; } = 0.72f;
         public float LaunchHeight { get; private set; } = 185f;
@@ -50,7 +50,7 @@ namespace Fbt.Core
         public float AirCasterOffset { get; private set; } = 85f;
         public float AirCasterHeightBonus { get; private set; } = 45f;
         public float SlamDamageMult { get; private set; } = 1.85f;
-        public float SlamStunDuration { get; private set; } = 0.35f;
+        public float SlamStunDuration { get; private set; } = 0f;
         public float SlamDistance { get; private set; } = 105f;
         public float SlamDuration { get; private set; } = 0.12f;
         public float FallDuration { get; private set; } = 0.24f;
@@ -78,7 +78,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 2f))),
                 CastTime = Math.Max(0.02f, Kv1.Float(values, "custom_cast_time", 0.10f)),
-                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 10.0f)),
+                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 12.5f)),
                 CastRange = Math.Max(60f, Kv1.Float(values, "cast_range", 130f)),
                 CastLeashBonus = Math.Max(0f, Kv1.Float(values, "cast_leash_bonus", 50f)),
                 RunUpRange = Math.Max(130f, Kv1.Float(values, "run_up_range", 600f)),
@@ -89,7 +89,7 @@ namespace Fbt.Core
                 RunUpCollisionRadius = Math.Max(20f, Kv1.Float(values, "run_up_collision_radius", 90f)),
                 LaunchWindupDuration = Math.Max(0f, Kv1.Float(values, "launch_windup_duration", 0.26f)),
                 LaunchDamageMult = Math.Max(0f, Kv1.Float(values, "launch_damage_mult", 1.25f)),
-                LaunchStunDuration = Math.Max(0f, Kv1.Float(values, "launch_stun_duration", 0.55f)),
+                LaunchStunDuration = Math.Max(0f, Kv1.Float(values, "launch_stun_duration", 0f)),
                 LaunchDistance = Math.Max(0f, Kv1.Float(values, "launch_distance", 145f)),
                 LaunchDuration = Math.Max(0.05f, Kv1.Float(values, "launch_duration", 0.72f)),
                 LaunchHeight = Math.Max(0f, Kv1.Float(values, "launch_height", 185f)),
@@ -99,7 +99,7 @@ namespace Fbt.Core
                 AirCasterOffset = Math.Max(0f, Kv1.Float(values, "air_caster_offset", 85f)),
                 AirCasterHeightBonus = Math.Clamp(Kv1.Float(values, "air_caster_height_bonus", 45f), -120f, 150f),
                 SlamDamageMult = Math.Max(0f, Kv1.Float(values, "slam_damage_mult", 1.85f)),
-                SlamStunDuration = Math.Max(0f, Kv1.Float(values, "slam_stun_duration", 0.35f)),
+                SlamStunDuration = Math.Max(0f, Kv1.Float(values, "slam_stun_duration", 0f)),
                 SlamDistance = Math.Max(0f, Kv1.Float(values, "slam_distance", 105f)),
                 SlamDuration = Math.Max(0.02f, Kv1.Float(values, "slam_duration", 0.12f)),
                 FallDuration = Math.Max(0.02f, Kv1.Float(values, "fall_duration", 0.24f)),
@@ -232,9 +232,7 @@ namespace Fbt.Core
                 return;
             }
 
-            // Closer to jo_fbt YY_D: short 0.10 s cast locks into a brief close-range windup hold before the upward launch strike.
-            var hold = sim.ApplyModifier<StunModifier>(enemy, caster, LaunchWindupDuration + 0.12f, isDirect: true);
-            if ((sim.IsAuthority && hold == null) || !enemy.IsAlive || !caster.IsAlive || caster.IsStunned)
+            if (!enemy.IsAlive || !caster.IsAlive || caster.IsStunned)
                 return;
 
             Phase = TohnoEPhase.LaunchWindup;
@@ -269,7 +267,7 @@ namespace Fbt.Core
             if (caster == null || target == null || !caster.IsAlive || !target.IsAlive)
                 return;
             bool isDirect = caster.Dash != null && caster.Dash.TargetUnitId == target.Id;
-            bool isParriedAlly = caster.Dash != null && caster.Dash.Parried && target.Team == caster.Team;
+            bool isParriedAlly = caster.Dash != null && caster.Dash.Parried && sim.AreAllies(caster, target);
             var dir = Simulation.SafeDirection(caster.Position, target.Position, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
             DeliverLaunchStrike(sim, caster, target, dir, checkDefense: false, isDirect: isDirect, allowFollowup: !isParriedAlly);

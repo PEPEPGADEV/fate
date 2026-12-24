@@ -62,7 +62,7 @@ namespace Fbt.View
         {
             if (killerUnit == null || victimUnit == null) return false;
             if (victimUnit.Kind != UnitKind.Hero || victimUnit.IsAlive) return false;
-            if (victimUnit.Id == killerUnit.Id || victimUnit.Team == killerUnit.Team) return false;
+            if (victimUnit.Id == killerUnit.Id || victimUnit.IsAlly(killerUnit)) return false;
 
             var recap = victimUnit.DeathRecap;
             if (recap == null || !recap.HasData || recap.DeathId <= 0) return false;

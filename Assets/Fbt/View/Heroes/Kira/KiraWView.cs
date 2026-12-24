@@ -139,7 +139,7 @@ namespace Fbt.View
             float stepDt = paused ? 0f : dt;
             visualClock += stepDt;
 
-            bool sameTeam = ownUnit != null && ownUnit.Team == kira.Team;
+            bool sameTeam = ownUnit != null && ownUnit.IsAlly(kira);
             var kiraW = KiraW.Of(kira);
 
             DrawAirborneCoins(kiraW, sameTeam, stepDt);
@@ -608,7 +608,7 @@ namespace Fbt.View
                 if (FogOfWarView.IsActive && !sameTeam && FogOfWarView.SampleSmoothVisibility(m.Position) <= 0.03f)
                     continue;
                 if (!sameTeam && kira.HasTalent(KiraTalents.AlreadyTouched)
-                    && ownUnit != null && !world.HasTrueSightAtPoint(m.Position, ownUnit.Team))
+                    && ownUnit != null && !world.HasTrueSightAtPoint(m.Position, ownUnit))
                     continue;
 
                 Vector3 groundPos = WorldScale.ToWorld(m.Position);

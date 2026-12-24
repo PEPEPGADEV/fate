@@ -193,6 +193,8 @@ namespace Fbt.Core
         /// <summary>Monotonic counter incremented each time a Duel finishes (drives one-shot HUD announcements).</summary>
         public byte ResultSeq { get; internal set; }
 
+        /// <summary>Normal-round <see cref="RoundState.HasCaptureZone"/> flag (-1 = unset, 0 = false, 1 = true) saved before Duel overrides it.</summary>
+        internal sbyte SavedNormalHasCaptureZone = -1;
         /// <summary>Normal capture-zone activation delay saved before Duel overrides it to 10 s.</summary>
         internal float SavedNormalZoneActivationDuration = -1f;
         /// <summary>Normal capture-zone radius saved before Duel overrides it to 1400 u.</summary>
@@ -317,7 +319,7 @@ namespace Fbt.Core
             || AssassinBought0 || AssassinBought1
             || bets.Count > 0
             || LastWinnerDuelistId != -1 || ResultSeq != 0
-            || SavedNormalZoneActivationDuration >= 0f || SavedNormalZoneRadius >= 0f;
+            || SavedNormalHasCaptureZone >= 0 || SavedNormalZoneActivationDuration >= 0f || SavedNormalZoneRadius >= 0f;
 
         void ClearRoundOffersAndRain()
         {
@@ -426,6 +428,7 @@ namespace Fbt.Core
             EndActive(-1, recordResult: false);
             LastWinnerDuelistId = -1;
             ResultSeq = 0;
+            SavedNormalHasCaptureZone = -1;
             SavedNormalZoneActivationDuration = -1f;
             SavedNormalZoneRadius = -1f;
         }
@@ -473,6 +476,7 @@ namespace Fbt.Core
             }
             w.Write((short)LastWinnerDuelistId);
             w.Write(ResultSeq);
+            w.Write(SavedNormalHasCaptureZone);
             w.Write(SavedNormalZoneActivationDuration);
             w.Write(SavedNormalZoneRadius);
             if (Phase == DuelPhase.VoidEscapeHold)
@@ -529,9 +533,11 @@ namespace Fbt.Core
 
             int lastWin = r.ReadInt16();
             byte resSeq = r.ReadByte();
+            sbyte savedHasCap = r.ReadSByte();
             float savedAct = r.ReadSingle();
             float savedRad = r.ReadSingle();
             if (lastWin < -1
+                || savedHasCap < -1 || savedHasCap > 1
                 || float.IsNaN(savedAct) || (savedAct >= 0f && savedAct > RoundState.RoundDuration + 1f)
                 || float.IsNaN(savedRad) || (savedRad >= 0f && savedRad > 20000f))
                 throw new InvalidDataException("Bad duel state tail.");
@@ -586,6 +592,7 @@ namespace Fbt.Core
             SquashRainRngState = rainRng;
             LastWinnerDuelistId = lastWin;
             ResultSeq = resSeq;
+            SavedNormalHasCaptureZone = savedHasCap;
             SavedNormalZoneActivationDuration = savedAct;
             SavedNormalZoneRadius = savedRad;
         }

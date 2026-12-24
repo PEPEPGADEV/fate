@@ -235,10 +235,10 @@ namespace Fbt.View
             bv.EnsureAttachments(e);
             bool alive = unit.IsAlive;
             bool acting = false;
-            bool enemyViewer = ownUnit != null && unit.Team != ownUnit.Team;
+            bool enemyViewer = ownUnit != null && world.AreHostile(ownUnit, unit);
             bool invisibleToViewer = enemyViewer && (unit.IsHiddenFromMap
-                || (unit.IsInvisible && !world.HasTrueSight(unit, ownUnit.Team))
-                || world.IsCamouflagedFrom(unit, ownUnit.Team));
+                || (unit.IsInvisible && !world.HasTrueSightFor(unit, ownUnit))
+                || world.IsCamouflagedFrom(unit, ownUnit));
             bool hideTelegraphCone = invisibleToViewer;
 
             // E Skedaddle: switch dash clip to skedaddle_shoot when D spent a bullet, and let landing play out smoothly

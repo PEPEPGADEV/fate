@@ -194,7 +194,7 @@ namespace Fbt.View
                     float castRange = ItemCatalog.CastRange(aimId);
                     byte heroZone = world.Nav.ZoneId(commandHero.Position.X, commandHero.Position.Y);
                     bool wrongZone = heroZone != MapNavGrid.ZoneOutside && hb.Zone != heroZone;
-                    bool alreadyInfested = world.HasTeamInfestedBuilding(commandHero.Team, hoveredBuildingId);
+                    bool alreadyInfested = world.HasTeamInfestedBuilding(commandHero, hoveredBuildingId);
                     bool inRange = castRange <= 0f || hb.DistanceToEdgeSq(commandHero.Position, world.Nav.Cell * 0.5f, out _) <= castRange * castRange;
                     Color bOutline = (wrongZone || alreadyInfested)
                         ? new Color(0.98f, 0.28f, 0.22f, 1f)
@@ -406,7 +406,7 @@ namespace Fbt.View
                     if (hoveredBuildingId >= 0 && world.Nav?.GetBuilding(hoveredBuildingId) is MapBuildingDef hb)
                     {
                         float area = settings.AoeOnAim ? ItemCatalog.AreaHint(aimItemId) : 0f;
-                        bool blocked = world.HasTeamInfestedBuilding(commandHero.Team, hoveredBuildingId);
+                        bool blocked = world.HasTeamInfestedBuilding(commandHero, hoveredBuildingId);
                         var ringCol = blocked
                             ? new Color(0.98f, 0.28f, 0.22f, 0.85f)
                             : new Color(0.42f, 0.96f, 0.30f, 0.82f);
@@ -965,7 +965,7 @@ namespace Fbt.View
                 includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: true, preferEnemy: false);
             if (id < 0) return -1;
             var u = world.GetUnit(id);
-            return u != null && u.Kind == UnitKind.Hero && u.Team == senderHero.Team && u.Id != senderHero.Id ? id : -1;
+            return u != null && u.Kind == UnitKind.Hero && world.AreAllies(u, senderHero) && u.Id != senderHero.Id ? id : -1;
         }
 
         int TargetUnderCursor(Simulation world, Unit commandHero, Vector2 cursor, int excludeUnitId) =>
@@ -1028,11 +1028,11 @@ namespace Fbt.View
 
                 if (preferAlly)
                 {
-                    if (predicted.Team != caster.Team) continue;
+                    if (!world.AreAllies(predicted, caster)) continue;
                 }
                 else
                 {
-                    if (predicted.Team == caster.Team) continue;
+                    if (!world.AreHostile(caster, predicted)) continue;
                     if (!shown.IsTargetable || shown.IsProtected || predicted.IsComboProtected) continue;
                     if (!world.CanHitEnemy(caster, predicted, isDirect: true)) continue;
                     if (!world.IsVisibleTo(predicted, caster) || world.IsCamouflagedFrom(predicted, caster)) continue;
@@ -1074,9 +1074,9 @@ namespace Fbt.View
                 if (predicted.Id == excludeUnitId) continue;
                 var unit = predicted.Id == net.Client.OwnUnitId ? predicted : (remote.GetUnit(predicted.Id) ?? predicted);
                 bool isOpponent = own != null && own.IsSkillOpponent(predicted);
-                bool matches = (includeTargetable && unit.IsTargetable && (includeProtected || !unit.IsProtected || (own != null && unit.Team == own.Team && !isOpponent)))
+                bool matches = (includeTargetable && unit.IsTargetable && (includeProtected || !unit.IsProtected || (own != null && world.AreAllies(unit, own) && !isOpponent)))
                     || (includeAllWards && unit.Kind == UnitKind.Ward && unit.IsAlive)
-                    || (includeEnemyWardsOnly && unit.Kind == UnitKind.Ward && unit.IsAlive && own != null && unit.Team != own.Team);
+                    || (includeEnemyWardsOnly && unit.Kind == UnitKind.Ward && unit.IsAlive && own != null && world.AreHostile(own, unit));
                 if (!matches) continue;
                 if (filter != null && !filter(predicted)) continue;
 
@@ -1091,7 +1091,7 @@ namespace Fbt.View
                     continue;
                 }
                 bool enemy = includeEnemyWardsOnly
-                    ? (unit.Kind == UnitKind.Ward ? (ownTeam >= 0 && unit.Team != ownTeam) : isOpponent)
+                    ? (unit.Kind == UnitKind.Ward ? (own != null && world.AreHostile(own, unit)) : isOpponent)
                     : isOpponent;
                 if (enemy)
                 {
@@ -1313,12 +1313,12 @@ namespace Fbt.View
             bool targetsAllies = cmdBook.TargetsAllies(caster);
             if (targetsAllies)
             {
-                if (target.Team != caster.Team) return false;
+                if (!world.AreAllies(target, caster)) return false;
                 if (target.Id == caster.Id && !active.AllowsSelfTarget(caster)) return false;
             }
             else
             {
-                if (target.Team == caster.Team) return false;
+                if (!world.AreHostile(caster, target)) return false;
             }
 
             handled = true;
@@ -1483,7 +1483,7 @@ namespace Fbt.View
             }
             if (caster.Kind == UnitKind.Master)
             {
-                if (world.Rounds.TohnoMansionEvent.Active) { NotifyRejected(slot, "МАСТЕРА ЗАБЛОКИРОВАНЫ"); return false; }
+                if (world.IsMasterBlockedInMansionEvent(caster)) { NotifyRejected(slot, "МАСТЕРА ЗАБЛОКИРОВАНЫ"); return false; }
                 if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
                 if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(slot, "ФИНАЛ РАУНДА"); return false; }
                 if (world.Rounds.InBuyPhase) { NotifyRejected(slot, "ФАЗА ЗАКУПКИ"); return false; }
@@ -1492,7 +1492,11 @@ namespace Fbt.View
                     NotifyRejected(slot, world.Rounds.Duel.IsPreFight ? "ДО НАЧАЛА ДУЭЛИ" : "ПЕЧАТИ ЗАБЛОКИРОВАНЫ");
                     return false;
                 }
-                if (caster.MasterState == MasterState.Downed) { NotifyRejected(slot, "МАСТЕР ПОВЕРЖЕН"); return false; }
+                if (caster.MasterState == MasterState.Downed)
+                {
+                    NotifyRejected(slot, MasterCore.IsPermanentlyDead(caster) ? "МАСТЕР МЁРТВ" : "МАСТЕР ПОВЕРЖЕН");
+                    return false;
+                }
                 if (IsHardStunned(caster)) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
                 if (IsHardSilenced(caster)) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
                 if (caster.HasModifierActionBlocker) { NotifyRejected(slot, "КОНТРОЛЬ"); return false; }
@@ -1768,7 +1772,7 @@ namespace Fbt.View
             for (int i = 0; i < world.Units.Count; i++)
             {
                 var u = world.Units[i];
-                if (u.Kind != UnitKind.Hero || u.Team != hero.Team || u.Id == hero.Id || !u.IsAlive) continue;
+                if (u.Kind != UnitKind.Hero || !world.AreAllies(u, hero) || u.Id == hero.Id || !u.IsAlive) continue;
                 if (!heroInBase || !world.IsPhysicallyInOwnBase(u))
                     return true;
             }
@@ -1855,7 +1859,7 @@ namespace Fbt.View
                 for (int u = 0; u < units.Count; u++)
                 {
                     var owner = units[u];
-                    if (owner == null || owner == unit || !owner.IsAlive || owner.Team != unit.Team) continue;
+                    if (owner == null || owner == unit || !owner.IsAlive || !world.AreAllies(owner, unit)) continue;
                     for (int a = 0; a < owner.Abilities.Count; a++)
                     {
                         if (!(owner.Abilities[a] is IAllyGroundZoneInteractAbility allyZone) || !allyZone.CanAllyInteract(world, owner, unit))

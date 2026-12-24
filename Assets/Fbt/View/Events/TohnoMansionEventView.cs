@@ -984,17 +984,17 @@ namespace Fbt.View
                     }
                 }
 
-                // Activator's ethereal silver-cyan ghostly glimpse of nearest alive ally (visible through fog).
+                // Activator's brief crimson-amber glimpse of nearest alive rival hero (visible through fog).
                 if (ownId >= 0 && b.Lit && b.LitByUnitId == ownId
-                    && b.LitElapsed < TohnoMansionEventState.BeaconAllyRevealDuration
-                    && b.RevealedAllyId >= 0)
+                    && b.LitElapsed < TohnoMansionEventState.BeaconTargetRevealDuration
+                    && b.RevealedTargetId >= 0)
                 {
-                    float u = Mathf.Clamp01(b.LitElapsed / TohnoMansionEventState.BeaconAllyRevealDuration);
+                    float u = Mathf.Clamp01(b.LitElapsed / TohnoMansionEventState.BeaconTargetRevealDuration);
                     float a = ViewRuntimeUtils.SmoothRange01(0f, 0.12f, u) * (1f - ViewRuntimeUtils.SmoothRange01(0.55f, 1f, u));
                     if (a > allyRevealAlpha)
                     {
                         showAllyReveal = true;
-                        allyRevealPos = WorldScale.ToWorld(b.RevealedAllyPos);
+                        allyRevealPos = WorldScale.ToWorld(b.RevealedTargetPos);
                         allyRevealAlpha = a;
                     }
                 }
@@ -1012,19 +1012,19 @@ namespace Fbt.View
                     {
                         allyRevealBeamRenderer.transform.localRotation = Quaternion.Euler(0f, -animClock * 26f, 0f);
                         allyRevealBeamRenderer.transform.localScale = new Vector3(1.15f * pulse, 7.6f, 1.15f * pulse);
-                        ApplyBlockColor(allyRevealBeamRenderer, new Color(0.56f, 0.86f, 1.00f, 0.34f * allyRevealAlpha));
+                        ApplyBlockColor(allyRevealBeamRenderer, new Color(1.00f, 0.34f, 0.28f, 0.36f * allyRevealAlpha));
                     }
                     if (allyRevealCoreRenderer != null)
                     {
                         allyRevealCoreRenderer.transform.localRotation = Quaternion.Euler(0f, animClock * 28f, 0f);
                         allyRevealCoreRenderer.transform.localScale = new Vector3(1.15f, 1.05f * pulse, 1.15f);
-                        ApplyBlockColor(allyRevealCoreRenderer, new Color(0.68f, 0.92f, 1.00f, 0.56f * allyRevealAlpha * pulse));
+                        ApplyBlockColor(allyRevealCoreRenderer, new Color(1.00f, 0.56f, 0.38f, 0.58f * allyRevealAlpha * pulse));
                     }
                     if (allyRevealRingRenderer != null)
                     {
                         float ringDiam = 2.2f + 2.6f * (1f - allyRevealAlpha);
                         allyRevealRingRenderer.transform.localScale = new Vector3(ringDiam, 1f, ringDiam);
-                        ApplyBlockColor(allyRevealRingRenderer, new Color(0.62f, 0.90f, 1.00f, 0.62f * allyRevealAlpha));
+                        ApplyBlockColor(allyRevealRingRenderer, new Color(1.00f, 0.40f, 0.30f, 0.64f * allyRevealAlpha));
                     }
                 }
             }
@@ -1096,7 +1096,7 @@ namespace Fbt.View
                     }
                     case TohnoMansionEventState.CueAllyDistantDeath:
                     {
-                        if (ownUnit != null && ev.AbilityIndex == ownUnit.Team && ev.UnitId != ownUnit.Id)
+                        if (ownUnit != null && ev.UnitId != ownUnit.Id)
                         {
                             bool seen = FogOfWarView.TrySampleSimPointVisible(ev.Position, out bool v, ownUnit.Team) && v;
                             if (!seen)

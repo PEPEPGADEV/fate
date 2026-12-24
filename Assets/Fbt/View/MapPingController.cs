@@ -781,7 +781,7 @@ namespace Fbt.View
             {
                 var rawTarget = (remote ?? world).GetUnit(ping.TargetUnitId) ?? world.GetUnit(ping.TargetUnitId);
                 if (rawTarget != null && !string.IsNullOrEmpty(rawTarget.Loadout)
-                    && (own == null || rawTarget.Team == own.Team || (remote ?? world).IsVisibleTo(rawTarget, own)))
+                    && (own == null || rawTarget.IsAlly(own) || (remote ?? world).IsVisibleTo(rawTarget, own)))
                 {
                     state = 1;
                     visibleTarget = rawTarget;

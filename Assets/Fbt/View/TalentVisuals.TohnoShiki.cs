@@ -70,12 +70,17 @@ namespace Fbt.View
         {
             var f = SatsujinkiF.FromData();
             float voidSec = MathF.Max(0f, f.BanishDuration);
+            string controlText = f.ImpactStunDuration > 0f
+                ? $"оглушение при попадании {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.ImpactStunDuration, "0.##"))} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(voidSec, "0.#"))} пустоты + {DescriptionBlocks.Val(DescriptionBlocks.Sec(f.DropDuration, "0.#"))} падения {DescriptionBlocks.Muted($"(разлом через {DescriptionBlocks.Sec(f.FissureDelay, "0.##")})")}"
+                : $"{DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(voidSec, "0.#"))} пустоты + {DescriptionBlocks.Val(DescriptionBlocks.Sec(f.DropDuration, "0.#"))} падения {DescriptionBlocks.Muted($"(разлом через {DescriptionBlocks.Sec(f.FissureDelay, "0.##")})")}" ;
             return DescriptionBlocks.Create()
                 .AbilityIcon("D", "Hud/tohno_f2", "Сёмчхо · Пхальчжун")
-                .Summary("Открывает на D «Разлом Смерти» — прыжок с оглушением при приземлении, расколом земли, изгнанием врагов и сокрушительным сбросом рядом с Тоно.")
+                .Summary(f.ImpactStunDuration > 0f
+                    ? "Открывает на D «Разлом Смерти» — прыжок с оглушением при приземлении, расколом земли, изгнанием врагов и сокрушительным сбросом рядом с Тоно."
+                    : "Открывает на D «Разлом Смерти» — прыжок с расколом земли, изгнанием врагов в пустоту и сокрушительным сбросом рядом с Тоно.")
                 .Stat("Урон падения", DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(f.SlamDamageMult, "0.##")} × ЛОВ", isPure: false))
                 .Stat("Дальность и зона", $"прыжок {DescriptionBlocks.Val(DescriptionBlocks.Num(f.MaxRange, "0"))} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(f.FissureRadius, "0"))} {DescriptionBlocks.Muted($"· LVL {f.CombatLevel}")}")
-                .Stat("Контроль", $"оглушение при попадании {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.ImpactStunDuration, "0.##"))} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(voidSec, "0.#"))} пустоты + {DescriptionBlocks.Val(DescriptionBlocks.Sec(f.DropDuration, "0.#"))} падения {DescriptionBlocks.Muted($"(разлом через {DescriptionBlocks.Sec(f.FissureDelay, "0.##")})")}")
+                .Stat("Контроль", controlText)
                 .TalentPoints("yellow", "ОСОБЕННОСТИ", "Hud/tohno_f2",
                     "В замахе, прыжке и пике Тоно защищён от способностей по площади.",
                     "Урон падения накладывает и раскрывает отложенный урон Истинного Тоно.")
@@ -171,7 +176,7 @@ namespace Fbt.View
                 .AbilityIcon("D", "Hud/tohno_d", "Форма Нанаи")
                 .AbilityIcon("G", "Hud/pure_nanaya_combo", "Кёкся · Наная")
                 .Summary($"Навсегда закрепляет стойку Нанаи при перевесе {d.EvolutionStackDiff} очков или в {d.AutoEvolutionRound}-м раунде (через пробуждение {DescriptionBlocks.Sec(TohnoShikiD.AwakeningTotalDuration, "0.#")}), ускоряет рывки и открывает контрстойку на G.")
-                .Stat("Ускорение и W", $"{DescriptionBlocks.Guard($"+{dashPct}%")} к скорости рывков Q, прохода W, E, Q2 и F · отскок и проход {DescriptionBlocks.Val("W")} проходят сквозь здания")
+                .Stat("Ускорение и W", $"{DescriptionBlocks.Guard($"+{dashPct}%")} к скорости рывков Q, прохода W, E, Q2 и F · проход {DescriptionBlocks.Val("W")} становится {DescriptionBlocks.Guard("LVL 2")}, а отскок и проход проходят сквозь здания")
                 .Stat("Сброс за убийство", $"всегда сбрасывает {DescriptionBlocks.Val("Q")} · ночью сбрасывает {DescriptionBlocks.Guard("все умения, кроме G")}")
                 .Stat("Контрстойка G", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(g.StanceDuration, "0.##"))} · порог {DescriptionBlocks.Val($"≥ {DescriptionBlocks.Num(g.CounterMinDamage, "0")}")} за удар или {DescriptionBlocks.Val($"≥ {DescriptionBlocks.Num(g.CounterAccumulatedDamage, "0")}")} суммарно")
                 .TalentPoints("red", "ЧИСТЫЙ НАНАЯ", "Hud/pure_nanaya_combo",

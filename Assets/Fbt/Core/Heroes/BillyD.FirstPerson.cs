@@ -590,7 +590,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 // Knife swings are basic attacks, even when offensive abilities can hit allies.
-                if (u.Team == caster.Team) continue;
+                if (!sim.AreHostile(caster, u)) continue;
                 if (u.Kind == UnitKind.Ward)
                 {
                     if (!u.IsAlive || u.IsHiddenByItem) continue;

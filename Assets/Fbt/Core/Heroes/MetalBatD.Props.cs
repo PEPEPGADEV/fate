@@ -136,7 +136,7 @@ namespace Fbt.Core
             {
                 var p = projs[i];
                 if (p.PendingEnd != null || !p.Params.HitUnits) continue;
-                bool isEnemy = p.Team != caster.Team;
+                bool isEnemy = IsEnemyProjectile(sim, caster, p);
                 if (isEnemy && (p.Params.Level < 0 || (p.Params.Level == 0 && !p.Params.CollideWithAttacks) || p.Params.Level > maxEnemyProjLevel))
                     continue;
                 var offset = p.Position - caster.Position;
@@ -435,7 +435,7 @@ namespace Fbt.Core
             bool lethalSavedAtOneHp = dealt <= 0f && target.IsAlive && preHp <= 1.001f && !sim.IsCounterBlocked(attacker, target);
             if (lethalSavedAtOneHp || !sim.WasHitCountered(attacker, target, dealt))
             {
-                if (!projectile.Parried && target.Team != attacker.Team && target.Kind != UnitKind.Ward)
+                if (!projectile.Parried && sim.AreHostile(attacker, target) && target.Kind != UnitKind.Ward)
                     Of(attacker)?.AddBatSpirit(attacker);
                 if (target.IsAlive && stunDur > 0f) sim.ApplyModifier<StunModifier>(target, attacker, stunDur);
                 uint castGroup = !projectile.Parried ? FindProjectileCastGroup(projectile.Id) : 0;

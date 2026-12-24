@@ -47,7 +47,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (u == null || u == target || !u.IsAlive || u.IsHiddenFromMap) continue;
-                if (u.Team != target.Team || u.Kind != UnitKind.Hero) continue;
+                if (!sim.AreAllies(target, u) || u.Kind != UnitKind.Hero) continue;
                 if (Vector2.DistanceSquared(target.Position, u.Position) <= r2)
                     return true;
             }
@@ -61,7 +61,7 @@ namespace Fbt.Core
         public int EvaluateLightningConditions(Simulation sim, Unit caster, Unit target, out byte conditionMask)
         {
             conditionMask = 0;
-            if (sim == null || caster == null || target == null || target == caster || !target.IsAlive || target.Team == caster.Team)
+            if (sim == null || caster == null || target == null || target == caster || !target.IsAlive || !sim.AreHostile(caster, target))
                 return 0;
 
             int count = 0;
@@ -108,7 +108,7 @@ namespace Fbt.Core
         {
             if (sim == null || owner == null || !owner.IsAlive
                 || !HeiTalents.HasContractorJudgment(owner)
-                || target == null || !target.IsAlive || target.Team == owner.Team
+                || target == null || !target.IsAlive || !sim.AreHostile(owner, target)
                 || target.Kind != UnitKind.Hero)
             {
                 state = default;

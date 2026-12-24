@@ -973,7 +973,7 @@ namespace Fbt.Core
                 for (int i = 0; i < all.Count; i++)
                 {
                     var u = all[i];
-                    if (u == null || u == caster || !u.IsAlive || u.Team == caster.Team || u.Kind == UnitKind.Ward)
+                    if (u == null || u == caster || !u.IsAlive || !sim.AreHostile(caster, u) || u.Kind == UnitKind.Ward)
                         continue;
                     if (Vector2.DistanceSquared(center, u.Position) > rSq)
                         continue;
@@ -1089,7 +1089,7 @@ namespace Fbt.Core
                     for (int i = 0; i < units.Count; i++)
                     {
                         var u = units[i];
-                        if (u == null || u == caster || !u.IsAlive || u.IsHiddenFromMap || u.Team == caster.Team || u.Kind == UnitKind.Ward)
+                        if (u == null || u == caster || !u.IsAlive || u.IsHiddenFromMap || !sim.AreHostile(caster, u) || u.Kind == UnitKind.Ward)
                             continue;
                         if (HasWaveHitUnit(u.Id))
                             continue;
@@ -1133,7 +1133,7 @@ namespace Fbt.Core
                 while (entry.HitsRemaining > 0 && entry.NextHitIn <= 1e-4f && guard++ < 4)
                 {
                     var u = sim.GetUnit(entry.UnitId);
-                    if (u == null || !u.IsAlive || u.IsHiddenFromMap || u.Team == caster.Team)
+                    if (u == null || !u.IsAlive || u.IsHiddenFromMap || !sim.AreHostile(caster, u))
                     {
                         entry.HitsRemaining = 0;
                         break;

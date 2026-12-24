@@ -437,10 +437,12 @@ namespace Fbt.View
         bool IsLeiHengUnitAllied(int clockUnitId, int viewerTeam)
         {
             if (viewerTeam < 0) return true;
+            var visionWorld = boundClient?.World;
+            var viewer = visionWorld != null && boundClient.OwnUnitId >= 0 ? visionWorld.GetUnit(boundClient.OwnUnitId) : null;
             if ((uint)clockUnitId < (uint)entries.Count)
             {
                 var u = entries[clockUnitId]?.CurrentUnit;
-                if (u != null) return u.Team == viewerTeam;
+                if (u != null) return viewer != null ? viewer.IsAlly(u) : u.Team == viewerTeam;
             }
             return false;
         }

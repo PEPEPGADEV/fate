@@ -246,7 +246,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u.Kind != UnitKind.Hero || u.Team == owner.Team || !u.IsAlive || !sim.IsVisibleToTeam(u, owner.Team)) continue;
+                if (u.Kind != UnitKind.Hero || !sim.AreHostile(owner, u) || !u.IsAlive || !sim.IsVisibleTo(u, owner)) continue;
                 if (Vector2.DistanceSquared(owner.Position, sim.SeenPosition(owner, u)) <= range2) return true;
             }
             return false;

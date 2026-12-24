@@ -52,7 +52,7 @@ namespace Fbt.Core
         }
 
         static bool IsSupportedAnchorUnitKind(Unit caster, Unit u) =>
-            u.Team == caster.Team
+            caster.IsAlly(u)
                 ? u.Kind == UnitKind.Hero
                 : (u.Kind == UnitKind.Hero
                     || (u.Kind == UnitKind.Master && (u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand)));
@@ -61,7 +61,7 @@ namespace Fbt.Core
         {
             if (caster == null || u == null || u == caster || !u.IsAlive || u.IsHiddenFromMap) return false;
             if (!IsSupportedAnchorUnitKind(caster, u)) return false;
-            bool isEnemy = u.Team != caster.Team;
+            bool isEnemy = sim != null ? sim.AreHostile(caster, u) : caster.IsHostile(u);
             if (isEnemy)
             {
                 if (!u.IsTargetable || u.IsProtected || u.IsComboProtected) return false;
@@ -972,7 +972,7 @@ namespace Fbt.Core
         internal override void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage)
         {
             if (sim == null || !sim.IsAuthority || owner == null || !owner.IsAlive) return;
-            if (!(damage >= HeiTalents.WInterruptMinDamage - 1e-4f) || source == null || source == owner || source.Team == owner.Team) return;
+            if (!(damage >= HeiTalents.WInterruptMinDamage - 1e-4f) || source == null || source == owner || !sim.AreHostile(owner, source)) return;
             if (State == HeiGrappleState.Idle || State == HeiGrappleState.Sliding
                 || State == HeiGrappleState.GroundSpin || State == HeiGrappleState.StunFall)
                 return;

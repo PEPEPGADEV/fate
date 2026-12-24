@@ -69,6 +69,7 @@ namespace Fbt.View
         bool clonedIsSaju;
 
         bool active;
+        bool hidesOwnHud;
         bool ownsScreenFlash;
         bool isPaused;
 
@@ -81,6 +82,7 @@ namespace Fbt.View
         bool cuePlungeFired;
 
         public bool HidesCasterMesh => active;
+        public bool HidesOwnHud => active && hidesOwnHud;
 
         public void Reset(bool destroyImmediate)
         {
@@ -91,6 +93,7 @@ namespace Fbt.View
             }
             DestroyClones();
             active = false;
+            hidesOwnHud = false;
             cueOpenerFired = false;
             cueSlash1Fired = false;
             cueSlash2Fired = false;
@@ -162,6 +165,7 @@ namespace Fbt.View
             int viewerId = owner.ActiveOwnUnit != null ? owner.ActiveOwnUnit.Id : -1;
             bool isParticipant = ownHeroUnit || (viewerId >= 0 && viewerId == combo.VictimId);
             bool sceneVisible = isParticipant || !hidden;
+            hidesOwnHud = ownHeroUnit && combo.IsMasterExecution;
 
             // Hide real caster chrome + real victim mesh & chrome (auto-restored on next frame when combo ends).
             if (isParticipant)
@@ -219,7 +223,7 @@ namespace Fbt.View
                 victimHitClip = null;
                 if (victimRig?.Anim != null)
                 {
-                    victimIdleClip = TohnoComboCloneRig.PickClip(victimRig.Anim, "stand", "stand_ready", "lancer2_idle", "lancer2_idle_true", "idle");
+                    victimIdleClip = TohnoComboCloneRig.PickClip(victimRig.Anim, "stand", "stand_ready", "lancer2_idle", "lancer2_idle_true", "idle", "iliya_idle", "rin_idle");
                     victimHitClip = TohnoComboCloneRig.PickClip(victimRig.Anim, "stand_hit", "stand_hit_1", "stand_hit_2", "death", victimIdleClip);
                 }
             }
@@ -508,6 +512,11 @@ namespace Fbt.View
                     if (mist != null) mist.Scale = 1.75f;
                     Play2DOrPositional(owner, unit, SfxShatter, plungePos, isParticipant, 1.00f);
                     Play2DOrPositional(owner, unit, SfxPlungeFlash, plungePos, isParticipant, 0.90f);
+                }
+                if (isParticipant && combo.IsMasterExecution)
+                {
+                    ownsScreenFlash = true;
+                    GameHud.TriggerScreenFlash(FlashRed90, FlashRedClear, 0.22f);
                 }
             }
         }

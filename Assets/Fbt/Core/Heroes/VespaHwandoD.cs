@@ -134,7 +134,7 @@ namespace Fbt.Core
             {
                 if (i >= projs.Count) continue;
                 var p = projs[i];
-                if (p == null || p.PendingEnd != null || !p.Params.HitUnits || p.Team == caster.Team
+                if (p == null || p.PendingEnd != null || !p.Params.HitUnits || !sim.IsProjectileHostileTo(p, caster)
                     || p.Params.Level < 0 || (p.Params.Level == 0 && !p.Params.CollideWithAttacks))
                     continue;
                 if (p.Params.Level > defLevel) continue;

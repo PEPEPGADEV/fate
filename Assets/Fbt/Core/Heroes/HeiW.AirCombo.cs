@@ -75,7 +75,7 @@ namespace Fbt.Core
                 if (!validKind) continue;
                 if (IsAirComboTargetOnCooldown(u.Id)) continue;
                 if (!sim.CanHitEnemy(caster, u, isDirect: false)
-                    || sim.IsDirectOnlyFrom(u, caster.Team)
+                    || sim.IsDirectOnlyFrom(u, caster)
                     || !Simulation.CanGrabEnemy(sim, caster, u, grabLevel, clampDelta)) continue;
                 float uHeight = sim.UnitHeight(u);
                 if (u.Id == AnchorUnitId)

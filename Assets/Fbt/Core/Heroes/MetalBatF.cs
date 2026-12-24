@@ -158,7 +158,7 @@ namespace Fbt.Core
         {
             if (!IsSpinning || owner == null || !owner.IsAlive || Simulation.IsEffectivelyStunned(owner))
                 return false;
-            if (projectile == null || projectile.PendingEnd != null || projectile.Team == owner.Team || projectile.Speed <= 1e-4f)
+            if (projectile == null || projectile.PendingEnd != null || !sim.IsProjectileHostileTo(projectile, owner) || projectile.Speed <= 1e-4f)
                 return false;
             if (projectile.LastBattedTick == sim.Tick)
                 return false;

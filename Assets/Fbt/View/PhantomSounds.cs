@@ -213,7 +213,7 @@ namespace Fbt.View
             bool visibleVoice = false;
             foreach (var unit in world.Units)
             {
-                if (unit.Kind != UnitKind.Hero || unit.Team == viewer.Team) continue;
+                if (unit.Kind != UnitKind.Hero || !world.AreHostile(viewer, unit)) continue;
                 bool visible = unit.IsAlive && world.IsVisibleTo(unit, viewer) && !world.IsCamouflagedFrom(unit, viewer);
                 if (visible) visibleEnemies.Add(unit);
                 if (unit.Loadout == null || !EnemyCues.TryGetValue(unit.Loadout, out var clips)) continue;

@@ -118,7 +118,7 @@ namespace Fbt.View
             if (kira == null) return false;
             var world = owner?.boundClient?.World;
             var ownUnit = world != null && owner.boundClient != null ? world.GetUnit(owner.boundClient.OwnUnitId) : null;
-            bool sameTeam = ownUnit == null || ownUnit.Team == kira.Team;
+            bool sameTeam = ownUnit == null || ownUnit.IsAlly(kira);
 
             int cue = KiraD.UnpackCue(ev.SecondaryId);
             Vector3 launchDir = ResolveCueDirection(ev.SecondaryId, casterFwd);
@@ -271,7 +271,7 @@ namespace Fbt.View
             float stepDt = paused ? 0f : Mathf.Max(0f, dt);
             phase += stepDt;
 
-            bool sameTeam = ownUnit == null || ownUnit.Team == kira.Team;
+            bool sameTeam = ownUnit == null || ownUnit.IsAlly(kira);
             KiraWorldVfx.EnsureSharedAssets();
             StepAndDrawTransients(stepDt, sameTeam);
 
@@ -379,7 +379,7 @@ namespace Fbt.View
 
                     bool isFast = m.IsLaunchedProjectile || m.IsVacuumShot;
                     if (!sameTeam && !isFast && kira.HasTalent(KiraTalents.AlreadyTouched)
-                        && ownUnit != null && !world.HasTrueSightAtPoint(m.Position, ownUnit.Team))
+                        && ownUnit != null && !world.HasTrueSightAtPoint(m.Position, ownUnit))
                         continue;
                     if (!TryEvaluateVisibility(m.Position, ownUnit, sameTeam, isFast, fullReveal, fadeEnd, out float visAlpha))
                         continue;

@@ -82,14 +82,14 @@ namespace Fbt.View
                 FollowCamera.Shake(1.4f, 0.08f);
         }
 
-        static bool IsTeamGlobalPropElectrifier(Simulation world, int team)
+        static bool IsTeamGlobalPropElectrifier(Simulation world, Unit viewer)
         {
-            if (world == null || team < 0) return false;
+            if (world == null || viewer == null) return false;
             var units = world.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || u.Kind != UnitKind.Hero || u.Team != team) continue;
+                if (u == null || u.Kind != UnitKind.Hero || !world.AreAllies(u, viewer)) continue;
                 for (int a = 0; a < u.Abilities.Count; a++)
                     if (u.Abilities[a].ElectrifiesConductivePropsActive(u))
                         return true;
@@ -199,7 +199,9 @@ namespace Fbt.View
                         ExtraHeightMeters = extraHeightM,
                         DistSq = d2,
                         ShockRange = shockRange,
-                        ShowOwnRing = viewerIsHei && (ep.Team < 0 || ep.Team == viewer.Team),
+                        ShowOwnRing = viewerIsHei && (ep.CasterId >= 0
+                            ? (drawnWorld.GetUnit(ep.CasterId) is Unit srcU && drawnWorld.AreAllies(srcU, viewer))
+                            : (ep.Team < 0 || (!drawnWorld.IsFreeForAll && ep.Team == viewer.Team))),
                     });
                 }
             }
@@ -208,7 +210,7 @@ namespace Fbt.View
             {
                 float globalShockRange = ResolveActivePropShockRange(drawnWorld);
                 bool globalOwnRing = viewer != null && viewer.Loadout == Loadouts.Hei
-                    && IsTeamGlobalPropElectrifier(drawnWorld, viewer.Team);
+                    && IsTeamGlobalPropElectrifier(drawnWorld, viewer);
 
                 var dynProps = drawnWorld.DynamicProps;
                 for (int i = 0; i < dynProps.Count; i++)

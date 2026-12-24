@@ -152,7 +152,7 @@ namespace Fbt.View
                     var projSimPos = SampleTrackedProjectileSimPos(activeProj, drawnWorld, frameInterpT, ownProj, out _, out _);
                     // Combo throw is globally telegraphed unless suppressed by Len; show flying harpoon when visible or to teammates.
                     bool revealProj = unit.RevealsOwnerToEnemies && !drawnWorld.HasLenStealth(unit);
-                    bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(projSimPos) || revealProj;
+                    bool visible = viewer == null || unit.IsAlly(viewer) || IsPointVisible(projSimPos) || revealProj;
                     if (visible)
                     {
                         worldPos = WorldScale.ToWorld(projSimPos) + Vector3.up * VespaHarpoonHeight;
@@ -170,7 +170,7 @@ namespace Fbt.View
                 float overshootT = Mathf.Clamp01(vc.StageProgress / 0.35f);
                 var simPos = System.Numerics.Vector2.Lerp(vc.VictimAnchor, vc.HarpoonEndPos, overshootT);
                 bool revealPursuit = unit.RevealsOwnerToEnemies && !drawnWorld.HasLenStealth(unit);
-                bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(simPos) || revealPursuit;
+                bool visible = viewer == null || unit.IsAlly(viewer) || IsPointVisible(simPos) || revealPursuit;
                 if (visible)
                 {
                     float hoverBob = overshootT >= 1f ? Mathf.Sin(vc.StageProgress * Mathf.PI * 6f) * 0.08f : 0f;

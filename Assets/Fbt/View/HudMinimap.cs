@@ -311,7 +311,7 @@ namespace Fbt.View
                     else if (u.Loadout == Loadouts.Pepsiman) objStyle = 3;
                     else if (u.Loadout == Loadouts.PepsimanTargetMachine) objStyle = 4;
                 }
-                bool sameOwnTeam = own != null && u.Team == own.Team;
+                bool sameOwnTeam = own != null && drawnWorld.AreAllies(u, own);
                 bool alwaysShowObjective = objStyle == 1 || objStyle == 2 || objStyle == 3 || objStyle == 4;
                 if (own != null && !isOwn && !alwaysShowObjective)
                 {

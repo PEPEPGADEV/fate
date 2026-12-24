@@ -155,6 +155,12 @@ namespace Fbt.Core
             {
                 killer.Kills = (ushort)Math.Min(ushort.MaxValue, killer.Kills + 1);
                 killerId = killer.Id;
+                if (Rounds.TohnoMansionEvent.Active && !Rounds.TohnoMansionEvent.FinaleActive
+                    && killer != victim && victim.Kind == UnitKind.Hero
+                    && killer.Id == Rounds.TohnoMansionEvent.TriggerUnitId)
+                {
+                    Rounds.TohnoMansionEvent.TriggerKills++;
+                }
             }
             killAssisters.Clear();
             if (victim.recentDamageTicks.Count > 0)
@@ -164,7 +170,7 @@ namespace Fbt.Core
                 {
                     if (kv.Key == killerId || Tick - kv.Value > assistWindowTicks) continue;
                     var assister = GetUnit(kv.Key);
-                    if (assister != null && IsRoundHero(assister) && assister.Team != victim.Team)
+                    if (assister != null && IsRoundHero(assister) && AreHostile(assister, victim))
                     {
                         assister.Assists = (ushort)Math.Min(ushort.MaxValue, assister.Assists + 1);
                         killAssisters.Add(assister.Id);
@@ -201,7 +207,7 @@ namespace Fbt.Core
             {
                 for (int i = 0; i < units.Count; i++)
                 {
-                    if (units[i].Team == target.Team) continue;
+                    if (!AreHostile(units[i], target)) continue;
                     for (int a = 0; a < units[i].abilities.Count; a++)
                     {
                         using (BeginAbilityDamageScope(units[i], a))
@@ -266,8 +272,8 @@ namespace Fbt.Core
 
         // A shared-health companion delivers skills for its owner. Neither half may hit its own HP pool.
         bool SkillOpponent(Unit caster, Unit target) =>
-            caster != null && target != null && caster != target
-            && (caster.Team != target.Team || (caster.SharesOwnerHealth ? GetHero(caster) : caster).IsSkillOpponent(target));
+            caster != null && target != null && !caster.SharesOwner(target)
+            && (AreHostile(caster, target) || (caster.SharesOwnerHealth ? GetHero(caster) : caster).IsSkillOpponent(target));
 
         /// <summary>
         /// Chance roll in [0, 1) of <paramref name="unit"/> on this tick: the same for the same <paramref name="salt"/>, unrelated for
@@ -297,7 +303,7 @@ namespace Fbt.Core
                 if (targetOwner.IsComboProtected) return false;
                 if (targetOwner.IsProtected && !bypassInvulnerability) return false;
             }
-            if (caster != target && IsDirectOnlyFrom(target, caster?.Team ?? -1) && !isDirect) return false;
+            if (caster != target && IsDirectOnlyFrom(target, caster) && !isDirect) return false;
             return true;
         }
 
@@ -320,7 +326,7 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
-                    if (u == target || u.Kind != UnitKind.Hero || !u.IsAlive || u.Team == target.Team || u.ArePassivesDisabled)
+                    if (u == target || u.Kind != UnitKind.Hero || !u.IsAlive || !AreHostile(u, target) || u.ArePassivesDisabled)
                         continue;
                     for (int a = 0; a < u.abilities.Count; a++)
                     {
@@ -412,6 +418,33 @@ namespace Fbt.Core
             return false;
         }
 
+        /// <summary>
+        /// True when <paramref name="target"/> is in an active combat dash that beats or ties an attack
+        /// of <paramref name="attackLevel"/> (or is combo/stun-immune/deflecting), so non-dash hits or grabs
+        /// must not cut or stun the dashing unit before its dash resolves.
+        /// </summary>
+        internal static bool IsProtectedByActiveDash(Unit caster, Unit target, int attackLevel, int clampDelta = 0,
+            bool blocksEqualLevel = true)
+        {
+            if (target == null || !target.IsAlive || target.IsHiddenFromMap || target.Dash is not DashState td)
+                return false;
+            if (td.PendingEnd != null || IsEffectivelyStunned(target))
+                return false;
+            if (td.AbilityIndex >= 0 && td.AbilityIndex < target.abilities.Count)
+            {
+                var dashAb = target.abilities[td.AbilityIndex];
+                if (dashAb.IsComboFor(target) || dashAb.IgnoresStunDuringDash(target, td) || dashAb.DeflectsClashingAttacks(target, td))
+                    return true;
+            }
+            if (td.Params.Level <= 0 && !td.Params.ClashesAtZeroLevel)
+                return false;
+            int minAtk = caster != null && caster.CombatLevelBonus < 0 ? 0 : 1;
+            int atkLvl = BoostLevelAgainst(caster, target, attackLevel, clampDelta, minLevel: minAtk);
+            int dashLvl = BoostLevelAgainst(target, caster, td.Params.Level, td.Params.LevelClampDelta,
+                minLevel: td.Params.ClashesAtZeroLevel ? 0 : 1);
+            return dashLvl > atkLvl || (blocksEqualLevel && dashLvl == atkLvl);
+        }
+
         // Targeted control is not a dash: it may interrupt only weaker, stoppable dashes.
         // Each skill resolves its own shield contact before checking these CC guards.
         internal static bool CanGrabEnemy(Simulation sim, Unit caster, Unit target, int combatLevel, int clampDelta = 0,
@@ -426,24 +459,9 @@ namespace Fbt.Core
                 return false;
             if (sim.IsKnockbackBlocked(target, caster))
                 return false;
-            if (target.Dash != null)
-            {
-                var d = target.Dash;
-                if (d.AbilityIndex >= 0 && d.AbilityIndex < target.abilities.Count)
-                {
-                    var dashAb = target.abilities[d.AbilityIndex];
-                    if (dashAb.IsCombo || dashAb.IgnoresStunDuringDash(target, d) || dashAb.DeflectsClashingAttacks(target, d))
-                        return false;
-                }
-                int dashLevel = BoostLevelAgainst(target, caster, d.Params.Level, d.Params.LevelClampDelta,
-                    minLevel: d.Params.ClashesAtZeroLevel ? 0 : 1);
-                // A previously attached leash can stop an equal-level escape at its boundary.
-                // Acquiring a new hold always requires strictly higher level.
-                int level = BoostLevelAgainst(caster, target, combatLevel, clampDelta);
-                if ((d.Params.Level > 0 || d.Params.ClashesAtZeroLevel)
-                    && (dashLevel > level || (!maintainingLeash && dashLevel == level)))
-                    return false;
-            }
+            // A previously attached leash can stop an equal-level escape at its boundary; acquiring a new hold requires strictly higher level.
+            if (IsProtectedByActiveDash(caster, target, combatLevel, clampDelta, blocksEqualLevel: !maintainingLeash))
+                return false;
             return true;
         }
 
@@ -676,8 +694,9 @@ namespace Fbt.Core
         public DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false)
         {
             bool targeted = isUnitTargeted || (attackerAbility != null && attackerAbility.RequiresUnitTarget);
-            bool effectiveZeroBlocked = zeroLevelBlocked || (attackLevel == 0 && attackerAbility != null && attackerAbility.HasCombatLevel);
-            var result = ResolveDefenseInternal(target, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, out var resolved, targetPosition, attacker, attackLevelClampDelta, effectiveZeroBlocked, targeted);
+            bool abilityHasLvl = attackerAbility == null || attackerAbility.HasCombatLevelFor(attacker);
+            bool effectiveZeroBlocked = zeroLevelBlocked || (attackLevel == 0 && attackerAbility != null && abilityHasLvl);
+            var result = ResolveDefenseInternal(target, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, out var resolved, targetPosition, attacker, attackLevelClampDelta, effectiveZeroBlocked, targeted, allowDegradedZero: abilityHasLvl);
             if (result == DefenseResult.Blocked || result == DefenseResult.Parried)
                 NotifyDefenseBlockedDamage(target, resolved, blockedDamage, result == DefenseResult.Parried, attackerAbility, attacker);
             int attackerIndex = AttackingAbilityIndex(attacker, attackerAbility);
@@ -685,11 +704,11 @@ namespace Fbt.Core
             return result;
         }
 
-        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false)
+        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false, bool allowDegradedZero = true)
         {
             normal = default;
             resolvedDefense = null;
-            bool degradedZero = attackLevel == 0 && !zeroLevelBlocked && attacker != null
+            bool degradedZero = allowDegradedZero && attackLevel == 0 && !zeroLevelBlocked && attacker != null
                 && (isItemAttack ? attacker.ItemCombatLevelBonus : attacker.CombatLevelBonus) < 0;
             bool allowZero = zeroLevelBlocked || degradedZero;
             if (attackLevel < 0 || (attackLevel == 0 && !allowZero)) return DefenseResult.NoDefense;
@@ -1393,7 +1412,7 @@ namespace Fbt.Core
                 float barrierRefund = Math.Min(refund - hpRefund, hit.FirstBarrierDealt);
                 if (barrierRefund > 1e-4f)
                     hpUnit.RefundBarrierDamage(barrierRefund);
-                if (hpUnit.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != hpUnit.Team)
+                if (hpUnit.Kind == UnitKind.Hero && attackerHero != null && AreHostile(attackerHero, hpUnit))
                 {
                     attackerHero.RoundDamageDealt = Math.Max(0f, attackerHero.RoundDamageDealt - refund);
                     attackerHero.TotalDamageDealt = Math.Max(0f, attackerHero.TotalDamageDealt - refund);
@@ -1544,7 +1563,7 @@ namespace Fbt.Core
                         });
                     }
                 }
-                if (hpTarget.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != hpTarget.Team)
+                if (hpTarget.Kind == UnitKind.Hero && attackerHero != null && AreHostile(attackerHero, hpTarget))
                 {
                     attackerHero.RoundDamageDealt += total;
                     attackerHero.TotalDamageDealt += total;
@@ -1552,7 +1571,7 @@ namespace Fbt.Core
                     for (int i = 0; i < units.Count; i++)
                     {
                         var ally = units[i];
-                        if (ally == hpTarget || ally.Kind != UnitKind.Hero || !ally.IsAlive || ally.Team != hpTarget.Team) continue;
+                        if (ally == hpTarget || ally.Kind != UnitKind.Hero || !ally.IsAlive || !AreAllies(ally, hpTarget)) continue;
                         for (int a = 0; a < ally.abilities.Count; a++)
                             if (ally.abilities[a] is IAllyDamageListener listener)
                             {
@@ -1573,7 +1592,7 @@ namespace Fbt.Core
                 : source == attackerHero && source.Dash != null ? source.Dash.AbilityIndex
                 : source == attackerHero && source.LastExecuteTick == Tick ? source.LastExecuteAbility
                 : -1;
-            if (attackerHero.Team != hpUnit.Team)
+            if (AreHostile(attackerHero, hpUnit))
             {
                 hpUnit.LastDamageSourceHeroId = attackerHero.Id;
                 hpUnit.recentDamageTicks[attackerHero.Id] = Tick;
@@ -1703,12 +1722,12 @@ namespace Fbt.Core
                     if (TryInterceptIncomingHit(source, target, ref amount, ref preResistanceAmount)) return 0f;
                     if (amount != beforeHit) charmAmount *= amount / beforeHit;
                 }
-                if (!inAllyRedirectDamage && source.Team != target.Team && target.Kind == UnitKind.Hero)
+                if (!inAllyRedirectDamage && AreHostile(source, target) && target.Kind == UnitKind.Hero)
                 {
                     for (int i = 0; i < units.Count; i++)
                     {
                         var ally = units[i];
-                        if (ally == target || ally.Kind != UnitKind.Hero || !ally.IsAlive || ally.Team != target.Team) continue;
+                        if (ally == target || ally.Kind != UnitKind.Hero || !ally.IsAlive || !AreAllies(ally, target)) continue;
                         for (int a = 0; a < ally.abilities.Count; a++)
                         {
                             if (ally.abilities[a] is IAllyDamageInterceptor interceptor)
@@ -1749,12 +1768,12 @@ namespace Fbt.Core
                             source.abilities[i].OnOwnerDealtDamage(this, source, target, masterDealt);
                     }
                     var masterAttackerHero = source.Kind == UnitKind.Hero ? source : GetHero(source);
-                    if (masterAttackerHero != null && masterAttackerHero.Team != target.Team)
+                    if (masterAttackerHero != null && AreHostile(masterAttackerHero, target))
                     {
                         for (int i = 0; i < units.Count; i++)
                         {
                             var ally = units[i];
-                            if (ally.Kind != UnitKind.Hero || !ally.IsAlive || ally.Team != target.Team) continue;
+                            if (ally.Kind != UnitKind.Hero || !ally.IsAlive || !AreAllies(ally, target)) continue;
                             for (int a = 0; a < ally.abilities.Count; a++)
                                 if (ally.abilities[a] is IAllyDamageListener listener)
                                 {
@@ -1779,7 +1798,7 @@ namespace Fbt.Core
             int sourceId = source?.Id ?? -1;
 
             if (!inContractMirrorDamage && !inAllyRedirectDamage && !inStoredDamageDetonation
-                && source != null && source != hpUnit && source.Team != hpUnit.Team && hpUnit.Kind == UnitKind.Hero)
+                && source != null && source != hpUnit && AreHostile(source, hpUnit) && hpUnit.Kind == UnitKind.Hero)
             {
                 for (int i = 0; i < source.abilities.Count; i++)
                 {
@@ -1840,7 +1859,7 @@ namespace Fbt.Core
                 && activeDamageSource != DamageSourceKind.Item
                 && activeDamageSource != DamageSourceKind.Master
                 && activeDamageSource != DamageSourceKind.Proc
-                && source != null && source != hpUnit && source.Team != hpUnit.Team && hpUnit.Kind == UnitKind.Hero
+                && source != null && source != hpUnit && AreHostile(source, hpUnit) && hpUnit.Kind == UnitKind.Hero
                 && hpUnit.BarrierFor(source, isDoT, activeDamageTravelDir) > 1e-3f)
             {
                 Unit breakerOwner = source.Kind == UnitKind.Hero ? source : attackerHero;
@@ -1890,7 +1909,7 @@ namespace Fbt.Core
                     {
                         float extraDealt = SubtractHpPool(hpUnit, source, delta, out _, out float extraBarrierDealt);
                         SyncSharedCompanionHealth(hpUnit);
-                        if (extraDealt > 0f && hpUnit.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != hpUnit.Team)
+                        if (extraDealt > 0f && hpUnit.Kind == UnitKind.Hero && attackerHero != null && AreHostile(attackerHero, hpUnit))
                         {
                             attackerHero.RoundDamageDealt += extraDealt;
                             attackerHero.TotalDamageDealt += extraDealt;
@@ -1910,7 +1929,7 @@ namespace Fbt.Core
                         float barrierRefund = Math.Min(refund - hpRefund, prev.FirstBarrierDealt);
                         if (barrierRefund > 1e-4f)
                             hpUnit.RefundBarrierDamage(barrierRefund);
-                        if (hpUnit.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != hpUnit.Team)
+                        if (hpUnit.Kind == UnitKind.Hero && attackerHero != null && AreHostile(attackerHero, hpUnit))
                         {
                             attackerHero.RoundDamageDealt = Math.Max(0f, attackerHero.RoundDamageDealt - refund);
                             attackerHero.TotalDamageDealt = Math.Max(0f, attackerHero.TotalDamageDealt - refund);
@@ -1959,7 +1978,7 @@ namespace Fbt.Core
                 hpUnit.LastDamagedTick = Tick;
                 if (hpUnit.Kind == UnitKind.Hero && attackerHero != null && attackerHero != hpUnit)
                 {
-                    if (attackerHero.Team != hpUnit.Team)
+                    if (AreHostile(attackerHero, hpUnit))
                     {
                         attackerHero.RoundDamageDealt += dealt;
                         attackerHero.TotalDamageDealt += dealt;
@@ -2002,7 +2021,7 @@ namespace Fbt.Core
                             hpUnit.abilities[i].OnOwnerTookDamage(this, hpUnit, source, dealt);
                     }
                 }
-                if (hpUnit.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != hpUnit.Team)
+                if (hpUnit.Kind == UnitKind.Hero && attackerHero != null && AreHostile(attackerHero, hpUnit))
                 {
                     if (dealt > 0f && attackerHero.IsAlive)
                     {
@@ -2013,7 +2032,7 @@ namespace Fbt.Core
                     for (int i = 0; i < units.Count; i++)
                     {
                         var ally = units[i];
-                        if (ally == hpUnit || ally.Kind != UnitKind.Hero || !ally.IsAlive || ally.Team != hpUnit.Team) continue;
+                        if (ally == hpUnit || ally.Kind != UnitKind.Hero || !ally.IsAlive || !AreAllies(ally, hpUnit)) continue;
                         for (int a = 0; a < ally.abilities.Count; a++)
                             if (ally.abilities[a] is IAllyDamageListener listener)
                             {
@@ -2096,7 +2115,7 @@ namespace Fbt.Core
             bool keepsRest = part.PartsLeft > 1 && total - stacks > 0;
             var flavors = tremor.Flavors;
             flavors |= CollectTremorFlavors(burster);
-            if (tremor.Caster != null && tremor.Caster != burster && tremor.Caster.Team == burster.Team)
+            if (tremor.Caster != null && tremor.Caster != burster && AreAllies(tremor.Caster, burster))
                 flavors |= CollectTremorFlavors(tremor.Caster);
             if (forceScorch) flavors |= TremorFlavor.Scorch;
 
@@ -2119,7 +2138,7 @@ namespace Fbt.Core
             if (remaining != TremorFlavor.None && target.IsAlive)
             {
                 DispatchTremorBurstToUnit(burster, burster, target, stacks, ref remaining, allowFriendly, forceScorch, part);
-                if (remaining != TremorFlavor.None && tremorCaster != null && tremorCaster != burster && tremorCaster.Team == burster.Team)
+                if (remaining != TremorFlavor.None && tremorCaster != null && tremorCaster != burster && AreAllies(tremorCaster, burster))
                     DispatchTremorBurstToUnit(tremorCaster, burster, target, stacks, ref remaining, allowFriendly, forceScorch: false, part);
                 TryDispatchFlavorSource(hemId, burster, tremorCaster, target, stacks, ref remaining, allowFriendly, part);
                 TryDispatchFlavorSource(revId, burster, tremorCaster, target, stacks, ref remaining, allowFriendly, part);
@@ -2143,7 +2162,7 @@ namespace Fbt.Core
         {
             if (remaining == TremorFlavor.None || sourceId < 0) return;
             var src = GetUnit(sourceId);
-            if (src == null || src == burster || src == tremorCaster || src.Team != burster.Team) return;
+            if (src == null || src == burster || src == tremorCaster || !AreAllies(src, burster)) return;
             DispatchTremorBurstToUnit(src, burster, target, stacks, ref remaining, allowFriendly, forceScorch: false, part);
         }
 

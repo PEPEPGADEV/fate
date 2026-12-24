@@ -22,9 +22,10 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Interactive gothic candelabrum/mirror light beacon inside the Round 10 Tohno Mansion Event.
-    /// Lighting one expands the activator's personal vision to 1100 u for 6 s and briefly pulses the
-    /// nearest alive ally's silhouette, while flaring light &amp; chime to alert nearby enemies.
+    /// Interactive gothic candelabrum/mirror light beacon inside the Round 10 Tohno Mansion Event (FFA).
+    /// Lighting one expands the activator's personal vision to 1300 u for 10 s, restores 35% max HP
+    /// gradually over 7 s (cancelled if damage is taken), and briefly pulses the nearest alive rival
+    /// hero's silhouette, while flaring light &amp; chime to alert nearby rivals.
     /// </summary>
     public sealed class TohnoMansionBeacon
     {
@@ -33,8 +34,8 @@ namespace Fbt.Core
         public bool Lit;
         public int LitByUnitId = -1;
         public float LitElapsed;
-        public int RevealedAllyId = -1;
-        public Vector2 RevealedAllyPos;
+        public int RevealedTargetId = -1;
+        public Vector2 RevealedTargetPos;
 
         internal void Reset()
         {
@@ -43,15 +44,14 @@ namespace Fbt.Core
             Lit = false;
             LitByUnitId = -1;
             LitElapsed = 0f;
-            RevealedAllyId = -1;
-            RevealedAllyPos = default;
+            RevealedTargetId = -1;
+            RevealedTargetPos = default;
         }
     }
 
     /// <summary>
-    /// Per-victim local hallucination slot driven by the Round 10 Tohno Mansion Event:
-    /// delivers private PhantomNanaya Field QTE and FakeGank disruptions strictly to Tohno's allies
-    /// (never to Tohno himself and never to enemy heroes).
+    /// Per-victim local hallucination slot driven by the Round 10 Tohno Mansion Event (FFA):
+    /// delivers private PhantomNanaya Field QTE and FakeGank disruptions to every non-Tohno hero.
     /// </summary>
     public sealed class MansionIllusionSlot
     {
@@ -120,8 +120,8 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Frozen heartbeat echo slot for a hero on Tohno's team (Tohno himself and his allies) during the Round 10 Tohno Mansion Event:
-    /// periodically snapshots the hero's position, facing, and pose hint so enemies see a crimson
+    /// Frozen heartbeat echo slot for every alive hero during the Round 10 Tohno Mansion Event (FFA):
+    /// periodically snapshots the hero's position, facing, and pose hint so all other heroes see a crimson
     /// silhouette with a Mystic Eyes activation shockwave through Fog of War without revealing the live hero.
     /// </summary>
     public sealed class MansionHeartbeatPingSlot
@@ -156,18 +156,18 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Authoritative buff granted for 6 s when a hero lights one of the 3 Candelabra/Mirror Beacons
-    /// inside the Round 10 Tohno Mansion Event: temporarily raises the event's personal vision cap
-    /// from 600 u to 1100 u (and lifts eroded Mystic Eyes by +500 u up to 1100 u), briefly highlights
-    /// the nearest alive ally's silhouette, and flares light toward nearby enemies.
+    /// Authoritative buff granted for 10 s when a hero lights one of the 3 Candelabra/Mirror Beacons
+    /// inside the Round 10 Tohno Mansion Event (FFA): temporarily raises the event's personal vision cap
+    /// from 600 u to 1300 u (and lifts eroded Mystic Eyes by +700 u up to HeroVisionRange), briefly highlights
+    /// the nearest alive rival hero's silhouette, and flares light toward nearby rivals.
     /// Must be registered append-only in <see cref="ModifierTypes"/>.
     /// </summary>
     public sealed class MansionBeaconVisionModifier : Modifier
     {
         public Vector2 BeaconPos { get; internal set; }
-        public int NearestAllyId { get; internal set; } = -1;
-        public Vector2 NearestAllyPos { get; internal set; }
-        public float AllyRevealRemaining { get; internal set; }
+        public int NearestTargetId { get; internal set; } = -1;
+        public Vector2 NearestTargetPos { get; internal set; }
+        public float TargetRevealRemaining { get; internal set; }
         public float EnemyFlareRemaining { get; internal set; }
 
         public static MansionBeaconVisionModifier Of(Unit unit) => unit?.FindModifier<MansionBeaconVisionModifier>();
@@ -177,8 +177,8 @@ namespace Fbt.Core
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {
-            if (AllyRevealRemaining > 0f)
-                AllyRevealRemaining = MathF.Max(0f, AllyRevealRemaining - dt);
+            if (TargetRevealRemaining > 0f)
+                TargetRevealRemaining = MathF.Max(0f, TargetRevealRemaining - dt);
             if (EnemyFlareRemaining > 0f)
                 EnemyFlareRemaining = MathF.Max(0f, EnemyFlareRemaining - dt);
             return base.StepModifier(sim, unit, dt, ref syncTime);
@@ -188,10 +188,10 @@ namespace Fbt.Core
         {
             w.Write(BeaconPos.X);
             w.Write(BeaconPos.Y);
-            w.Write(NearestAllyId);
-            w.Write(NearestAllyPos.X);
-            w.Write(NearestAllyPos.Y);
-            w.Write(AllyRevealRemaining);
+            w.Write(NearestTargetId);
+            w.Write(NearestTargetPos.X);
+            w.Write(NearestTargetPos.Y);
+            w.Write(TargetRevealRemaining);
             w.Write(EnemyFlareRemaining);
         }
 
@@ -199,22 +199,70 @@ namespace Fbt.Core
         {
             float bx = r.ReadSingle();
             float by = r.ReadSingle();
-            int allyId = r.ReadInt32();
+            int targetId = r.ReadInt32();
             float ax = r.ReadSingle();
             float ay = r.ReadSingle();
-            float allyRem = r.ReadSingle();
+            float targetRem = r.ReadSingle();
             float flareRem = r.ReadSingle();
             if (!float.IsFinite(bx) || !float.IsFinite(by)
-                || allyId < -1 || allyId > 10000
+                || targetId < -1 || targetId > 10000
                 || !float.IsFinite(ax) || !float.IsFinite(ay)
-                || !float.IsFinite(allyRem) || allyRem < 0f || allyRem > 30f
+                || !float.IsFinite(targetRem) || targetRem < 0f || targetRem > 30f
                 || !float.IsFinite(flareRem) || flareRem < 0f || flareRem > 30f)
                 throw new InvalidDataException("Bad MansionBeaconVisionModifier.");
             BeaconPos = new Vector2(bx, by);
-            NearestAllyId = allyId;
-            NearestAllyPos = new Vector2(ax, ay);
-            AllyRevealRemaining = allyRem;
+            NearestTargetId = targetId;
+            NearestTargetPos = new Vector2(ax, ay);
+            TargetRevealRemaining = targetRem;
             EnemyFlareRemaining = flareRem;
+        }
+    }
+
+    /// <summary>
+    /// Gradual heal-over-time buff granted when a hero lights a Candelabra Beacon inside the Round 10
+    /// Tohno Mansion Event: restores 35% max HP smoothly over 7 s, cancelled immediately on taking any damage.
+    /// Kept separate from <see cref="MansionBeaconVisionModifier"/> so taking damage breaks only the heal
+    /// while preserving the expanded vision buff. Must be registered append-only in <see cref="ModifierTypes"/>.
+    /// </summary>
+    public sealed class MansionBeaconHealModifier : Modifier
+    {
+        public float HealPerSecond { get; internal set; }
+        public float TotalDuration { get; internal set; } = TohnoMansionEventState.BeaconHealDuration;
+
+        public static MansionBeaconHealModifier Of(Unit unit) => unit?.FindModifier<MansionBeaconHealModifier>();
+
+        public override bool SurvivesDeath => false;
+        public override bool SurvivesRoundReset => false;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+        internal override bool RemovedOnDamage(Unit source, float dealtDamage) => dealtDamage > 0f;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            if (!sim.Rounds.TohnoMansionEvent.Active) return true;
+            float rem = Math.Max(0f, Remaining);
+            bool finishing = rem - dt <= 1e-4f;
+            float step = finishing ? rem : dt;
+            if (sim.IsAuthority && step > 0f && HealPerSecond > 0f)
+                sim.Heal(unit, HealPerSecond * step);
+            Remaining = rem - dt;
+            return finishing;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(HealPerSecond);
+            w.Write(TotalDuration);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            float hps = r.ReadSingle();
+            float dur = r.ReadSingle();
+            if (!float.IsFinite(hps) || hps < 0f || hps > 100000f
+                || !float.IsFinite(dur) || dur <= 0f || dur > 60f)
+                throw new InvalidDataException("Bad MansionBeaconHealModifier.");
+            HealPerSecond = hps;
+            TotalDuration = dur;
         }
     }
 
@@ -252,18 +300,20 @@ namespace Fbt.Core
         public const float HeroMoveSpeedBonus = 100f;
         public const float HeroMoveSpeedCap = 1000f;
         public const float DefaultVisionCap = 600f;
-        public const float BeaconVisionCap = 1100f;
-        public const float BeaconVisionBonus = 500f;
-        public const float BeaconBuffDuration = 6.0f;
-        public const float BeaconAllyRevealDuration = 1.8f;
+        public const float BeaconVisionCap = 1300f;
+        public const float BeaconVisionBonus = 700f;
+        public const float BeaconBuffDuration = 10.0f;
+        public const float BeaconHealFraction = 0.35f;
+        public const float BeaconHealDuration = 7.0f;
+        public const float BeaconTargetRevealDuration = 1.8f;
         public const float BeaconEnemyFlareDuration = 2.4f;
         public const float BeaconEnemyAlertRadius = 2200f;
         public const float BeaconTriggerRadius = 155f;
         public const int BeaconCount = 3;
         public const float MansionEyesDecayPerSecond = 6.0f;
+        public const float KillSatsujinkiChancePercent = 5.0f;
 
-        public const float MinAllySpawnDistance = 3000f;
-        public const float MinEnemySpawnDistance = 1500f;
+        public const float MinFfaSpawnDistance = 2400f;
         public const float FireStartRadius = 5800f;
         public const float FireMinRadius = 600f;
         public const float FireShrinkDuration = 55f;
@@ -281,7 +331,7 @@ namespace Fbt.Core
         public const float DoorHoldOpenSeconds = 2.0f;
         public const float DoorFloorTolerance = 175f;
 
-        public const int MaxIllusionSlots = 6;
+        public const int MaxIllusionSlots = 12;
         public const float IllusionPhantomChance = 0.72f;
         public const float IllusionPhantomFailDamage = 120f;
         public const float IllusionPhantomFailStun = 0.55f;
@@ -296,7 +346,7 @@ namespace Fbt.Core
         public const float IllusionFakeGankLungeDuration = 0.54f;
         public const float IllusionFakeGankStopDist = 92f;
 
-        public const int MaxHeartbeatPingSlots = 6;
+        public const int MaxHeartbeatPingSlots = 12;
         public const float HeartbeatPingDuration = 2.60f;
         public const float HeartbeatPingInitialMin = 5.0f;
         public const float HeartbeatPingInitialMax = 8.5f;
@@ -351,6 +401,7 @@ namespace Fbt.Core
         public sbyte TriggerTeam { get; internal set; } = -1;
         public float RolledChancePercent { get; internal set; }
         public float RollPercent { get; internal set; }
+        public int TriggerKills { get; internal set; }
         public float Elapsed { get; internal set; }
 
         public bool FireActive { get; internal set; }
@@ -383,6 +434,11 @@ namespace Fbt.Core
         public readonly List<MansionIllusionSlot> IllusionSlots = new List<MansionIllusionSlot>(MaxIllusionSlots);
         public readonly List<MansionHeartbeatPingSlot> HeartbeatPingSlots = new List<MansionHeartbeatPingSlot>(MaxHeartbeatPingSlots);
 
+        // Saved pre-event capture-zone settings so Round 11+ always restores normal zones (including across mid-event snapshots).
+        internal bool SavedHasCaptureZone;
+        internal float SavedZoneActivationDuration;
+        internal Vector2 SavedZoneCenter;
+
         // Authority-only runtime timers (not needed on remote client snapshots).
         internal readonly float[] DoorHoldRemaining = new float[DoorCount];
         internal float FireTickAccum;
@@ -411,6 +467,7 @@ namespace Fbt.Core
             TriggerTeam = triggerTeam == 0 || triggerTeam == 1 ? (sbyte)triggerTeam : (sbyte)-1;
             RolledChancePercent = Math.Clamp(chancePercent, 0f, 100f);
             RollPercent = Math.Clamp(rollPercent, 0f, 100f);
+            TriggerKills = 0;
             Elapsed = 0f;
             FireActive = false;
             FireElapsed = 0f;
@@ -452,6 +509,7 @@ namespace Fbt.Core
         internal void EndActive()
         {
             Active = false;
+            TriggerKills = 0;
             FireActive = false;
             FinaleActive = false;
             FinaleIsVictory = false;
@@ -464,6 +522,9 @@ namespace Fbt.Core
             IllusionSlots.Clear();
             HeartbeatPingSlots.Clear();
             AliveHeroMask = 0ul;
+            SavedHasCaptureZone = false;
+            SavedZoneActivationDuration = 0f;
+            SavedZoneCenter = default;
         }
 
         internal void Reset()
@@ -473,6 +534,7 @@ namespace Fbt.Core
             TriggerTeam = -1;
             RolledChancePercent = 0f;
             RollPercent = 0f;
+            TriggerKills = 0;
             Elapsed = 0f;
             FireActive = false;
             FireElapsed = 0f;
@@ -491,6 +553,9 @@ namespace Fbt.Core
             FireTickAccum = 0f;
             PhantomSlamCooldown = 0f;
             AliveHeroMask = 0ul;
+            SavedHasCaptureZone = false;
+            SavedZoneActivationDuration = 0f;
+            SavedZoneCenter = default;
             for (int i = 0; i < Beacons.Length; i++)
                 Beacons[i].Reset();
             IllusionSlots.Clear();
@@ -788,6 +853,7 @@ namespace Fbt.Core
             if (!Active) return;
 
             w.Write(Elapsed);
+            w.Write((byte)Math.Clamp(TriggerKills, 0, 100));
             w.Write(FireActive);
             w.Write(FireElapsed);
             w.Write(FinaleActive);
@@ -805,6 +871,13 @@ namespace Fbt.Core
             w.Write(SafeZoneRadius);
             w.Write(OpenDoorMask);
             w.Write(DoorPushSignMask);
+            w.Write(SavedHasCaptureZone);
+            if (SavedHasCaptureZone)
+            {
+                w.Write(SavedZoneActivationDuration);
+                w.Write(SavedZoneCenter.X);
+                w.Write(SavedZoneCenter.Y);
+            }
 
             for (int i = 0; i < BeaconCount; i++)
             {
@@ -815,9 +888,9 @@ namespace Fbt.Core
                 w.Write(b.Lit);
                 w.Write(b.LitByUnitId);
                 w.Write(b.LitElapsed);
-                w.Write(b.RevealedAllyId);
-                w.Write(b.RevealedAllyPos.X);
-                w.Write(b.RevealedAllyPos.Y);
+                w.Write(b.RevealedTargetId);
+                w.Write(b.RevealedTargetPos.X);
+                w.Write(b.RevealedTargetPos.Y);
             }
 
             int slotCount = Math.Min(IllusionSlots.Count, MaxIllusionSlots);
@@ -899,13 +972,18 @@ namespace Fbt.Core
                 FinaleEndReason = RoundEndReason.None;
                 FinaleElapsed = 0f;
                 FinaleDuration = 0f;
+                TriggerKills = 0;
                 OpenDoorMask = 0u;
+                SavedHasCaptureZone = false;
+                SavedZoneActivationDuration = 0f;
+                SavedZoneCenter = default;
                 IllusionSlots.Clear();
                 HeartbeatPingSlots.Clear();
                 return;
             }
 
             float elapsed = r.ReadSingle();
+            byte triggerKills = r.ReadByte();
             bool fireActive = r.ReadBoolean();
             float fireElapsed = r.ReadSingle();
             bool finaleActive = r.ReadBoolean();
@@ -922,7 +1000,7 @@ namespace Fbt.Core
                 finaleElapsed = r.ReadSingle();
                 finaleDur = r.ReadSingle();
                 if (finaleWinner < -1 || finaleWinner > 1
-                    || reasonByte > (byte)RoundEndReason.PepsimanDraw
+                    || reasonByte > (byte)RoundEndReason.MansionDefeat
                     || !float.IsFinite(finaleElapsed) || finaleElapsed < 0f || finaleElapsed > 60f
                     || !float.IsFinite(finaleDur) || finaleDur <= 0f || finaleDur > 60f)
                     throw new InvalidDataException("Bad TohnoMansionEventState finale.");
@@ -934,13 +1012,27 @@ namespace Fbt.Core
             float safeR = r.ReadSingle();
             uint openDoors = r.ReadUInt32();
             uint signDoors = r.ReadUInt32();
+            bool savedHasCap = r.ReadBoolean();
+            float savedActDur = 0f;
+            float savedZoneX = 0f, savedZoneY = 0f;
+            if (savedHasCap)
+            {
+                savedActDur = r.ReadSingle();
+                savedZoneX = r.ReadSingle();
+                savedZoneY = r.ReadSingle();
+                if (!float.IsFinite(savedActDur) || savedActDur < 0f || savedActDur > RoundState.RoundDuration + 1f
+                    || !float.IsFinite(savedZoneX) || !float.IsFinite(savedZoneY))
+                    throw new InvalidDataException("Bad TohnoMansionEventState saved zone.");
+            }
             if (!float.IsFinite(elapsed) || elapsed < 0f || elapsed > 7200f
+                || triggerKills > 100
                 || !float.IsFinite(fireElapsed) || fireElapsed < 0f || fireElapsed > 7200f
                 || !float.IsFinite(safeX) || !float.IsFinite(safeY)
                 || !float.IsFinite(safeR) || safeR < 0f || safeR > 20000f)
                 throw new InvalidDataException("Bad TohnoMansionEventState body.");
 
             Elapsed = elapsed;
+            TriggerKills = triggerKills;
             FireActive = fireActive;
             FireElapsed = fireElapsed;
             FinaleActive = finaleActive;
@@ -954,6 +1046,9 @@ namespace Fbt.Core
             SafeZoneRadius = safeR;
             OpenDoorMask = openDoors & AllDoorsMask;
             DoorPushSignMask = signDoors & AllDoorsMask;
+            SavedHasCaptureZone = savedHasCap;
+            SavedZoneActivationDuration = savedActDur;
+            SavedZoneCenter = savedHasCap ? new Vector2(savedZoneX, savedZoneY) : default;
 
             for (int i = 0; i < BeaconCount; i++)
             {
@@ -978,8 +1073,8 @@ namespace Fbt.Core
                 b.Lit = lit;
                 b.LitByUnitId = litBy;
                 b.LitElapsed = litEl;
-                b.RevealedAllyId = revAlly;
-                b.RevealedAllyPos = new Vector2(rx, ry);
+                b.RevealedTargetId = revAlly;
+                b.RevealedTargetPos = new Vector2(rx, ry);
             }
 
             byte slotCount = r.ReadByte();

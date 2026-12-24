@@ -423,7 +423,7 @@ namespace Fbt.View
                     for (int i = 0; i < victimIds.Count; i++)
                     {
                         var u = world.GetUnit(victimIds[i]);
-                        if (u == null || u == caster || u.Team == caster.Team || !u.IsAlive || u.IsHiddenFromMap || u.IsProtected)
+                        if (u == null || u == caster || world.AreAllies(caster, u) || !u.IsAlive || u.IsHiddenFromMap || u.IsProtected)
                             continue;
                         if (AttachChestBurst(owner, caster, u.Id, crimson, sparkScale, sparkDur, deathLineScale, deathLineRate, deathLineDur))
                             anyVictim = true;
@@ -435,7 +435,7 @@ namespace Fbt.View
                     for (int i = 0; i < units.Count; i++)
                     {
                         var u = units[i];
-                        if (u == null || u == caster || u.Team == caster.Team || !u.IsAlive || u.IsHiddenFromMap || u.IsProtected)
+                        if (u == null || u == caster || world.AreAllies(caster, u) || !u.IsAlive || u.IsHiddenFromMap || u.IsProtected)
                             continue;
                         if (System.Numerics.Vector2.Distance(impactCenter, u.Position) > slashRadius + u.ExtraHullRadius)
                             continue;
@@ -508,7 +508,7 @@ namespace Fbt.View
                     for (int i = 0; i < victimIds.Count; i++)
                     {
                         var u = world.GetUnit(victimIds[i]);
-                        if (u == null || u == caster || u.Team == caster.Team || u.IsHiddenFromMap || u.IsProtected)
+                        if (u == null || u == caster || world.AreAllies(caster, u) || u.IsHiddenFromMap || u.IsProtected)
                             continue;
                         if (AttachChestFinish(owner, caster, u.Id, crimson))
                             anyVictim = true;
@@ -521,7 +521,7 @@ namespace Fbt.View
                     {
                         var u = units[i];
                         // Include enemies killed on the final slash so lethal R still shatters right on their chest.
-                        if (u == null || u == caster || u.Team == caster.Team || u.IsHiddenFromMap || u.IsProtected)
+                        if (u == null || u == caster || world.AreAllies(caster, u) || u.IsHiddenFromMap || u.IsProtected)
                             continue;
                         if (System.Numerics.Vector2.Distance(impactCenter, u.Position) > slashRadius + u.ExtraHullRadius)
                             continue;

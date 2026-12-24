@@ -278,7 +278,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var enemy = sim.Units[i];
-                if (!enemy.IsAlive || enemy.Team == owner.Team) continue;
+                if (!enemy.IsAlive || !sim.AreHostile(owner, enemy)) continue;
                 if (enemy.Kind != UnitKind.Hero && enemy.Kind != UnitKind.Master) continue;
                 if (enemy.Kind == UnitKind.Master && enemy.MasterState != MasterState.Active) continue;
                 if (enemy.IsHiddenFromMap || enemy.IsHiddenByItem) continue;
@@ -358,7 +358,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Projectiles.Count; i++)
             {
                 var p = sim.Projectiles[i];
-                if (p.PendingEnd != null || p.Team == owner.Team) continue;
+                if (p.PendingEnd != null || !sim.IsProjectileHostileTo(p, owner)) continue;
                 if (!p.Params.HitUnits || !p.Params.CollideWithAttacks || p.Params.Level <= 0) continue;
 
                 float fromDistSq = Vector2.DistanceSquared(p.From, FieldCenter);
@@ -426,7 +426,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u.Team == owner.Team) continue;
+                if (!sim.AreHostile(owner, u)) continue;
                 if (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Master) continue;
 
                 var existing = RinFieldLockModifier.Of(u, owner);

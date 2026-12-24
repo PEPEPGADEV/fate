@@ -378,7 +378,7 @@ namespace Fbt.View
         {
             if (unit == null || !unit.IsAlive || gc == null) return;
             if (gc.Stage < LeiHengComboStage.FlurryPass || gc.Stage > LeiHengComboStage.AerialBlitz) return;
-            bool sameTeam = viewer == null || unit.Team == viewer.Team;
+            bool sameTeam = viewer == null || unit.IsAlly(viewer);
             if (!sameTeam && hidden && !IsPointVisible(gc.VictimAnchor)) return;
 
             var anchorPos = WorldScale.ToWorld(gc.VictimAnchor);

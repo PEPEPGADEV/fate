@@ -392,7 +392,7 @@ namespace Fbt.Core
             if (p.HitUnits && p.Level == 0 && !p.CollideWithAttacks && source != null)
             {
                 int bonus = sourceItem != ItemId.None ? source.ItemCombatLevelBonus : source.CombatLevelBonus;
-                if (bonus < 0 && ((ability != null && ability.HasCombatLevel)
+                if (bonus < 0 && ((ability != null && ability.HasCombatLevelFor(source))
                     || (sourceItem != ItemId.None && ItemCatalog.CombatLevelOf(sourceItem) > 0)))
                     p.CollideWithAttacks = true;
             }
@@ -418,7 +418,7 @@ namespace Fbt.Core
             proj.Cast = sourceItem == ItemId.None ? CurrentCast(source, proj.AbilityIndex) : CastRef.None;
             projectiles.Add(proj);
             // Utility and non-colliding projectiles also trigger D.
-            TrySlowAttack(proj.Clock, proj.Team, proj.Position);
+            TrySlowAttack(proj.Clock, proj.Team, proj.Position, source.Id);
             return proj;
         }
 
@@ -489,7 +489,7 @@ namespace Fbt.Core
             for (int i = 0; i < projectiles.Count; i++)
             {
                 var p = projectiles[i];
-                if (p.PendingEnd != null || !p.Params.HitUnits || p.Team == caster.Team || p.Speed <= 1e-4f)
+                if (p.PendingEnd != null || !p.Params.HitUnits || !IsProjectileHostileTo(p, caster) || p.Speed <= 1e-4f)
                     continue;
                 if (p.SourceItem == ItemId.None && p.AbilityIndex >= 0
                     && GetUnit(p.SourceId) is Unit src && p.AbilityIndex < src.abilities.Count
@@ -794,6 +794,17 @@ namespace Fbt.Core
         internal Unit EffectiveProjectileAttacker(Projectile p, Unit fallbackSource) =>
             p != null && p.Parried && GetUnit(p.SenderId) is Unit parrier ? parrier : fallbackSource;
 
+        public bool IsProjectileHostileTo(Projectile p, Unit target)
+        {
+            if (p == null || target == null) return false;
+            var attacker = EffectiveProjectileAttacker(p, GetUnit(p.SourceId));
+            if (IsFreeForAll)
+                return attacker != null ? SkillOpponent(attacker, target) : p.Team != target.Team;
+            if (p.Team != target.Team) return true;
+            return !p.Parried && (p.AbilityIndex >= 0 || p.SourceItem != ItemId.None)
+                && attacker != null && attacker.Team == p.Team && SkillOpponent(attacker, target);
+        }
+
         /// <summary>Reflects active enemy unit-hitting projectiles up to <paramref name="maxLevel"/> inside a forward arc.</summary>
         internal int ReflectProjectilesInArc(Unit parrier, Vector2 direction, float radius, float angle, int maxLevel)
         {
@@ -804,7 +815,7 @@ namespace Fbt.Core
             for (int i = 0; i < projectiles.Count; i++)
             {
                 var p = projectiles[i];
-                if (p.PendingEnd != null || !p.Params.HitUnits || p.Team == parrier.Team) continue;
+                if (p.PendingEnd != null || !p.Params.HitUnits || !IsProjectileHostileTo(p, parrier)) continue;
                 if (p.Speed <= 1e-4f) continue;
                 if (p.Params.Level < 0 || (p.Params.Level == 0 && !p.Params.CollideWithAttacks) || p.Params.Level > maxLevel) continue;
                 var seg = p.Position - p.From;
@@ -860,9 +871,10 @@ namespace Fbt.Core
                 var p = projectiles[i];
                 if (p.PendingEnd != null || !p.Params.HitUnits || p.LastBattedTick == Tick) continue;
                 if (skipProjectileIds != null && skipProjectileIds.Contains(p.Id)) continue;
-                bool isEnemy = p.Team != batter.Team;
-                bool isOwn = !isEnemy && p.SourceId == batter.Id;
-                bool isAlly = !isEnemy && !isOwn;
+                var projAttacker = EffectiveProjectileAttacker(p, GetUnit(p.SourceId));
+                bool isOwn = projAttacker != null ? projAttacker.SharesOwner(batter) : (p.Team == batter.Team && p.SourceId == batter.Id);
+                bool isEnemy = !isOwn && (IsFreeForAll || p.Team != batter.Team);
+                bool isAlly = !isOwn && !isEnemy;
                 if (isEnemy && !includeEnemy) continue;
                 if (isEnemy && skipUnitTargetedEnemy && p.TargetUnitId >= 0) continue;
                 if (isOwn && !includeOwn) continue;
@@ -979,7 +991,9 @@ namespace Fbt.Core
             {
                 var target = GetUnit(p.TargetUnitId);
                 bool canTarget = target != null && target.IsAlive && !target.IsComboProtected
-                    && (target.Team != p.Team || (canHitAllies && SkillOpponent(attacker, target)))
+                    && (IsFreeForAll
+                        ? (attacker != null ? SkillOpponent(attacker, target) : target.Team != p.Team)
+                        : (target.Team != p.Team || (canHitAllies && SkillOpponent(attacker, target))))
                     && !IsHarmPrevented(attacker, target)
                     && !Rounds.Duel.IsPreFight && !IsBenchedInDuel(target)
                     && (target.IsTargetable || (p.Params.CanHitWards && target.Kind == UnitKind.Ward))
@@ -999,7 +1013,15 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var other = units[i];
-                    if (!other.IsAlive || (other.Team == p.Team && !(canHitAllies && SkillOpponent(attacker, other)))) continue;
+                    if (!other.IsAlive) continue;
+                    if (IsFreeForAll)
+                    {
+                        if (attacker != null ? !SkillOpponent(attacker, other) : other.Team == p.Team) continue;
+                    }
+                    else if (other.Team == p.Team && !(canHitAllies && SkillOpponent(attacker, other)))
+                    {
+                        continue;
+                    }
                     if (!p.Parried && other.Id == p.SourceId) continue;
                     if (IsHarmPrevented(attacker, other)) continue;
                     if (IsBenchedInDuel(other)) continue;
@@ -1011,7 +1033,7 @@ namespace Fbt.Core
                     bool targetable = other.IsTargetable || (p.Params.CanHitWards && other.Kind == UnitKind.Ward);
                     if (!targetable || other.IsComboProtected) continue;
                     if (other.IsProtected && !(p.Params.BypassInvulnerability && other.Kind == UnitKind.Hero)) continue;
-                    if (!p.Params.DirectOnly && IsDirectOnlyFrom(other, p.Team)) continue;
+                    if (!p.Params.DirectOnly && (IsFreeForAll ? IsDirectOnlyFrom(other, attacker) : IsDirectOnlyFrom(other, p.Team))) continue;
                     if (!p.Parried && p.SourceItem == ItemId.None && source != null
                         && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count
                         && !source.abilities[p.AbilityIndex].CanProjectileHitTarget(this, source, p, other))
@@ -1030,7 +1052,7 @@ namespace Fbt.Core
                     || (!target.IsTargetable && !(p.Params.CanHitWards && target.Kind == UnitKind.Ward))
                     || target.IsComboProtected || Rounds.Duel.IsPreFight || IsBenchedInDuel(target)
                     || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))
-                    || (!p.Params.DirectOnly && IsDirectOnlyFrom(target, p.Team))) continue;
+                    || (!p.Params.DirectOnly && (IsFreeForAll ? IsDirectOnlyFrom(target, attacker) : IsDirectOnlyFrom(target, p.Team)))) continue;
                 var contact = p.TargetUnitId >= 0 ? p.Position : p.From + delta * HitProgress(at, p.From, delta, lengthSq);
                 bool reflectedByAbility = false;
                 if (p.Speed > 1e-4f && (p.Params.CollideWithAttacks || p.Params.Level > 0))
@@ -1089,7 +1111,7 @@ namespace Fbt.Core
                 if (GetSharedHealthPartner(target) is Unit sharedPartner)
                     p.hitTimes[sharedPartner.Id] = p.Elapsed;
                 DescribeProjectileAttack(p, out var projAttacker, out int projAbility, out var projCast);
-                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, projAttacker, zeroLevelBlocked: p.Params.CollideWithAttacks, isUnitTargeted: p.TargetUnitId >= 0, isItemAttack: p.SourceItem != ItemId.None);
+                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, projAttacker, zeroLevelBlocked: p.Params.CollideWithAttacks, isUnitTargeted: p.TargetUnitId >= 0, isItemAttack: p.SourceItem != ItemId.None, allowDegradedZero: false);
                 ReportDefenseClash(target, resolvedDefense, result, projAttacker, projAbility, projCast);
                 if (p.PendingEnd != null) break;
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)

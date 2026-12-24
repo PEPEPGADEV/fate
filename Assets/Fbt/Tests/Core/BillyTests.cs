@@ -1138,6 +1138,42 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sawBatted, "Metal Bat Q must bat the slowed Billy slug.");
         }
 
+        [Test]
+        public void FirstPersonQ_IsNonClashable_IgnoresIlyasvielLvlAndShieldsAndRohanDebuff()
+        {
+            var sim = new Simulation();
+            var billy = sim.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
+            var ilya = sim.SpawnMaster(billy, Loadouts.Ilyasviel);
+            var enemy = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 300f, Loadouts.Vespa);
+
+            Assert.IsTrue(sim.AddTalentCurrency(billy, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(billy, BillyTalents.FirstPerson));
+            var q = BillyQ.Of(billy);
+            Assert.IsFalse(q.HasCombatLevelFor(billy), "FPS Billy Q must report no combat LVL.");
+            Assert.AreEqual(0, q.EffectiveCombatLevel(billy));
+
+            // Upgraded Ilyasviel F (+1 LVL up to LVL 2) must NOT raise FPS Q above 0.
+            var bless = sim.ApplyModifier<IlyasvielBlessingModifier>(billy, ilya, 20f);
+            bless.LevelBonus = 1;
+            Assert.AreEqual(0, q.EffectiveCombatLevel(billy), "Upgraded Ilyasviel F must not boost FPS Billy Q LVL.");
+
+            // Launch FPS Q toward an enemy holding a LVL 1 parry shield and under a -1 LVL debuff on Billy.
+            var art = sim.ApplyModifier<RohanHarmfulArtModifier>(billy, enemy, 10f);
+            art.Stacks = 6;
+            sim.ApplyDefense(enemy, enemy, 1, 5f, 360f, ParryKind.Deflect);
+            float hpBefore = enemy.Health;
+            float torsoPitch = MathF.Atan2(95f - BillyCombo.FirstPersonEyeHeight, Vector2.Distance(billy.Position, enemy.Position));
+            Assert.IsTrue(sim.Apply(billy, Order.CastLine(0, enemy.Position, torsoPitch)));
+
+            Assert.AreEqual(1, sim.Projectiles.Count, "FPS Q must spawn immediately.");
+            var proj = sim.Projectiles[0];
+            Assert.AreEqual(0, proj.Params.Level, "FPS Q projectile must stay LVL 0.");
+            Assert.IsFalse(proj.Params.CollideWithAttacks, "FPS Q projectile must remain non-clashable even under -1 LVL debuff.");
+
+            Run(sim, 0.25);
+            Assert.Less(enemy.Health, hpBefore, "Non-clashable FPS Q bullet must bypass LVL 1 defense and deal damage.");
+        }
+
         [TestCaseSource(nameof(BillyRootEffects))]
         public void BillyVfx_ClosureHasZeroMissingTexturesAndZeroUnreadFields_AndStepsFinitely(string effectPath)
         {

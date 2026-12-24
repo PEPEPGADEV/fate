@@ -123,7 +123,6 @@ namespace Fbt.Core
             }
             else
             {
-                NotifyRound10MansionEventMissed();
                 StartBlackMarketAuction();
             }
         }
@@ -268,9 +267,34 @@ namespace Fbt.Core
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.Active) return;
 
+            bool mansionActive = Rounds.TohnoMansionEvent.Active;
+            int mansionOutcome = -1;
+            if (mansionActive)
+            {
+                if (reason == RoundEndReason.MansionSurvived)
+                    mansionOutcome = 1;
+                else if (reason == RoundEndReason.MansionDefeat)
+                    mansionOutcome = 0;
+                else if (reason == RoundEndReason.Forced)
+                {
+                    if (winner >= 0 && winner == Rounds.TohnoMansionEvent.TriggerTeam)
+                        mansionOutcome = 1;
+                    else if (winner == 0 || winner == 1)
+                        mansionOutcome = 0;
+                }
+                else
+                {
+                    bool trigWon = winner >= 0 && winner == Rounds.TohnoMansionEvent.TriggerTeam;
+                    mansionOutcome = trigWon ? 1 : 0;
+                    reason = trigWon ? RoundEndReason.MansionSurvived : RoundEndReason.MansionDefeat;
+                }
+                // Round 10 Mansion FFA awards no team round score; it decides Tohno's 3rd-route evolution only.
+                winner = -1;
+            }
+
             if (reason != RoundEndReason.Forced)
             {
-                if (winner != 0 && winner != 1 && IsDrawForbiddenThisRound())
+                if (!mansionActive && winner != 0 && winner != 1 && IsDrawForbiddenThisRound())
                 {
                     winner = ResolveNoDrawWinner(mutualWipe: reason == RoundEndReason.MutualWipeDraw);
                     if (reason == RoundEndReason.MutualWipeDraw) reason = RoundEndReason.Elimination;
@@ -294,8 +318,8 @@ namespace Fbt.Core
                     }
                 }
 
-                if (Rounds.TohnoMansionEvent.Active && !Rounds.TohnoMansionEvent.FinaleActive
-                    && TryBeginTohnoMansionFinale(winner, reason))
+                if (mansionActive && !Rounds.TohnoMansionEvent.FinaleActive
+                    && TryBeginTohnoMansionFinale(mansionOutcome > 0, reason))
                 {
                     return;
                 }
@@ -328,7 +352,7 @@ namespace Fbt.Core
                 CleanupPepsimanRace(keepLastResult: false);
             if (Rounds.TohnoMansionEvent.Active)
             {
-                NotifyMansionEventEnded(winner);
+                NotifyMansionEventEnded(mansionOutcome);
                 Rounds.TohnoMansionEvent.EndActive();
             }
             CleanupActiveBigPepsiCansOnRoundReset();
@@ -643,7 +667,7 @@ namespace Fbt.Core
 
         bool IsTeamDefeated(int team)
         {
-            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || Rounds.PepsimanRace.IsActive) return false;
+            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || Rounds.PepsimanRace.IsActive || Rounds.TohnoMansionEvent.Active) return false;
             if (Rounds.Duel.IsFighting)
             {
                 int duelistId = Rounds.Duel.DuelistOf(team);
@@ -663,7 +687,7 @@ namespace Fbt.Core
         void NotifyRoundHeroKilled(Unit killed)
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !IsRoundHero(killed)) return;
-            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || Rounds.PepsimanRace.IsActive) return;
+            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || Rounds.PepsimanRace.IsActive || Rounds.TohnoMansionEvent.Active) return;
             if (Rounds.Duel.IsFighting && !Rounds.Duel.IsDuelist(killed)) return;
             int team = killed.Team;
             if (team == 0) Rounds.Team0HadDeath = true;
@@ -760,6 +784,16 @@ namespace Fbt.Core
             {
                 StepTohnoMansionEvent(globalDt, inBuyPhase: false);
                 if (!Rounds.Active || Rounds.TohnoMansionEvent.FinaleActive) return;
+                if (!Rounds.NoTimeLimit && !Rounds.TohnoMansionEvent.FireActive)
+                {
+                    if (Rounds.Remaining > Epsilon)
+                    {
+                        Rounds.Remaining = Math.Max(0f, Rounds.Remaining - globalDt);
+                        if (Rounds.Remaining > Epsilon) return;
+                    }
+                    StartMansionFire();
+                }
+                return;
             }
 
             if (Rounds.PepsimanRace.IsActive)
@@ -796,13 +830,7 @@ namespace Fbt.Core
                     Rounds.Remaining = Math.Max(0f, Rounds.Remaining - globalDt);
                     if (Rounds.Remaining > Epsilon) return;
                 }
-                if (Rounds.TohnoMansionEvent.Active)
-                {
-                    if (!Rounds.TohnoMansionEvent.FireActive)
-                        StartMansionFire();
-                    return;
-                }
-                bool holdOvertime = Rounds.ShouldHoldOvertime(zoneTeam0, zoneTeam1, Epsilon);
+                bool holdOvertime = Rounds.ZoneCaptureSuspended || Rounds.ShouldHoldOvertime(zoneTeam0, zoneTeam1, Epsilon);
                 if (!Rounds.OvertimeActive)
                 {
                     if (holdOvertime)
@@ -1409,7 +1437,7 @@ namespace Fbt.Core
 
         /// <summary>True when <paramref name="hero"/> is paired with Master Emiya Shirou and can synthesize mega-items.</summary>
         public bool CanUseItemSynthesis(Unit hero) =>
-            hero != null && hero.Kind == UnitKind.Hero && GetMaster(hero)?.Loadout == Loadouts.Shiro;
+            hero != null && hero.Kind == UnitKind.Hero && GetMaster(hero) is Unit m && m.Loadout == Loadouts.Shiro && !MasterCore.IsPermanentlyDead(m);
 
         /// <summary>Checks whether Shirou can fuse <paramref name="slotA"/> and <paramref name="slotB"/> into a mega-item.</summary>
         public bool CanCombineItemSlots(Unit hero, int slotA, int slotB, out ItemSynthesisRecipe recipe, out ItemCombineFailReason reason)
@@ -1616,7 +1644,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || sender == null || recipient == null) return false;
             if (sender.Kind != UnitKind.Hero || recipient.Kind != UnitKind.Hero) return false;
-            if (sender.Id == recipient.Id || sender.Team != recipient.Team) return false;
+            if (sender.Id == recipient.Id || !AreAllies(sender, recipient)) return false;
             if (Rounds.Enabled && Rounds.MatchEnded) return false;
             if (amount <= 0 || amount > sender.Gold) return false;
             int room = MaxHeroGold - recipient.Gold;
@@ -1633,7 +1661,7 @@ namespace Fbt.Core
         {
             reason = ItemTransferFailReason.None;
             if (sender == null || recipient == null || sender.Kind != UnitKind.Hero || recipient.Kind != UnitKind.Hero
-                || sender.Id == recipient.Id || sender.Team != recipient.Team)
+                || sender.Id == recipient.Id || !AreAllies(sender, recipient))
             {
                 reason = ItemTransferFailReason.InvalidUnit;
                 return false;

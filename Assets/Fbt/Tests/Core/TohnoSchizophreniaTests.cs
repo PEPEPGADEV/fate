@@ -71,7 +71,18 @@ namespace Fbt.Core.Tests
             d2.TohnoStacks = 50;
             d2.NanayaBaseStacks = 50;
             sim2.Step();
-            Assert.IsTrue(d2.SchizoRouteActive, "50 Tohno & 50 Nanaya before Round 6 must activate Schizophrenic Route.");
+            if (TohnoShikiD.SchizoRouteAutoEntryEnabled)
+            {
+                Assert.IsTrue(d2.SchizoRouteActive, "50 Tohno & 50 Nanaya before Round 6 must activate Schizophrenic Route.");
+            }
+            else
+            {
+                Assert.IsFalse(d2.SchizoRouteActive, "50/50 must not activate Schizophrenic Route while SchizoRouteAutoEntryEnabled is false.");
+                Assert.IsFalse(d2.Schizophrenia.AutoTriggersEnabled, "Schizophrenia must stay dormant while auto-entry is disabled.");
+                Assert.AreEqual(0f, d2.ComputeTohnoMansionEventChance(sim2, shiki2), 1e-4f, "Round 10 Mansion chance must stay 0% without Schizophrenic Route.");
+                d2.EnterSchizoRoute(sim2, shiki2);
+                Assert.IsTrue(d2.SchizoRouteActive);
+            }
             Assert.AreEqual(eyes2.SchizoVisionDecayPerSecond, eyes2.EffectiveVisionDecayPerSecond(shiki2), 1e-3f, "Schizophrenic Route must lower Mystic Eyes decay to SchizoVisionDecayPerSecond.");
             Assert.AreEqual(eyes2.SchizoVisionDecayPerSecond, TohnoMysticEyesModifier.Of(shiki2).VisionDecayPerSecond, 1e-3f, "Entering Schizophrenic Route with active Eyes must immediately lower decay rate.");
             float visOnSchizo = sim2.GetUnitVision(shiki2).Radius;
@@ -155,6 +166,11 @@ namespace Fbt.Core.Tests
             d4.TohnoStacks = 50;
             d4.NanayaBaseStacks = 50;
             sim4.Step();
+            if (!TohnoShikiD.SchizoRouteAutoEntryEnabled)
+            {
+                Assert.IsFalse(d4.SchizoRouteActive);
+                d4.EnterSchizoRoute(sim4, shiki4);
+            }
             Assert.IsTrue(d4.SchizoRouteActive);
 
             int qIdx4 = SimTest.AbilityIndex<TohnoShikiQ>(shiki4);
@@ -230,6 +246,11 @@ namespace Fbt.Core.Tests
             d.TohnoStacks = 50;
             d.NanayaBaseStacks = 50;
             sim.Step();
+            if (!TohnoShikiD.SchizoRouteAutoEntryEnabled)
+            {
+                Assert.IsFalse(d.SchizoRouteActive);
+                d.EnterSchizoRoute(sim, shiki);
+            }
             Assert.IsTrue(d.SchizoRouteActive);
             d.ModifyNanayaStacks(shiki, 30);
 
@@ -887,6 +908,11 @@ namespace Fbt.Core.Tests
             d.TohnoStacks = 50;
             d.NanayaBaseStacks = 50;
             sim.Step();
+            if (!TohnoShikiD.SchizoRouteAutoEntryEnabled)
+            {
+                Assert.IsFalse(d.SchizoRouteActive);
+                d.EnterSchizoRoute(sim, shiki);
+            }
             Assert.IsTrue(d.SchizoRouteActive);
             sim.ApplyDamage(enemy, shiki, 25f);
             StepSeconds(sim, 7.0f);
@@ -1927,49 +1953,50 @@ namespace Fbt.Core.Tests
             d.EnterSchizoRoute(sim, shiki);
 
             var ch0 = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
-            Assert.AreEqual(35.0f, ch0.BaseChancePct, 1e-4f);
-            Assert.AreEqual(35.0f, ch0.TotalChancePct, 1e-4f);
+            Assert.AreEqual(10.0f, ch0.BaseChancePct, 1e-4f);
+            Assert.AreEqual(10.0f, ch0.TotalChancePct, 1e-4f);
             Assert.AreEqual(0f, ch0.RoundDiffPct, 1e-4f);
             Assert.AreEqual(0f, ch0.SchizoRoundsPct, 1e-4f);
             Assert.AreEqual(0f, ch0.ShardPct, 1e-4f);
             Assert.AreEqual(0f, ch0.VoidEscapePct, 1e-4f);
             Assert.AreEqual(0f, ch0.MadnessPct, 1e-4f);
             Assert.AreEqual(0f, ch0.LowVisionPct, 1e-4f);
+            Assert.AreEqual(0f, ch0.MansionKillsPct, 1e-4f);
 
             // Leading 6-0 -> 0% round diff bonus (only enemy lead raises chance).
             sim.Rounds.Team0Score = 6;
             sim.Rounds.Team1Score = 0;
             Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).RoundDiffPct, 1e-4f);
 
-            // Trailing 0-4 -> 35% base + 4 * 2.5% = 45%; trailing 0-8 -> capped at 6 * 2.5% = 15% (+35% base = 50%).
+            // Trailing 0-4 -> 10% base + 4 * 2.5% = 20%; trailing 0-8 -> capped at 6 * 2.5% = 15% (+10% base = 25%).
             sim.Rounds.Team0Score = 0;
             sim.Rounds.Team1Score = 4;
             Assert.AreEqual(10.0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).RoundDiffPct, 1e-4f);
-            Assert.AreEqual(45.0f, d.ComputeTohnoMansionEventChance(sim, shiki), 1e-4f);
+            Assert.AreEqual(20.0f, d.ComputeTohnoMansionEventChance(sim, shiki), 1e-4f);
             sim.Rounds.Team1Score = 8;
             var chTrail = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
-            Assert.AreEqual(50.0f, chTrail.TotalChancePct, 1e-4f);
+            Assert.AreEqual(25.0f, chTrail.TotalChancePct, 1e-4f);
             Assert.AreEqual(15.0f, chTrail.RoundDiffPct, 1e-4f);
 
-            // Rounds spent in 3rd route: +2.5% per round (4 rounds -> +10%, running total 60%).
+            // Rounds spent in 3rd route: +3.5% per round (4 rounds -> +14%, running total 39%).
             d.SchizoRoundsCount = 4;
             var chRounds = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
-            Assert.AreEqual(10.0f, chRounds.SchizoRoundsPct, 1e-4f);
-            Assert.AreEqual(60.0f, chRounds.TotalChancePct, 1e-4f);
+            Assert.AreEqual(14.0f, chRounds.SchizoRoundsPct, 1e-4f);
+            Assert.AreEqual(39.0f, chRounds.TotalChancePct, 1e-4f);
 
-            // Memory shards: 10 * 1.75% = +17.5% (capped at 10; running total 77.5%).
+            // Memory shards: 10 * 1.75% = +17.5% (capped at 10; running total 56.5%).
             d.MemoryShardsCollected = 10;
             var chShards = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(17.5f, chShards.ShardPct, 1e-4f);
-            Assert.AreEqual(77.5f, chShards.TotalChancePct, 1e-4f);
+            Assert.AreEqual(56.5f, chShards.TotalChancePct, 1e-4f);
 
-            // Void Mansion escape (requires key -> Exit): +5% once (running total 82.5%).
+            // Void Mansion escape (requires key -> Exit): +5% once (running total 61.5%).
             d.MarkVoidMansionEscaped(sim, shiki);
             var chEsc = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(5.0f, chEsc.VoidEscapePct, 1e-4f);
-            Assert.AreEqual(82.5f, chEsc.TotalChancePct, 1e-4f);
+            Assert.AreEqual(61.5f, chEsc.TotalChancePct, 1e-4f);
 
-            // Brink of Madness: 79 -> +0%, 80 -> +5%, 89 -> +5%, 90 -> +10% (running total 92.5%).
+            // Brink of Madness: 79 -> +0%, 80 -> +5%, 89 -> +5%, 90 -> +10% (running total 71.5%).
             d.NanayaBaseStacks = 79;
             Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).MadnessPct, 1e-4f);
             d.NanayaBaseStacks = 80;
@@ -1979,27 +2006,27 @@ namespace Fbt.Core.Tests
             d.NanayaBaseStacks = 90;
             var chMad = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(10.0f, chMad.MadnessPct, 1e-4f);
-            Assert.AreEqual(92.5f, chMad.TotalChancePct, 1e-4f);
+            Assert.AreEqual(71.5f, chMad.TotalChancePct, 1e-4f);
 
-            // Low Mystic Eyes vision: 900 -> +0%, <900 -> +5% (running total 97.5%).
+            // Low Mystic Eyes vision: 900 -> +0%, <900 -> +5% (running total 76.5%).
             eyes.PermanentVisionRadius = 900f;
             Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).LowVisionPct, 1e-4f);
             eyes.PermanentVisionRadius = 899f;
             var chVis = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(5.0f, chVis.LowVisionPct, 1e-4f);
-            Assert.AreEqual(97.5f, chVis.TotalChancePct, 1e-4f);
+            Assert.AreEqual(76.5f, chVis.TotalChancePct, 1e-4f);
 
             var preRoundTrip = SimTest.RoundTrip(sim);
             var cloneShiki = preRoundTrip.GetUnit(shiki.Id);
             var cloneD = TohnoShikiD.Of(cloneShiki);
             var cloneChance = cloneD.ComputeTohnoMansionEventChanceBreakdown(preRoundTrip, cloneShiki);
             Assert.IsTrue(cloneD.VoidMansionEscaped, "VoidMansionEscaped must survive snapshot round-trip.");
-            Assert.AreEqual(35.0f, cloneChance.BaseChancePct, 1e-4f);
-            Assert.AreEqual(10.0f, cloneChance.SchizoRoundsPct, 1e-4f);
+            Assert.AreEqual(10.0f, cloneChance.BaseChancePct, 1e-4f);
+            Assert.AreEqual(14.0f, cloneChance.SchizoRoundsPct, 1e-4f);
             Assert.AreEqual(17.5f, cloneChance.ShardPct, 1e-4f);
             Assert.AreEqual(5.0f, cloneChance.VoidEscapePct, 1e-4f);
             Assert.AreEqual(5.0f, cloneChance.LowVisionPct, 1e-4f);
-            Assert.AreEqual(97.5f, cloneChance.TotalChancePct, 1e-4f);
+            Assert.AreEqual(76.5f, cloneChance.TotalChancePct, 1e-4f);
 
             // 3. Round 10 Mansion Event stub starts cleanly, teleports heroes into ZoneMansion, opens briefing, and round-trips snapshots.
             sim.StartTohnoMansionEventRound(showBriefing: true);
@@ -2529,6 +2556,66 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void VoidTrial_Nextbot_SpawnsDistant_ChasesOnSight_CatchesAndRoundTrips()
+        {
+            var nav = TestData.FuyukiNav();
+            var sim = new Simulation(nav: nav);
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var d = TohnoShikiD.Of(shiki);
+            var combo = TohnoShikiCombo.Of(shiki);
+            var vt = (IVoidTrialAbility)d;
+
+            SetNanayaStacks(shiki, 50);
+            Assert.IsTrue(d.VoidTrial.TryEnter(sim, shiki, d, forceSandbox: true));
+            StepSeconds(sim, 0.5f);
+            Assert.IsFalse(d.VoidTrial.NextbotActive, "Void Nextbot must stay dormant during initial dread delay.");
+
+            // Advances past InitialSpawnDelay -> spawns in a distant mansion room and glides along A* toward Shiki.
+            StepSeconds(sim, TohnoVoidNextbot.InitialSpawnDelay + 0.25f);
+            Assert.IsTrue(d.VoidTrial.NextbotActive, "Void Nextbot must spawn after InitialSpawnDelay.");
+            Assert.AreEqual(VoidNextbotStage.Stalking, d.VoidTrial.NextbotStage);
+            float startDist = Vector2.Distance(shiki.Position, d.VoidTrial.NextbotPosition);
+            Assert.Greater(startDist, 800f, "Void Nextbot must spawn in a distant room, not on Shiki's face.");
+
+            Vector2 pos0 = d.VoidTrial.NextbotPosition;
+            StepSeconds(sim, 1.0f);
+            Assert.Greater(Vector2.Distance(pos0, d.VoidTrial.NextbotPosition), 120f, "Void Nextbot must glide continuously along corridors.");
+
+            // Closing into direct sight switches to Chasing and round-trips symmetrically in snapshots.
+            Vector2 nbPos = d.VoidTrial.NextbotPosition;
+            shiki.Position = nav.NearestFree(nbPos + new Vector2(320f, 0f), MapNavGrid.ZoneMansion);
+            StepSeconds(sim, 0.15f);
+            Assert.AreEqual(VoidNextbotStage.Chasing, d.VoidTrial.NextbotStage, "Void Nextbot must enter Chasing when Shiki is close/in sight.");
+            Assert.IsTrue(vt.TryGetVoidTrialState(shiki, out var chaseSt) && chaseSt.NextbotActive && chaseSt.NextbotStage == VoidNextbotStage.Chasing);
+            Assert.GreaterOrEqual(chaseSt.NextbotSpeed, TohnoVoidNextbot.ChaseSpeedBase - 1f);
+
+            var clone = SimTest.RoundTrip(sim);
+            var cd = TohnoShikiD.Of(clone.GetUnit(shiki.Id));
+            Assert.IsTrue(cd.VoidTrial.NextbotActive);
+            Assert.AreEqual(d.VoidTrial.NextbotStage, cd.VoidTrial.NextbotStage, "VoidNextbotStage must round-trip cleanly.");
+            Assert.AreEqual(d.VoidTrial.NextbotPosition.X, cd.VoidTrial.NextbotPosition.X, 1e-2f);
+            Assert.AreEqual(d.VoidTrial.NextbotPosition.Y, cd.VoidTrial.NextbotPosition.Y, 1e-2f);
+
+            // Catching Shiki triggers Jumpscare, adds +3 Nanaya stacks, puts Glasses ON (5 s CD), then vanishes into cooldown.
+            int eyesIdx = shiki.abilities.IndexOf(combo);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(eyesIdx, shiki.Position)));
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+            int stacksBeforeCatch = d.NanayaStacks(shiki);
+            int phantomHitsBefore = d.VoidTrial.PhantomsHitCount;
+            shiki.Position = d.VoidTrial.NextbotPosition;
+            StepSeconds(sim, 0.10f);
+            int extraPhantomStacks = (d.VoidTrial.PhantomsHitCount - phantomHitsBefore) * TohnoVoidTrial.PhantomNanayaStackGain;
+            Assert.AreEqual(VoidNextbotStage.Jumpscare, d.VoidTrial.NextbotStage, "Catching Shiki must enter Jumpscare stage.");
+            Assert.AreEqual(stacksBeforeCatch + TohnoVoidNextbot.CatchNanayaPenalty + extraPhantomStacks, d.NanayaStacks(shiki),
+                "Void Nextbot catch must add +3 Nanaya stacks.");
+            Assert.IsFalse(TohnoShikiCombo.IsActive(shiki), "Void Nextbot catch must knock Mystic Eyes OFF.");
+            Assert.Greater(combo.CooldownRemaining, 4.0f, "Void Nextbot catch must put Mystic Eyes on 5 s cooldown.");
+
+            StepSeconds(sim, TohnoVoidNextbot.JumpscareDuration + 0.10f);
+            Assert.IsFalse(d.VoidTrial.NextbotActive, "Void Nextbot must vanish into respawn cooldown after Jumpscare finishes.");
+        }
+
+        [Test]
         public void VoidTrial_NanayaPhantom_WalksCalmlyWithoutChasing_RespectsCrouchHitbox_AndRoundTripsSnapshot()
         {
             var sim = new Simulation();
@@ -2742,51 +2829,83 @@ namespace Fbt.Core.Tests
                 d.SchizoPassiveBaseInterval - d.SchizoPassiveRoundReduction - 2f * d.SchizoPassivePer10NanayaReduction,
                 d.CurrentSchizoPassiveInterval(shiki), 1e-4f);
 
-            // 5. At most ONE +5 s base CD bonus per round (either round damage threshold OR enemy hero kill, capped at 90 s).
+            // 5. BOTH round damage threshold (+5 s) AND hero kill (+5 s) can be completed independently in the SAME round (+10 s total, capped at 90 s).
             float thresh1 = d.CurrentSchizoDamageThreshold(); // 1200
             sim.ApplyDamage(shiki, enemy, thresh1 - 100f, bypassInvulnerability: true);
             Assert.AreEqual(d.SchizoPassiveBaseInterval, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f, "Below damage threshold must not bump base CD yet.");
-            Assert.IsFalse(d.SchizoRoundCdBonusGranted);
+            Assert.IsFalse(d.SchizoRoundDamageBonusGranted);
+            Assert.IsFalse(d.SchizoRoundKillBonusGranted);
             Assert.IsTrue(sim.TryGetSecondaryResourceBar(shiki, out var blPartial) && blPartial.Style == ResourceBarStyle.Bloodlust);
             Assert.AreEqual(thresh1 - 100f, blPartial.Value, 1f);
             Assert.AreEqual(thresh1, blPartial.Max, 1e-3f);
-            Assert.AreEqual(0f, blPartial.Reserve, 1e-3f, "Bloodlust bar must remain unsated below damage threshold.");
+            Assert.AreEqual(0f, blPartial.Reserve, 1e-3f, "Bloodlust bar must report mask 0 below threshold with no kill.");
             sim.ApplyDamage(shiki, enemy, 150f, bypassInvulnerability: true);
-            Assert.IsTrue(d.SchizoRoundCdBonusGranted, "Crossing round damage threshold must mark the once-per-round CD bonus as granted.");
+            Assert.IsTrue(d.SchizoRoundDamageBonusGranted, "Crossing round damage threshold must grant the damage +5 s bonus.");
+            Assert.IsFalse(d.SchizoRoundKillBonusGranted, "Damage threshold alone must not mark the kill bonus.");
             Assert.IsTrue(sim.TryGetSecondaryResourceBar(shiki, out var blDoneDmg) && blDoneDmg.Style == ResourceBarStyle.Bloodlust);
-            Assert.AreEqual(1f, blDoneDmg.Reserve, 1e-3f, "Bloodlust bar must report sated once damage threshold is crossed.");
+            Assert.AreEqual(1f, blDoneDmg.Reserve, 1e-3f, "Bloodlust bar must report mask 1 (damage only).");
             Assert.AreEqual(thresh1, blDoneDmg.Value, 1e-3f);
             Assert.AreEqual(d.SchizoPassiveBaseInterval + d.SchizoPassiveDamageBonusCd, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f,
                 "Crossing round damage threshold must raise base CD by +5 s.");
 
-            // Extra damage AND killing enemy hero in the SAME round must NOT grant a second +5 s bonus (and no direct +5 Nanaya).
+            // Killing enemy hero in the SAME round MUST ALSO grant the kill +5 s bonus (both conditions completable per round -> +10 s total; no direct +10 Nanaya).
             int stacksBeforeKill = d.NanayaStacks(shiki);
             sim.ApplyDamage(shiki, enemy, 99999f, bypassInvulnerability: true);
             Assert.IsFalse(enemy.IsAlive);
-            Assert.AreEqual(stacksBeforeKill, d.NanayaStacks(shiki), "Kill in Schizo route must not directly grant +5 Nanaya.");
-            Assert.AreEqual(d.SchizoPassiveBaseInterval + d.SchizoPassiveDamageBonusCd, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f,
-                "Kill in the same round after damage bonus must NOT grant a second +5 s base CD bonus.");
+            Assert.AreEqual(stacksBeforeKill, d.NanayaStacks(shiki), "Kill in Schizo route must not directly grant Nanaya stacks.");
+            Assert.IsTrue(d.SchizoRoundKillBonusGranted, "Kill in the same round after damage bonus MUST also grant the kill +5 s bonus.");
+            Assert.IsTrue(d.SchizoRoundCdBonusGranted, "Completing both damage and kill in a round must mark both bonuses granted.");
+            Assert.IsTrue(sim.TryGetSecondaryResourceBar(shiki, out var blDoneBoth) && blDoneBoth.Style == ResourceBarStyle.Bloodlust);
+            Assert.AreEqual(3f, blDoneBoth.Reserve, 1e-3f, "Bloodlust bar must report mask 3 when both damage and kill are completed.");
+            float afterBothCd = d.SchizoPassiveBaseInterval + d.SchizoPassiveDamageBonusCd + d.SchizoPassiveKillBonusCd;
+            Assert.AreEqual(afterBothCd, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f,
+                "Completing both damage and kill in the same round must raise base CD by +10 s total.");
 
-            // Next round resets SchizoRoundCdBonusGranted; killing enemy first grants +5 s once and locks out damage bonus for that round.
+            // Second kill in the same round must NOT grant another +5 s.
+            var extraVictim = sim.Spawn(1, new Vector2(2150f, 0f), 400f, 340f, Loadouts.Ikki);
+            sim.ApplyDamage(shiki, extraVictim, 999f, bypassInvulnerability: true);
+            Assert.AreEqual(afterBothCd, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f, "Second kill in the same round must not grant an extra +5 s.");
+
+            // Next round resets both flags; killing enemy first grants +5 s (mask 2) AND crossing damage threshold still grants +5 s (mask 3)!
             sim.Rounds.RoundNumber++;
             d.OnRoundReset(sim, shiki);
-            Assert.IsFalse(d.SchizoRoundCdBonusGranted, "New round must reset SchizoRoundCdBonusGranted.");
+            Assert.IsFalse(d.SchizoRoundDamageBonusGranted);
+            Assert.IsFalse(d.SchizoRoundKillBonusGranted);
             Assert.IsTrue(sim.TryGetSecondaryResourceBar(shiki, out var blReset) && blReset.Style == ResourceBarStyle.Bloodlust);
             Assert.AreEqual(0f, blReset.Value, 1e-3f, "New round must reset Bloodlust damage progress.");
-            Assert.AreEqual(0f, blReset.Reserve, 1e-3f, "New round must reset Bloodlust sated flag.");
+            Assert.AreEqual(0f, blReset.Reserve, 1e-3f, "New round must reset Bloodlust mask.");
             var enemy2 = sim.Spawn(1, new Vector2(2000f, 0f), 500f, 340f, Loadouts.Ikki);
             var enemy3 = sim.Spawn(1, new Vector2(2100f, 0f), 5000f, 340f, Loadouts.Ikki);
             sim.ApplyDamage(shiki, enemy2, 600f, bypassInvulnerability: true); // below damage threshold, kills enemy2
             Assert.IsFalse(enemy2.IsAlive);
-            Assert.IsTrue(d.SchizoRoundCdBonusGranted, "Hero kill must grant the once-per-round +5 s CD bonus.");
+            Assert.IsTrue(d.SchizoRoundKillBonusGranted, "Hero kill must grant the kill +5 s CD bonus.");
+            Assert.IsFalse(d.SchizoRoundDamageBonusGranted, "Kill below threshold must leave damage bonus open.");
             Assert.IsTrue(sim.TryGetSecondaryResourceBar(shiki, out var blDoneKill) && blDoneKill.Style == ResourceBarStyle.Bloodlust);
-            Assert.AreEqual(1f, blDoneKill.Reserve, 1e-3f, "Bloodlust bar must report sated on hero kill.");
-            Assert.Less(blDoneKill.Value, blDoneKill.Max - 1f, "Kill completion below threshold keeps Value < Max so HUD can distinguish kill completion.");
-            float afterKillCd = d.SchizoPassiveBaseInterval + d.SchizoPassiveDamageBonusCd + d.SchizoPassiveKillBonusCd;
+            Assert.AreEqual(2f, blDoneKill.Reserve, 1e-3f, "Bloodlust bar must report mask 2 (kill only).");
+            float afterKillCd = afterBothCd + d.SchizoPassiveKillBonusCd;
             Assert.AreEqual(afterKillCd, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f);
             sim.ApplyDamage(shiki, enemy3, d.CurrentSchizoDamageThreshold() * 2f, bypassInvulnerability: true);
-            Assert.AreEqual(afterKillCd, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f,
-                "Damage threshold in the same round after kill bonus must NOT grant a second +5 s base CD bonus.");
+            Assert.IsTrue(d.SchizoRoundDamageBonusGranted, "Damage threshold after kill in the same round MUST also grant +5 s.");
+            Assert.AreEqual(afterKillCd + d.SchizoPassiveDamageBonusCd, d.EffectiveSchizoPassiveBaseCooldown, 1e-4f);
+
+            // 5b. Passive Nanaya timer MUST keep ticking even when Tohno is DEAD (everywhere except Void and Mansion)!
+            // Spawn a live teammate so Team 0 defeat timer does not reset the round while Tohno stays dead.
+            var allyAlive = sim.Spawn(0, sim.Rounds.ZoneCenter, 5000f, 340f, Loadouts.Ikki);
+            enemy3.Position = sim.Rounds.ZoneCenter; // keep zone contested so round stays active
+            shiki.Health = 0f;
+            Assert.IsFalse(shiki.IsAlive);
+            d.SchizoPassiveBaseCooldown = 60f;
+            d.SchizoRoundsCount = 0;
+            d.NanayaBaseStacks = 50;
+            d.SchizoPassiveNanayaElapsed = 0f;
+            int stacksWhileDeadBefore = d.NanayaStacks(shiki);
+            StepSeconds(sim, 30.0f);
+            Assert.IsFalse(shiki.IsAlive, "Tohno must still be dead during the dead-stacking check.");
+            Assert.AreEqual(30.0f, d.SchizoPassiveNanayaElapsed, 0.3f, "Passive Nanaya timer must advance while Tohno is dead.");
+            StepSeconds(sim, 30.2f);
+            Assert.AreEqual(stacksWhileDeadBefore + 1, d.NanayaStacks(shiki), "Tohno must gain +1 Nanaya stack while dead after 60 s base CD.");
+            Assert.IsNotNull(allyAlive);
+            shiki.Health = shiki.MaxHealth;
 
             // Base CD caps cleanly at 90 s.
             d.AddSchizoPassiveBaseCooldown(200f);
@@ -2797,12 +2916,13 @@ namespace Fbt.Core.Tests
             d.SchizoRoundsCount = 20;
             Assert.AreEqual(d.SchizoPassiveMinInterval, d.CurrentSchizoPassiveInterval(shiki), 1e-4f);
 
-            // 6. Snapshot round-trip preserves all passive timer fields including SchizoRoundCdBonusGranted.
+            // 6. Snapshot round-trip preserves all passive timer fields including both damage & kill bonus flags.
             d.SchizoPassiveBaseCooldown = 75f;
             d.SchizoPassiveNanayaElapsed = 12.5f;
             d.SchizoRoundsCount = 3;
             d.SchizoRoundDamageAccum = 420f;
-            d.SchizoRoundCdBonusGranted = true;
+            d.SchizoRoundDamageBonusGranted = true;
+            d.SchizoRoundKillBonusGranted = false;
             var clone = new Simulation();
             using (var ms = new MemoryStream())
             {
@@ -2817,7 +2937,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(12.5f, dClone.SchizoPassiveNanayaElapsed, 1e-4f);
             Assert.AreEqual(3, dClone.SchizoRoundsCount);
             Assert.AreEqual(420f, dClone.SchizoRoundDamageAccum, 1e-4f);
-            Assert.IsTrue(dClone.SchizoRoundCdBonusGranted);
+            Assert.IsTrue(dClone.SchizoRoundDamageBonusGranted);
+            Assert.IsFalse(dClone.SchizoRoundKillBonusGranted);
         }
 
         [Test]
@@ -2971,7 +3092,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void SchizoRoute_Round10MansionEventMiss_AutoEvolvesPureNanaya_AndResetsVisionDebuff()
+        public void SchizoRoute_Round10AlwaysTriggersMansionEvent_EvenAtMinimumBaseChance()
         {
             var nav = TestData.FuyukiNav();
             var sim = new Simulation(nav: nav);
@@ -2980,27 +3101,19 @@ namespace Fbt.Core.Tests
             var shiki = SpawnTohno(sim, 0, Vector2.Zero);
             sim.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Ikki);
             var d = TohnoShikiD.Of(shiki);
-            var eyes = TohnoShikiCombo.Of(shiki);
 
             d.TohnoStacks = 50;
             d.NanayaBaseStacks = 50;
             d.EnterSchizoRoute(sim, shiki);
-            // Round 10 Mansion miss fallback auto-evolves into Pure Nanaya without Buy-Phase freeze and resets Mystic Eyes vision debuff.
-            eyes.PermanentVisionRadius = 1100f;
-            StepSeconds(sim, 0.05f);
-            Assert.IsNotNull(TohnoMysticEyesModifier.Of(shiki));
+            Assert.AreEqual(10.0f, d.ComputeTohnoMansionEventChance(sim, shiki), 1e-4f);
 
-            sim.Rounds.RoundNumber = TohnoMansionEventState.EventRound;
-            sim.NotifyRound10MansionEventMissed();
-
-            Assert.AreEqual(TohnoEvolution.PureNanaya, d.Evolution,
-                "Missing Round 10 Mansion Event must end the Schizophrenic route into Pure Nanaya.");
-            Assert.IsFalse(d.IsPureNanayaAwakening, "Round 10 miss evolution must not freeze Tohno during Buy Phase.");
-            Assert.IsFalse(d.SchizoRouteActive);
-            Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).TotalChancePct, 1e-4f);
-            Assert.IsNull(TohnoMysticEyesModifier.Of(shiki));
-            Assert.AreEqual(eyes.StartVisionRadius, eyes.PermanentVisionRadius, 1e-3f);
-            Assert.AreEqual(d.BaseVisionRadius, sim.GetUnitVision(shiki).Radius, 1f);
+            // Advance into Round 10 naturally -> Mansion Event MUST always trigger regardless of low 10% base Satsujinki chance!
+            sim.Rounds.RoundNumber = TohnoMansionEventState.EventRound - 1;
+            sim.StartRound();
+            Assert.AreEqual(TohnoMansionEventState.EventRound, sim.Rounds.RoundNumber);
+            Assert.IsTrue(sim.Rounds.TohnoMansionEvent.Active,
+                "Round 10 Mansion Event must ALWAYS trigger when Tohno is on the Schizophrenic route.");
+            Assert.AreEqual(shiki.Id, sim.Rounds.TohnoMansionEvent.TriggerUnitId);
         }
 
         [Test]
@@ -3121,6 +3234,34 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(dD.VoidTrial.TryEnter(simDuel, shikiD, dD, forceSandbox: true));
             ((ISandboxPresetAbility)dD).ApplySandboxPreset(simDuel, shikiD, 0);
             Assert.IsFalse(dD.VoidTrial.IsActive, "F10 Reset 0/0 preset must exit active VoidTrial cleanly.");
+        }
+
+        [Test]
+        public void SchizoRoute_OpensAlliedDuelistMasterSealsInDuel()
+        {
+            var sim = new Simulation(nav: TestData.FuyukiNav());
+            sim.Rounds.Enabled = true;
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var ally = sim.Spawn(0, new Vector2(150f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var allyMaster = sim.SpawnMaster(ally, Loadouts.Rin);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 340f, Loadouts.Vespa);
+            var enemyMaster = sim.SpawnMaster(enemy, Loadouts.Rin);
+            var d = TohnoShikiD.Of(shiki);
+            d.TohnoStacks = 50;
+            d.NanayaBaseStacks = 50;
+            d.EnterSchizoRoute(sim, shiki);
+
+            sim.StartDuelEventRound(showBriefing: false);
+            ally.Position = MapNavGrid.DuelLobby0SealCenter;
+            enemy.Position = MapNavGrid.DuelLobby1SealCenter;
+            sim.SkipDuelEventTimer();
+            sim.SkipDuelEventTimer();
+            Assert.IsTrue(sim.Rounds.Duel.IsFighting);
+            Assert.AreEqual(ally.Id, sim.Rounds.Duel.Duelist0Id);
+
+            Assert.IsFalse(sim.IsDuelistOwnMasterInDuel(allyMaster), "Schizo Tohno's allied Duelist Master must act as a replacement Master.");
+            Assert.IsFalse(sim.IsMasterAbilityLockedInDuel(allyMaster, allyMaster.Abilities[3]), "Allied Duelist Master D seal must be open.");
+            Assert.IsTrue(sim.IsMasterAbilityLockedInDuel(enemyMaster, enemyMaster.Abilities[3]), "Enemy Duelist Master seals stay locked.");
         }
 
         [Test]

@@ -149,10 +149,10 @@ namespace Fbt.View
                 if (!BrunoTalents.HasRandomBullshitGo(unit)) return true;
                 var world = owner?.boundClient?.World;
                 var ownUnit = world != null && owner.boundClient.OwnUnitId >= 0 ? world.GetUnit(owner.boundClient.OwnUnitId) : null;
-                if (ownUnit == null || ownUnit.Team == unit.Team) return true;
+                if (ownUnit == null || ownUnit.IsAlly(unit)) return true;
                 if (d != null && d.TryGetPortalById(portalId, out var p))
-                    return world.HasTrueSightAtPoint(p.Position, ownUnit.Team) || world.HasTrueSightAtPoint(p.SurfacePosition, ownUnit.Team);
-                return world.HasTrueSightAtPoint(evPos, ownUnit.Team);
+                    return world.HasTrueSightAtPoint(p.Position, ownUnit) || world.HasTrueSightAtPoint(p.SurfacePosition, ownUnit);
+                return world.HasTrueSightAtPoint(evPos, ownUnit);
             }
 
             bool OnBrunoTalentAbilityCue(UnitViews owner, Entry e, Unit unit, BrunoD d, int cue, int portalId, in SimEvent ev, Vector3 worldPos, bool own, bool posVisible)
@@ -317,7 +317,7 @@ namespace Fbt.View
                 if (owner == null || bruno == null || !bruno.IsAlive || d == null || d.PortalCount <= 0
                     || !BrunoTalents.HasRandomBullshitGo(bruno)
                     || viewer == null || viewer.Id == bruno.Id || !viewer.IsAlive
-                    || viewer.Kind != UnitKind.Hero || viewer.Team != bruno.Team)
+                    || viewer.Kind != UnitKind.Hero || !viewer.IsAlly(bruno))
                     return false;
 
                 var allyMod = BrunoAllyPortalModifier.Of(viewer);
@@ -382,7 +382,7 @@ namespace Fbt.View
                 for (int i = 0; i < drawnWorld.Units.Count; i++)
                 {
                     var u = drawnWorld.Units[i];
-                    if (u == null || !u.IsAlive || u.Team == bruno.Team) continue;
+                    if (u == null || !u.IsAlive || u.IsAlly(bruno)) continue;
                     var mod = BrunoZipperMarkModifier.Of(u, bruno);
                     if (mod == null || mod.Stacks <= 0) continue;
                     if ((uint)u.Id >= (uint)owner.entries.Count) continue;
@@ -790,8 +790,8 @@ namespace Fbt.View
                 else if (stealthPortals)
                     visible = IsPointVisible(portal.Position)
                         && viewer != null && drawnWorld != null
-                        && (drawnWorld.HasTrueSightAtPoint(portal.Position, viewer.Team)
-                            || drawnWorld.HasTrueSightAtPoint(portal.SurfacePosition, viewer.Team));
+                        && (drawnWorld.HasTrueSightAtPoint(portal.Position, viewer)
+                            || drawnWorld.HasTrueSightAtPoint(portal.SurfacePosition, viewer));
                 else
                     visible = IsPointVisible(portal.Position);
 

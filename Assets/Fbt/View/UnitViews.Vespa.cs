@@ -648,7 +648,7 @@ namespace Fbt.View
                     }
                     else
                     {
-                        strikeVis = viewer == null || unit.Team == viewer.Team || IsPointVisible(f.LastFinisherPos);
+                        strikeVis = viewer == null || unit.IsAlly(viewer) || IsPointVisible(f.LastFinisherPos);
                     }
                     if (strikeVis)
                     {

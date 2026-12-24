@@ -58,6 +58,11 @@ namespace Fbt.View
 
         const string MdxBurst = "war3mapimported/bbb.mdx";
         const string MdxCastCircle = "war3mapimported/sprint_cast_base.mdx";
+        const string MdxMasterSummon = AbilityVisual.SealWArriveEffect;
+        const string SfxMasterSummon = "Items/contract";
+
+        const float MasterAppearSec = TohnoShikiD.SatsujinkiAwakeningMasterAppearTick * Simulation.TickDt;
+        const float MasterCoilSec = 12.90f;
 
         const int LateJoinGraceTicks = 15; // 0.25 s @ 60 Hz
 
@@ -74,6 +79,7 @@ namespace Fbt.View
         const float GhostStartAlpha = 0.62f;
 
         static readonly Color CrimsonTint = new Color(1.00f, 0.14f, 0.22f, 1.00f);
+        static readonly Color GoldSummonTint = new Color(1.00f, 0.78f, 0.28f, 1.00f);
         static readonly Color SajuSpectralTint = new Color(0.92f, 0.84f, 0.90f, 1f);
         static readonly Color SajuSpectralGlow = new Color(0.76f, 0.08f, 0.16f, 1f);
         static readonly Color GhostTint = new Color(0.96f, 0.92f, 0.94f, 1f);
@@ -99,6 +105,7 @@ namespace Fbt.View
         int awakeningMusicFreshMatchSeq;
         int lastFiredProcIndex = -1;
         bool finalSnapFired;
+        bool masterAppearFired;
         int lastElapsedTicks = -1;
         float visualElapsed;
         float shockPulse;
@@ -141,6 +148,7 @@ namespace Fbt.View
             ownedMysticEyes = false;
             lastFiredProcIndex = -1;
             finalSnapFired = false;
+            masterAppearFired = false;
             lastElapsedTicks = -1;
             visualElapsed = 0f;
             shockPulse = 0f;
@@ -211,6 +219,8 @@ namespace Fbt.View
                     }
                     if (elapsedTicks > TohnoShikiD.SatsujinkiAwakeningFinalSnapTick + LateJoinGraceTicks)
                         finalSnapFired = true;
+                    if (elapsedTicks > TohnoShikiD.SatsujinkiAwakeningMasterAppearTick + LateJoinGraceTicks)
+                        masterAppearFired = true;
                 }
                 if (ownHeroUnit || !owner.ShouldSuppressGlobalComboCue(unit, hidden))
                 {
@@ -263,10 +273,18 @@ namespace Fbt.View
 
             owner.HideCinematicChromeFor(unit.Id, hideBar: true, hideOutline: true);
 
+            Unit pairedMaster = drawnWorld != null ? drawnWorld.GetMaster(unit) : null;
+            bool hasMasterConfrontation = pairedMaster != null && !MasterCore.IsPermanentlyDead(pairedMaster);
+            bool masterMaterialized = hasMasterConfrontation
+                && pairedMaster.MasterState == MasterState.Active
+                && MasterCore.IsExecutionLocked(pairedMaster);
+            if (masterMaterialized)
+                owner.HideCinematicChromeFor(pairedMaster.Id, hideBar: true, hideOutline: true);
+
             bool sceneVisible = ownHeroUnit || !hidden;
 
-            // 1. Trigger one-shot beat cues (heartbeat audio, Death-Line shockwave, model flicker VFX, final snap burst).
-            StepCues(owner, unit, groundPos, fwdRot, in sample, ownHeroUnit, sceneVisible);
+            // 1. Trigger one-shot beat cues (heartbeat audio, Death-Line shockwave, model flicker VFX, final snap burst, Master confrontation beats).
+            StepCues(owner, unit, pairedMaster, masterMaterialized, groundPos, fwdRot, visualElapsed, in sample, ownHeroUnit, sceneVisible);
 
             // 2. Drive crisp per-proc mental muffle & combined Mystic Eyes + escalating Schizophrenia 50->99 post-process.
             if (ownHeroUnit)
@@ -297,7 +315,7 @@ namespace Fbt.View
             }
 
             // 3. Update Base Tohno <-> Satsujinki flickering rigs + final snap ghost silhouette.
-            UpdateActorRigs(owner, groundPos, fwd, fwdRot, visualElapsed, in sample, sceneVisible);
+            UpdateActorRigs(owner, groundPos, fwd, fwdRot, visualElapsed, in sample, sceneVisible, hasMasterConfrontation);
 
             // NOTE: Intentionally NEVER queues any camera override or moves FollowCamera.
             return true;
@@ -306,8 +324,11 @@ namespace Fbt.View
         void StepCues(
             UnitViews owner,
             Unit unit,
+            Unit pairedMaster,
+            bool masterMaterialized,
             Vector3 groundPos,
             Quaternion fwdRot,
+            float elapsed,
             in SatsujinkiAwakeningSample sample,
             bool ownHeroUnit,
             bool sceneVisible)
@@ -380,6 +401,33 @@ namespace Fbt.View
                     owner.PlayPositionalSound(SfxDeathLineSlice, groundPos, unit.TimeScale, unit.Id, volumeScale: 0.90f, spatial: true);
                 }
             }
+
+            if (masterMaterialized && pairedMaster != null)
+            {
+                Vector3 masterGround = WorldScale.ToWorld(pairedMaster.Position);
+                Quaternion masterRot = Quaternion.LookRotation(ResolveFacing(pairedMaster.Facing), Vector3.up);
+
+                if (!masterAppearFired && elapsed >= MasterAppearSec - 1e-3f)
+                {
+                    masterAppearFired = true;
+                    if (sceneVisible)
+                    {
+                        var summon = owner.SpawnTimed(MdxMasterSummon, pairedMaster, -1, null, 0.90f, masterGround + Vector3.up * 0.08f, masterRot, destroyImmediate: true);
+                        if (summon != null) { summon.Scale = 1.25f; summon.BindClock(unit.Id, 1.0f); }
+
+                        var ring = owner.SpawnTimed(MdxCastCircle, pairedMaster, -1, null, 0.65f, masterGround + Vector3.up * 0.06f, masterRot, destroyImmediate: true);
+                        if (ring != null) { ring.Scale = 1.30f; ring.SetTint(GoldSummonTint); ring.BindClock(unit.Id, 1.2f); ring.TimeScale = 1.2f; }
+                    }
+                    if (ownHeroUnit)
+                    {
+                        PlayLocal2D(SfxMasterSummon, 0.88f, pitch: 0.96f);
+                    }
+                    else if (sceneVisible)
+                    {
+                        owner.PlayPositionalSound(SfxMasterSummon, masterGround, unit.TimeScale, pairedMaster.Id, volumeScale: 0.80f, spatial: true);
+                    }
+                }
+            }
         }
 
         void UpdateActorRigs(
@@ -389,7 +437,8 @@ namespace Fbt.View
             Quaternion fwdRot,
             float elapsed,
             in SatsujinkiAwakeningSample sample,
-            bool visible)
+            bool visible,
+            bool hasMasterConfrontation)
         {
             if (!visible)
             {
@@ -409,7 +458,24 @@ namespace Fbt.View
                     sajuRig.Root.transform.SetPositionAndRotation(groundPos, fwdRot);
                     sajuRig.SetOpaqueSolid(true);
                     float postSnap = Mathf.Max(0f, elapsed - SatsujinkiAwakeningSchedule.FinalSnapSec);
-                    if (sajuRig.Anim != null && sajuRig.Anim[SajuClipReveal] != null)
+                    if (hasMasterConfrontation)
+                    {
+                        // Keep blindfold ON during the 12.00..13.50 s Master confrontation beat so True Tohno G Cut 0
+                        // (spell_zhaiyanzhao at 13.50 s) dramatically claws the blindfold off right in front of the Master.
+                        if (elapsed >= MasterCoilSec && sajuRig.Anim != null && sajuRig.Anim[SajuClipStance] != null)
+                        {
+                            float coilT = Mathf.Clamp((elapsed - MasterCoilSec) / 0.60f, 0f, 1f);
+                            sajuRig.Sample(SajuClipStance, Mathf.Lerp(0.04f, 0.34f, coilT), forceGlassesOff: false);
+                        }
+                        else
+                        {
+                            float readyLen = sajuRig.Anim != null && sajuRig.Anim[SajuClipReady] != null
+                                ? Mathf.Max(0.1f, sajuRig.Anim[SajuClipReady].length)
+                                : 2.0f;
+                            sajuRig.Sample(SajuClipReady, Mathf.Repeat(postSnap, readyLen), forceGlassesOff: false);
+                        }
+                    }
+                    else if (sajuRig.Anim != null && sajuRig.Anim[SajuClipReveal] != null)
                     {
                         // Play spell_zhaiyanzhao ("remove blindfold") smoothly across the full 1.50 s reveal
                         // (0.00 -> 1.28 s) and hold the extended-arm pose until awakening finishes — never snapping to stand_ready.

@@ -1236,6 +1236,7 @@ namespace Fbt.Core
             RegisterRetired("TohnoSchizoRouteModifier");
             Register<MansionBeaconVisionModifier>();
             Register<MansionEventHeroModifier>();
+            Register<MansionBeaconHealModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

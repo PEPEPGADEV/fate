@@ -319,7 +319,7 @@ namespace Fbt.View
             var victim = victimId >= 0 ? world.GetUnit(victimId) : null;
             if (victim == null || !victim.IsAlive) return;
 
-            bool allyViewer = ownUnit != null && ownUnit.Team == kira.Team;
+            bool allyViewer = ownUnit != null && ownUnit.IsAlly(kira);
             if (!allyViewer && FogOfWarView.IsActive && FogOfWarView.SampleSmoothVisibility(victim.Position) <= 0.03f) return;
 
             Vector3 victimWorld = WorldScale.ToWorld(victim.Position);

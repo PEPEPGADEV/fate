@@ -606,9 +606,10 @@ namespace Fbt.View
 
                 tv.Seen = true;
                 bool alwaysVisibleSnowProp = dp.IsSnowThemed && dp.State == DynamicPropState.Resting;
+                bool ownTeamProp = !world.IsFreeForAll && dp.Team == ownTeam;
                 bool visible = IsInShownZone(map, dp.Position, activeZone)
                     && dp.State != DynamicPropState.InFlight && dp.State != DynamicPropState.Broken
-                    && (alwaysVisibleSnowProp || dp.Team == ownTeam || IsPointVisible(world, dp.Position, ownTeam, ownUnit));
+                    && (alwaysVisibleSnowProp || ownTeamProp || IsPointVisible(world, dp.Position, ownTeam, ownUnit));
 
                 if (tv.Go.activeSelf != visible) tv.Go.SetActive(visible);
                 if (!visible) continue;
@@ -826,8 +827,11 @@ namespace Fbt.View
                                     ? moveRot * Quaternion.Euler(78f, angle, angle * 0.35f)
                                     : moveRot * Quaternion.Euler(angle * 0.65f, angle, angle * 0.45f);
 
+                bool isEnemyShot = ownUnit != null
+                    ? (visionWorld != null && visionWorld.IsProjectileHostileTo(p, ownUnit))
+                    : (ownTeam >= 0 && p.Team != ownTeam);
                 bool hidden = !IsInShownZone(map, simPos, activeZone)
-                    || (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !IsPointVisible(visionWorld, simPos, ownTeam, ownUnit));
+                    || (isEnemyShot && visionWorld != null && !IsPointVisible(visionWorld, simPos, ownTeam, ownUnit));
 
                 if (!flying.TryGetValue(p.Id, out var view))
                 {
@@ -895,7 +899,6 @@ namespace Fbt.View
                     float hitDiam = p.Params.Radius * WorldScale.MetersPerUnit * 2f / PropFlightZoneRimNorm;
                     float yawDeg = Mathf.Atan2(p.Direction.X, p.Direction.Y) * Mathf.Rad2Deg;
                     var groundCenter = new Vector3(flatGround.x, groundY, flatGround.z);
-                    bool isEnemyShot = ownTeam >= 0 && p.Team != ownTeam;
                     decalOut.Add(new HoverOutlineRenderFeature.GroundDecalEntry
                     {
                         Center = groundCenter,

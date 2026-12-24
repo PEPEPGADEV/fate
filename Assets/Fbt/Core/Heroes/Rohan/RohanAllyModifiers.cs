@@ -39,7 +39,7 @@ namespace Fbt.Core
             if (sim == null || !sim.IsAuthority || parent == null || source == null || !(dealtDamage > 0f))
                 return;
             var attackerHero = source.Kind == UnitKind.Hero ? source : sim.GetHero(source);
-            if (attackerHero == null || attackerHero.Team == parent.Team)
+            if (attackerHero == null || !sim.AreHostile(attackerHero, parent))
                 return;
 
             LastAttackerId = attackerHero.Id;
@@ -59,6 +59,7 @@ namespace Fbt.Core
         {
             if (sim == null || !sim.IsAuthority) return false;
             if (Caster == null || !Caster.IsAlive || unit == null || !unit.IsAlive
+                || !sim.AreAllies(Caster, unit)
                 || !RohanTalents.HasBeneficialArt(Caster))
                 return true;
 
@@ -117,7 +118,7 @@ namespace Fbt.Core
             if (unit.LastHostileForcedMoveTick == sim.Tick)
                 return true;
 
-            if (unit.Knockback != null && sim.GetUnit(unit.Knockback.ClockOwnerId) is Unit kbSrc && kbSrc.Team != unit.Team)
+            if (unit.Knockback != null && sim.GetUnit(unit.Knockback.ClockOwnerId) is Unit kbSrc && sim.AreHostile(kbSrc, unit))
             {
                 var kbHero = kbSrc.Kind == UnitKind.Hero ? kbSrc : sim.GetHero(kbSrc);
                 if (kbHero != null) LastAttackerId = kbHero.Id;
@@ -134,7 +135,7 @@ namespace Fbt.Core
             {
                 var m = unit.modifiers[i];
                 if (!m.Stuns && !m.Silences && !m.Roots) continue;
-                if (m.Caster != null && m.Caster.Team == unit.Team) continue;
+                if (m.Caster != null && sim.AreAllies(m.Caster, unit)) continue;
                 if (m.Caster != null)
                 {
                     var ccHero = m.Caster.Kind == UnitKind.Hero ? m.Caster : sim.GetHero(m.Caster);
@@ -154,7 +155,7 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var other = units[i];
-                    if (other == unit || other.Kind != UnitKind.Hero || other.Team != unit.Team
+                    if (other == unit || other.Kind != UnitKind.Hero || !sim.AreAllies(other, unit)
                         || !other.IsAlive || other.IsHiddenFromMap)
                         continue;
                     if (!LenSnowstorm.AreInSameArena(sim, unit, other))
@@ -184,7 +185,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var other = units[i];
-                if (other.Kind != UnitKind.Hero || other.Team == unit.Team || !other.IsAlive || other.IsHiddenFromMap)
+                if (other.Kind != UnitKind.Hero || !sim.AreHostile(other, unit) || !other.IsAlive || other.IsHiddenFromMap)
                     continue;
                 if (Vector2.DistanceSquared(unit.Position, other.Position) <= rSq
                     && sim.IsVisibleTo(other, unit) && !sim.IsCamouflagedFrom(other, unit))
@@ -200,7 +201,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var other = units[i];
-                if (other.Kind != UnitKind.Hero || other.Team == unit.Team || !other.IsAlive || other.IsHiddenFromMap)
+                if (other.Kind != UnitKind.Hero || !sim.AreHostile(other, unit) || !other.IsAlive || other.IsHiddenFromMap)
                     continue;
                 var dir = Simulation.SafeDirection(unit.Position, other.Position, default, out double dist);
                 if (dist < 1e-3 || dist > maxDist) continue;
@@ -566,7 +567,7 @@ namespace Fbt.Core
         public override float OutgoingDamageFactorAgainst(Unit target)
         {
             var sim = Parent?.ownerSim;
-            if (sim != null && target != null && target.Team != Parent.Team
+            if (sim != null && target != null && sim.AreHostile(Parent, target)
                 && sim.IsVisibleTo(target, Parent) && !sim.IsCamouflagedFrom(target, Parent))
                 return 1f + VisibleDamagePercent * 0.01f;
             return 1f;

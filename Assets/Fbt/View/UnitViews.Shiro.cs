@@ -386,12 +386,13 @@ namespace Fbt.View
         {
             if (!worldPaused) shiroVisualTime += frameDt;
             var visionWorld = boundClient?.World ?? ownWorld;
-            int ownTeam = ownUnitId >= 0 && visionWorld != null ? (visionWorld.GetUnit(ownUnitId)?.Team ?? -1) : -1;
+            var ownUnit = ownUnitId >= 0 && visionWorld != null ? visionWorld.GetUnit(ownUnitId) : null;
+            int ownTeam = ownUnit?.Team ?? -1;
             int used = 0;
 
             shiroLiveProjIds.Clear();
-            CollectShiroProjectiles(ownWorld, ownT, visionWorld, ownUnitId, ownTeam, own: true, ref used);
-            CollectShiroProjectiles(remoteWorld, remoteT, visionWorld, ownUnitId, ownTeam, own: false, ref used);
+            CollectShiroProjectiles(ownWorld, ownT, visionWorld, ownUnitId, ownTeam, ownUnit, own: true, ref used);
+            CollectShiroProjectiles(remoteWorld, remoteT, visionWorld, ownUnitId, ownTeam, ownUnit, own: false, ref used);
 
             shiroDeadProjIds.Clear();
             foreach (int id in shiroSeenProjIds)
@@ -410,7 +411,7 @@ namespace Fbt.View
                 if (unit.Kind == UnitKind.Master && ShiroSwordBarrage.Of(unit) is ShiroSwordBarrage sb)
                 {
                     var mv = e.LoadoutView as MasterLoadoutView;
-                    DrawShiroMaterializingSwords(unit, sb, mv, visionWorld, ownTeam, ref used);
+                    DrawShiroMaterializingSwords(unit, sb, mv, visionWorld, ownTeam, ownUnit, ref used);
                     DrawShiroPendingHomingRing(sb, mv, ref used);
                     DrawShiroLatchedSwords(unit.Id, sb, ownWorld, ownT, remoteWorld, remoteT, visionWorld, ownUnitId, ownTeam, worldPaused, ref used);
                     if (!e.HiddenByFog && unit.MasterState == MasterState.Active && unit.Casting is ShiroAvalon)
@@ -514,7 +515,7 @@ namespace Fbt.View
             }
         }
 
-        void DrawShiroMaterializingSwords(Unit master, ShiroSwordBarrage sb, MasterLoadoutView mv, Simulation visionWorld, int ownTeam, ref int used)
+        void DrawShiroMaterializingSwords(Unit master, ShiroSwordBarrage sb, MasterLoadoutView mv, Simulation visionWorld, int ownTeam, Unit ownUnit, ref int used)
         {
             var list = sb.MaterializingSwords;
             shiroLiveMatSeqs.Clear();
@@ -526,12 +527,17 @@ namespace Fbt.View
 
             EnsureShiroWeaponAssets();
 
+            bool masterIsEnemy = ownUnit != null
+                ? (visionWorld != null ? !visionWorld.AreAllies(master, ownUnit) : !master.IsAlly(ownUnit))
+                : (ownTeam >= 0 && master.Team != ownTeam);
             for (int k = 0; k < list.Count; k++)
             {
                 var m = list[k];
                 shiroLiveMatSeqs.Add(m.SeqId);
-                if (ownTeam >= 0 && master.Team != ownTeam && visionWorld != null
-                    && !(FogOfWarView.TrySampleSimPointVisible(m.Position, out bool matVis, ownTeam) ? matVis : visionWorld.HasTeamSight(m.Position, ownTeam)))
+                if (masterIsEnemy && visionWorld != null
+                    && !(FogOfWarView.TrySampleSimPointVisible(m.Position, out bool matVis, ownTeam)
+                        ? matVis
+                        : (ownUnit != null ? visionWorld.HasSightFor(ownUnit, m.Position) : visionWorld.HasTeamSight(m.Position, ownTeam))))
                     continue;
 
                 var dir = new Vector3(m.Direction.X, 0f, m.Direction.Y);
@@ -850,7 +856,7 @@ namespace Fbt.View
             return true;
         }
 
-        void CollectShiroProjectiles(Simulation world, float t, Simulation visionWorld, int ownUnitId, int ownTeam, bool own, ref int used)
+        void CollectShiroProjectiles(Simulation world, float t, Simulation visionWorld, int ownUnitId, int ownTeam, Unit ownUnit, bool own, ref int used)
         {
             if (world == null) return;
             var projectiles = world.Projectiles;
@@ -864,8 +870,13 @@ namespace Fbt.View
 
                 shiroLiveProjIds.Add(p.Id);
                 var simPos = SampleTrackedProjectileSimPos(p, world, t, own, out _, out _);
-                if (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
-                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis, ownTeam) ? projVis : visionWorld.HasTeamSight(simPos, ownTeam)))
+                bool projIsEnemy = ownUnit != null
+                    ? (visionWorld != null && visionWorld.IsProjectileHostileTo(p, ownUnit))
+                    : (ownTeam >= 0 && p.Team != ownTeam);
+                if (projIsEnemy && visionWorld != null
+                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis, ownTeam)
+                        ? projVis
+                        : (ownUnit != null ? visionWorld.HasSightFor(ownUnit, simPos) : visionWorld.HasTeamSight(simPos, ownTeam))))
                     continue;
 
                 EnsureShiroWeaponAssets();
@@ -952,8 +963,14 @@ namespace Fbt.View
                 var source = world.GetUnit(p.SourceId);
                 if (IsLocalOwned(world, source, ownUnitId) != own) continue;
                 var simPos = SampleTrackedProjectileSimPos(p, world, t, own, out _, out _);
-                if (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
-                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool poseVis, ownTeam) ? poseVis : visionWorld.HasTeamSight(simPos, ownTeam)))
+                var ownUnit = ownUnitId >= 0 && visionWorld != null ? visionWorld.GetUnit(ownUnitId) : null;
+                bool projIsEnemy = ownUnit != null
+                    ? (visionWorld != null && visionWorld.IsProjectileHostileTo(p, ownUnit))
+                    : (ownTeam >= 0 && p.Team != ownTeam);
+                if (projIsEnemy && visionWorld != null
+                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool poseVis, ownTeam)
+                        ? poseVis
+                        : (ownUnit != null ? visionWorld.HasSightFor(ownUnit, simPos) : visionWorld.HasTeamSight(simPos, ownTeam))))
                     return false;
                 float visualH = source != null ? (Visual(source, p.AbilityIndex)?.ProjectileHeight ?? 0f) * WorldScale.MetersPerUnit : 0f;
                 float h = p.SourceItem != ItemId.None ? 1.60f : (visualH > 0.05f ? visualH : ShiroWeaponHeight);
