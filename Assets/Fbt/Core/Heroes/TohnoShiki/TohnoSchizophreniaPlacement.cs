@@ -266,7 +266,7 @@ namespace Fbt.Core
                 var u = sim.Units[i];
                 if (u == null || !u.IsAlive || u == caster || u.Kind != UnitKind.Hero) continue;
                 if (u.IsHiddenFromMap) continue;
-                if (alliesOnly && u.Team != caster.Team) continue;
+                if (alliesOnly && !sim.AreAllies(u, caster)) continue;
                 if (Vector2.DistanceSquared(caster.Position, u.Position) <= rSq)
                     return true;
             }
@@ -280,7 +280,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u == null || !u.IsAlive || u == caster || u.Team != caster.Team || u.Kind != UnitKind.Hero) continue;
+                if (u == null || !u.IsAlive || u == caster || !sim.AreAllies(u, caster) || u.Kind != UnitKind.Hero) continue;
                 if (u.IsHiddenFromMap) continue;
                 float dSq = Vector2.DistanceSquared(caster.Position, u.Position);
                 if (dSq <= bestSq)
@@ -301,7 +301,7 @@ namespace Fbt.Core
                 var u = sim.Units[i];
                 if (u == null || !u.IsAlive || u == caster || u.Kind != UnitKind.Hero) continue;
                 if (u.IsHiddenFromMap) continue;
-                if (visibleOnly && u.Team != caster.Team && !sim.IsVisibleTo(u, caster)) continue;
+                if (visibleOnly && !sim.AreAllies(u, caster) && !sim.IsVisibleTo(u, caster)) continue;
                 float dSq = Vector2.DistanceSquared(caster.Position, u.Position);
                 if (dSq <= bestSq)
                 {
@@ -319,7 +319,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u == null || !u.IsAlive || u.Team == caster.Team || u.Kind != UnitKind.Hero) continue;
+                if (u == null || !u.IsAlive || sim.AreAllies(u, caster) || u.Kind != UnitKind.Hero) continue;
                 totalCount++;
                 if (!sim.IsVisibleTo(u, caster))
                     hiddenCount++;
@@ -332,7 +332,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u == null || !u.IsAlive || u.Team == caster.Team || u.Kind != UnitKind.Hero) continue;
+                if (u == null || !u.IsAlive || sim.AreAllies(u, caster) || u.Kind != UnitKind.Hero) continue;
                 if (preferHidden && sim.IsVisibleTo(u, caster)) continue;
                 if (seen == targetIdx) return u;
                 seen++;

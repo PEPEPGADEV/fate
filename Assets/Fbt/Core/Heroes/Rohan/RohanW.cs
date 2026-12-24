@@ -98,7 +98,7 @@ namespace Fbt.Core
             if (sim == null || caster == null || anchorUnit == null || !IsValidGrabUnit(sim, caster, anchorUnit))
                 return false;
 
-            startPoint = anchorUnit.Team == caster.Team ? anchorUnit.Position : sim.SeenPosition(caster, anchorUnit);
+            startPoint = sim.AreAllies(caster, anchorUnit) ? anchorUnit.Position : sim.SeenPosition(caster, anchorUnit);
             Vector2 dir;
             float dist;
             if (hasDrag && Simulation.TryDirection(startPoint, aimPoint, out var dragDir, out double dragDist))
@@ -125,7 +125,7 @@ namespace Fbt.Core
             if (sim == null || caster == null || target.Unit == null || !target.Unit.IsAlive)
                 return false;
 
-            startPoint = target.Unit.Team == caster.Team ? target.Unit.Position : sim.SeenPosition(caster, target.Unit);
+            startPoint = sim.AreAllies(caster, target.Unit) ? target.Unit.Position : sim.SeenPosition(caster, target.Unit);
             var dir = lockedThrowDist > 0f
                 ? Simulation.SafeForwardOr(lockedThrowDir, caster.Facing)
                 : ResolveThrowDirection(caster, target.Unit, startPoint, target);
@@ -150,7 +150,7 @@ namespace Fbt.Core
             var u = target.Unit;
             if (u == caster && caster.IsRooted) return false;
             if (!IsValidGrabUnit(sim, caster, u)) return false;
-            var seen = u.Team == caster.Team ? u.Position : sim.SeenPosition(caster, u);
+            var seen = sim.AreAllies(caster, u) ? u.Position : sim.SeenPosition(caster, u);
             float leash = EffectiveLeashRange(caster);
             return Vector2.DistanceSquared(caster.Position, seen) <= leash * leash;
         }
@@ -161,7 +161,7 @@ namespace Fbt.Core
                 return false;
             if (target == caster)
                 return true;
-            if (target.Team == caster.Team)
+            if (sim.AreAllies(caster, target))
                 return target.Kind == UnitKind.Hero;
             return target.Kind != UnitKind.Ward
                 && sim.CanHitEnemy(caster, target, isDirect: true)
@@ -205,7 +205,7 @@ namespace Fbt.Core
                 lockedThrowDist = MaxThrowDistance;
                 return;
             }
-            var seen = u.Team == caster.Team ? u.Position : sim.SeenPosition(caster, u);
+            var seen = sim.AreAllies(caster, u) ? u.Position : sim.SeenPosition(caster, u);
             lockedThrowDir = ResolveThrowDirection(caster, u, seen, target);
             lockedThrowDist = ResolveThrowDistance(seen, target, lockedThrowDir);
         }
@@ -214,7 +214,7 @@ namespace Fbt.Core
         {
             var target = caster.CastTarget.Unit;
             if (target == null) return;
-            var seen = target.Team == caster.Team ? target.Position : sim.SeenPosition(caster, target);
+            var seen = sim.AreAllies(caster, target) ? target.Position : sim.SeenPosition(caster, target);
             var faceDir = target == caster
                 ? lockedThrowDir
                 : Simulation.SafeDirection(caster.Position, seen, caster.Facing, out _);
@@ -253,11 +253,11 @@ namespace Fbt.Core
             var standCtrl = RohanStandController.Of(caster);
             if (standCtrl != null && standCtrl.IsStandStunned(sim)) return;
 
-            var seen = grabbed.Team == caster.Team ? grabbed.Position : sim.SeenPosition(caster, grabbed);
+            var seen = sim.AreAllies(caster, grabbed) ? grabbed.Position : sim.SeenPosition(caster, grabbed);
             float leash = EffectiveLeashRange(caster);
             if (Vector2.DistanceSquared(caster.Position, seen) > leash * leash) return;
 
-            bool isEnemy = grabbed.Team != caster.Team;
+            bool isEnemy = sim.AreHostile(caster, grabbed);
             int effLevel = EffectiveCombatLevel(caster);
 
             if (isEnemy)

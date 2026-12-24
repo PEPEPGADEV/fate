@@ -642,6 +642,7 @@ namespace Fbt.Core
 
         static bool CanDashSliceBuilding(Ability dashAbility) =>
             dashAbility is TohnoShikiQ
+            || dashAbility is TohnoShikiE
             || dashAbility is NanayaQ2
             || dashAbility is NanayaE
             || dashAbility is TrueTohnoT;
@@ -706,7 +707,7 @@ namespace Fbt.Core
                 return false;
             if (!TohnoShikiD.IsSatsujinki(owner) || !IsActive(owner))
                 return false;
-            if (target.Kind != UnitKind.Hero || target.Team == owner.Team)
+            if (target.Kind != UnitKind.Hero || !sim.AreHostile(owner, target))
                 return false;
             if (target.IsHiddenFromMap || target.IsProtected || target.IsComboProtected)
                 return false;
@@ -974,7 +975,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Projectiles.Count; i++)
             {
                 var p = sim.Projectiles[i];
-                if (p.PendingEnd != null || p.Team == owner.Team) continue;
+                if (p.PendingEnd != null || !sim.IsProjectileHostileTo(p, owner)) continue;
                 if (!p.Params.HitUnits || !p.Params.CollideWithAttacks || (!unlimitedSlice && p.Params.Level <= 0)) continue;
                 if (p.Params.BypassInvulnerability) continue;
 

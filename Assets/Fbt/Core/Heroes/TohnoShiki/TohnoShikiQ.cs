@@ -38,7 +38,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Math.Max(0.02f, Kv1.Float(values, "custom_cast_time", 0.16f)),
-                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 10.0f)),
+                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 12.5f)),
                 DashDistance = Math.Max(50f, Kv1.Float(values, "dash_distance", 620f)),
                 DashSpeed = Math.Max(200f, Kv1.Float(values, "dash_speed", 2400f)),
                 DashHitRadius = Math.Max(20f, Kv1.Float(values, "dash_hit_radius", 105f)),
@@ -130,7 +130,7 @@ namespace Fbt.Core
                 if (dash != null && (dash.hitIds.Contains(u.Id) || u.Id == dash.IgnoreId))
                     continue;
                 if (bothTeams
-                    ? (u == caster || !u.IsTargetable || u.IsProtected || sim.IsDirectOnlyFrom(u, caster.Team) || u.IsComboProtected)
+                    ? (u == caster || !u.IsTargetable || u.IsProtected || sim.IsDirectOnlyFrom(u, caster) || u.IsComboProtected)
                     : !sim.CanHitEnemy(caster, u, isDirect: false))
                     continue;
 

@@ -433,7 +433,7 @@ namespace Fbt.Core
                 return false;
             if (!LiShuwenTalents.HasGrandmasterFlow(caster))
                 return false;
-            if (target.Kind != UnitKind.Hero || !target.IsAlive || target.Team == caster.Team
+            if (target.Kind != UnitKind.Hero || !target.IsAlive || !sim.AreHostile(caster, target)
                 || !target.IsTargetable || !sim.IsVisibleTo(target, caster))
                 return false;
             bool sameTarget = IsShadowWalking && ShadowTargetId == target.Id;
@@ -484,7 +484,7 @@ namespace Fbt.Core
                 || caster.AttackSwingRemaining > 0f || caster.AttackWardId >= 0 || caster.HasActionBlocker)
                 return false;
             target = sim.GetUnit(ShadowTargetId);
-            if (target == null || !target.IsAlive || target.Kind != UnitKind.Hero || target.Team == caster.Team
+            if (target == null || !target.IsAlive || target.Kind != UnitKind.Hero || !sim.AreHostile(caster, target)
                 || !target.IsTargetable
                 || Vector2.DistanceSquared(caster.Position, target.Position) > ShadowBreakRange * ShadowBreakRange)
                 return false;
@@ -695,7 +695,7 @@ namespace Fbt.Core
 
         internal override void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage)
         {
-            if (sim.IsAuthority && owner != null && target != null && target != owner && target.Team != owner.Team
+            if (sim.IsAuthority && owner != null && target != null && target != owner && sim.AreHostile(owner, target)
                 && damage > 0f && HarmonyStealthActive && HarmonyStealthBreakDuration > 0f)
                 HarmonyStealthBreakRemaining = Math.Max(HarmonyStealthBreakRemaining, HarmonyStealthBreakDuration);
         }

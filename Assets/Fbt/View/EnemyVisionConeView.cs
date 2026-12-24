@@ -55,15 +55,15 @@ namespace Fbt.View
         static Vector2[] sharedUv0;
         static bool reloadHooked;
 
-        internal static bool ShouldShowConeFor(Simulation world, Unit u, Unit drawnUnit, int ownTeam)
+        internal static bool ShouldShowConeFor(Simulation world, Unit u, Unit drawnUnit, Unit ownUnit)
         {
-            if (world == null || u == null || !u.IsAlive || u.IsHiddenFromMap || u.Team == ownTeam)
+            if (world == null || u == null || ownUnit == null || !u.IsAlive || u.IsHiddenFromMap || world.AreAllies(u, ownUnit))
                 return false;
-            if ((u.IsInvisible && !world.HasTrueSight(u, ownTeam)) || world.IsCamouflagedFrom(u, ownTeam))
+            if ((u.IsInvisible && !world.HasTrueSightFor(u, ownUnit)) || world.IsCamouflagedFrom(u, ownUnit))
                 return false;
             if (drawnUnit == null || !drawnUnit.IsAlive || drawnUnit.IsHiddenFromMap)
                 return false;
-            if ((drawnUnit.IsInvisible && !world.HasTrueSight(drawnUnit, ownTeam)) || world.IsCamouflagedFrom(drawnUnit, ownTeam))
+            if ((drawnUnit.IsInvisible && !world.HasTrueSightFor(drawnUnit, ownUnit)) || world.IsCamouflagedFrom(drawnUnit, ownUnit))
                 return false;
             return true;
         }
@@ -78,14 +78,13 @@ namespace Fbt.View
 
             int used = 0;
             var units = world.Units;
-            int ownTeam = ownUnit.Team;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || !u.IsAlive || u.IsHiddenFromMap || u.Team == ownTeam) continue;
+                if (u == null || !u.IsAlive || u.IsHiddenFromMap || world.AreAllies(u, ownUnit)) continue;
 
                 var drawnUnit = views != null ? views.ResolveDrawnUnit(u.Id) ?? u : u;
-                if (!ShouldShowConeFor(world, u, drawnUnit, ownTeam)) continue;
+                if (!ShouldShowConeFor(world, u, drawnUnit, ownUnit)) continue;
 
                 var vision = world.GetUnitVision(drawnUnit);
                 if (!vision.IsDirectional || vision.HideEnemyCone) continue;

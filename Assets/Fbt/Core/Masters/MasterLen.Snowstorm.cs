@@ -396,13 +396,13 @@ namespace Fbt.Core
         }
 
         internal override bool CanProjectileHitTarget(Simulation sim, Unit source, Projectile projectile, Unit target) =>
-            target != null && source != null && target.Kind == UnitKind.Hero && target.Team != source.Team;
+            target != null && source != null && target.Kind == UnitKind.Hero && sim.AreHostile(source, target);
 
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
             if (source == null || target == null || target.Kind != UnitKind.Hero || !target.IsAlive || !target.IsTargetable)
                 return;
-            if (target.Team == source.Team) return;
+            if (!sim.AreHostile(source, target)) return;
 
             if (sim.IsAuthority)
             {
@@ -454,7 +454,7 @@ namespace Fbt.Core
         public override bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
         {
             var target = owner?.ownerSim?.GetUnit(targetId);
-            if (target != null && target.Kind == UnitKind.Hero && target.IsAlive && target.Team != owner.Team)
+            if (target != null && target.Kind == UnitKind.Hero && target.IsAlive && owner.IsHostile(target))
             {
                 var mark = LenSleepMarkModifier.Of(target, owner);
                 if (mark != null && mark.Remaining > 1e-4f)
@@ -666,7 +666,7 @@ namespace Fbt.Core
                 var u = units[i];
                 if (!Simulation.IsRoundHero(u) || !u.IsAlive) continue;
                 if ((capturedEnemyTeamMask & (1 << u.Team)) == 0) continue;
-                if (IsUnitInAnySnowstorm(sim, u.Id)) continue;
+                if (IsUnitInAnySnowstorm(sim, u.Id) || sim.IsInVoidTrial(u)) continue;
                 outsideAliveMask |= 1 << u.Team;
             }
             return (capturedEnemyTeamMask & ~outsideAliveMask) != 0;
@@ -710,7 +710,7 @@ namespace Fbt.Core
             && caster != null
             && target.Kind == UnitKind.Hero
             && target.IsAlive
-            && target.Team != caster.Team
+            && (sim != null ? sim.AreHostile(caster, target) : caster.IsHostile(target))
             && !target.IsHiddenFromMap
             && !target.IsHiddenByItem
             && !target.IsComboProtected
@@ -1068,7 +1068,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u.Kind != UnitKind.Master || u.Team != hero.Team || u.MasterState != MasterState.Active) continue;
+                if (u.Kind != UnitKind.Master || !sim.AreAllies(u, hero) || u.MasterState != MasterState.Active) continue;
                 if (IsInSnowSlot(sim, u.Position, slot))
                 {
                     if (u.Casting != null) sim.CancelCast(u, startCooldown: false);

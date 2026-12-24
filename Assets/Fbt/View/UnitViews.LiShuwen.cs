@@ -729,7 +729,7 @@ namespace Fbt.View
             if (f != null) acting |= ShowLiShuwenF(e, lv, unit, f, usePredicted, hidden, own);
             if (LiShuwenShadowF.Of(unit) is LiShuwenShadowF sf) ShowLiShuwenShadowF(e, entryIndex, lv, drawnWorld, unit, sf, own, viewer);
             if (tAb != null) acting |= ShowLiShuwenT(e, entryIndex, lv, unit, tAb, hidden, unitSpeed);
-            if (qAb != null) ShowLiShuwenQ(e, entryIndex, lv, unit, qAb, hidden, viewer != null && viewer.Team == unit.Team);
+            if (qAb != null) ShowLiShuwenQ(e, entryIndex, lv, unit, qAb, hidden, viewer != null && viewer.IsAlly(unit));
             if (combo != null) acting |= ShowLiShuwenGCombo(e, entryIndex, lv, drawnWorld, unit, combo, hidden, own, viewer);
             return acting || inRedDash;
         }

@@ -269,7 +269,7 @@ namespace Fbt.View
                 var predicted = world.Units[i];
                 if (predicted == null) continue;
                 var unit = ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
-                if (!ShouldShowUnit(unit, drawnSim, own?.Team ?? -1))
+                if (!ShouldShowUnit(unit, drawnSim, own?.Team ?? -1, own))
                     continue;
                 if (unit.Loadout == Loadouts.Squash && SquashAbility.Of(unit) is SquashAbility privSq && privSq.IsPrivateHallucination
                     && (own == null || own.Id != privSq.PrivateTargetUnitId || !Simulation.RevealsInvisibleStalkers(own)))
@@ -449,12 +449,14 @@ namespace Fbt.View
             lastWorld = null;
         }
 
-        internal static bool ShouldShowUnit(Unit unit, Simulation world = null, int viewerTeam = -1) =>
+        internal static bool ShouldShowUnit(Unit unit, Simulation world = null, int viewerTeam = -1, Unit viewer = null) =>
             unit != null && unit.IsAlive
             && (unit.Kind != UnitKind.Objective || unit.Loadout == Loadouts.BigPepsiCanVehicle)
             && (unit.IsTargetable || unit.Kind == UnitKind.Ward || IsGroundedSquash(unit) || IsArmedStrashilkaMine(unit))
             && !unit.IsProtected
-            && (!unit.IsCamouflaged || (world != null && viewerTeam >= 0 && (unit.Team == viewerTeam || !world.IsCamouflagedFrom(unit, viewerTeam))));
+            && (!unit.IsCamouflaged || (world != null && (viewer != null
+                ? (world.AreAllies(unit, viewer) || !world.IsCamouflagedFrom(unit, viewer))
+                : (viewerTeam >= 0 && (unit.Team == viewerTeam || !world.IsCamouflagedFrom(unit, viewerTeam))))));
 
         static bool IsArmedStrashilkaMine(Unit unit) =>
             unit != null && unit.Loadout == Loadouts.StrashilkaMine
@@ -538,7 +540,7 @@ namespace Fbt.View
             Unit predicted, Vector2 localPosition, bool showBars, bool showNumbers, float dt, bool inFirstPerson)
         {
             var unit = ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
-            if (!showBars || !ShouldShowUnit(unit, drawnSim, own?.Team ?? -1)
+            if (!showBars || !ShouldShowUnit(unit, drawnSim, own?.Team ?? -1, own)
                 || ShouldHideBarForLocalIllusion(own, unit)
                 || (unit.Loadout == Loadouts.Squash && SquashAbility.Of(unit) is SquashAbility privSq && privSq.IsPrivateHallucination
                     && (own == null || own.Id != privSq.PrivateTargetUnitId || !Simulation.RevealsInvisibleStalkers(own))))
@@ -562,7 +564,7 @@ namespace Fbt.View
                 && (unit.Id == own.Id || world.GetHero(unit)?.Id == own.Id);
             bool isOwnBar = own != null && (unit.Id == own.Id || (controlled != null && unit.Id == controlled.Id));
             HudChrome.ResolveTeamRelation(unit, own, out bool isAlly, out bool isTeamColorMode);
-            bool isWardEnemy = own != null && unit.Team != own.Team;
+            bool isWardEnemy = own != null && !unit.IsAlly(own);
             bool disguisedHostile = !isOwnBar && IsLocallyDisguisedAsHostile(own, unit);
             bool perceivedEnemy = isWardEnemy || disguisedHostile;
             // 0 = own / spectator chosen ally (green), 1 = ally / spectator Team 0 (blue), 2 = enemy / spectator Team 1 (red).
@@ -996,7 +998,7 @@ namespace Fbt.View
             for (int i = 0; i < markSources.Count; i++)
             {
                 var src = markSources[i];
-                if (src.Team == target.Team) continue;
+                if (world.AreAllies(src.Caster, target)) continue;
                 if (src.Ability.HasTargetMark(src.Caster, target.Id, out float rem))
                 {
                     if (!found || rem > maxRemaining)

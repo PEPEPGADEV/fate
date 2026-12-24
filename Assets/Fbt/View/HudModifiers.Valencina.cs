@@ -33,7 +33,7 @@ namespace Fbt.View
         static void AddValencinaBuffs(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText, Unit viewer)
         {
             if (!(ValencinaD.Of(unit) is ValencinaD d)) return;
-            bool ownSide = viewer == null || viewer.Team == unit.Team;
+            bool ownSide = viewer == null || viewer.IsAlly(unit);
 
             if (d.Overheated)
             {

@@ -210,7 +210,7 @@ namespace Fbt.View
         static void CollectHeiStatusBuffs(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText, Unit viewer)
         {
             if (unit == null) return;
-            if ((viewer == null || viewer.Team == unit.Team)
+            if ((viewer == null || viewer.IsAlly(unit))
                 && HeiDaggerNetwork.Of(unit) is HeiDaggerNetwork net)
             {
                 int maxCharges = net.EffectiveMaxCharges(unit);

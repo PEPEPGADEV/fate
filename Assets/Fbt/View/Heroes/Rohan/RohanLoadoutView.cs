@@ -433,7 +433,8 @@ namespace Fbt.View
             if (story != null)
             {
                 bool isLocalOwner = owner.LocalOwnUnitId == unit.Id;
-                bool isFriendly = owner.LocalOwnTeam < 0 || owner.LocalOwnTeam == unit.Team;
+                var viewer = drawnWorld != null && owner.LocalOwnUnitId >= 0 ? drawnWorld.GetUnit(owner.LocalOwnUnitId) : null;
+                bool isFriendly = viewer != null ? viewer.IsAlly(unit) : (owner.LocalOwnTeam < 0 || owner.LocalOwnTeam == unit.Team);
                 if (story.Segments.Count > 0 || (isLocalOwner && RohanTalents.HasWriteStory(unit)))
                 {
                     storyVfx ??= new RohanStoryVfx();
@@ -1004,7 +1005,7 @@ namespace Fbt.View
             RohanW.DecodeCue(secondaryId, out int targetId, out int cueKind);
             var targetTr = owner.Drawn(targetId, out bool targetHidden);
             var targetUnit = owner.ResolveDrawnUnit(targetId);
-            bool isEnemyTarget = targetUnit != null && targetUnit.Team != rohan.Team;
+            bool isEnemyTarget = targetUnit != null && rohan.IsHostile(targetUnit);
 
             if (cueKind == RohanW.CueAbort)
                 return;

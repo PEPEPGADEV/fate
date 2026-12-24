@@ -139,7 +139,7 @@ namespace Fbt.Core
             if (caster.Casting == this) return true;
             if (target.Unit == null) return AllowsPointTarget(caster);
             return sim.CanHitEnemy(caster, target.Unit, isDirect: true)
-                && sim.IsVisibleToTeam(target.Unit, caster.Team);
+                && sim.IsVisibleTo(target.Unit, caster);
         }
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
@@ -147,7 +147,7 @@ namespace Fbt.Core
             if (target.Unit == null) return AllowsPointTarget(caster);
             float leash = CastRange + 250f;
             return sim.CanHitEnemy(caster, target.Unit, isDirect: true)
-                && sim.IsVisibleToTeam(target.Unit, caster.Team)
+                && sim.IsVisibleTo(target.Unit, caster)
                 && Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, target.Unit)) <= leash * leash;
         }
 

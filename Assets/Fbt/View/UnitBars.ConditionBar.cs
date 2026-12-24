@@ -212,7 +212,7 @@ namespace Fbt.View
             if (sim == null || own == null || target == null || !target.IsAlive)
                 return false;
             var viewer = sim.GetUnit(own.Id) ?? own;
-            if (!viewer.IsAlive || target.Team == viewer.Team)
+            if (!viewer.IsAlive || !sim.AreHostile(viewer, target))
                 return false;
 
             var abilities = viewer.Abilities;

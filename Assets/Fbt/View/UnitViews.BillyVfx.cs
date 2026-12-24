@@ -102,7 +102,7 @@ namespace Fbt.View
                         case BillyD.CueWantedPicked:
                         {
                             bool lenLocal = !own && boundClient?.World is Simulation bw
-                                && bw.GetUnit(boundClient.OwnUnitId) is Unit vu && vu.Team != unit.Team && bw.HasLenStealth(unit);
+                                && bw.GetUnit(boundClient.OwnUnitId) is Unit vu && vu.IsHostile(unit) && bw.HasLenStealth(unit);
                             if (!lenLocal)
                                 GameAudioManager.PlayGlobalSfx(LoadClip("Billy/billy_d_on", defaultIkkiFolder: false), 0.95f);
                             else if (!hidden)
@@ -112,7 +112,7 @@ namespace Fbt.View
                         case BillyD.CueWantedClaimed:
                         {
                             bool lenLocal = !own && boundClient?.World is Simulation bw
-                                && bw.GetUnit(boundClient.OwnUnitId) is Unit vu && vu.Team != unit.Team && bw.HasLenStealth(unit);
+                                && bw.GetUnit(boundClient.OwnUnitId) is Unit vu && vu.IsHostile(unit) && bw.HasLenStealth(unit);
                             if (!lenLocal)
                                 GameAudioManager.PlayGlobalSfx(LoadClip("Billy/billy_highnoon_fire", defaultIkkiFolder: false), 1.0f);
                             else if (!hidden)

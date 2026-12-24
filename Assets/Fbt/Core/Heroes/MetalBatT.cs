@@ -283,7 +283,7 @@ namespace Fbt.Core
         }
 
         internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = float.PositiveInfinity) =>
-            Stage == MetalBatUnbrokenStage.Stance && owner.IsAlive && source != null && source != owner && source.Team != owner.Team
+            Stage == MetalBatUnbrokenStage.Stance && owner.IsAlive && source != null && source != owner && sim.AreHostile(owner, source)
             && MeetsCounterDamageThreshold(expectedDamage);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
@@ -300,7 +300,7 @@ namespace Fbt.Core
 
         internal override bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount)
         {
-            if (Stage != MetalBatUnbrokenStage.Stance || !owner.IsAlive || source == null || source == owner || source.Team == owner.Team)
+            if (Stage != MetalBatUnbrokenStage.Stance || !owner.IsAlive || source == null || source == owner || !sim.AreHostile(owner, source))
                 return false;
             if (!(amount > 0f))
                 return false;
@@ -315,7 +315,7 @@ namespace Fbt.Core
             if (attacker == null)
             {
                 var hero = sim.GetHero(source);
-                if (hero != null && hero.IsAlive && hero.Team != owner.Team && hero.IsTargetable && !hero.IsComboProtected)
+                if (hero != null && hero.IsAlive && sim.AreHostile(owner, hero) && hero.IsTargetable && !hero.IsComboProtected)
                     attacker = hero;
             }
             if (attacker == null)

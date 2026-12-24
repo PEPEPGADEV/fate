@@ -828,7 +828,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (bothTeams ? (u == caster || !u.IsTargetable || u.IsProtected || sim.IsDirectOnlyFrom(u, caster.Team) || u.IsComboProtected)
+                if (bothTeams ? (u == caster || !u.IsTargetable || u.IsProtected || sim.IsDirectOnlyFrom(u, caster) || u.IsComboProtected)
                               : !sim.CanHitEnemy(caster, u, isDirect: false))
                     continue;
                 var direction = sim.SeenPosition(caster, u) - caster.Position;

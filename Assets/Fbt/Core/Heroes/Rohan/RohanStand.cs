@@ -102,7 +102,7 @@ namespace Fbt.Core
     /// and the active Heaven's Door Command Book (word drafting, 1000 u hidden rule inscription, and secret triggers).
     /// </summary>
     public sealed class RohanStandController : StandControllerAbility, ICommandBookAbility, ICastAndItemObserver,
-        IEnemyInspectionPassive, IPassiveStatsAbility
+        IEnemyInspectionPassive, IPassiveStatsAbility, IMansionMasterExemptionAbility
     {
         public const string Name = "rohan_d";
 
@@ -270,7 +270,7 @@ namespace Fbt.Core
             if (target == caster || IsGlobalTopBarCastActive(sim, caster)) return true;
             float range = EffectiveCastRange(caster);
             if (range <= 0f) return true;
-            var seen = target.Team == caster.Team ? target.Position : sim.SeenPosition(caster, target);
+            var seen = sim.AreAllies(caster, target) ? target.Position : sim.SeenPosition(caster, target);
             return Vector2.DistanceSquared(caster.Position, seen) <= range * range;
         }
 
@@ -280,12 +280,12 @@ namespace Fbt.Core
                 return false;
             if (TargetsAllies(caster))
             {
-                if (target.Team != caster.Team) return false;
+                if (!sim.AreAllies(caster, target)) return false;
                 if (target == caster && !AllowsSelfTarget(caster)) return false;
             }
             else
             {
-                if (target.Team == caster.Team) return false;
+                if (!sim.AreHostile(caster, target)) return false;
             }
             if (!IsValidTarget(sim, caster, CastTarget.On(target)))
                 return false;
@@ -301,7 +301,7 @@ namespace Fbt.Core
         bool IsValidAreaEnemy(Simulation sim, Unit caster, Unit u, bool checkCooldown)
         {
             if (sim == null || caster == null || u == null || !u.IsAlive
-                || u.Kind != UnitKind.Hero || u.Team == caster.Team)
+                || u.Kind != UnitKind.Hero || !sim.AreHostile(caster, u))
                 return false;
             if (!sim.CanHitEnemy(caster, u, isDirect: false) || !sim.IsVisibleTo(u, caster) || sim.IsCamouflagedFrom(u, caster))
                 return false;
@@ -356,7 +356,7 @@ namespace Fbt.Core
             RohanTalents.HasSeeEnemyGold(owner);
 
         bool IEnemyInspectionPassive.SharesInspectionWithTeam(Unit owner) =>
-            RohanTalents.HasBeneficialArt(owner);
+            RohanTalents.HasBeneficialArt(owner) && !owner.InFreeForAll;
 
         float IPassiveStatsAbility.MaxHealthBonus(Unit owner) =>
             RohanTalents.HasVitalityAndSpeed(owner) ? RohanTalents.BonusHealth : 0f;
@@ -484,13 +484,13 @@ namespace Fbt.Core
                     && target.Unit.IsAlive
                     && !target.Unit.IsHiddenFromMap
                     && target.Unit.Kind == UnitKind.Hero
-                    && target.Unit.Team == caster.Team
+                    && sim.AreAllies(caster, target.Unit)
                     && LenSnowstorm.AreInSameArena(sim, caster, target.Unit)
                     && (sim.Wtf || !book.IsTargetOnCooldown(target.Unit.Id));
             }
             if (IsEnemyAreaAwakened(caster))
                 return HasAnyAreaTargetInRange(sim, caster);
-            if (target.Unit == null || target.Unit.Kind != UnitKind.Hero || target.Unit.Team == caster.Team)
+            if (target.Unit == null || target.Unit.Kind != UnitKind.Hero || !sim.AreHostile(caster, target.Unit))
                 return false;
             if (!sim.CanHitEnemy(caster, target.Unit, isDirect: true))
                 return false;
@@ -536,7 +536,7 @@ namespace Fbt.Core
             var unitTarget = caster.CastTarget.Unit;
             if (unitTarget == null) return;
             var faceDir = Simulation.SafeForward(caster);
-            if (unitTarget != caster && (unitTarget.Team == caster.Team || sim.IsVisibleTo(unitTarget, caster)))
+            if (unitTarget != caster && (sim.AreAllies(caster, unitTarget) || sim.IsVisibleTo(unitTarget, caster)))
             {
                 var seen = sim.SeenPosition(caster, unitTarget);
                 faceDir = Simulation.SafeDirection(caster.Position, seen, faceDir, out _);
@@ -576,7 +576,7 @@ namespace Fbt.Core
             var seen = victim == caster ? caster.Position : sim.SeenPosition(caster, victim);
             if (!globalTopBar && victim != caster && Vector2.DistanceSquared(caster.Position, seen) > leash * leash) return;
 
-            if (victim != caster && (victim.Team == caster.Team || sim.IsVisibleTo(victim, caster)))
+            if (victim != caster && (sim.AreAllies(caster, victim) || sim.IsVisibleTo(victim, caster)))
             {
                 var dir = Simulation.SafeDirection(caster.Position, seen, caster.Facing, out _);
                 Simulation.Face(caster, dir, instant: true);

@@ -764,7 +764,7 @@ namespace Fbt.View
             {
                 var u = units[i];
                 if (u == null) continue;
-                bool isAllied = u.Team == ownTeam;
+                bool isAllied = world.AreAllies(u, ownUnit);
                 if (isAllied && !isolated)
                 {
                     var abs = u.Abilities;

@@ -642,7 +642,7 @@ namespace Fbt.Core
                 {
                     var u = sim.Units[i];
                     if (Vector2.DistanceSquared(caster.Position, u.Position) > maxSq) continue;
-                    if (u.Team == caster.Team && u.IsAlive && KiraAllyBombModifier.Of(u, caster) != null)
+                    if (sim.AreAllies(caster, u) && u.IsAlive && KiraAllyBombModifier.Of(u, caster) != null)
                         return true;
                     if (!sim.CanHitEnemy(caster, u) || !sim.IsVisibleTo(u, caster)) continue;
                     if (KiraContactBombModifier.Of(u, caster) != null)
@@ -694,7 +694,7 @@ namespace Fbt.Core
                     var u = sim.Units[i];
                     if (Vector2.DistanceSquared(caster.Position, u.Position) > maxRangeSq) continue;
 
-                    bool isAllyBomb = u.Team == caster.Team && u.IsAlive && KiraAllyBombModifier.Of(u, caster) != null;
+                    bool isAllyBomb = sim.AreAllies(caster, u) && u.IsAlive && KiraAllyBombModifier.Of(u, caster) != null;
                     bool isContactEnemy = !isAllyBomb && sim.CanHitEnemy(caster, u) && sim.IsVisibleTo(u, caster) && KiraContactBombModifier.Of(u, caster) != null;
                     if (!isAllyBomb && !isContactEnemy) continue;
 
@@ -1962,7 +1962,7 @@ namespace Fbt.Core
             for (int pIdx = 0; pIdx < sim.Projectiles.Count; pIdx++)
             {
                 var p = sim.Projectiles[pIdx];
-                if (p == null || p.PendingEnd != null || p.Team == owner.Team) continue;
+                if (p == null || p.PendingEnd != null || !sim.IsProjectileHostileTo(p, owner)) continue;
                 if (!p.Params.HitUnits) continue;
 
                 float hitR = MineShootDownRadius + p.EffectiveCollisionRadius;

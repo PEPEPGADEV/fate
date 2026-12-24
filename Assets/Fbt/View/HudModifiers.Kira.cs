@@ -20,8 +20,8 @@ namespace Fbt.View
             var host = KiraBitesTheDustHostModifier.Of(unit);
             if (host == null || host.Remaining <= 0f) return false;
 
-            int casterTeam = host.Caster != null ? host.Caster.Team : unit.Team;
-            if (viewer != null && viewer.Team != casterTeam) return false;
+            var hostCaster = host.Caster ?? unit;
+            if (viewer != null && !viewer.IsAlly(hostCaster)) return false;
 
             var combo = KiraCombo.Of(host.Caster);
             float dur = combo != null && combo.ImplantDuration > 0.1f ? combo.ImplantDuration : 10.0f;
@@ -147,8 +147,8 @@ namespace Fbt.View
 
                 case KiraAllyBombModifier allyBomb:
                 {
-                    int casterTeam = allyBomb.Caster != null ? allyBomb.Caster.Team : unit.Team;
-                    bool visibleToViewer = viewer == null || viewer.Team == casterTeam;
+                    var bombCaster = allyBomb.Caster ?? unit;
+                    bool visibleToViewer = viewer == null || viewer.IsAlly(bombCaster);
                     if (!visibleToViewer)
                         return true;
 
@@ -192,8 +192,8 @@ namespace Fbt.View
 
                 case KiraBitesTheDustHostModifier host:
                 {
-                    int casterTeam = host.Caster != null ? host.Caster.Team : unit.Team;
-                    bool visibleToViewer = viewer == null || viewer.Team == casterTeam;
+                    var btdCaster = host.Caster ?? unit;
+                    bool visibleToViewer = viewer == null || viewer.IsAlly(btdCaster);
                     if (!visibleToViewer)
                         return true;
 
@@ -245,7 +245,7 @@ namespace Fbt.View
         static void CollectKiraAbilityBuffs(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText, Unit viewer = null)
         {
             if (unit == null) return;
-            bool sameTeam = viewer == null || viewer.Team == unit.Team;
+            bool sameTeam = viewer == null || viewer.IsAlly(unit);
 
             // Unmistakable golden HUD ready badge showing manual D detonations remaining (D ×3 -> D ×2 -> D ×1)!
             var kiraT = KiraT.Of(unit);

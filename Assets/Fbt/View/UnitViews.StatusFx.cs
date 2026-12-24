@@ -814,7 +814,7 @@ namespace Fbt.View
             if (viewer == null) return true;
             if (drawn.IsAlive) return drawnSim.IsVisibleTo(drawn, viewer);
             if (drawn.IsHiddenFromMap) return false;
-            if (drawn.Team == viewer.Team) return true;
+            if (drawnSim.AreAllies(drawn, viewer)) return true;
             if (!drawnSim.HasSightFor(viewer, drawn.Position)) return false;
             return true;
         }

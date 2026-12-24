@@ -17,7 +17,7 @@ namespace Fbt.Core
     /// <summary>
     /// True Tohno Shiki T (<c>true_tohno_t</c>, Death-Line Severance / Рассечение линий смерти —
     /// inspired by Shiki Tohno's Melty Blood: Type Lumina Arc Drive):
-    /// brief AoE-immune cyan ring startup followed by a high-speed LVL 3 directional lunge dash.
+    /// brief cyan ring startup followed by a high-speed LVL 2 directional lunge dash.
     /// Contacting a grabbable enemy launches a 6-pass electric-blue zig-zag blitz straight through
     /// the target (stacking Death-Line deferred damage on every pass), skids back into a low crimson
     /// Death-Line coil, then rockets forward into a 7th crimson X-slash finisher that detonates 65%
@@ -36,7 +36,7 @@ namespace Fbt.Core
         public const int CueFinalImpact = 7;
         public const int CueFinalLaunch = 8;
 
-        public int CombatLevel { get; set; } = 3;
+        public int CombatLevel { get; set; } = 2;
         public float DashDistance { get; private set; } = 680f;
         public float DashSpeed { get; private set; } = 2600f;
         public float DashHitRadius { get; private set; } = 115f;
@@ -82,7 +82,7 @@ namespace Fbt.Core
             float F(string key, float def) => Kv1.Float(v, key, def);
             return new TrueTohnoT
             {
-                CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 3f))),
+                CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 2f))),
                 CastTime = Math.Max(0.04f, F("custom_cast_time", 0.22f)),
                 Cooldown = Math.Max(0.5f, F("custom_cooldown", 36.0f)),
                 DashDistance = Math.Max(120f, F("dash_distance", 680f)),
@@ -135,11 +135,6 @@ namespace Fbt.Core
             IsUnlockedFor(caster) && Phase == TrueTohnoTPhase.None;
 
         internal override bool BlocksActions(Unit caster) => Phase != TrueTohnoTPhase.None;
-        internal override bool IsDirectOnlyActive(Unit caster) =>
-            caster != null && (caster.Casting == this
-                || IsOurDash(caster)
-                || Phase == TrueTohnoTPhase.ZigZag
-                || Phase == TrueTohnoTPhase.FinalLunge);
 
         internal bool IsOurDash(Unit caster) =>
             caster?.Dash != null

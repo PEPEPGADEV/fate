@@ -443,7 +443,7 @@ namespace Fbt.View
                 for (int i = 0; i < drawnWorld.Units.Count; i++)
                 {
                     var u = drawnWorld.Units[i];
-                    if (u == null || !u.IsAlive || u.Team == bruno.Team) continue;
+                    if (u == null || !u.IsAlive || !drawnWorld.AreHostile(bruno, u)) continue;
                     var mod = BrunoBodyZipperModifier.Of(u, bruno);
                     if (mod == null || mod.RemainingRips <= 0) continue;
                     if ((uint)u.Id >= (uint)owner.entries.Count) continue;

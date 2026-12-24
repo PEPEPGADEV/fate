@@ -462,7 +462,7 @@ namespace Fbt.View
                         {
                             var plantPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
                             var viewerHero = boundClient?.World?.GetUnit(boundUnitId);
-                            bool squashFriendly = viewerHero == null || viewerHero.Team == unit.Team;
+                            bool squashFriendly = viewerHero == null || viewerHero.IsAlly(unit);
                             SpawnTimedAoeRingFlash(
                                 unit.Id, plantPos, 70f, 0.36f,
                                 squashFriendly ? new Color(0.38f, 0.88f, 0.24f, 0.58f) : new Color(0.96f, 0.26f, 0.16f, 0.62f),
@@ -796,7 +796,7 @@ namespace Fbt.View
                                 {
                                     var ve = entries[ei];
                                     var vu = ve.CurrentUnit;
-                                    if (vu == null || vu.IsAlive || vu.Team == unit.Team || vu.Kind != UnitKind.Hero) continue;
+                                    if (vu == null || vu.IsAlive || vu.IsAlly(unit) || vu.Kind != UnitKind.Hero) continue;
                                     if (isHallucination && vu.Id != privTargetId) continue;
                                     if (System.Numerics.Vector2.DistanceSquared(vu.Position, slamSimPos) <= dr2)
                                     {
@@ -965,7 +965,7 @@ namespace Fbt.View
                             if (ev.SecondaryId == 1)
                             {
                                 var viewerUnit = boundClient?.World?.GetUnit(boundUnitId);
-                                bool ownTeamWard = viewerUnit != null && viewerUnit.Team == unit.Team;
+                                bool ownTeamWard = viewerUnit != null && viewerUnit.IsAlly(unit);
                                 if (ownTeamWard || posVisible)
                                     AddCallout(unit.Id, worldPos + Vector3.up * 1.65f, CombatCalloutKind.WardDestroyed);
                             }
@@ -1196,7 +1196,10 @@ namespace Fbt.View
                     float spawnSlow = world.ProjectileSpeedScale(p);
                     float spawnClockMult = p.Clock.Scale * spawnSlow;
                     fx?.BindClock(p.SourceId, spawnClockMult);
-                    bool spawnHidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
+                    bool projIsEnemy = ownUnit != null
+                        ? visionWorld != null && visionWorld.IsProjectileHostileTo(p, ownUnit)
+                        : (ownTeam >= 0 && p.Team != ownTeam);
+                    bool spawnHidden = projIsEnemy && visionWorld != null
                         && !(FogOfWarView.TrySampleSimPointVisible(p.Position, out bool spawnVis, ownTeam)
                             ? spawnVis
                             : (ownUnit != null ? visionWorld.HasSightFor(ownUnit, p.Position) : visionWorld.HasTeamSight(p.Position, ownTeam)));
@@ -1243,7 +1246,10 @@ namespace Fbt.View
                 bool fxAlive = view.Effect != null && view.Effect.IsAlive;
                 var drawProjectile = p.SourceItem == ItemId.None ? visual?.DrawProjectile : null;
                 if (!view.IsBillyBullet && !fxAlive && drawProjectile == null) continue;
-                bool projHidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
+                bool projIsEnemyCur = ownUnit != null
+                    ? visionWorld != null && visionWorld.IsProjectileHostileTo(p, ownUnit)
+                    : (ownTeam >= 0 && p.Team != ownTeam);
+                bool projHidden = projIsEnemyCur && visionWorld != null
                     && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis, ownTeam)
                         ? projVis
                         : (ownUnit != null ? visionWorld.HasSightFor(ownUnit, simPos) : visionWorld.HasTeamSight(simPos, ownTeam)));
@@ -1426,7 +1432,7 @@ namespace Fbt.View
             var localHero = world != null && boundClient.OwnUnitId >= 0 ? world.GetUnit(boundClient.OwnUnitId) : null;
             if (localHero != null)
             {
-                if (owner != null && localHero.Team == owner.Team) return true;
+                if (owner != null && localHero.IsAlly(owner)) return true;
                 if (isDetonation)
                 {
                     float audible = ItemCatalog.DoomShroomOuterRadius + 400f;

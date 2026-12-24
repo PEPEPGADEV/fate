@@ -309,7 +309,7 @@ namespace Fbt.View
                     bool ownerAlly = c.OwnerEntryIndex == boundUnitId
                         || ((uint)c.OwnerEntryIndex < (uint)entries.Count && (uint)boundUnitId < (uint)entries.Count
                             && entries[c.OwnerEntryIndex].CurrentUnit is Core.Unit ou && entries[boundUnitId].CurrentUnit is Core.Unit bu
-                            && ou.Team == bu.Team);
+                            && Core.Perception.IsAlly(ou, bu));
                     if (!ownerAlly && !IsPointVisible(WorldScale.ToSim(c.Root.transform.position)))
                     {
                         DeactivateAfterimage(c);

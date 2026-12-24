@@ -368,7 +368,7 @@ namespace Fbt.Core
                 var u = sim.Units[i];
                 if (!u.IsAlive || u.IsHiddenFromMap || !u.IsTargetable
                     || u.Kind == UnitKind.Ward || u.Kind == UnitKind.Decoy || u.Kind == UnitKind.Summon) continue;
-                if (owner != null && u.Team == owner.Team) continue;
+                if (owner != null && sim.AreAllies(owner, u)) continue;
                 if (u.HasFreePathing || u.IsProtected || u.IsComboProtected || u.IsComboAnchored || u.IsAnchored
                     || u.Dash != null || u.Knockback != null || RohanThrowCarryModifier.Of(u) != null) continue;
 
@@ -860,7 +860,7 @@ namespace Fbt.Core
             safe = to;
             normal = Vector2.Zero;
             // Allies and Rohan himself are never blocked by Rohan's ink walls.
-            if (mover != null && owner != null && mover.Team == owner.Team)
+            if (mover != null && owner != null && (sim != null ? sim.AreAllies(owner, mover) : owner.IsAlly(mover)))
                 return false;
             // Enemy dashes exceeding wall shield LVL (or combo dashes) pass straight through in MoveDash and shatter the wall in ResolveSpatialBarrier.
             int wallLvl = EffectiveWallShieldLevel(owner);
@@ -877,7 +877,7 @@ namespace Fbt.Core
 
         bool IDynamicTerrainAbility.IsPointInsideDynamicObstacle(Unit owner, Unit mover, Vector2 point, float moverRadius)
         {
-            if (mover != null && owner != null && mover.Team == owner.Team)
+            if (mover != null && owner != null && owner.IsAlly(mover))
                 return false;
             EnsureSegmentCache();
             if (wallSegmentCount == 0) return false;
@@ -900,7 +900,7 @@ namespace Fbt.Core
         bool IDynamicTerrainAbility.TryBreachDynamicObstacle(Simulation sim, Unit owner, Unit mover,
             Vector2 from, Vector2 to, float moverRadius, int attackLevel, int attackLevelClampDelta)
         {
-            if (sim == null || owner == null || mover == null || mover.Team == owner.Team || attackLevel <= 0)
+            if (sim == null || owner == null || mover == null || sim.AreAllies(owner, mover) || attackLevel <= 0)
                 return false;
             if (!HasAnyKind(RohanStoryStrokeKind.Wall)) return false;
             int wallLvl = EffectiveWallShieldLevel(owner);
@@ -935,7 +935,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var enemy = sim.Units[i];
-                if (!enemy.IsAlive || enemy.Team == owner.Team) continue;
+                if (!enemy.IsAlive || !sim.AreHostile(owner, enemy)) continue;
                 var dash = enemy.Dash;
                 if (dash == null || dash.PendingEnd != null || !dash.Moved) continue;
 
@@ -969,16 +969,19 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Projectiles.Count; i++)
             {
                 var p = sim.Projectiles[i];
-                if (p.PendingEnd != null || p.Team == owner.Team) continue;
+                if (p.PendingEnd != null) continue;
                 if (!p.Params.HitUnits || p.Params.BypassInvulnerability) continue;
                 if (p.Params.Level <= 0 && !p.Params.StopOnTerrain && !p.Params.CollideWithAttacks) continue;
+
+                var source = sim.GetUnit(p.SourceId);
+                var attacker = sim.EffectiveProjectileAttacker(p, source);
+                if (attacker != null ? !sim.AreHostile(owner, attacker) : (!sim.IsFreeForAll && p.Team == owner.Team))
+                    continue;
 
                 float hitR = MathF.Min(24f, MathF.Max(6f, p.Params.Radius * 0.35f));
                 if (!FindWallSegmentHit(p.From, p.Position, hitR, out var hitPos, out _))
                     continue;
 
-                var source = sim.GetUnit(p.SourceId);
-                var attacker = sim.EffectiveProjectileAttacker(p, source);
                 int effProjLvl = p.Params.Level > 0
                     ? Simulation.EffectiveProjectileLevel(p, attacker, owner)
                     : 0;

@@ -363,7 +363,7 @@ namespace Fbt.View
                 {
                     var desc = DescriptionBlocks.Create()
                         .Summary("При получении существенного урона снимает негативные эффекты и оглушает всех врагов вокруг героя.")
-                        .Stat("Окно реакции", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ReactionCharmDuration, "0.#"))} {DescriptionBlocks.Muted($"· порог урона > {DescriptionBlocks.Num(ItemCatalog.ReactionCharmThreshold, "0")}")}")
+                        .Stat("Окно реакции", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ReactionCharmDuration, "0.#"))} {DescriptionBlocks.Muted($"· порог > {DescriptionBlocks.Num(ItemCatalog.ReactionCharmThreshold, "0")} за удар или ≥ {DescriptionBlocks.Num(ItemCatalog.ReactionCharmAccumulatedThreshold, "0")} суммарно")}")
                         .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.TohsakaStunDuration, "0.#"))} {DescriptionBlocks.Muted("· радиус")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.TohsakaRadius, "0"))}")
                         .Note($"Общая перезарядка всех талисманов реакции ({DescriptionBlocks.Sec(ItemCatalog.ReactionCharmCooldown, "0")}).");
                     if (hero != null && hero.HasBlackMarketGuard)
@@ -376,7 +376,7 @@ namespace Fbt.View
                 {
                     var desc = DescriptionBlocks.Create()
                         .Summary("При получении существенного урона снимает негативные эффекты и переносит героя за спину атакующего.")
-                        .Stat("Окно реакции", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ReactionCharmDuration, "0.#"))} {DescriptionBlocks.Muted($"· порог урона > {DescriptionBlocks.Num(ItemCatalog.ReactionCharmThreshold, "0")}")}")
+                        .Stat("Окно реакции", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ReactionCharmDuration, "0.#"))} {DescriptionBlocks.Muted($"· порог > {DescriptionBlocks.Num(ItemCatalog.ReactionCharmThreshold, "0")} за удар или ≥ {DescriptionBlocks.Num(ItemCatalog.ReactionCharmAccumulatedThreshold, "0")} суммарно")}")
                         .Stat("Перенос", $"за спину атакующего {DescriptionBlocks.Muted($"(дистанция {DescriptionBlocks.Num(ItemCatalog.BatBehindDistance, "0")})")}")
                         .Note($"Общая перезарядка всех талисманов реакции ({DescriptionBlocks.Sec(ItemCatalog.ReactionCharmCooldown, "0")}).");
                     if (hero != null && hero.HasBlackMarketGuard)
@@ -389,7 +389,7 @@ namespace Fbt.View
                 {
                     var desc = DescriptionBlocks.Create()
                         .Summary("При получении существенного урона снимает негативные эффекты, мгновенно переносит героя в случайную точку поблизости и даёт короткую невидимость.")
-                        .Stat("Окно реакции", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ReactionCharmDuration, "0.#"))} {DescriptionBlocks.Muted($"· порог урона > {DescriptionBlocks.Num(ItemCatalog.ReactionCharmThreshold, "0")}")}")
+                        .Stat("Окно реакции", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ReactionCharmDuration, "0.#"))} {DescriptionBlocks.Muted($"· порог > {DescriptionBlocks.Num(ItemCatalog.ReactionCharmThreshold, "0")} за удар или ≥ {DescriptionBlocks.Num(ItemCatalog.ReactionCharmAccumulatedThreshold, "0")} суммарно")}")
                         .Stat("Перенос / невидимость", $"{DescriptionBlocks.Val($"{DescriptionBlocks.Num(ItemCatalog.KawarimiMinRadius, "0")}–{DescriptionBlocks.Num(ItemCatalog.KawarimiMaxRadius, "0")}")} · невидимость {DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.KawarimiBaseInvisDuration, "0.#"))}")
                         .Note($"Общая перезарядка всех талисманов реакции ({DescriptionBlocks.Sec(ItemCatalog.ReactionCharmCooldown, "0")}).");
                     if (hero != null && hero.HasBlackMarketGuard)

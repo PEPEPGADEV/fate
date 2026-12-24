@@ -525,7 +525,7 @@ namespace Fbt.View
             for (int i = 0; i < world.Units.Count; i++)
             {
                 var u = world.Units[i];
-                if (u == null || u == ownUnit || u.Kind != UnitKind.Hero || u.Team == ownUnit.Team) continue;
+                if (u == null || u == ownUnit || u.Kind != UnitKind.Hero || u.IsAlly(ownUnit)) continue;
                 for (int a = 0; a < u.Abilities.Count; a++)
                 {
                     var vis = AbilityVisual.For(u.Abilities[a]);

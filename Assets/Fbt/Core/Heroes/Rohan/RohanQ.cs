@@ -98,7 +98,8 @@ namespace Fbt.Core
 
         protected internal override void OnProjectileStep(Simulation sim, Unit source, Projectile projectile, Vector2 from, Vector2 to)
         {
-            if (projectile == null || source == null || projectile.Team != source.Team || projectile.Parried)
+            if (projectile == null || source == null || projectile.Parried
+                || (sim?.GetUnit(projectile.SenderId) is Unit sender && !sim.AreAllies(sender, source)))
                 return;
             if (!RohanTalents.HasManuscriptDetonation(source))
                 return;

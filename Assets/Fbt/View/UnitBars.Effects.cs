@@ -128,7 +128,7 @@ namespace Fbt.View
             for (int i = 0; i < fpEffectBuffer.Count && shown < chips.Length; i++)
             {
                 var info = fpEffectBuffer[i];
-                if (info.Key == "ward-lifetime" && own != null && unit.Team != own.Team)
+                if (info.Key == "ward-lifetime" && own != null && !unit.IsAlly(own))
                     continue;
 
                 var chip = chips[shown++];

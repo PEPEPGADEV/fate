@@ -480,7 +480,7 @@ namespace Fbt.View
         void PushLeiHengGroundIndicators(Entry e, Simulation drawnWorld, Unit unit, LeiHengR lr, bool hidden, Unit viewer)
         {
             if (unit == null || !unit.IsAlive) return;
-            bool sameTeam = viewer == null || unit.Team == viewer.Team;
+            bool sameTeam = viewer == null || unit.IsAlly(viewer);
 
             // 1. Q/W ChargeDash live directional corridor (ally-only)
             if (sameTeam && !unit.IsStunned && unit.Casting is LeiHengSlashDashBase sd && sd.ActiveCastMode == LeiHengSlashCastMode.ChargeDash)

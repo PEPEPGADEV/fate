@@ -16,6 +16,8 @@ namespace Fbt.Core
         TimeoutZone = 6,
         PepsimanWin = 7,
         PepsimanDraw = 8,
+        MansionSurvived = 9,
+        MansionDefeat = 10,
     }
 
     public struct PendingContract
@@ -89,6 +91,7 @@ namespace Fbt.Core
         readonly float[] senWardRestock = new float[2];
         readonly List<PendingContract> pendingContracts = new List<PendingContract>(4);
         bool configuredCaptureZone;
+        float configuredZoneActivationDuration = DefaultZoneActivationDelay;
         Vector2 configuredFixedZoneCenter;
         internal uint ZoneRngState = 0x9E3779B9u;
 
@@ -351,6 +354,7 @@ namespace Fbt.Core
                 : DefaultZoneActivationDelay;
             HasCaptureZone = true;
             configuredCaptureZone = true;
+            configuredZoneActivationDuration = ZoneActivationDuration;
             configuredFixedZoneCenter = default;
             BaseZoneRadius = DefaultZoneRadius;
             ZoneActivationRemaining = ZoneActivationDuration;
@@ -437,6 +441,12 @@ namespace Fbt.Core
 
         internal void SelectZoneForCurrentScore()
         {
+            if (configuredCaptureZone)
+            {
+                HasCaptureZone = true;
+                if (ZoneActivationDuration <= 0f && configuredZoneActivationDuration > 0f)
+                    ZoneActivationDuration = configuredZoneActivationDuration;
+            }
             ZoneActivationRemaining = ZoneActivationDuration;
             ZoneProgress0 = 0f;
             ZoneProgress1 = 0f;
@@ -477,7 +487,7 @@ namespace Fbt.Core
                 ZoneActivationRemaining = ZoneActivationRemaining - globalDt <= epsilon
                     ? 0f : ZoneActivationRemaining - globalDt;
                 ZoneContested = false;
-                ZoneCaptureSuspended = false;
+                ZoneCaptureSuspended = ZoneActivationRemaining <= 0f && LenSnowstorm.IsCaptureZoneSuspended(sim);
                 return false;
             }
             if (LenSnowstorm.IsCaptureZoneSuspended(sim))
@@ -569,6 +579,7 @@ namespace Fbt.Core
             HasCaptureZone = false;
             HasZoneLayout = false;
             configuredCaptureZone = false;
+            configuredZoneActivationDuration = DefaultZoneActivationDelay;
             configuredFixedZoneCenter = default;
             Array.Clear(zoneSlots, 0, zoneSlots.Length);
             ZoneRngState = 0x9E3779B9u;
@@ -830,7 +841,7 @@ namespace Fbt.Core
             if (!(Remaining >= 0f && Remaining <= RoundDuration + 1f) || float.IsNaN(Remaining)
                 || !(BuyTimeDuration >= 0f && BuyTimeDuration <= 60f) || float.IsNaN(BuyTimeDuration)
                 || !(BuyTimeRemaining >= 0f && BuyTimeRemaining <= 60f) || float.IsNaN(BuyTimeRemaining)
-                || endReasonByte > (byte)RoundEndReason.PepsimanDraw
+                || endReasonByte > (byte)RoundEndReason.MansionDefeat
                 || lastWinner < -1 || lastWinner > 1
                 || MatchWinner < -1 || MatchWinner > 1
                 || !Simulation.IsFinite(Team0Spawn) || !Simulation.IsFinite(Team1Spawn)

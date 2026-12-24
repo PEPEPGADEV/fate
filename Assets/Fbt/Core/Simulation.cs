@@ -105,6 +105,12 @@ namespace Fbt.Core
         public bool IsEventBriefingPaused => Rounds.Enabled && Rounds.EventBriefing.IsActive;
         /// <summary>True while the Round 10 Tohno Mansion finale cinema movie is playing before transitioning to the next round.</summary>
         public bool IsMansionFinaleActive => Rounds.Enabled && Rounds.TohnoMansionEvent.Active && Rounds.TohnoMansionEvent.FinaleActive;
+        /// <summary>True while Free-For-All hostility is active (Round 10 Tohno Mansion Event: every hero is hostile to every other hero).</summary>
+        public bool IsFreeForAll => Rounds.TohnoMansionEvent.Active;
+        /// <summary>True when <paramref name="a"/> and <paramref name="b"/> are enemies (respecting Free-For-All and shared hero/stand/summon ownership).</summary>
+        public bool AreHostile(Unit a, Unit b) => a.IsHostile(b);
+        /// <summary>True when <paramref name="a"/> and <paramref name="b"/> are allies (self/own summons always allied; no teammates during Free-For-All).</summary>
+        public bool AreAllies(Unit a, Unit b) => a.IsAlly(b);
         /// <summary>True while combat is frozen by a post-event hold (post-Duel Void escape hold or Round 10 Mansion finale movie).</summary>
         public bool IsCombatFrozenByRoundEvent => Rounds.Duel.IsVoidEscapeHold || IsMansionFinaleActive;
         /// <summary>True when either manual/disconnect pause or an event briefing pause holds the simulation.</summary>
@@ -372,11 +378,11 @@ namespace Fbt.Core
         public bool IsSoloSandbox { get; set; }
 
         /// <summary>
-        /// TEMPORARY showcase flag: when true, Solo Polygon F10 exposes Satsujinki, 3rd Schizo route presets,
-        /// hero schizophrenia/Void events, and the Round 10 Tohno Mansion event card.
-        /// Set back to false after showcasing to re-hide secret content in Solo Polygon.
+        /// When true, Solo Polygon exposes Tohno's 3rd Schizo route (both 50/50 auto-entry and F10 presets),
+        /// Satsujinki, hero schizophrenia/Void events, and the Round 10 Tohno Mansion event card.
+        /// Set to false to re-hide secret content in Solo Polygon.
         /// </summary>
-        public const bool AllowSoloSecretShowcase = false;
+        public const bool AllowSoloSecretShowcase = true;
 
         /// <summary>True when secret 3rd-route / Satsujinki / Mansion content is hidden/blocked in Solo Polygon.</summary>
         public bool HideSecretSoloSandboxContent => IsSoloSandbox && !AllowSoloSecretShowcase;
@@ -1379,7 +1385,7 @@ namespace Fbt.Core
         void StepKnockback(Unit unit, KnockbackState k)
         {
             var owner = GetUnit(k.ClockOwnerId) ?? unit;
-            if (owner != unit && owner.Team != unit.Team)
+            if (owner != unit && AreHostile(owner, unit))
                 unit.LastHostileForcedMoveTick = Tick;
             var sourceAbility = k.SourceAbilityIndex >= 0 && owner != null && k.SourceAbilityIndex < owner.abilities.Count
                 ? owner.abilities[k.SourceAbilityIndex]
@@ -1758,8 +1764,8 @@ namespace Fbt.Core
             if (target.IsAlive)
             {
                 var killerHero = caster == null ? null : (caster.Kind == UnitKind.Hero ? caster : GetHero(caster));
-                bool credited = killerHero != null && killerHero.Team != target.Team;
-                if (killerHero != null && killerHero.Team != target.Team)
+                bool credited = killerHero != null && AreHostile(killerHero, target);
+                if (credited)
                 {
                     target.LastDamageSourceHeroId = killerHero.Id;
                     target.LastDamageAbilityCode = abilityIndex;
@@ -1821,7 +1827,7 @@ namespace Fbt.Core
             if (IsRoundHero(unit))
             {
                 var rawKiller = GetUnit(unit.LastDamageSourceHeroId);
-                var killer = rawKiller != null && IsRoundHero(rawKiller) && rawKiller.Team != unit.Team ? rawKiller : null;
+                var killer = rawKiller != null && IsRoundHero(rawKiller) && AreHostile(rawKiller, unit) ? rawKiller : null;
                 unit.FreezeDeathRecap(killer != null ? killer.Id : -1, Tick, clearRollingLog: !Rounds.Enabled);
                 RecordHeroKillStats(unit, killer);
                 EmitEvent(unit.Id, SimEventKind.HeroKilled, killer != null ? unit.LastDamageAbilityCode : -1,

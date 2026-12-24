@@ -236,7 +236,7 @@ namespace Fbt.View
                 }
                 if (!hv.ComboMusicPlaying) return;
 
-                bool sameTeam = viewer == null || unit.Team == viewer.Team;
+                bool sameTeam = viewer == null || unit.IsAlly(viewer);
                 bool fakeDeadToViewer = !sameTeam && unit.AppearsDeadToEnemies;
                 bool visible = !hidden && !e.MeshHidden && !fakeDeadToViewer && unit.IsAlive;
                 if (!wasWorldPaused)

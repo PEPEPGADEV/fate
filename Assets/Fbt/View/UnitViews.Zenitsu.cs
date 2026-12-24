@@ -334,7 +334,7 @@ namespace Fbt.View
             var zk = EnsureZenitsu(e);
             const string root = "particles/main/heroes/zenitsu/";
             bool planning = unit.IsAlive && unit.Casting == f;
-            int shown = planning && !hidden && (own || (viewer != null && unit.Team != viewer.Team)) ? f.Points.Count : 0;
+            int shown = planning && !hidden && (own || (viewer != null && unit.IsHostile(viewer))) ? f.Points.Count : 0;
             if (shown != zk.ShownRouteCount)
             {
                 if (shown < zk.ShownRouteCount)

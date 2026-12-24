@@ -167,7 +167,8 @@ namespace Fbt.Core
             isAllyHand = RohanTalents.HasBeneficialArt(owner);
             if (isAllyHand)
             {
-                DealDistinct3Weighted(RohanBookData.AllyConditionCount, ref condHeat, out cond0, out cond1, out cond2);
+                byte excludeAllyCond = sim != null && sim.IsFreeForAll ? (byte)RohanAllyCondition.SideBySide : (byte)0;
+                DealDistinct3Weighted(RohanBookData.AllyConditionCount, ref condHeat, out cond0, out cond1, out cond2, excludeAllyCond);
                 DealDistinct3Weighted(RohanBookData.AllyEffectCount, ref effHeat, out eff0, out eff1, out eff2);
             }
             else
@@ -180,15 +181,16 @@ namespace Fbt.Core
                     for (int i = 0; i < units.Count; i++)
                     {
                         var u = units[i];
-                        if (Simulation.IsRoundHero(u) && u.Team != owner.Team && ++opponents == 2) break;
+                        if (Simulation.IsRoundHero(u) && sim.AreHostile(owner, u) && ++opponents == 2) break;
                     }
                 }
-                bool teams = opponents > 1;
+                bool multiOpponents = opponents > 1;
+                bool opponentTeams = multiOpponents && (sim == null || !sim.IsFreeForAll);
                 DealDistinct3Weighted(RohanBookData.ConditionCount, ref condHeat, out cond0, out cond1, out cond2,
-                    teams ? (byte)0 : (byte)RohanBookCondition.ApproachAlly);
+                    opponentTeams ? (byte)0 : (byte)RohanBookCondition.ApproachAlly);
                 DealDistinct3Weighted(RohanBookData.EffectCount, ref effHeat, out eff0, out eff1, out eff2,
-                    teams ? (byte)0 : (byte)RohanBookEffect.FriendlyFire,
-                    teams ? (byte)0 : (byte)RohanBookEffect.Circles);
+                    opponentTeams ? (byte)0 : (byte)RohanBookEffect.FriendlyFire,
+                    multiOpponents ? (byte)0 : (byte)RohanBookEffect.Circles);
             }
             if (RohanBookData.PowerChoiceEnabled)
                 DealDistinct3Uniform(RohanBookData.PowerCount, out pow0, out pow1, out pow2);
@@ -856,6 +858,12 @@ namespace Fbt.Core
         {
             if (sim == null || owner == null) return;
             EnsureHandDealt(sim, owner);
+            if (sim.IsAuthority && sim.IsFreeForAll && handDealt
+                && !HasAnyNonEmptySlot() && usedCondMask == 0 && usedEffMask == 0
+                && HasFfaInapplicableWord())
+            {
+                DealFreshHand(sim, owner);
+            }
 
             float dt = Simulation.TickDt * sim.GlobalTimeScale;
             if (sim.Rounds.Enabled && sim.Rounds.Active && !sim.Rounds.InBuyPhase)
@@ -896,11 +904,25 @@ namespace Fbt.Core
                 CheckUse(sim, owner, user, ctrl, RohanBookCondition.UseCounter);
         }
 
+        bool HasFfaInapplicableWord()
+        {
+            if (isAllyHand)
+                return cond0 == (byte)RohanAllyCondition.SideBySide
+                    || cond1 == (byte)RohanAllyCondition.SideBySide
+                    || cond2 == (byte)RohanAllyCondition.SideBySide;
+            return cond0 == (byte)RohanBookCondition.ApproachAlly
+                || cond1 == (byte)RohanBookCondition.ApproachAlly
+                || cond2 == (byte)RohanBookCondition.ApproachAlly
+                || eff0 == (byte)RohanBookEffect.FriendlyFire
+                || eff1 == (byte)RohanBookEffect.FriendlyFire
+                || eff2 == (byte)RohanBookEffect.FriendlyFire;
+        }
+
         void CheckAllyItemUse(Simulation sim, Unit owner, Unit user, ItemId itemId, RohanStandController ctrl)
         {
             if (sim == null || !sim.IsAuthority || owner == null || !owner.IsAlive || user == null) return;
             var ally = sim.GetHero(user);
-            if (ally == null || !ally.IsAlive || ally.IsHiddenFromMap || ally.Team != owner.Team) return;
+            if (ally == null || !ally.IsAlive || ally.IsHiddenFromMap || !sim.AreAllies(ally, owner)) return;
             bool isPig = itemId is ItemId.PigBrick or ItemId.PigBrickPoint or ItemId.FatePig or ItemId.MegaPigShroom;
             for (int i = ally.modifiers.Count - 1; i >= 0; i--)
             {
@@ -1135,7 +1157,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var enemy = units[i];
-                if (enemy == null || enemy.Team == ally.Team) continue;
+                if (enemy == null || !sim.AreHostile(ally, enemy)) continue;
                 if (!sim.CanHitEnemy(owner, enemy, isDirect: false)
                     || sim.IsCounterBlocked(owner, enemy)
                     || !RohanT.CanPushEnemy(sim, owner, enemy))
@@ -1159,7 +1181,7 @@ namespace Fbt.Core
             bool IsEligible(Unit u, out float distSq)
             {
                 distSq = float.MaxValue;
-                if (u == null || !u.IsAlive || u.IsHiddenFromMap || u.Kind != UnitKind.Hero || u.Team == ally.Team)
+                if (u == null || !u.IsAlive || u.IsHiddenFromMap || u.Kind != UnitKind.Hero || !sim.AreHostile(ally, u))
                     return false;
                 if (!sim.CanAffect(owner, u, isDirect: false)
                     || !sim.IsVisibleTo(u, ally) || sim.IsCamouflagedFrom(u, ally))

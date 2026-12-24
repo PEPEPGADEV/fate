@@ -222,18 +222,16 @@ namespace Fbt.View
             if (unit != null && unit.Kind == UnitKind.Hero && commandBookSources.Count > 0)
             {
                 bool isSpectator = own == null;
-                int viewerTeam = own != null ? own.Team : -1;
-                int controlledTeam = controlled != null ? controlled.Team : viewerTeam;
 
-                bool CanSeePrepared(int casterTeam) =>
-                    isSpectator || casterTeam == viewerTeam || casterTeam == controlledTeam;
+                bool CanSeePrepared(Unit caster) =>
+                    isSpectator || (own != null && caster.IsAlly(own)) || (controlled != null && caster.IsAlly(controlled));
 
                 // 1. Prepared active rule slot beside the CommandBook owner's own healthbar (visible to own team/spectator).
                 for (int i = 0; i < commandBookSources.Count; i++)
                 {
                     var src = commandBookSources[i];
                     if (src.Owner.Id != unit.Id) continue;
-                    if (CanSeePrepared(src.Owner.Team) && src.State.HasPrepared
+                    if (CanSeePrepared(src.Owner) && src.State.HasPrepared
                         && src.State.ActiveSlot >= 0 && src.State.ActiveSlot < BookRuleRoman.Length)
                     {
                         preparedMode = 1;
@@ -250,12 +248,12 @@ namespace Fbt.View
                     bool targetsAllies = src.Book.TargetsAllies(src.Owner);
                     if (targetsAllies)
                     {
-                        if (src.Owner.Team != unit.Team || !CanSeePrepared(src.Owner.Team))
+                        if (!src.Owner.IsAlly(unit) || !CanSeePrepared(src.Owner))
                             continue;
                     }
                     else
                     {
-                        if (src.Owner.Team == unit.Team)
+                        if (!src.Owner.IsHostile(unit))
                             continue;
                     }
                     int ruleCount = src.Book.GetInscribedRules(src.Owner, unit, out byte c1, out byte e1, out byte c2, out byte e2);
@@ -279,9 +277,9 @@ namespace Fbt.View
                     for (int i = 0; i < commandBookSources.Count; i++)
                     {
                         var src = commandBookSources[i];
-                        if (!CanSeePrepared(src.Owner.Team)) continue;
+                        if (!CanSeePrepared(src.Owner)) continue;
                         bool targetsAllies = src.Book.TargetsAllies(src.Owner);
-                        if (targetsAllies ? (src.Owner.Team != unit.Team) : (src.Owner.Team == unit.Team))
+                        if (targetsAllies ? !src.Owner.IsAlly(unit) : !src.Owner.IsHostile(unit))
                             continue;
                         float rem = src.Book.TargetCooldownRemaining(unit.Id);
                         if (rem > 0.05f && rem > targetCd)

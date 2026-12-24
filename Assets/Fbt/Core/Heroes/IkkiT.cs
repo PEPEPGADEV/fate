@@ -281,7 +281,7 @@ namespace Fbt.Core
                 {
                     int id = hit.Targets[t];
                     var target = sim.GetUnit(id);
-                    if (target == null || !target.IsTargetable || target.IsProtected || sim.IsDirectOnlyFrom(target, caster.Team) || target.IsComboProtected) continue;
+                    if (target == null || !target.IsTargetable || target.IsProtected || sim.IsDirectOnlyFrom(target, caster) || target.IsComboProtected) continue;
                     float dealt = sim.ApplyMagicalDamage(caster, target, raw);
                     if (sim.WasHitCountered(caster, target, dealt)) continue;
                     secondHitIds.Add(id);

@@ -233,7 +233,7 @@ namespace Fbt.View
                 {
                     var world = owner?.boundClient?.World;
                     var ownUnit = world != null && owner.boundClient != null ? world.GetUnit(owner.boundClient.OwnUnitId) : null;
-                    bool isAlly = ownUnit != null && kira != null && ownUnit.Team == kira.Team;
+                    bool isAlly = ownUnit != null && kira != null && ownUnit.IsAlly(kira);
                     bool isSpectator = ownUnit == null && cuePosVisible;
 
                     if (isAlly || isSpectator)
@@ -259,7 +259,7 @@ namespace Fbt.View
                     else if (ownUnit != null && kira != null && cuePosVisible)
                     {
                         if (kira.HasTalent(KiraTalents.AlreadyTouched)
-                            && (world == null || !world.HasTrueSightAtPoint(ev.Position, ownUnit.Team)))
+                            && (world == null || !world.HasTrueSightAtPoint(ev.Position, ownUnit)))
                             return true;
                         float revealRadius = KiraQ.Of(kira)?.PropRevealRadius ?? 250f;
                         if (System.Numerics.Vector2.DistanceSquared(ownUnit.Position, ev.Position) <= revealRadius * revealRadius)
@@ -275,7 +275,7 @@ namespace Fbt.View
                 {
                     var world = owner?.boundClient?.World;
                     var ownUnit = world != null && owner.boundClient != null ? world.GetUnit(owner.boundClient.OwnUnitId) : null;
-                    bool isAlly = ownUnit != null && kira != null && ownUnit.Team == kira.Team;
+                    bool isAlly = ownUnit != null && kira != null && ownUnit.IsAlly(kira);
                     bool isSpectator = ownUnit == null && cuePosVisible;
                     if (isAlly || isSpectator)
                     {

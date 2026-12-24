@@ -485,7 +485,8 @@ namespace Fbt.View
                     bannerDesc.text = rule.Description;
                 }
 
-                bool isFriendly = ownHero != null && ownHero.Team == s.OwnerTeam;
+                var ruleOwner = world?.GetUnit(s.OwnerUnitId);
+                bool isFriendly = ownHero != null && (ruleOwner != null ? world.AreAllies(ownHero, ruleOwner) : ownHero.Team == s.OwnerTeam);
                 if (isFriendly && s.InBuyPhase)
                 {
                     if (!shownIsFriendly || !shownInBuyPhase || shownActivationSec != s.ActivationSeconds)
@@ -553,7 +554,8 @@ namespace Fbt.View
                                 HudChrome.SetDisplay(frame, showSlot);
                                 if (showSlot)
                                 {
-                                    bool isEnemy = u != null && u.Team != s.OwnerTeam;
+                                    var ruleOwnerA = world?.GetUnit(s.OwnerUnitId);
+                                    bool isEnemy = u != null && (ruleOwnerA != null ? world.AreHostile(ruleOwnerA, u) : u.Team != s.OwnerTeam);
                                     HudChrome.BorderColor(frame, isEnemy ? ViolationCrimson : GoldTrim);
                                 }
                             }
@@ -617,7 +619,8 @@ namespace Fbt.View
                                 HudChrome.SetDisplay(frame, showSlot);
                                 if (showSlot)
                                 {
-                                    bool isEnemy = u != null && u.Team != s.OwnerTeam;
+                                    var ruleOwnerV = world?.GetUnit(s.OwnerUnitId);
+                                    bool isEnemy = u != null && (ruleOwnerV != null ? world.AreHostile(ruleOwnerV, u) : u.Team != s.OwnerTeam);
                                     HudChrome.BorderColor(frame, isEnemy ? ViolationCrimson : GoldTrim);
                                 }
                             }
@@ -642,8 +645,9 @@ namespace Fbt.View
                             var vis = u?.Loadout != null ? HeroVisual.For(u.Loadout) : null;
                             string name = vis != null && !string.IsNullOrEmpty(vis.ShortName) ? vis.ShortName : "Герой";
                             violatorNamesSb.Append(name);
+                            var ruleOwnerM = world?.GetUnit(s.OwnerUnitId);
                             if (uid == s.OwnerUnitId) violatorNamesSb.Append(" (Рикардо)");
-                            else if (u != null && u.Team == s.OwnerTeam) violatorNamesSb.Append(" (союзник)");
+                            else if (u != null && (ruleOwnerM != null ? world.AreAllies(ruleOwnerM, u) : u.Team == s.OwnerTeam)) violatorNamesSb.Append(" (союзник)");
                         }
                         bannerHeader.text = $"ПРАВИЛО НАРУШЕНО! (×{vCount})";
                         bannerDesc.text = $"{violatorNamesSb} нарушили правило — на всех наложен штраф Среднего (30 с)!";
@@ -653,7 +657,8 @@ namespace Fbt.View
                         int uid = vCount == 1 ? scratchViolatorIds[0] : s.ViolatorUnitId;
                         var violator = world != null && uid >= 0 ? world.GetUnit(uid) : null;
                         bool isOwner = uid == s.OwnerUnitId || (vCount == 0 && s.ViolatorIsOwner);
-                        bool isAlly = !isOwner && ((violator != null && violator.Team == s.OwnerTeam) || (violator == null && s.ViolatorTeam == s.OwnerTeam));
+                        var ruleOwnerS = world?.GetUnit(s.OwnerUnitId);
+                        bool isAlly = !isOwner && ((violator != null && (ruleOwnerS != null ? world.AreAllies(ruleOwnerS, violator) : violator.Team == s.OwnerTeam)) || (violator == null && (world == null || !world.IsFreeForAll) && s.ViolatorTeam == s.OwnerTeam));
                         int kind = isOwner ? 0 : (isAlly ? 1 : 2);
                         var visual = violator?.Loadout != null ? HeroVisual.For(violator.Loadout) : null;
                         string heroName = visual != null && !string.IsNullOrEmpty(visual.ShortName) ? visual.ShortName : null;

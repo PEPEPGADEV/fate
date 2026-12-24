@@ -371,7 +371,7 @@ namespace Fbt.Core
                 || stand == null || target == null || !target.IsAlive)
                 return;
             if (target == owner || target == stand || !IsValidVictim(owner, target)) return;
-            if (stand.Dash?.Parried == true && target.Team == owner.Team) return;
+            if (stand.Dash?.Parried == true && sim.AreAllies(owner, target)) return;
 
             if (!sim.CanHitEnemy(owner, target, isDirect: true)) return;
 

@@ -18,9 +18,10 @@ namespace Fbt.Core
         public readonly float Threshold3;
         public readonly float StepTick;
         public readonly float CooldownRemaining;
+        public readonly bool TickRunning;
 
         public ResourceBarState(ResourceBarStyle style, float value, float reserve, float max,
-            float t1 = 0f, float t2 = 0f, float t3 = 0f, float stepTick = 0f, float cooldownRemaining = 0f)
+            float t1 = 0f, float t2 = 0f, float t3 = 0f, float stepTick = 0f, float cooldownRemaining = 0f, bool tickRunning = false)
         {
             Style = style;
             Value = value;
@@ -31,6 +32,7 @@ namespace Fbt.Core
             Threshold3 = t3;
             StepTick = stepTick;
             CooldownRemaining = cooldownRemaining;
+            TickRunning = tickRunning;
         }
     }
 
@@ -489,7 +491,7 @@ namespace Fbt.Core
         internal virtual bool WouldThreatenProtectedUnit(Simulation sim, Unit caster, CastTarget target, Unit protectedUnit)
         {
             if (sim == null || caster == null || protectedUnit == null || !protectedUnit.IsAlive) return false;
-            if (target.Unit != null && target.Unit.Id == protectedUnit.Id && target.Unit.Team != caster.Team)
+            if (target.Unit != null && target.Unit.Id == protectedUnit.Id && sim.AreHostile(caster, target.Unit))
                 return true;
             if (DamageKindFor(caster) == DamageKind.None && !HasCombatLevel)
                 return false;
@@ -500,7 +502,7 @@ namespace Fbt.Core
             float coneAngle = ConeAngleHintFor(caster);
             float hull = Simulation.HullRadius;
 
-            if (target.Unit != null && target.Unit.Team != caster.Team && effectiveArea > 0f)
+            if (target.Unit != null && sim.AreHostile(caster, target.Unit) && effectiveArea > 0f)
             {
                 float r = effectiveArea + hull;
                 return Vector2.DistanceSquared(target.Unit.Position, protectedUnit.Position) <= r * r;

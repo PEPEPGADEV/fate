@@ -478,7 +478,7 @@ namespace Fbt.View
         void PushVespaGroundIndicators(Entry e, Simulation drawnWorld, Unit unit, bool hidden, Unit viewer)
         {
             if (unit == null || !unit.IsAlive) return;
-            bool sameTeam = viewer == null || unit.Team == viewer.Team;
+            bool sameTeam = viewer == null || unit.IsAlly(viewer);
             var unitG = e?.Transform != null
                 ? new Vector3(e.Transform.position.x, WorldScale.GroundY(e.Transform.position.x, e.Transform.position.z), e.Transform.position.z)
                 : WorldScale.ToWorld(unit.Position);

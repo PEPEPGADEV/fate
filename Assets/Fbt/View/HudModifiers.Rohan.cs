@@ -96,7 +96,7 @@ namespace Fbt.View
         {
             stacks = required = 0;
             remaining = duration = 0f;
-            if (viewer == null || target == null || !target.IsAlive || viewer.Team == target.Team)
+            if (viewer == null || target == null || !target.IsAlive || !viewer.IsHostile(target))
                 return false;
             // The local hero and drawn enemy can belong to different timeline snapshots.
             for (int i = 0; i < target.Modifiers.Count; i++)
@@ -381,7 +381,7 @@ namespace Fbt.View
                 }
                 case RohanWrittenRuleModifier written:
                 {
-                    bool isCasterTeam = viewer == null || written.Caster == null || viewer.Team == written.Caster.Team;
+                    bool isCasterTeam = viewer == null || written.Caster == null || viewer.IsAlly(written.Caster);
                     string slotRoman = written.RuleSlot switch { 1 => "I", 2 => "II", 3 => "III", _ => null };
                     var cond = CommandBookPanel.GetCondition((byte)written.Condition);
                     var eff = CommandBookPanel.GetEffect((byte)written.Effect);
@@ -412,7 +412,7 @@ namespace Fbt.View
                 }
                 case RohanAllyRuleModifier allyRule:
                 {
-                    if (viewer != null && allyRule.Caster != null && viewer.Team != allyRule.Caster.Team)
+                    if (viewer != null && allyRule.Caster != null && !viewer.IsAlly(allyRule.Caster))
                         return true;
                     string slotRoman = allyRule.RuleSlot switch { 1 => "I", 2 => "II", 3 => "III", _ => null };
                     var cond = CommandBookPanel.GetCondition((byte)allyRule.Condition, ally: true);

@@ -534,7 +534,7 @@ namespace Fbt.Core
 
             HeiDaggerNetwork.Of(caster)?.RefillCharges(caster);
             var host = sim.GetUnit(hostId);
-            if (host != null && host.IsAlive && host.IsTargetable && !host.IsHiddenFromMap && host.Team != caster.Team)
+            if (host != null && host.IsAlive && host.IsTargetable && !host.IsHiddenFromMap && sim.AreHostile(caster, host))
             {
                 StartStorm(sim, caster, hostId, host.Position, stacks);
             }
@@ -574,7 +574,7 @@ namespace Fbt.Core
             if (!ShadowActive || sim == null || caster == null || !caster.IsAlive)
                 return;
             var host = sim.GetUnit(ShadowHostId);
-            if (host == null || !host.IsAlive || host.IsHiddenFromMap || host.Team == caster.Team || !HeiTalents.HasContractorJudgment(caster))
+            if (host == null || !host.IsAlive || host.IsHiddenFromMap || !sim.AreHostile(caster, host) || !HeiTalents.HasContractorJudgment(caster))
             {
                 BreakShadow(sim, caster, startCooldown: !sim.Rounds.InBuyPhase);
                 return;
@@ -599,7 +599,7 @@ namespace Fbt.Core
                     return;
                 }
                 var host = sim.GetUnit(ShadowHostId);
-                if (host == null || !host.IsAlive || host.IsHiddenFromMap || host.Team == caster.Team || !HeiTalents.HasContractorJudgment(caster))
+                if (host == null || !host.IsAlive || host.IsHiddenFromMap || !sim.AreHostile(caster, host) || !HeiTalents.HasContractorJudgment(caster))
                 {
                     BreakShadow(sim, caster, startCooldown: !sim.Rounds.InBuyPhase);
                     return;

@@ -268,7 +268,7 @@ namespace Fbt.View
                 for (int i = 0; i < sim.Units.Count; i++)
                 {
                     var u = sim.Units[i];
-                    if (u.Kind == UnitKind.Hero && u.Team == hero.Team && u.Id != hero.Id)
+                    if (u.Kind == UnitKind.Hero && sim.AreAllies(u, hero) && u.Id != hero.Id)
                         ctxAllyBuffer.Add(u);
                 }
             }

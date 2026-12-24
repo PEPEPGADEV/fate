@@ -660,7 +660,8 @@ namespace Fbt.Core
                 for (int pi = 0; pi < projectiles.Count && prop.State == DynamicPropState.Airborne; pi++)
                 {
                     var p = projectiles[pi];
-                    if (p.PendingEnd != null || !p.Params.HitUnits || p.Team == prop.Team) continue;
+                    if (p.PendingEnd != null || !p.Params.HitUnits
+                        || (owner != null ? !IsProjectileHostileTo(p, owner) : p.Team == prop.Team)) continue;
                     float hitDist = p.Params.Radius + prop.Radius + 18f;
                     if (DistanceToSegment(prop.Position, p.From, p.Position) > hitDist) continue;
 
@@ -689,7 +690,7 @@ namespace Fbt.Core
                 for (int ui = 0; ui < units.Count && prop.State == DynamicPropState.Airborne; ui++)
                 {
                     var u = units[ui];
-                    if (!u.IsAlive || u.Team == prop.Team || u.Dash is not DashState dash) continue;
+                    if (!u.IsAlive || (owner != null ? !AreHostile(u, owner) : u.Team == prop.Team) || u.Dash is not DashState dash) continue;
                     if (!dash.Moved || dash.PendingEnd != null) continue;
                     if (dash.Params.Level <= 0 && !dash.Params.ClashesAtZeroLevel) continue;
 
@@ -731,7 +732,11 @@ namespace Fbt.Core
             for (int i = 0; i < dynamicProps.Count; i++)
             {
                 var prop = dynamicProps[i];
-                if (prop.State != DynamicPropState.Airborne || prop.ShieldLevel == 0 || prop.Team != target.Team)
+                if (prop.State != DynamicPropState.Airborne || prop.ShieldLevel == 0)
+                    continue;
+                var propOwner = prop.OwnerId >= 0 ? GetUnit(prop.OwnerId) : null;
+                bool shieldsTarget = propOwner != null ? AreAllies(propOwner, target) : (!IsFreeForAll && prop.Team == target.Team);
+                if (!shieldsTarget)
                     continue;
 
                 float hitR = prop.Radius + HullRadius + 35f;

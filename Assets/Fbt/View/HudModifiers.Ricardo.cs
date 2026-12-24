@@ -16,13 +16,13 @@ namespace Fbt.View
             if (target == null || !target.IsAlive || target.Kind != UnitKind.Hero) return false;
 
             var pen = RicardoStrictRulePenaltyModifier.Of(target);
-            if (pen == null || !pen.HasStrictMark || pen.Remaining <= 0f || pen.Caster == null || pen.Caster.Team == target.Team)
+            if (pen == null || !pen.HasStrictMark || pen.Remaining <= 0f || pen.Caster == null || !pen.Caster.IsHostile(target))
                 return false;
 
             bool isSpectator = viewer == null;
             bool visible = isSpectator
-                || viewer.Team == pen.Caster.Team
-                || (controlled != null && controlled.Team == pen.Caster.Team);
+                || viewer.IsAlly(pen.Caster)
+                || (controlled != null && controlled.IsAlly(pen.Caster));
             if (!visible) return false;
 
             duration = RicardoTalents.StrictRuleBlinkCooldown;

@@ -47,7 +47,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 1f))),
                 CastTime = Math.Max(0.02f, Kv1.Float(values, "custom_cast_time", 0.06f)),
-                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 10.0f)),
+                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 12.5f)),
                 FlurryDuration = Math.Max(0.05f, Kv1.Float(values, "flurry_duration", 0.72f)),
                 SlashCount = Math.Clamp((int)MathF.Round(Kv1.Float(values, "slash_count", 7f)), 1, 50),
                 FirstSlashDelay = Math.Max(0f, Kv1.Float(values, "first_slash_delay", 0.02f)),
@@ -152,6 +152,7 @@ namespace Fbt.Core
 
                     var seen = sim.SeenPosition(caster, u);
                     if (Vector2.Distance(center, seen) > HitRadius + u.ExtraHullRadius) continue;
+                    if (Simulation.IsProtectedByActiveDash(caster, u, attackLvl, clampDelta)) continue;
 
                     var def = sim.ResolveDefense(u, attackLvl, dir, caster.Position, canParry: false, out _, seen,
                         blockedDamage: sim.EstimateHitDamage(caster, u, raw, magical: true),

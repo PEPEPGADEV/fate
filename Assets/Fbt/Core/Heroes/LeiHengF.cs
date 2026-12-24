@@ -206,7 +206,7 @@ namespace Fbt.Core
         internal void NotifySkillCombat(Simulation sim, Unit owner, Unit target)
         {
             if (!sim.IsAuthority || owner == null || !owner.IsAlive) return;
-            if (target == null || target.Kind == UnitKind.Ward || target.Team == owner.Team) return;
+            if (target == null || target.Kind == UnitKind.Ward || !sim.AreHostile(owner, target)) return;
             OutOfCombatTime = 0f;
             if (LeiHengOverheatModifier.Of(owner) is LeiHengOverheatModifier oh) oh.OutOfCombatElapsed = 0f;
         }
@@ -216,7 +216,7 @@ namespace Fbt.Core
             if (!sim.IsAuthority || !(damage > 0f)) return;
             if (sim.activeDamageSource != DamageSourceKind.Ability) return;
             if (owner == null || !owner.IsAlive) return;
-            if (target == null || target.Kind == UnitKind.Ward || target.Team == owner.Team) return;
+            if (target == null || target.Kind == UnitKind.Ward || !sim.AreHostile(owner, target)) return;
             OutOfCombatTime = 0f;
             if (LeiHengOverheatModifier.Of(owner) is LeiHengOverheatModifier oh) oh.OutOfCombatElapsed = 0f;
             if (owner.ArePassivesDisabled) return;
@@ -229,7 +229,7 @@ namespace Fbt.Core
         internal override void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage)
         {
             if (!sim.IsAuthority || owner == null || !owner.IsAlive || !(damage > 0f)) return;
-            if (source != null && source != owner && source.Team != owner.Team)
+            if (source != null && source != owner && sim.AreHostile(owner, source))
             {
                 OutOfCombatTime = 0f;
                 if (LeiHengOverheatModifier.Of(owner) is LeiHengOverheatModifier oh) oh.OutOfCombatElapsed = 0f;

@@ -629,6 +629,7 @@ namespace Fbt.View
                     _ = Resources.Load<Shader>("MansionHeartbeatEcho");
                     _ = Resources.Load<Shader>("MansionCinemaFire");
                     _ = Resources.Load<Shader>("TrueTohnoTVfx");
+                    _ = Resources.Load<Shader>("TohnoVoidNextbot");
                     _ = Resources.Load<Shader>("HeroMotionSmear");
                     _ = Resources.Load<Shader>("BuildingDeathRiftCap");
                     _ = Resources.Load<Shader>("BuildingDeathRiftFx");

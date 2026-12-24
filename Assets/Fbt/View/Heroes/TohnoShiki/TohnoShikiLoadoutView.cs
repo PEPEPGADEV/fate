@@ -180,7 +180,7 @@ namespace Fbt.View
         public bool SuppressesMatchMusic => killVideo.IsPlaying;
         public bool SuppressesDeathRecap => killVideo.IsPlaying;
         public bool LocksOwnCameraOnHero => satsujinkiAwakening.LocksOwnCamera;
-        public bool HidesOwnAllHud => satsujinkiAwakening.HidesOwnHud;
+        public bool HidesOwnAllHud => satsujinkiAwakening.HidesOwnHud || trueTohnoG.HidesOwnHud;
         public bool TryGetDissolveVisual(Unit unit, out float alpha, out Color tint) => nanayaG4.TryGetCasterAlpha(out alpha, out tint);
 
         public GameObject ResolveModelPrefab(UnitViews owner, Simulation world, Unit unit)
@@ -689,6 +689,7 @@ namespace Fbt.View
                 || pureNanayaG.Step(owner, e, entryIndex, drawnWorld, unit, hidden, ownHeroUnit))
             {
                 satsujinkiAwakening.ResetPreserveMusic();
+                satsujinkiAwakening.StepMusic(drawnWorld, TohnoShikiD.Of(unit));
                 if (nanayaG4.IsComboMusicActive)
                 {
                     qteDirector.StopLingeringBgm();
@@ -2365,7 +2366,7 @@ namespace Fbt.View
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
-                    if (u == null || u == caster || (caster != null && u.Team == caster.Team)) continue;
+                    if (u == null || u == caster || (caster != null && world.AreAllies(caster, u))) continue;
                     float dSq = System.Numerics.Vector2.DistanceSquared(u.Position, evSimPos);
                     if (dSq < bestSq)
                     {

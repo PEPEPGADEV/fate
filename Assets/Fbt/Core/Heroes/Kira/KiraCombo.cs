@@ -181,7 +181,7 @@ namespace Fbt.Core
         {
             if (caster == null || candidate == null || candidate == caster || !candidate.IsAlive || candidate.IsHiddenFromMap)
                 return false;
-            if (candidate.Team != caster.Team || candidate.SharesOwnerHealth)
+            if (!(sim != null ? sim.AreAllies(caster, candidate) : caster.IsAlly(candidate)) || candidate.SharesOwnerHealth)
                 return false;
             if (candidate.Kind == UnitKind.Hero)
                 return sim == null || !sim.IsBenchedInDuel(candidate);
@@ -815,7 +815,7 @@ namespace Fbt.Core
         {
             if (sim == null || caster == null || rawSource == null) return null;
             var candidate = sim.GetHero(rawSource) ?? rawSource;
-            if (candidate == caster || candidate.Team == caster.Team || candidate.SharesOwnerHealth)
+            if (candidate == caster || !sim.AreHostile(caster, candidate) || candidate.SharesOwnerHealth)
                 return null;
             if (candidate.Kind == UnitKind.Ward || candidate.Kind == UnitKind.Objective)
                 return null;
@@ -864,7 +864,7 @@ namespace Fbt.Core
             var u = sim.GetUnit(attackerId);
             if (u == null) return null;
             u = sim.GetHero(u) ?? u;
-            if (u == null || !u.IsAlive || u.SharesOwnerHealth || u.Team == owner.Team) return null;
+            if (u == null || !u.IsAlive || u.SharesOwnerHealth || !sim.AreHostile(owner, u)) return null;
             if (u.Kind == UnitKind.Ward || u.Kind == UnitKind.Objective) return null;
             return u;
         }

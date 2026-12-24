@@ -249,7 +249,7 @@ namespace Fbt.Core
         {
             if (Stage != RicardoWStage.Dashing || sim == null || caster == null || !caster.IsAlive || target == null || !target.IsAlive)
                 return;
-            if (caster.Dash?.Parried == true && target.Team == caster.Team)
+            if (caster.Dash?.Parried == true && sim.AreAllies(caster, target))
                 return;
             if (!RicardoR.CanCarry(target) || RicardoGrabHoldModifier.Of(target) != null)
                 return;

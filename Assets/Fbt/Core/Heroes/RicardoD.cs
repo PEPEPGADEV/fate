@@ -409,7 +409,7 @@ namespace Fbt.Core
                 for (int i = 0; i < sim.Units.Count; i++)
                 {
                     var u = sim.Units[i];
-                    if (u == caster || u.Kind != UnitKind.Hero || u.Team != caster.Team || !u.IsAlive) continue;
+                    if (u == caster || u.Kind != UnitKind.Hero || !sim.AreAllies(caster, u) || !u.IsAlive) continue;
                     aliveAllies++;
                     if (Vector2.DistanceSquared(caster.Position, u.Position) > rSq) { allIn = false; break; }
                 }
@@ -454,7 +454,7 @@ namespace Fbt.Core
         void IAllyDamageListener.OnAllyHeroDamaged(Simulation sim, Unit owner, Unit allyVictim, Unit attacker, float damage)
         {
             if (!sim.IsAuthority || owner == null || !owner.IsAlive || owner.ArePassivesDisabled || !(damage > 0f)) return;
-            if (allyVictim == null || attacker == null || attacker.Team == owner.Team) return;
+            if (allyVictim == null || !sim.AreAllies(owner, allyVictim) || attacker == null || !sim.AreHostile(owner, attacker)) return;
             float allyRad = EffectiveAllyRadius(owner);
             if (Vector2.DistanceSquared(owner.Position, allyVictim.Position) > allyRad * allyRad) return;
 
@@ -479,7 +479,7 @@ namespace Fbt.Core
 
         bool IAllyDamageInterceptor.InterceptAllyHeroDamage(Simulation sim, Unit owner, Unit allyVictim, Unit attacker, ref float amount, bool isDoT)
         {
-            if (!sim.IsAuthority || owner == null || !owner.IsAlive || allyVictim == null || !(amount > 0f)) return false;
+            if (!sim.IsAuthority || owner == null || !owner.IsAlive || allyVictim == null || !sim.AreAllies(owner, allyVictim) || !(amount > 0f)) return false;
 
             // 1) Red 1 active D ("БРАТАААН!"): full intercept, teleport in, push ally away, free F counter at 10 stacks
             var guard = RicardoFamilyGuardModifier.Of(allyVictim, owner);
@@ -603,7 +603,7 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
-                    if (u == target || !sim.IsValidAttackTarget(caster, u) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
+                    if (u == target || !sim.IsValidAttackTarget(caster, u) || !sim.IsVisibleTo(u, caster)) continue;
                     if (Vector2.DistanceSquared(point, u.Position) < clickToTargetSq)
                         return false;
                 }
@@ -636,9 +636,9 @@ namespace Fbt.Core
         static bool IsValidStrictRuleBlinkTarget(Simulation sim, Unit caster, Unit u, out RicardoStrictRulePenaltyModifier penalty)
         {
             penalty = null;
-            if (u == null || u.Kind != UnitKind.Hero || u.Team == caster.Team || !u.IsAlive) return false;
+            if (u == null || u.Kind != UnitKind.Hero || !sim.AreHostile(caster, u) || !u.IsAlive) return false;
             if (!u.IsTargetable || u.IsProtected || u.IsComboProtected || u.IsHiddenByItem) return false;
-            if (!sim.IsVisibleToTeam(u, caster.Team)) return false;
+            if (!sim.IsVisibleTo(u, caster)) return false;
             var pen = RicardoStrictRulePenaltyModifier.Of(u);
             if (pen == null || pen.Caster != caster || !pen.HasStrictMark || !pen.BlinkAvailable) return false;
             penalty = pen;
@@ -688,7 +688,7 @@ namespace Fbt.Core
             if (sim != null && sim.IsAuthority && caster != null && roundDamageToRicardo.Count == 0 && caster.LastDamageSourceHeroId >= 0)
             {
                 var killer = sim.GetUnit(caster.LastDamageSourceHeroId);
-                if (killer != null && killer.Kind == UnitKind.Hero && killer.Team != caster.Team)
+                if (killer != null && killer.Kind == UnitKind.Hero && sim.AreHostile(caster, killer))
                     RecordRoundDamageFrom(killer.Id, 1f);
             }
             Stacks = 0;
@@ -740,7 +740,7 @@ namespace Fbt.Core
             if (nemesisId >= 0 && RicardoTalents.HasTheMiddle(caster))
             {
                 var nemesis = sim.GetUnit(nemesisId);
-                if (nemesis != null && nemesis.Kind == UnitKind.Hero && nemesis.Team != caster.Team && nemesis.IsAlive)
+                if (nemesis != null && nemesis.Kind == UnitKind.Hero && sim.AreHostile(caster, nemesis) && nemesis.IsAlive)
                     ApplyVendettaMark(sim, caster, nemesis, RicardoTalents.TheMiddleMaxMarks, permanentUntilConsumed: true);
             }
         }
@@ -749,9 +749,9 @@ namespace Fbt.Core
 
         static Unit ResolveEnemyHero(Simulation sim, Unit owner, Unit source)
         {
-            if (source == null || source.Team == owner.Team) return null;
+            if (source == null || !sim.AreHostile(owner, source)) return null;
             var hero = source.Kind == UnitKind.Hero ? source : sim.GetHero(source);
-            return hero != null && hero.Kind == UnitKind.Hero && hero.Team != owner.Team ? hero : null;
+            return hero != null && hero.Kind == UnitKind.Hero && sim.AreHostile(owner, hero) ? hero : null;
         }
 
         static Vector2 ResolveFamilyPushDirection(Simulation sim, Unit owner, Unit ally, Vector2 allyPos, Vector2 oldPos, Unit attacker, float pushDist)

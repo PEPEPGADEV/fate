@@ -32,19 +32,54 @@ namespace Fbt.Core
             return owner;
         }
 
-        /// <summary>True when <paramref name="master"/> belongs to a hero currently fighting in the Round 8/16 Duel (own Q/W/E/D seals locked; F/R allowed).</summary>
+        /// <summary>
+        /// True when <paramref name="master"/> belongs to a hero currently fighting in the Round 8/16 Duel (own Q/W/E/D seals locked; F/R allowed).
+        /// False when an allied hero owns an <see cref="IDuelReplacementMasterAbility"/> that keeps the Duelist's Master fully open as a replacement Master.
+        /// </summary>
         public bool IsDuelistOwnMasterInDuel(Unit master) =>
             Rounds.Duel.IsFighting && master != null && master.Kind == UnitKind.Master
-            && GetHero(master) is Unit owner && Rounds.Duel.IsDuelist(owner);
+            && GetHero(master) is Unit owner && Rounds.Duel.IsDuelist(owner)
+            && !IsDuelistMasterOpenedByAlly(owner);
+
+        bool IsDuelistMasterOpenedByAlly(Unit duelist)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var ally = units[i];
+                if (ally.Kind != UnitKind.Hero || ally.Team != duelist.Team || ally.Id == duelist.Id) continue;
+                var abilities = ally.Abilities;
+                for (int a = 0; a < abilities.Count; a++)
+                    if (abilities[a] is IDuelReplacementMasterAbility r && r.OpensAllyDuelistMaster(this, ally))
+                        return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// True when <paramref name="unit"/> (hero or Master) is blocked from using its Master by the active Round 10 Tohno Mansion Event.
+        /// False outside Mansion or when the paired hero carries an <see cref="IMansionMasterExemptionAbility"/>.
+        /// </summary>
+        public bool IsMasterBlockedInMansionEvent(Unit unit)
+        {
+            if (!Rounds.TohnoMansionEvent.Active || unit == null) return false;
+            var hero = unit.Kind == UnitKind.Hero ? unit : GetHero(unit);
+            if (hero != null)
+            {
+                for (int a = 0; a < hero.abilities.Count; a++)
+                    if (hero.abilities[a] is IMansionMasterExemptionAbility ex && ex.AllowsMasterInMansionEvent(this, hero))
+                        return false;
+            }
+            return true;
+        }
 
         /// <summary>
         /// True when <paramref name="ability"/> on <paramref name="master"/> is blocked by round-event rules
-        /// (all abilities during Duel pre-fight, combat freeze, or Round 10 Tohno Mansion Event; Q/W/E/D seals on the duelist's own Master during Duel Fighting).
+        /// (all abilities during Duel pre-fight, combat freeze, or Round 10 Tohno Mansion Event unless exempt; Q/W/E/D seals on the duelist's own Master during Duel Fighting).
         /// </summary>
         public bool IsMasterAbilityLockedInDuel(Unit master, Ability ability)
         {
             if (master == null || master.Kind != UnitKind.Master) return false;
-            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || Rounds.TohnoMansionEvent.Active) return true;
+            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || IsMasterBlockedInMansionEvent(master)) return true;
             if (IsDuelistOwnMasterInDuel(master) && ability is MasterAbilityBase mb && mb.IsCommonSeal)
                 return true;
             return false;
@@ -52,13 +87,13 @@ namespace Fbt.Core
 
         /// <summary>
         /// True when <paramref name="item"/> is locked by an active round event:
-        /// Master Rin's passive Zelretch's Sword (non-projected) during Round 8/16 Duel or Round 10 Tohno Mansion Event,
+        /// Master Rin's passive Zelretch's Sword (non-projected) during Round 8/16 Duel or Round 10 Tohno Mansion Event (unless Master-exempt),
         /// and inventory/projected Big Bob (<see cref="ItemId.BigBob"/>) during Round 8/16 Duel.
         /// </summary>
         public bool IsItemLockedInDuel(Unit unit, ItemSlot item) =>
             !item.IsEmpty
             && ((Rounds.Duel.IsActive && ((item.Id == ItemId.ZelretchSword && !item.Projected) || item.Id == ItemId.BigBob))
-                || (Rounds.TohnoMansionEvent.Active && item.Id == ItemId.ZelretchSword && !item.Projected));
+                || (IsMasterBlockedInMansionEvent(unit) && item.Id == ItemId.ZelretchSword && !item.Projected));
 
         /// <summary>True when <paramref name="unit"/> is a non-dueling ally waiting in the Round 8 Duel lobby (not currently intruding via Tag-In).</summary>
         public bool IsBenchedInDuel(Unit unit) => Rounds.Duel.IsBenchedHero(unit);
@@ -97,9 +132,9 @@ namespace Fbt.Core
 
         public bool ToggleMasterPassive(Unit hero)
         {
-            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || Rounds.TohnoMansionEvent.Active) return false;
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || IsMasterBlockedInMansionEvent(hero)) return false;
             var master = GetMaster(hero);
-            if (master == null || master.Loadout != Loadouts.Rin || !master.MasterUpgraded) return false;
+            if (master == null || master.Loadout != Loadouts.Rin || !master.MasterUpgraded || MasterCore.IsPermanentlyDead(master)) return false;
             var prov = MasterProvisionPassive.Of(master);
             if (prov == null) return false;
             prov.DisableZelretchComboRefresh = !prov.DisableZelretchComboRefresh;
@@ -281,14 +316,14 @@ namespace Fbt.Core
         }
 
         public bool HasLenOrderCancel(Unit unit) =>
-            unit != null && unit.Kind == UnitKind.Hero && GetMaster(unit)?.Loadout == Loadouts.Len;
+            unit != null && unit.Kind == UnitKind.Hero && GetMaster(unit) is Unit m && m.Loadout == Loadouts.Len && !MasterCore.IsPermanentlyDead(m);
 
         /// <summary>True when a hero's paired Master is Len, suppressing FoW self-reveals and localizing global skill sounds.</summary>
         public bool HasLenStealth(Unit unit) => HasLenOrderCancel(unit);
 
         /// <summary>True when a hero's paired Master is upgraded Len, hiding the hero from enemy Observer Wards and Capture Zone sight and halving Sentry True Sight &amp; Dust duration.</summary>
         public bool HasUpgradedLenStealth(Unit unit) =>
-            unit != null && unit.Kind == UnitKind.Hero && GetMaster(unit) is Unit m && m.Loadout == Loadouts.Len && m.MasterUpgraded;
+            unit != null && unit.Kind == UnitKind.Hero && GetMaster(unit) is Unit m && m.Loadout == Loadouts.Len && m.MasterUpgraded && !MasterCore.IsPermanentlyDead(m);
 
         internal void InterruptHeroForSupportTeleport(Unit hero) =>
             CancelHeroActiveState(hero, cancelCastWithCooldown: true);

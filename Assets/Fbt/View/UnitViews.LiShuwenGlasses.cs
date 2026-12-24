@@ -359,7 +359,7 @@ namespace Fbt.View
                 float tick = Simulation.TickDt * scale;
                 bool ownProj = boundClient != null && IsLocalOwned(drawnWorld, drawnWorld.GetUnit(proj.SourceId), boundClient.OwnUnitId);
                 var simPos = SampleTrackedProjectileSimPos(proj, drawnWorld, interpT, ownProj, out _, out _);
-                bool projVisible = viewer == null || proj.Team == viewer.Team || IsPointVisible(simPos);
+                bool projVisible = viewer == null || !drawnWorld.IsProjectileHostileTo(proj, viewer) || IsPointVisible(simPos);
                 if (projVisible)
                 {
                     if (lv.FlyingGlasses == null)

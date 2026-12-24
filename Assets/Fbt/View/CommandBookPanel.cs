@@ -890,7 +890,7 @@ namespace Fbt.View
             {
                 shownRevealSeq = key;
                 var victim = s.LastTriggeredTargetId >= 0 ? world.GetUnit(s.LastTriggeredTargetId) : null;
-                bool allyRule = s.TargetsAllies || (victim != null && victim.Team == owner.Team);
+                bool allyRule = s.TargetsAllies || (victim != null && world.AreAllies(victim, owner));
                 var vis = victim != null ? HeroVisual.For(victim.Loadout) : null;
                 string victimName = vis != null && !string.IsNullOrEmpty(vis.ShortName)
                     ? vis.ShortName

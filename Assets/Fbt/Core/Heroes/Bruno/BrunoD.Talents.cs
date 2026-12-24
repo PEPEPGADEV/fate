@@ -380,7 +380,7 @@ namespace Fbt.Core
         {
             if (sim == null || owner == null || !owner.IsAlive || portalCount <= 0 || !BrunoTalents.HasRandomBullshitGo(owner))
                 return false;
-            if (ally == null || ally == owner || !ally.IsAlive || ally.Kind != UnitKind.Hero || ally.Team != owner.Team)
+            if (ally == null || ally == owner || !ally.IsAlive || ally.Kind != UnitKind.Hero || !sim.AreAllies(owner, ally))
                 return false;
             var existing = BrunoAllyPortalModifier.Of(ally);
             if (existing != null && existing.Phase != BrunoAllyPortalPhase.Approaching)

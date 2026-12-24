@@ -108,6 +108,8 @@ namespace Fbt.Core
 
         public int Id { get; }
         public int Team { get; }
+        /// <summary>True while this unit is participating in a Free-For-All round event (e.g. Round 10 Tohno Mansion).</summary>
+        public bool InFreeForAll => ownerSim != null && ownerSim.IsFreeForAll;
         public UnitKind Kind { get; internal set; }
         public int OwnerUnitId { get; internal set; } = -1;
         public int MasterUnitId { get; internal set; } = -1;

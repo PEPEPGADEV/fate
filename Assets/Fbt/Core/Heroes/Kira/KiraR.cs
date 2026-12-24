@@ -334,7 +334,7 @@ namespace Fbt.Core
                 return;
             if (target.Kind == UnitKind.Ward || target.Kind == UnitKind.Objective || target.Kind == UnitKind.Master)
                 return;
-            if (stand.Dash?.Parried == true && target.Team == owner.Team)
+            if (stand.Dash?.Parried == true && sim.AreAllies(owner, target))
                 return;
             if (!sim.CanHitEnemy(owner, target, isDirect: true))
                 return;

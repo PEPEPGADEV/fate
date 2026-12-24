@@ -17,12 +17,11 @@ namespace Fbt.Core
     /// True Tohno F (<c>satsujinki_f</c>, Death Fissure / Разлом Смерти — port of
     /// <c>jo_fbt</c> Tohno 100-mana <c>YY_F2</c> / <c>A04D</c>):
     /// crouches through a 0.42 s windup, launches into a smooth 0.50 s parabolic arc, then smoothly dives
-    /// over 0.28 s into the target point with continuous velocity and zero teleport snaps. On impact, stuns
-    /// enemies in a 400 u radius for 1.50 s, holds the landing pose (0.24 s), and cracks the earth. 1.00 s
-    /// later the fissure erupts: enemies still inside are swallowed into the void for 5.00 s
-    /// (<see cref="TohnoVoidBanishModifier"/>), then dropped from the sky right beside Tohno over 0.50 s
-    /// for heavy magical damage and a 2.00 s stun.
-    /// Hidden from HUD outside True Tohno (and replaced by <see cref="NanayaF"/> in Pure Nanaya).
+    /// over 0.28 s into the target point with continuous velocity and zero teleport snaps. On impact, holds
+    /// the landing pose (0.24 s) and cracks the earth (no stun). 1.00 s later the fissure erupts: enemies still
+    /// inside are swallowed into the void for 2.00 s (<see cref="TohnoVoidBanishModifier"/>), then dropped from
+    /// the sky right beside Tohno over 0.50 s for heavy magical damage (no post-drop stun).
+    /// Hidden from HUD outside True Tohno (on D) and Satsujinki Tohno stance (on F).
     /// </summary>
     public sealed class SatsujinkiF : Ability
     {
@@ -44,10 +43,10 @@ namespace Fbt.Core
         public float PeakHeight { get; private set; } = 420f;
         public float LandingFreezeDuration { get; private set; } = 0.24f;
         public float ImpactForwardOffset { get; private set; } = 100f;
-        public float ImpactRadius { get; private set; } = 400f;
-        public float ImpactStunDuration { get; private set; } = 1.50f;
+        public float ImpactRadius { get; private set; } = 280f;
+        public float ImpactStunDuration { get; private set; } = 0f;
         public float FissureDelay { get; private set; } = 1.00f;
-        public float FissureRadius { get; private set; } = 400f;
+        public float FissureRadius { get; private set; } = 280f;
         public float BanishDuration { get; private set; } = 2.00f;
         public float DropDuration { get; private set; } = 0.50f;
         public float DropStartHeight { get; private set; } = 1600f;
@@ -91,10 +90,10 @@ namespace Fbt.Core
                 PeakHeight = Math.Max(50f, Kv1.Float(values, "peak_height", 420f)),
                 LandingFreezeDuration = Math.Max(0f, Kv1.Float(values, "landing_freeze_duration", 0.24f)),
                 ImpactForwardOffset = Math.Max(0f, Kv1.Float(values, "impact_forward_offset", 100f)),
-                ImpactRadius = Math.Max(60f, Kv1.Float(values, "impact_radius", 400f)),
-                ImpactStunDuration = Math.Max(0f, Kv1.Float(values, "impact_stun_duration", 1.50f)),
+                ImpactRadius = Math.Max(60f, Kv1.Float(values, "impact_radius", 280f)),
+                ImpactStunDuration = Math.Max(0f, Kv1.Float(values, "impact_stun_duration", 0f)),
                 FissureDelay = Math.Max(0.10f, Kv1.Float(values, "fissure_delay", 1.00f)),
-                FissureRadius = Math.Max(60f, Kv1.Float(values, "fissure_radius", 400f)),
+                FissureRadius = Math.Max(60f, Kv1.Float(values, "fissure_radius", 280f)),
                 BanishDuration = Math.Clamp(Kv1.Float(values, "banish_duration", 2.00f), 0.5f, 15f),
                 DropDuration = Math.Clamp(Kv1.Float(values, "drop_duration", 0.50f), 0.1f, 3f),
                 DropStartHeight = Math.Clamp(Kv1.Float(values, "drop_start_height", 1600f), 200f, 5000f),
@@ -307,23 +306,26 @@ namespace Fbt.Core
         {
             var dir = Simulation.SafeForwardOr(Direction, caster.Facing);
             var impactCenter = caster.Position + dir * ImpactForwardOffset;
-            int attackLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
-
-            var units = sim.Units;
-            for (int i = 0; i < units.Count; i++)
+            if (ImpactStunDuration > 0f)
             {
-                var u = units[i];
-                if (u.Kind == UnitKind.Ward) continue;
-                if (!sim.CanHitEnemy(caster, u, isDirect: false)) continue;
-                var seen = sim.SeenPosition(caster, u);
-                if (Vector2.Distance(impactCenter, seen) > ImpactRadius + u.ExtraHullRadius) continue;
+                int attackLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
 
-                var def = sim.ResolveDefense(u, attackLvl, dir, impactCenter, canParry: false, out _, seen,
-                    blockedDamage: 0f, attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
-                if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+                var units = sim.Units;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u.Kind == UnitKind.Ward) continue;
+                    if (!sim.CanHitEnemy(caster, u, isDirect: false)) continue;
+                    var seen = sim.SeenPosition(caster, u);
+                    if (Vector2.Distance(impactCenter, seen) > ImpactRadius + u.ExtraHullRadius) continue;
 
-                if (ImpactStunDuration > 0f && u.IsAlive)
-                    sim.ApplyModifier<StunModifier>(u, caster, ImpactStunDuration, isDirect: false);
+                    var def = sim.ResolveDefense(u, attackLvl, dir, impactCenter, canParry: false, out _, seen,
+                        blockedDamage: 0f, attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+
+                    if (u.IsAlive)
+                        sim.ApplyModifier<StunModifier>(u, caster, ImpactStunDuration, isDirect: false);
+                }
             }
 
             FissurePending = true;

@@ -500,7 +500,7 @@ namespace Fbt.View
             if (viewer == null || viewer.Id == caster.Id) return false;
             if (!LenSnowstorm.AreInSameArena(world, viewer, caster)) return true;
             if (hidden && world.Rounds.TohnoMansionEvent.Active) return true;
-            return hidden && viewer.Team != caster.Team && world.HasLenStealth(caster);
+            return hidden && viewer.IsHostile(caster) && world.HasLenStealth(caster);
         }
 
         static bool IsLocalOwned(Simulation world, Unit unit, int ownUnitId) =>
@@ -1225,7 +1225,8 @@ namespace Fbt.View
                     SyncStatusSeen(e, unit, resetActive: true);
                     e.Resync = false;
                 }
-                bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
+                bool parkedMaster = unit.Kind == UnitKind.Master && (unit.MasterState == MasterState.Parked
+                    || (unit.MasterState == MasterState.Downed && MasterCore.IsPermanentlyDead(unit)));
                 bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward || unit.Kind == UnitKind.Objective) && !unit.IsAlive;
                 bool localVoidTrial = ownUnit != null && drawnWorld != null && drawnWorld.IsInVoidTrial(ownUnit);
                 bool mansionFinale = drawnWorld != null && drawnWorld.Rounds.TohnoMansionEvent.Active && drawnWorld.Rounds.TohnoMansionEvent.FinaleActive;
@@ -1236,7 +1237,7 @@ namespace Fbt.View
                         : (podiumActive || parkedMaster || despawnedCompanion || unit.IsHiddenFromMap
                             || !IsUnitVisibleInView(drawnWorld, unit, ownUnit)));
                 bool downedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed;
-                bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
+                bool sameTeam = ownUnit != null && drawnWorld.AreAllies(unit, ownUnit);
                 bool camoShader = unit.IsCamouflaged && (ownUnit == null || sameTeam || drawnWorld.IsCamouflagedFrom(unit, ownUnit));
                 bool hideCamoChrome = unit.IsCamouflaged && (ownUnit == null || (!sameTeam && drawnWorld.IsCamouflagedFrom(unit, ownUnit)));
                 e.HiddenByFog = hidden;

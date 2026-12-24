@@ -24,6 +24,7 @@ namespace Fbt.Core
 
         public override float IncomingDamageFactorFrom(Unit source, Unit sourceHero)
         {
+            if (Parent != null && Parent.InFreeForAll) return 1f;
             if (PartnerTeam < 0 || AllyDamageMultiplier <= 1f) return 1f;
             if (source == null) return 1f;
             if (source.Team != PartnerTeam) return 1f;

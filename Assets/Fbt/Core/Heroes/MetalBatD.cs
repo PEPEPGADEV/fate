@@ -252,7 +252,13 @@ namespace Fbt.Core
                 return 1f;
             // Never slow own projectiles, freshly launched props, or already-batted projectiles.
             if (projectile.BatBoostCount > 0) return 1f;
-            if (projectile.Team == owner.Team && (projectile.SourceId == owner.Id || projectile.SenderId == owner.Id || projectile.MapPropId >= 0))
+            var attacker = sim.EffectiveProjectileAttacker(projectile, sim.GetUnit(projectile.SourceId));
+            bool isOwn = attacker != null
+                ? attacker.SharesOwner(owner)
+                : (projectile.Team == owner.Team && (projectile.SourceId == owner.Id || projectile.SenderId == owner.Id));
+            bool isFriendlyProp = projectile.MapPropId >= 0
+                && (attacker != null ? sim.AreAllies(owner, attacker) : (!sim.IsFreeForAll && projectile.Team == owner.Team));
+            if (isOwn || isFriendlyProp)
                 return 1f;
             if (projectile.LastBattedTick == sim.Tick) return 1f;
 
@@ -370,6 +376,14 @@ namespace Fbt.Core
             return projCount + propsLaunched;
         }
 
+        internal static bool IsEnemyProjectile(Simulation sim, Unit batter, Projectile p)
+        {
+            if (sim == null || batter == null || p == null) return false;
+            var projAttacker = sim.EffectiveProjectileAttacker(p, sim.GetUnit(p.SourceId));
+            bool isOwn = projAttacker != null ? projAttacker.SharesOwner(batter) : (p.Team == batter.Team && p.SourceId == batter.Id);
+            return !isOwn && (sim.IsFreeForAll || p.Team != batter.Team);
+        }
+
         int BatInArcCore(Simulation sim, Unit caster, Vector2 aimDir, float radius, float angle,
             int maxEnemyProjLevel, bool includeOwn, bool includeAlly, bool includeEnemy,
             bool includeMapProps, int maxProps, float speedMultiplier, Vector2? clickPoint,
@@ -385,7 +399,7 @@ namespace Fbt.Core
                 for (int i = 0; i < projs.Count; i++)
                 {
                     var p = projs[i];
-                    if (p.PendingEnd == null && p.Params.HitUnits && p.Team != caster.Team)
+                    if (p.PendingEnd == null && p.Params.HitUnits && IsEnemyProjectile(sim, caster, p))
                         scratchEnemyProjIds.Add(p.Id);
                 }
             }
@@ -426,7 +440,7 @@ namespace Fbt.Core
             {
                 var p = projs[i];
                 if (p.PendingEnd != null || !p.Params.HitUnits || p.LastBattedTick == sim.Tick) continue;
-                bool isEnemy = p.Team != caster.Team;
+                bool isEnemy = IsEnemyProjectile(sim, caster, p);
                 if (isEnemy && (p.Params.Level < 0 || (p.Params.Level == 0 && !p.Params.CollideWithAttacks) || p.Params.Level > maxEnemyProjLevel))
                     continue;
                 if (Simulation.DistanceToSegment(p.Position, start, end) > halfWidth + p.Params.Radius) continue;
@@ -454,7 +468,7 @@ namespace Fbt.Core
             if (p == null || p.PendingEnd != null || !p.Params.HitUnits || p.LastBattedTick == sim.Tick) return false;
 
             var dir = Simulation.SafeForwardOr(aimDir, batter.Facing);
-            bool wasEnemy = p.Team != batter.Team;
+            bool wasEnemy = IsEnemyProjectile(sim, batter, p);
             p.Position = contactPos;
             if (wasEnemy)
             {

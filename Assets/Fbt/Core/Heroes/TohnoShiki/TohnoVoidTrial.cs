@@ -80,6 +80,7 @@ namespace Fbt.Core
         public const float StrashilkaStareTriggerSeconds = TohnoVoidStalker.StareTriggerSeconds;
         public const int StrashilkaNanayaStackPenalty = TohnoVoidStalker.NanayaStackPenalty;
         public const int StrashilkaMaxEncounters = TohnoVoidStalker.MaxEncounters;
+        public const float NextbotJumpscareDuration = TohnoVoidNextbot.JumpscareDuration;
 
         // Survival-horror stance, decoy shards, Aoko's Sanctuary, barricades, non-Euclidean doors, slam traps & exit unlock.
         public const float CrouchSpeedDelta = -125f;
@@ -155,6 +156,7 @@ namespace Fbt.Core
         readonly TohnoVoidGuideEchoes guideEchoes = new TohnoVoidGuideEchoes();
         readonly TohnoVoidStalker stalker = new TohnoVoidStalker();
         readonly TohnoVoidSquashStalker squashStalker = new TohnoVoidSquashStalker();
+        readonly TohnoVoidNextbot nextbot = new TohnoVoidNextbot();
         readonly VoidFakeDoor[] fakeDoors = new VoidFakeDoor[MaxFakeDoors];
         readonly VoidShard[] shards = new VoidShard[MaxMemoryShards];
         readonly VoidDecoyShard[] decoyShards = new VoidDecoyShard[MaxDecoyShards];
@@ -185,6 +187,10 @@ namespace Fbt.Core
         public VoidSquashStage SquashStage => squashStalker.Stage;
         public Vector2 SquashPosition { get => squashStalker.Position; internal set => squashStalker.Position = value; }
         public float SquashElevationY => squashStalker.ElevationY;
+        public bool NextbotActive => nextbot.Active;
+        public VoidNextbotStage NextbotStage => nextbot.Stage;
+        public Vector2 NextbotPosition { get => nextbot.Position; internal set => nextbot.Position = value; }
+        public float NextbotElevationY => nextbot.ElevationY;
 
         public bool IsCrouching { get; internal set; }
         public bool IsSprinting { get; internal set; }
@@ -513,8 +519,10 @@ namespace Fbt.Core
             if (look.LengthSquared() > 1e-4f)
                 Simulation.Face(caster, look, instant: true);
 
-            // Spawn the relentless Squash Stalker (Кабачок) in a random distant room if Nanaya stacks >= 60.
+            // Spawn the relentless Squash Stalker (Кабачок) in a random distant room if Nanaya stacks >= 60,
+            // and arm the chasing 2D Void apparition (Nextbot) after a short initial dread silence.
             squashStalker.BeginTrial(sim, caster, ownerD, useMansion);
+            nextbot.BeginTrial();
 
             // Spawn an AFK/occasionally pacing decoy of Tohno inside his team's Duel waiting room so teammates see him standing there normally.
             if (!forceSandbox && sim.Rounds.Enabled && sim.Rounds.Duel.IsActive)
@@ -600,11 +608,12 @@ namespace Fbt.Core
                         FurthestWaypointIndex = i;
                 }
 
-                // Step solitary walking Nanaya apparitions, guiding Tohno echoes, Strashilka & 60+ Squash Stalker deterministically.
+                // Step solitary walking Nanaya apparitions, guiding Tohno echoes, Strashilka, 60+ Squash Stalker & 2D Nextbot deterministically.
                 phantomSystem.Step(sim, caster, ownerD, UsesMansion, IsCrouching, dt);
                 guideEchoes.Step(sim, caster, this, dt);
                 stalker.Step(sim, caster, ownerD, UsesMansion, IsCrouching, IsSprinting, dt);
                 squashStalker.Step(sim, caster, ownerD, UsesMansion, IsCrouching, dt);
+                nextbot.Step(sim, caster, ownerD, UsesMansion, IsCrouching, dt);
 
                 if (!sim.IsAuthority) return;
 
@@ -1415,6 +1424,9 @@ namespace Fbt.Core
         internal bool TrySpawnStrashilka(Simulation sim, Unit caster, float casterY, TohnoShikiD ownerD) =>
             IsSearching && stalker.TrySpawn(sim, caster, casterY, ownerD, UsesMansion);
 
+        internal bool TrySpawnNextbot(Simulation sim, Unit caster) =>
+            IsSearching && nextbot.TrySpawnInRandomRoom(sim, caster, UsesMansion);
+
         public static float PointToSegmentDistanceSquared(Vector2 p, Vector2 a, Vector2 b) =>
             TohnoVoidMansionData.PointToSegmentDistanceSquared(p, a, b);
 
@@ -1517,7 +1529,14 @@ namespace Fbt.Core
                 madnessStacks: ownerD.NanayaStacks(caster),
                 madnessMaxStacks: ownerD.MaxStacks,
                 madnessTier1Threshold: TohnoShikiD.MadnessTier1Stacks,
-                madnessTier2Threshold: TohnoShikiD.MadnessTier2Stacks);
+                madnessTier2Threshold: TohnoShikiD.MadnessTier2Stacks,
+                nextbotActive: nextbot.Active,
+                nextbotStage: nextbot.Stage,
+                nextbotPosition: nextbot.Position,
+                nextbotFacing: nextbot.Facing,
+                nextbotElevationY: nextbot.ElevationY,
+                nextbotSpeed: nextbot.Speed,
+                nextbotJumpscareElapsed: nextbot.JumpscareElapsed);
             return true;
         }
 
@@ -1548,6 +1567,7 @@ namespace Fbt.Core
             guideEchoes.Reset();
             stalker.Reset();
             squashStalker.Reset();
+            nextbot.Reset();
             crouchRequested = false;
             sprintRequested = false;
             sprintExhausted = false;
@@ -1626,6 +1646,7 @@ namespace Fbt.Core
             guideEchoes.Write(w);
             stalker.Write(w);
             squashStalker.Write(w);
+            nextbot.Write(w);
             byte stanceFlags = (byte)((crouchRequested ? 1 : 0) | (sprintRequested ? 2 : 0) | (IsCrouching ? 4 : 0)
                 | (IsSprinting ? 8 : 0) | (sprintExhausted ? 16 : 0) | (SanctuaryActive ? 32 : 0)
                 | (exitUnlockCuePlayed ? 64 : 0) | (EscapeCountdownActive ? 128 : 0));
@@ -1778,6 +1799,7 @@ namespace Fbt.Core
             guideEchoes.Read(r);
             stalker.Read(r);
             squashStalker.Read(r);
+            nextbot.Read(r);
             byte stanceFlags = r.ReadByte();
             bool escActive = (stanceFlags & 128) != 0;
             float escRem = 0f, escDur = 0f;

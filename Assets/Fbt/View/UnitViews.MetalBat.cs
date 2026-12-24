@@ -890,7 +890,7 @@ namespace Fbt.View
                     {
                         var pr = projs[pi];
                         if (!pr.Params.HitUnits || pr.BatBoostCount > 0) continue;
-                        if (pr.MapPropId >= 0 && pr.Team == unit.Team) continue;
+                        if (pr.MapPropId >= 0 && !drawnWorld.IsProjectileHostileTo(pr, unit)) continue;
                         if (d.IsPointInSlowZone(unit, pr.Position, pr.Params.Radius))
                         {
                             slowingAny = true;

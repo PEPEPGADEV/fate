@@ -50,7 +50,7 @@ namespace Fbt.Core
         public bool ToggleAbilityMode(Unit unit, int abilityIndex)
         {
             if (!IsAuthority || unit == null || abilityIndex < 0 || abilityIndex >= unit.abilities.Count) return false;
-            if (unit.Kind == UnitKind.Master && Rounds.TohnoMansionEvent.Active) return false;
+            if (unit.Kind == UnitKind.Master && IsMasterBlockedInMansionEvent(unit)) return false;
             var active = ActiveForm(unit, abilityIndex);
             if (active is IRightClickToggleAbility toggle && toggle.CanRightClickToggle(unit))
                 return toggle.ToggleRightClickMode(this, unit);
@@ -102,7 +102,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || unit == null) return false;
             var hero = unit.Kind == UnitKind.Hero ? unit : GetHero(unit);
-            if (IsInVoidTrial(hero) || Rounds.TohnoMansionEvent.Active) return false;
+            if (IsInVoidTrial(hero) || IsMasterBlockedInMansionEvent(hero)) return false;
             var master = unit.Kind == UnitKind.Master ? unit : GetMaster(unit);
             if (master == null || master.Kind != UnitKind.Master) return false;
             for (int i = 0; i < master.abilities.Count; i++)
@@ -179,14 +179,14 @@ namespace Fbt.Core
             }
             if (order.ForMaster && unit.Kind == UnitKind.Hero)
             {
-                if (inVoidTrial || Rounds.Duel.IsPreFight || Rounds.TohnoMansionEvent.Active) return false;
+                if (inVoidTrial || Rounds.Duel.IsPreFight || mansionBuyPause || IsMasterBlockedInMansionEvent(unit)) return false;
                 var master = GetMaster(unit);
                 if (master == null) return false;
                 master.ViewLag = unit.ViewLag;
                 unit = master;
                 order = order.WithMaster(false);
             }
-            if ((Rounds.Duel.IsPreFight || Rounds.TohnoMansionEvent.Active) && unit.Kind == UnitKind.Master) return false;
+            if ((Rounds.Duel.IsPreFight || mansionBuyPause || IsMasterBlockedInMansionEvent(unit)) && unit.Kind == UnitKind.Master) return false;
             if (!inVoidTrial && Rounds.Duel.IsIntro && order.Kind != OrderKind.Stop) return false;
             if (order.Kind == OrderKind.Aim)
                 return IssueCastAim(unit, MirrorPointIfActive(unit, order.Point));
@@ -448,7 +448,7 @@ namespace Fbt.Core
             for (int u = 0; u < units.Count; u++)
             {
                 var owner = units[u];
-                if (owner == null || owner == unit || !owner.IsAlive || owner.Team != unit.Team) continue;
+                if (owner == null || owner == unit || !owner.IsAlive || !AreAllies(owner, unit)) continue;
                 for (int a = 0; a < owner.abilities.Count; a++)
                 {
                     if (!(owner.abilities[a] is IAllyGroundZoneInteractAbility allyZone) || !allyZone.CanAllyInteract(this, owner, unit))

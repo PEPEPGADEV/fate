@@ -263,7 +263,7 @@ namespace Fbt.Core
 
         public bool CanPickWantedTarget(Unit owner, Unit target) =>
             owner != null && BillyTalents.HasWanted(owner) && WantedPickOpen
-            && target != null && target.Kind == UnitKind.Hero && target.Team != owner.Team
+            && target != null && target.Kind == UnitKind.Hero && owner.IsHostile(target)
             && (target.Id != WantedTargetId || WantedClaimed);
 
         public bool TryPickWantedTarget(Simulation sim, Unit owner, Unit target)
@@ -326,7 +326,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u.Kind != UnitKind.Hero || u.Team == owner.Team || string.IsNullOrEmpty(u.Loadout)) continue;
+                if (u.Kind != UnitKind.Hero || !sim.AreHostile(owner, u) || string.IsNullOrEmpty(u.Loadout)) continue;
                 if (u.Id == WantedTargetId) { fallback = u; continue; }
                 anyCount++;
                 if (u.IsAlive) aliveCount++;
@@ -349,7 +349,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u.Kind != UnitKind.Hero || u.Team == owner.Team || string.IsNullOrEmpty(u.Loadout) || u.Id == WantedTargetId)
+                if (u.Kind != UnitKind.Hero || !sim.AreHostile(owner, u) || string.IsNullOrEmpty(u.Loadout) || u.Id == WantedTargetId)
                     continue;
                 if (preferAlive && !u.IsAlive) continue;
                 if (seen++ == pickIdx)
@@ -402,7 +402,7 @@ namespace Fbt.Core
 
             var target = sim.GetUnit(WantedTargetId);
             bool validActive = !WantedClaimed && caster.IsAlive
-                && target != null && target.IsAlive && target.Kind == UnitKind.Hero && target.Team != caster.Team;
+                && target != null && target.IsAlive && target.Kind == UnitKind.Hero && sim.AreHostile(caster, target);
 
             if (WantedPingActive)
             {
@@ -449,7 +449,7 @@ namespace Fbt.Core
 
             // Bonus gold: 1500 to Billy, 750 to each participating ally (killer or assister)
             owner.Gold = Math.Min(10_000_000, owner.Gold + sim.ComputeGoldGain(owner, BillyTalents.WantedGoldBilly));
-            if (killer != null && killer != owner && killer.Kind == UnitKind.Hero && killer.Team == owner.Team)
+            if (killer != null && killer != owner && killer.Kind == UnitKind.Hero && sim.AreAllies(owner, killer))
                 killer.Gold = Math.Min(10_000_000, killer.Gold + sim.ComputeGoldGain(killer, BillyTalents.WantedGoldAlly));
             if (assisterIds != null)
             {
@@ -458,7 +458,7 @@ namespace Fbt.Core
                     int aid = assisterIds[i];
                     if (aid == owner.Id || (killer != null && aid == killer.Id)) continue;
                     var ally = sim.GetUnit(aid);
-                    if (ally != null && ally.Kind == UnitKind.Hero && ally.Team == owner.Team)
+                    if (ally != null && ally.Kind == UnitKind.Hero && sim.AreAllies(owner, ally))
                         ally.Gold = Math.Min(10_000_000, ally.Gold + sim.ComputeGoldGain(ally, BillyTalents.WantedGoldAlly));
                 }
             }
@@ -468,7 +468,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u.Kind != UnitKind.Hero || !u.IsAlive || u.Team != owner.Team) continue;
+                if (u.Kind != UnitKind.Hero || !u.IsAlive || !sim.AreAllies(owner, u)) continue;
                 if (u != owner && Vector2.DistanceSquared(u.Position, owner.Position) > rewardRadiusSq) continue;
                 var reward = sim.ApplyModifier<BillyWantedRewardModifier>(u, owner, BillyTalents.WantedRewardDuration, isDirect: true, bypassInvulnerability: true);
                 if (reward != null)
@@ -509,7 +509,7 @@ namespace Fbt.Core
         {
             if (!BillyTalents.HasWanted(caster)) return;
             var cur = sim.GetUnit(WantedTargetId);
-            if (WantedClaimed || cur == null || cur.Kind != UnitKind.Hero || cur.Team == caster.Team)
+            if (WantedClaimed || cur == null || cur.Kind != UnitKind.Hero || !sim.AreHostile(caster, cur))
             {
                 WantedTargetId = -1;
                 WantedClaimed = false;

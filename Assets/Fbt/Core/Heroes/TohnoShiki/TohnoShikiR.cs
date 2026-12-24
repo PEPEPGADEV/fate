@@ -195,6 +195,7 @@ namespace Fbt.Core
 
             if (caster.IsRooted)
             {
+                ClearSlows(sim, caster);
                 ResetState();
                 return;
             }
@@ -266,6 +267,7 @@ namespace Fbt.Core
                     if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
                     {
                         caster.Position = SettleInLeapZone(sim, caster.Position, LeapStart);
+                        ClearSlows(sim, caster);
                         ResetState();
                         return;
                     }
@@ -292,6 +294,7 @@ namespace Fbt.Core
 
                 if (!caster.IsAlive || caster.IsStunned)
                 {
+                    ClearSlows(sim, caster);
                     ResetState();
                     return;
                 }
@@ -381,6 +384,7 @@ namespace Fbt.Core
             {
                 caster.Position = SettleInLeapZone(sim, caster.Position, LeapStart);
                 sim.EmitEvent(caster.Id, defLvl == atkLvl ? SimEventKind.AttackClash : SimEventKind.DefensePierced);
+                ClearSlows(sim, caster);
                 ResetState();
                 return true;
             }
@@ -394,6 +398,7 @@ namespace Fbt.Core
                     sim.EmitEvent(clashEnemy.Id, SimEventKind.DefenseParried);
                     using (sim.BeginAbilityDamageScope(clashEnemy, enemyDash.AbilityIndex))
                         dashAb.OnDefenseParried(sim, clashEnemy, dir);
+                    ClearSlows(sim, caster);
                     ResetState();
                     return true;
                 }
@@ -410,6 +415,7 @@ namespace Fbt.Core
                     sim.EndDash(clashEnemy, DashEnd.Collide);
                     sim.EmitEvent(clashEnemy.Id, SimEventKind.AttackClash);
                 }
+                ClearSlows(sim, caster);
                 ResetState();
                 return true;
             }
@@ -494,6 +500,7 @@ namespace Fbt.Core
 
                     if (!caster.IsAlive || caster.IsStunned)
                     {
+                        ClearSlows(sim, caster);
                         ResetState();
                         return;
                     }
@@ -542,8 +549,23 @@ namespace Fbt.Core
         static float SegmentProgress(Vector2 point, Vector2 from, Vector2 delta, float lenSq) =>
             lenSq <= 1e-6f ? 0f : Math.Clamp(Vector2.Dot(point - from, delta) / lenSq, 0f, 1f);
 
+        void ClearSlows(Simulation sim, Unit caster)
+        {
+            if (sim == null || caster == null || !sim.IsAuthority) return;
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                for (int m = u.modifiers.Count - 1; m >= 0; m--)
+                    if (u.modifiers[m] is TohnoShikiRSlowModifier slow && slow.Caster == caster)
+                        u.modifiers.RemoveAt(m);
+            }
+        }
+
         void CancelLeapAndReset(Simulation sim, Unit caster)
         {
+            if (Phase != TohnoRPhase.None && Phase != TohnoRPhase.MissRecovery)
+                ClearSlows(sim, caster);
             if (Phase == TohnoRPhase.Leaping && caster != null && sim != null
                 && sim.Nav != null && sim.Nav.IsLoaded)
             {
@@ -567,12 +589,21 @@ namespace Fbt.Core
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => CancelLeapAndReset(sim, caster);
 
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ResetState();
+        internal override void OnOwnerKilled(Simulation sim, Unit caster)
+        {
+            if (Phase != TohnoRPhase.None && Phase != TohnoRPhase.MissRecovery)
+                ClearSlows(sim, caster);
+            ResetState();
+        }
 
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
         {
             if (Phase != TohnoRPhase.None && displaced == owner && source != this)
+            {
+                if (Phase != TohnoRPhase.MissRecovery)
+                    ClearSlows(sim, owner);
                 ResetState();
+            }
         }
 
         internal override void CancelActive(Simulation sim, Unit caster) => CancelLeapAndReset(sim, caster);

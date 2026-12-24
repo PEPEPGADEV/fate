@@ -1306,6 +1306,26 @@ namespace Fbt.Core.Tests
             float progAntiAbuse = sim.Rounds.ZoneProgress0;
             Run(1.0);
             Assert.Greater(sim.Rounds.ZoneProgress0, progAntiAbuse + 0.5f);
+
+            // Reverse order: 1st enemy is ALREADY dead before Len pulls the 2nd (last) enemy -> capture suspends immediately,
+            // and round timeout/overtime holds while the last enemy is trapped in Len's arena.
+            h0b.Position = new Vector2(-3000f, 0f);
+            var storm1 = LenSnowstorm.Of(len1);
+            Run(storm1.StormRemaining + 0.2);
+            Assert.AreEqual(LenSnowstormStage.None, storm1.Stage);
+            Assert.IsFalse(h1b.IsAlive);
+            h0a.Position = new Vector2(-1800f, 0f);
+            h1a.Position = new Vector2(-1500f, 0f);
+            h0b.Position = Vector2.Zero;
+            StartSnowstormBetween(h0a, len0, h1a);
+            Assert.IsTrue(sim.Rounds.ZoneCaptureSuspended, "Capture must suspend immediately when 1st enemy died before Len pulled 2nd enemy");
+            Assert.IsFalse(sim.Rounds.IsCaptureZoneActive);
+            float progBeforeOvertime = sim.Rounds.ZoneProgress0;
+            sim.Rounds.Remaining = 0.05f;
+            Run(4.0);
+            Assert.IsTrue(sim.Rounds.Active, "Round must not end by TimeoutZone while Len holds the last enemy in her arena");
+            Assert.IsTrue(sim.Rounds.OvertimeActive, "Overtime must hold while capture is suspended by Len Snowstorm");
+            Assert.AreEqual(progBeforeOvertime, sim.Rounds.ZoneProgress0, 1e-4f, "Zone progress must stay frozen during suspended overtime");
         }
 
         [Test]

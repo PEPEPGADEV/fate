@@ -120,7 +120,7 @@ namespace Fbt.Core
             {
                 LastOpeningTick = sim.Tick; OpeningPosition = caster.Position;
                 Simulation.Face(caster, Aim(caster.Position, center, caster.Facing, out _), instant: true);
-                if (!sim.IsDirectOnlyFrom(victim, caster.Team))
+                if (!sim.IsDirectOnlyFrom(victim, caster))
                 {
                     float openDealt = Damage(sim, caster, victim, InitialDamage);
                     if (sim.WasHitCountered(caster, victim, openDealt)) return;

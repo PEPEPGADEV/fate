@@ -607,7 +607,7 @@ namespace Fbt.View
 
                     bool ownProj = boundClient != null && IsLocalOwned(drawnWorld, unit, boundClient.OwnUnitId);
                     var simPos = SampleTrackedProjectileSimPos(p, drawnWorld, frameInterpT, ownProj, out _, out _);
-                    bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(simPos);
+                    bool visible = viewer == null || unit.IsAlly(viewer) || IsPointVisible(simPos);
                     if (!visible) continue;
 
                     var dagger = GetOrCreateHeiDagger(hv, activeCount++);

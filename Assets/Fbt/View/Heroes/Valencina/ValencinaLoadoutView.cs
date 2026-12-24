@@ -321,7 +321,7 @@ namespace Fbt.View
         /// <summary>Cervo and the waits of F, R and G are posed by their own clocks; any other skill clip ends here: at once when she walks, softly when she stands.</summary>
         public bool StepHeroView(UnitViews owner, Entry e, int entryIndex, Simulation drawnWorld, Unit unit, bool hidden, bool ownHeroUnit, Unit ownUnit, float unitSpeed)
         {
-            bool sameTeam = ownUnit != null && unit != null && unit.Team == ownUnit.Team;
+            bool sameTeam = ownUnit != null && unit != null && unit.IsAlly(ownUnit);
             bool lenStealthEnemy = !sameTeam && unit != null && drawnWorld != null && drawnWorld.HasLenStealth(unit);
             audio.Step(owner, e, unit, hidden, lenStealthEnemy);
             poseDrivingFxRate = false;

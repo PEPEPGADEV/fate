@@ -915,7 +915,7 @@ namespace Fbt.View
                 for (int i = 0; i < world.Units.Count; i++)
                 {
                     var target = world.Units[i];
-                    if (target == null || !target.IsAlive || target.Team == kira.Team || target.SharesOwnerHealth)
+                    if (target == null || !target.IsAlive || !world.AreHostile(kira, target) || target.SharesOwnerHealth)
                         continue;
 
                     var heatMark = KiraHeatMarkModifier.Of(target);

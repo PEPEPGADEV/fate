@@ -2302,3 +2302,27 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     draws the twin lub-dub Mystic Eyes crimson wavefronts and Voronoi Death-Line wake on a world-XZ procedural plane, Pass 0 writes
     only the ghost hero's own silhouette depth (preserving `_ALPHATEST_ON` cutouts), and Pass 1 shades the frontmost crimson silhouette
     and 3D Death Lines once per pixel cleanly through mansion walls, 2F floors, and opaque FoW.
+- 2026-12-24 — Round 10 Tohno Mansion Event FFA rework (`Unit.cs`, `AbilityRoles.cs`, `Simulation.cs`,
+  `SimulationCombat.cs`, `SimulationProjectile.cs`, `SimulationItems.Deployables.cs`, `RoundState.cs`,
+  `TohnoMansionEventState.cs`, `SimulationMatch.cs`, `SimulationMatch.TohnoMansion.cs`, `HudChrome.cs`,
+  `TohnoMansionEventView.cs`, `TohnoMansionHeartbeatView.cs`):
+  - **Derived zero-byte FFA hostility over immutable `Unit.Team`**: because `Unit.Team` is immutable per match and
+    validated on every snapshot (`SimulationState.cs`), FFA derives `Unit.InFreeForAll` live from
+    `Simulation.IsFreeForAll` (`TohnoMansionEventState.Active`) via `Unit.ownerSim` rather than mutating team IDs.
+    `Perception.SharesOwner`, `Perception.IsHostile`, `Perception.IsAlly`, `Simulation.AreHostile`,
+    `Simulation.AreAllies`, and `Simulation.IsProjectileHostileTo` treat every hero/stand/summon/ward with a distinct
+    `Perception.OwnerHeroId` as hostile (including parried projectiles and per-caster `Simulation.HasModifierTrueSightRevealFor`
+    for `DustRevealModifier`), while keeping a hero's own Stand/summons allied and preserving `Unit.Team` for post-round
+    returns and match scoring.
+  - **Scoreless last-hero-standing FFA & post-battle Satsujinki roll**: Round 10 Mansion always triggers on Schizo
+    route, bypasses normal team defeat timers, and runs until at most 1 round hero survives (guarding solo F10
+    sandboxes with no rival heroes until all heroes die; neither Tohno's death nor Mystic Eyes exhaustion ends the
+    FFA battle early). Once the battle concludes, `SimulationMatch.TohnoMansion.cs` rolls Tohno's accumulated
+    Satsujinki chance (base `10%` + `3.5%`/round + `5%`/Tohno kill + deficit/Void/madness/eyes bonuses)
+    and transitions into the finale movie (`RoundEndReason.MansionSurvived` vs `RoundEndReason.MansionDefeat`).
+    `Simulation.EndRound` passes `mansionOutcome` to `IVoidTrialAbility.OnMansionEventEnded`
+    (`TohnoEvolution.Satsujinki` vs `TohnoEvolution.PureNanaya`) while forcing `winner = -1` so neither team
+    receives round score or lost-round white talents. Hallucination slots (`MaxIllusionSlots = 12`) and heartbeat
+    slots (`MaxHeartbeatPingSlots = 12`) target every non-Tohno hero (excluding trigger/full-vision Tohno), and
+    lighting a beacon (`TohnoMansionBeacon.RevealedTargetId`) grants `1300` vision/`10 s`, gradual `35%` HP heal/`7 s`
+    (`MansionBeaconHealModifier`, cancelled on damage), and reveals the nearest alive rival hero.

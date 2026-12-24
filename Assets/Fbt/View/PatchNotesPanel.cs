@@ -113,14 +113,14 @@ namespace Fbt.View
         internal const bool LatestPatchReleased = false;
 
         static PatchVersion BuildLatestVersion() => new PatchVersion(
-                "0.6.22",
+                "0.6.24",
                 "2026-12-24",
-                "Новый Слуга Окада Идзо и баланс Билли Кида, Ёсикагэ Киры, Рикардо и Мастера Лен",
+                "Окада Идзо (полигон) и баланс Билли Кида и Ёсикагэ Киры",
                 new[]
                 {
                     new PatchGroup(
                         "Окада Идзо",
-                        "НОВЫЙ СЛУГА",
+                        "ПОЛИГОН",
                         "cat-hero",
                         "Hud/okada_portrait",
                         isPortrait: true,
@@ -193,38 +193,6 @@ namespace Fbt.View
                                 "Hud/billy_bullets_to_spare"),
                         },
                         affectedLoadouts: new[] { Loadouts.Billy }),
-                    new PatchGroup(
-                        "Рикардо",
-                        "СЛУГА",
-                        "cat-hero",
-                        "Hud/ricardo_portrait",
-                        isPortrait: true,
-                        new[]
-                        {
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Tatoos Overload (D · красный талант «The Middle»): перезарядка увеличена с 28 до 50 с.",
-                                "Hud/ricardo_tattoo"),
-                        },
-                        affectedLoadouts: new[] { Loadouts.Ricardo }),
-                    new PatchGroup(
-                        "Лен",
-                        "МАСТЕР",
-                        "cat-master",
-                        "Hud/len_portrait",
-                        isPortrait: true,
-                        new[]
-                        {
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Подмена Лен (F → F): добавлено ограничение максимальной дальности возврата к кошке — 2000 от героя (ранее без ограничения).",
-                                "Hud/len_f2"),
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Подготовка Лен (пассивно): больше не скрывает вражеские телеграфы и предупреждения способностей героя (зона D Икки, конусы R/T Билли, лучи маршрута F Дзэницу, конусы обзора); подавление самораскрытия в тумане войны и локализация глобальных звуков сохранены.",
-                                "Hud/len_passive"),
-                        },
-                        affectedLoadouts: new[] { Loadouts.Len }),
                 });
 
         static readonly HashSet<string> RecentLoadouts = new HashSet<string>();

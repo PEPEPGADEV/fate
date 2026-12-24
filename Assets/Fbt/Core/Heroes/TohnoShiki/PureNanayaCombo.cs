@@ -42,6 +42,7 @@ namespace Fbt.Core
         public const uint FlagThrowCut = 1u << 0;   // 0.82 s wall (ThrowSetup rel 0.30 s / WC3 1.30)
         public const uint FlagClone2Fade = 1u << 1; // 1.02 s wall (ThrowSetup rel 0.50 s / WC3 1.50)
         public const uint FlagFlashSfx = 1u << 2;   // 2.02 s wall (NeckSnap rel 0.30 s / WC3 2.50)
+        public const uint FlagLinkedOtherGWasReady = 1u << 3; // Satsujinki: TrueTohnoCombo had no CD when this G was pressed; refund it if this G kills
 
         // Exact integer 60 Hz ticks matching WC3 war3map.j:134838-135269 wall-clock timings
         // (0.00->0.52, jump 0.52->1.00, 1.00->1.52, 1.52->2.20, 2.20->2.60, 2.60->3.20 -> 2.72 s total).
@@ -98,6 +99,15 @@ namespace Fbt.Core
         public float MissingHpDamage(Unit caster) =>
             caster != null ? Math.Max(0f, caster.MaxHealth - caster.Health) * (MissingHpDamagePercent * 0.01f) : 0f;
         public float RawDamage(Unit caster) => BaseAgiDamage(caster) + MissingHpDamage(caster);
+
+        public bool WillKillVictim(Simulation sim, Unit caster, Unit victim)
+        {
+            if (caster == null || victim == null || !victim.IsAlive) return false;
+            float finalDmg = TrueTohnoCombo.EstimateDirectPureDamage(sim, caster, victim, RawDamage(caster));
+            var hpUnit = victim.SharesOwnerHealth ? (sim?.GetHero(victim) ?? victim) : victim;
+            float hpAndBarrier = hpUnit.Health + hpUnit.BarrierFor(caster, isDamageOverTime: false);
+            return finalDmg >= hpAndBarrier - 1e-3f;
+        }
 
         public static PureNanayaCombo Of(Unit unit) => unit?.FindAbility<PureNanayaCombo>();
 
@@ -174,11 +184,58 @@ namespace Fbt.Core
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
             sim != null && counterBlockTick == sim.Tick && (attacker == null || attacker.Id == counterTargetId);
 
+        protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster)
+        {
+            base.ApplyCompleteCooldown(sim, caster);
+            if (caster == null || !TohnoShikiD.IsSatsujinki(caster) || (sim != null && sim.Wtf))
+                return;
+            var other = TrueTohnoCombo.Of(caster);
+            if (other != null && other.CooldownRemaining <= 1e-4f)
+            {
+                other.CooldownRemaining = other.EffectiveCooldown(caster);
+                PhaseFlags |= FlagLinkedOtherGWasReady;
+            }
+            else
+            {
+                PhaseFlags &= ~FlagLinkedOtherGWasReady;
+            }
+        }
+
+        protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
+        {
+            base.ApplyInterruptCooldown(sim, caster, startCooldown, beforeCastStart);
+            PhaseFlags &= ~FlagLinkedOtherGWasReady;
+            if (!startCooldown || caster == null || !TohnoShikiD.IsSatsujinki(caster) || (sim != null && sim.Wtf))
+                return;
+            var other = TrueTohnoCombo.Of(caster);
+            if (other != null && other.CooldownRemaining <= 1e-4f)
+                other.CooldownRemaining = other.EffectiveCooldown(caster);
+        }
+
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster)
+        {
+            PhaseFlags &= ~FlagLinkedOtherGWasReady;
+            base.OnCastInterrupted(sim, caster);
+        }
+
+        void TryRefundLinkedSatsujinkiOtherG(Simulation sim, Unit caster)
+        {
+            if (caster == null || !TohnoShikiD.IsSatsujinki(caster)) return;
+            if ((PhaseFlags & FlagLinkedOtherGWasReady) == 0) return;
+            PhaseFlags &= ~FlagLinkedOtherGWasReady;
+            var other = TrueTohnoCombo.Of(caster);
+            if (other != null)
+                other.CooldownRemaining = 0f;
+        }
+
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             if (sim == null || caster == null || !caster.IsAlive
                 || !TohnoShikiD.HasPureNanayaPowers(caster) || !TohnoShikiD.IsNanayaStance(caster))
+            {
+                PhaseFlags &= ~FlagLinkedOtherGWasReady;
                 return;
+            }
 
             Stage = PureNanayaComboStage.Stance;
             StanceRemaining = StanceDuration;
@@ -186,7 +243,7 @@ namespace Fbt.Core
             VictimId = -1;
             StageTicks = 0;
             TotalTicks = 0;
-            PhaseFlags = 0u;
+            PhaseFlags &= FlagLinkedOtherGWasReady;
             EmitCue(sim, caster, CueStanceStart, caster.Position);
         }
 
@@ -197,7 +254,7 @@ namespace Fbt.Core
                 return false;
             if (owner.IsHiddenFromMap || owner.IsComboProtected)
                 return false;
-            if (source == null || source == owner || source.Team == owner.Team)
+            if (source == null || source == owner || !sim.AreHostile(owner, source))
                 return false;
             if (sim.activeDamageSource == DamageSourceKind.DamageOverTime)
                 return false;
@@ -257,6 +314,7 @@ namespace Fbt.Core
                     isUnitTargeted: true);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
                 {
+                    PhaseFlags = 0u;
                     EmitCue(sim, owner, CueBlocked, attacker.Position);
                     return true;
                 }
@@ -334,7 +392,7 @@ namespace Fbt.Core
             VictimPos = victimPos;
             LandingPos = landPos;
             FacingDir = dir;
-            PhaseFlags = 0u;
+            PhaseFlags &= FlagLinkedOtherGWasReady;
 
             if (sim.IsAuthority)
             {
@@ -345,14 +403,18 @@ namespace Fbt.Core
                         dm.DecayDelayRemaining = MathF.Max(dm.DecayDelayRemaining, MathF.Max(dm.DecayDelay, holdDur));
                 }
 
+                bool lethal = victim.Kind == UnitKind.Hero && WillKillVictim(sim, caster, victim);
                 using (sim.BeginAbilityDamageScope(caster, this))
                 {
                     sim.ApplyModifier<StunModifier>(victim, caster, holdDur, isDirect: true);
-                    var revoke = sim.ApplyModifier<RevokeModifier>(victim, caster, holdDur, isDirect: true);
-                    if (revoke != null)
+                    if (lethal)
                     {
-                        revoke.BlocksMasterAbilities = true;
-                        revoke.TotalDuration = holdDur;
+                        var revoke = sim.ApplyModifier<RevokeModifier>(victim, caster, holdDur, isDirect: true);
+                        if (revoke != null)
+                        {
+                            revoke.BlocksMasterAbilities = true;
+                            revoke.TotalDuration = holdDur;
+                        }
                     }
                 }
             }
@@ -387,6 +449,7 @@ namespace Fbt.Core
                 {
                     Stage = PureNanayaComboStage.None;
                     AccumulatedDamage = 0f;
+                    PhaseFlags = 0u;
                 }
                 return;
             }
@@ -498,12 +561,15 @@ namespace Fbt.Core
             if (sim == null || !sim.IsAuthority || caster == null || victim == null || !victim.IsAlive)
                 return;
 
+            bool wasHeroAlive = victim.Kind == UnitKind.Hero && victim.IsAlive;
             using (sim.BeginAbilityDamageScope(caster, this))
             {
                 float dmg = RawDamage(caster);
                 if (dmg > 0f)
                     sim.ApplyDamage(caster, victim, dmg, isDirect: true, triggerReactions: false);
             }
+            if (wasHeroAlive && !victim.IsAlive)
+                TryRefundLinkedSatsujinkiOtherG(sim, caster);
         }
 
         void End(Simulation sim, Unit caster, bool completedNormally = false)
@@ -565,7 +631,7 @@ namespace Fbt.Core
         }
 
         static bool IsValidVictim(Unit caster, Unit u) =>
-            caster != null && u != null && u.IsAlive && u.Id != caster.Id && u.Team != caster.Team
+            caster != null && u != null && u.IsAlive && u.Id != caster.Id && caster.IsHostile(u)
             && (u.Kind == UnitKind.Hero || (u.Kind == UnitKind.Master && u.MasterState == MasterState.Active))
             && !u.IsProtected && !u.IsHiddenFromMap && !u.IsComboProtected && !u.IsComboAnchored;
 
@@ -592,7 +658,7 @@ namespace Fbt.Core
             counterTargetId = -1;
         }
 
-        internal override bool HasSnapshotState => Stage != PureNanayaComboStage.None || AccumulatedDamage > 0f || UsedThisRound;
+        internal override bool HasSnapshotState => Stage != PureNanayaComboStage.None || AccumulatedDamage > 0f || UsedThisRound || PhaseFlags != 0u;
 
         internal override void ResetSnapshotState()
         {

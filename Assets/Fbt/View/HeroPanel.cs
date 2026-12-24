@@ -419,7 +419,7 @@ namespace Fbt.View
             this.unit = unit;
             isInspecting = inspecting && unit != null;
             isCommandingInspected = isInspecting && canCommandInspected;
-            bool isEnemyInspect = isInspecting && ownHero != null && unit.Team != ownHero.Team;
+            bool isEnemyInspect = isInspecting && ownHero != null && unit.IsHostile(ownHero);
             bool canPreview = net != null && net.CanPreview;
             bool inspectEnemies = isEnemyInspect && ownHero.CanInspectEnemies;
             // Sandbox control normally bypasses fog. Keep the passive's skill timers tied to real sight.
@@ -838,7 +838,7 @@ namespace Fbt.View
             }
 
             bool hideEnemyHp = IsReadOnlyInspect && ownHero != null && unit != null
-                && unit.Team != ownHero.Team && unit.HidesHealthFromEnemies;
+                && unit.IsHostile(ownHero) && unit.HidesHealthFromEnemies;
             if (hideEnemyHp)
             {
                 lastSeenLivingHp = -1;
@@ -947,7 +947,8 @@ namespace Fbt.View
             }
 
             static string deadText(Unit u, int h, int m, int b, bool inf) =>
-                u.Kind == UnitKind.Master && u.MasterState == MasterState.Downed ? $"ПОВЕРЖЕН  (1 / {m})"
+                u.Kind == UnitKind.Master && u.MasterState == MasterState.Downed
+                    ? (MasterCore.IsPermanentlyDead(u) ? $"УБИТ  (0 / {m})" : $"ПОВЕРЖЕН  (1 / {m})")
                 : u.IsAlive ? LivingHpText(h, m, b, inf) : $"ПОГИБ  (0 / {m})";
 
             static string LivingHpText(int h, int m, int b, bool inf) =>

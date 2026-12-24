@@ -456,7 +456,7 @@ namespace Fbt.View
             if (heroView == null) return;
 
             bool cuePosVisible = !FogOfWarView.IsActive || FogOfWarView.SampleSmoothVisibility(ev.Position) > 0.03f
-                || (ownUnit != null && ownUnit.Team == unit.Team);
+                || (ownUnit != null && ownUnit.IsAlly(unit));
             var worldPos = WorldScale.ToWorld(ev.Position);
             var casterFwd = ResolveFlatForward(unit, e?.Transform);
 

@@ -48,7 +48,7 @@ namespace Fbt.Core
 
         void IHeroKillListener.OnAnyHeroKilled(Simulation sim, Unit owner, Unit victim, Unit killer, IReadOnlyList<int> assisterIds)
         {
-            if (!sim.IsAuthority || owner == null || !owner.MasterUpgraded || killer == null || victim == null || killer.Team == victim.Team) return;
+            if (!sim.IsAuthority || owner == null || !owner.MasterUpgraded || MasterCore.IsPermanentlyDead(owner) || killer == null || victim == null || !sim.AreHostile(killer, victim)) return;
             if (sim.GetHero(owner) == killer)
                 killer.Gold = Math.Min(10_000_000, killer.Gold + KillGoldBonus);
         }
@@ -98,7 +98,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u.Kind != UnitKind.Master || u.MasterState != MasterState.Active || u.Team == hero.Team || !sim.IsVisibleTo(u, hero)) continue;
+                if (u.Kind != UnitKind.Master || u.MasterState != MasterState.Active || !sim.AreHostile(hero, u) || !sim.IsVisibleTo(u, hero)) continue;
                 var seen = sim.SeenPosition(hero, u);
                 if (Vector2.DistanceSquared(seen, hero.Position) > rangeSq) continue;
                 float d2 = Vector2.DistanceSquared(seen, cursor);

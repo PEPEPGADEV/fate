@@ -24,6 +24,7 @@
 			"custom_cooldown" "20"
 			"duration" "1"
 			"damage_threshold" "75"
+			"accumulated_damage_threshold" "150"
 			"radius" "350"
 			"stun_duration" "1"
 		}

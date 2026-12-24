@@ -180,7 +180,7 @@ namespace Fbt.View
                 var slot = EnsureSlot(u.Id, groundMat, barrierMat);
                 slot.SeenThisFrame = true;
 
-                bool isFriendly = u.Team == ownTeam;
+                bool isFriendly = ownUnit != null ? ownUnit.IsAlly(u) : u.Team == ownTeam;
                 if (active)
                 {
                     if (!slot.WasActive)

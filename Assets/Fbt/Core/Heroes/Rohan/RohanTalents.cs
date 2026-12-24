@@ -161,6 +161,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
+                // Permanent match-wide talent gate: check match team roster rather than temporary round FFA.
                 if (u != hero && u.Kind == UnitKind.Hero && u.Team == hero.Team)
                     count++;
             }

@@ -464,6 +464,8 @@ namespace Fbt.View
                 RoundEndReason.TimeoutZone => $"{team} · ПРЕИМУЩЕСТВО В ЗОНЕ",
                 RoundEndReason.TimeoutDraw => "НИЧЬЯ · ВРЕМЯ РАУНДА ИСТЕКЛО",
                 RoundEndReason.MutualWipeDraw => "НИЧЬЯ · ОБОЮДНОЕ ПОРАЖЕНИЕ",
+                RoundEndReason.MansionSurvived => "ПОМЕСТЬЕ ТОНО · ПРОБУЖДЕНИЕ САЦУДЗИНКИ",
+                RoundEndReason.MansionDefeat => "ПОМЕСТЬЕ ТОНО · ПЕРЕХОД В ЧИСТОГО НАНАЮ",
                 _ => null,
             };
         }
@@ -509,7 +511,7 @@ namespace Fbt.View
                     var recipient = ev.SecondaryId >= 0 ? sim.GetUnit(ev.SecondaryId) : null;
                     if (sender == null || recipient == null) continue;
                     // Team-only privacy: never reveal teammate transfers to enemies.
-                    if (own != null && sender.Team != own.Team) continue;
+                    if (own != null && !sim.AreAllies(sender, own)) continue;
                     if (ev.Kind == SimEventKind.GoldTransferred)
                     {
                         AddTransferFeedRow(sender, recipient, goldAmount: ev.AbilityIndex, itemId: ItemId.None, charges: 0, ev.UnitId, ev.Tick, own);
@@ -538,7 +540,7 @@ namespace Fbt.View
                 var victim = sim.GetUnit(ev.UnitId);
                 if (victim == null) continue;
                 var victimHero = sim.GetHero(victim) ?? victim;
-                if (isFake && own != null && own.Team == victimHero.Team) continue;
+                if (isFake && own != null && sim.AreAllies(own, victimHero)) continue;
                 var killerRaw = ev.SecondaryId >= 0 ? sim.GetUnit(ev.SecondaryId) : null;
                 var killerHero = killerRaw != null ? (sim.GetHero(killerRaw) ?? killerRaw) : null;
                 AddKillFeedRow(killerHero, victimHero, ResolveKillCauseIcon(sim, killerRaw, killerHero, ev.AbilityIndex), ev.UnitId, ev.Tick, own);
@@ -702,7 +704,7 @@ namespace Fbt.View
                 if (unit == null || drawnSim == null) continue;
 
                 if (!fogCache.TryGetValue(unit.Id, out var snap)) fogCache[unit.Id] = snap = new FogSnapshot();
-                if (own == null || unit.Team == ownTeam || (!unit.IsHiddenFromMap && drawnSim.IsVisibleTo(unit, own)))
+                if (own == null || drawnSim.AreAllies(unit, own) || (!unit.IsHiddenFromMap && drawnSim.IsVisibleTo(unit, own)))
                 {
                     for (int s = 0; s < ItemCatalog.MainSlotCount; s++) { snap.Items[s] = unit.Inventory[s].Id; snap.Charges[s] = unit.Inventory[s].Charges; }
                     snap.HasRelic = HasRelic(unit);
@@ -714,8 +716,8 @@ namespace Fbt.View
                 int rowIdx = unit.Team == 0 ? idx0++ : idx1++;
                 while (rows.Count <= rowIdx) { var c = CreateScoreRow(); rows.Add(c); host.Add(c.Root); }
                 BindScoreRow(rows[rowIdx], drawnSim, unit, snap, own, ownTeam,
-                    inspectEnemies && unit.Team != ownTeam,
-                    seeEnemyGold && unit.Team != ownTeam);
+                    inspectEnemies && own != null && drawnSim.AreHostile(own, unit),
+                    seeEnemyGold && own != null && drawnSim.AreHostile(own, unit));
             }
             for (int i = idx0; i < team0Rows.Count; i++) SetDisplay(team0Rows[i].Root, DisplayStyle.None);
             for (int i = idx1; i < team1Rows.Count; i++) SetDisplay(team1Rows[i].Root, DisplayStyle.None);
@@ -731,7 +733,7 @@ namespace Fbt.View
         {
             row.BoundUnitId = unit.Id;
             SetDisplay(row.Root, DisplayStyle.Flex);
-            bool isOwn = own != null && unit.Id == own.Id, isAlly = own == null || unit.Team == ownTeam, dead = !unit.IsAlive;
+            bool isOwn = own != null && unit.Id == own.Id, isAlly = own == null || sim.AreAllies(unit, own), dead = !unit.IsAlive;
             bool dc = net != null && net.IsUnitDisconnected(unit.Id);
             sbyte ownState = isOwn ? (sbyte)1 : (sbyte)0;
             sbyte deadState = dead ? (sbyte)1 : (sbyte)0;
@@ -837,7 +839,7 @@ namespace Fbt.View
             }
 
             var sender = activeSenderHero;
-            bool canTransferRow = sender != null && unit.Team == sender.Team && unit.Id != sender.Id
+            bool canTransferRow = sender != null && sim.AreAllies(unit, sender) && unit.Id != sender.Id
                 && !(sim.Rounds.Enabled && sim.Rounds.MatchEnded);
             int senderGold = canTransferRow ? sender.Gold : -1;
             bool recipientFull = unit.Gold >= Simulation.MaxHeroGold;

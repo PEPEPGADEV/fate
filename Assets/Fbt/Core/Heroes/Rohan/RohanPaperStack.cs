@@ -521,10 +521,13 @@ namespace Fbt.Core
             }
         }
 
+        static bool IsAlliedBurstSheet(Simulation sim, Unit source, Projectile projectile) =>
+            projectile != null && source != null && projectile.Variant != 0
+            && (!projectile.Parried || (sim?.GetUnit(projectile.SenderId) is Unit sender && sim.AreAllies(sender, source)));
+
         internal override bool CanProjectileHitTarget(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
-            if (projectile != null && source != null && target != null
-                && projectile.Team == source.Team && projectile.Variant != 0
+            if (target != null && IsAlliedBurstSheet(sim, source, projectile)
                 && HasBurstHit(projectile.Variant, target.Id))
                 return false;
             return true;
@@ -539,7 +542,7 @@ namespace Fbt.Core
 
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
-            if (projectile.Team == source.Team && projectile.Variant != 0)
+            if (IsAlliedBurstSheet(sim, source, projectile))
             {
                 if (HasBurstHit(projectile.Variant, target.Id)) return;
                 RecordBurstHit(projectile.Variant, target.Id);

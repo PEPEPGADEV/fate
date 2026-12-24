@@ -475,7 +475,7 @@ namespace Fbt.Core
             if (caster.IsDisarmed || caster.IsTeleportLocked || caster.IsAnchored) return false;
             var ambush = HeiAmbushModifier.Of(caster);
             if (ambush == null) return false;
-            if (target.Kind == UnitKind.Ward || !target.IsAlive || target.Team == caster.Team
+            if (target.Kind == UnitKind.Ward || !target.IsAlive || !sim.AreHostile(caster, target)
                 || !target.IsTargetable || !sim.IsVisibleTo(target, caster))
                 return false;
 

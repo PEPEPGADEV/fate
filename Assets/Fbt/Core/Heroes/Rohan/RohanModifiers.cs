@@ -495,7 +495,7 @@ namespace Fbt.Core
         }
 
         // ApplyModifier checks stun guards before the caller can initialize the carry.
-        public override bool Stuns => Parent != null && Caster != null && Parent.Team != Caster.Team;
+        public override bool Stuns => Parent != null && Caster != null && Caster.IsHostile(Parent);
         public override bool BlocksActions => true;
         public override bool DisablesTeleport => IsEnemyGrab;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => Stuns && debuffs;
@@ -755,7 +755,7 @@ namespace Fbt.Core
             var throwCarry = RohanThrowCarryModifier.Of(unit);
             bool hostileForcedMove = unit.LastHostileForcedMoveTick == sim.Tick
                 || (throwCarry != null && throwCarry.IsEnemyGrab)
-                || (unit.Knockback != null && sim.GetUnit(unit.Knockback.ClockOwnerId) is Unit kbSrc && kbSrc.Team != unit.Team);
+                || (unit.Knockback != null && sim.GetUnit(unit.Knockback.ClockOwnerId) is Unit kbSrc && sim.AreHostile(kbSrc, unit));
             if (Condition == RohanBookCondition.FleeFromRohan)
             {
                 if (!LenSnowstorm.AreInSameArena(sim, Caster, unit))
@@ -821,7 +821,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var other = units[i];
-                if (other != unit && other.Kind == UnitKind.Hero && other.Team == unit.Team
+                if (other != unit && other.Kind == UnitKind.Hero && sim.AreAllies(other, unit)
                     && other.IsAlive && !other.IsHiddenFromMap
                     && Vector2.DistanceSquared(unit.Position, other.Position) < approachDistSq)
                     return true;
@@ -841,7 +841,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var other = units[i];
-                if (other.Kind == UnitKind.Hero && other.Team != unit.Team && Facing(sim, unit, other, true))
+                if (other.Kind == UnitKind.Hero && sim.AreHostile(other, unit) && Facing(sim, unit, other, true))
                     return true;
             }
             return false;

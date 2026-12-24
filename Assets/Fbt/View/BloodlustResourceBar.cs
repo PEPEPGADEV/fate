@@ -63,7 +63,8 @@ namespace Fbt.View
         int trackedUnitId = int.MinValue;
         bool initialized;
         bool isSated;
-        bool completedByKill;
+        bool damageDone;
+        bool killDone;
         float visualFrac;
         float satedBlend;
         float gainFlash;
@@ -140,10 +141,13 @@ namespace Fbt.View
         public void Show(in ResourceBarState state, int unitId, bool paused = false)
         {
             bool unitChanged = !initialized || unitId != trackedUnitId;
-            bool nextSated = state.Reserve > 0.5f;
+            int bonusMask = Mathf.RoundToInt(state.Reserve);
+            bool nextDamageDone = (bonusMask & 1) != 0;
+            bool nextKillDone = (bonusMask & 2) != 0;
+            bool nextSated = nextDamageDone && nextKillDone;
             float maxVal = Mathf.Max(1f, state.Max);
             float rawFrac = Mathf.Clamp01(state.Value / maxVal);
-            float targetFrac = nextSated ? 1f : rawFrac;
+            float targetFrac = nextDamageDone ? 1f : rawFrac;
             float dt = paused ? 0f : Mathf.Min(0.05f, Time.unscaledDeltaTime);
 
             if (unitChanged)
@@ -151,7 +155,8 @@ namespace Fbt.View
                 trackedUnitId = unitId;
                 initialized = true;
                 isSated = nextSated;
-                completedByKill = nextSated && state.Value < maxVal - 1f;
+                damageDone = nextDamageDone;
+                killDone = nextKillDone;
                 visualFrac = targetFrac;
                 satedBlend = nextSated ? 1f : 0f;
                 gainFlash = 0f;
@@ -159,13 +164,12 @@ namespace Fbt.View
             }
             else
             {
-                bool justCompleted = !isSated && nextSated;
-                bool justReset = (isSated && !nextSated) || (!nextSated && state.Value + 1f < shown.Value);
+                bool justCompleted = (!damageDone && nextDamageDone) || (!killDone && nextKillDone);
+                bool justReset = (damageDone && !nextDamageDone) || (killDone && !nextKillDone) || (!nextDamageDone && state.Value + 1f < shown.Value);
                 if (justCompleted)
                 {
                     completeFlash = 1f;
                     gainFlash = 1f;
-                    completedByKill = state.Value < maxVal - 1f;
                 }
                 else if (justReset)
                 {
@@ -173,18 +177,15 @@ namespace Fbt.View
                     satedBlend = 0f;
                     gainFlash = 0f;
                     completeFlash = 0f;
-                    completedByKill = false;
                 }
-                else if (!nextSated && state.Value > shown.Value + 0.5f)
+                else if (!nextDamageDone && state.Value > shown.Value + 0.5f)
                 {
                     gainFlash = 1f;
                 }
 
                 isSated = nextSated;
-                if (nextSated && state.Value < maxVal - 1f)
-                    completedByKill = true;
-                else if (!nextSated)
-                    completedByKill = false;
+                damageDone = nextDamageDone;
+                killDone = nextKillDone;
             }
 
             shown = state;
@@ -222,10 +223,12 @@ namespace Fbt.View
             shown = state;
             initialized = true;
             trackedUnitId = 1;
-            isSated = state.Reserve > 0.5f;
+            int bonusMask = Mathf.RoundToInt(state.Reserve);
+            damageDone = (bonusMask & 1) != 0;
+            killDone = (bonusMask & 2) != 0;
+            isSated = damageDone && killDone;
             float maxVal = Mathf.Max(1f, state.Max);
-            completedByKill = isSated && state.Value < maxVal - 1f;
-            visualFrac = isSated ? 1f : Mathf.Clamp01(state.Value / maxVal);
+            visualFrac = damageDone ? 1f : Mathf.Clamp01(state.Value / maxVal);
             satedBlend = isSated ? 1f : 0f;
             pulseClock = Mathf.Repeat(previewClock, 628.3185f);
             hungerPhase = Mathf.Repeat(previewClock * (2.6f + visualFrac * 2.2f), Mathf.PI * 2f);
@@ -255,8 +258,8 @@ namespace Fbt.View
             int dealtInt = Mathf.Clamp(Mathf.FloorToInt(shown.Value + 0.001f), 0, Mathf.Max(1, Mathf.RoundToInt(shown.Max)));
             int maxInt = Mathf.Max(1, Mathf.RoundToInt(shown.Max));
             int bonusTenths = Mathf.Max(0, Mathf.RoundToInt(shown.Threshold1 * 10f));
-            bool highProgress = !isSated && maxInt > 0 && dealtInt >= maxInt * 0.72f;
-            int modeKey = (isSated ? 1 : 0) | (completedByKill ? 2 : 0) | (highProgress ? 4 : 0);
+            bool highProgress = !damageDone && maxInt > 0 && dealtInt >= maxInt * 0.72f;
+            int modeKey = (damageDone ? 1 : 0) | (killDone ? 2 : 0) | (highProgress ? 4 : 0);
 
             bool layoutChanged = Mathf.Abs(w - lastWidth) > 1.0f || Mathf.Abs(h - lastHeight) > 1.0f
                 || (int)style != lastLayoutStyle || compact != lastCompact || fullBadge != lastFullBadge;
@@ -283,10 +286,15 @@ namespace Fbt.View
                 valueLabel.style.right = 4f;
                 valueLabel.style.fontSize = 8.5f;
                 valueLabel.style.letterSpacing = 0.25f;
+                string doubleBonusStr = FormatBonusSec(bonusTenths * 2);
                 valueLabel.text = isSated
-                    ? $"УТОЛЕНА · +{bonusStr}"
-                    : $"{FormatSpacedInt(dealtInt)} / {FormatSpacedInt(maxInt)}";
-                valueLabel.style.color = isSated ? ValueGold : (highProgress ? ValueUrgent : ValueCrimson);
+                    ? $"ОБА · +{doubleBonusStr}"
+                    : killDone
+                        ? $"{FormatSpacedInt(dealtInt)} / {FormatSpacedInt(maxInt)} · УБ. ✓"
+                        : damageDone
+                            ? $"УРОН ✓ · УБИЙСТВО +{bonusStr}"
+                            : $"{FormatSpacedInt(dealtInt)} / {FormatSpacedInt(maxInt)}";
+                valueLabel.style.color = isSated ? ValueGold : ((damageDone || killDone || highProgress) ? ValueUrgent : ValueCrimson);
                 return;
             }
 
@@ -308,14 +316,28 @@ namespace Fbt.View
             badgeLabel.style.right = badgeRightInset;
             if (isSated)
             {
-                badgeLabel.text = $"+{bonusStr} К БАЗЕ";
+                badgeLabel.text = $"+{FormatBonusSec(bonusTenths * 2)} К БАЗЕ";
                 badgeLabel.style.color = BadgeGold;
-                valueLabel.text = completedByKill ? "УБИЙСТВО" : "ВЫПОЛНЕНО";
+                valueLabel.text = "УРОН + УБИЙСТВО";
+                valueLabel.style.color = ValueGold;
+            }
+            else if (killDone)
+            {
+                badgeLabel.text = fullBadge ? $"УБИЙСТВО ✓ · +{bonusStr}" : "УБИЙСТВО ✓";
+                badgeLabel.style.color = BadgeGold;
+                valueLabel.text = $"{FormatSpacedInt(dealtInt)} / {FormatSpacedInt(maxInt)}";
+                valueLabel.style.color = highProgress ? ValueUrgent : ValueCrimson;
+            }
+            else if (damageDone)
+            {
+                badgeLabel.text = fullBadge ? $"УБИЙСТВО · +{bonusStr}" : "УБИЙСТВО";
+                badgeLabel.style.color = BadgeCrimson;
+                valueLabel.text = $"УРОН ✓ · +{bonusStr}";
                 valueLabel.style.color = ValueGold;
             }
             else
             {
-                badgeLabel.text = fullBadge ? $"ИЛИ УБИЙСТВО · +{bonusStr}" : "ИЛИ УБИЙСТВО";
+                badgeLabel.text = fullBadge ? $"И УБИЙСТВО · +{bonusStr}" : "И УБИЙСТВО";
                 badgeLabel.style.color = BadgeCrimson;
                 valueLabel.text = $"{FormatSpacedInt(dealtInt)} / {FormatSpacedInt(maxInt)}";
                 valueLabel.style.color = highProgress ? ValueUrgent : ValueCrimson;
@@ -363,7 +385,7 @@ namespace Fbt.View
             float cy = (yMin + yMax) * 0.5f;
 
             float sT = Mathf.Clamp01(satedBlend);
-            float targetFrac = isSated ? 1f : Mathf.Clamp01(shown.Max > 0f ? shown.Value / shown.Max : 0f);
+            float targetFrac = damageDone ? 1f : Mathf.Clamp01(shown.Max > 0f ? shown.Value / shown.Max : 0f);
             float fillFrac = Mathf.Clamp01(Mathf.Lerp(visualFrac, 1f, sT));
             float hungerPulse = 0.5f + 0.5f * Mathf.Sin(hungerPhase);
             float calmPulse = 0.5f + 0.5f * Mathf.Sin(pulseClock * 2.0f);

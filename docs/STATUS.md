@@ -32,13 +32,11 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-24)
 
-- **Pulled `origin/main` through `0.6.22`** (`4ac88049`): merged Satsujinki 3rd-route/Void Mansion/Round 10 fixes, `0.6.21` archive, Ricardo `RicardoTalents.TheMiddle` D cooldown (`28 → 50` s), and Master Len `LenSwap` range cap (`2000`) & telegraph visibility under local uncommitted work.
-- **Billy the Kid Red 1 (`BillyTalents.FirstPerson`) balance nerfs** (`BillyQ.cs`, `BillyTalents.cs`, `SimulationProjectile.cs`, `SimulationState.cs`, `SimulationCombat.cs`, `SimulationClashes.cs`, `SimulationHits.cs`, `SimulationProps.cs`, `MetalBatD.cs`, `MetalBatF.cs`, `RohanStory.cs`, `RohanAllyModifiers.cs`, `FirstPersonAimOverlay.ReticleHud.cs`, `AbilityVisuals.Billy.cs`, `TalentVisuals.Billy.cs`, `PatchNotesPanel.cs`, `BillyTests.cs`):
-  hard-locked FP LMB `BillyQ` to LVL 0 (`ProjectileParams.LevelLocked` + `Ability.EffectiveCombatLevel` = `0`), cut FP LMB damage −30% (`BillyTalents.FirstPersonQDamageMult` `0.60 → 0.42`), and lowered bhop speed caps (`500 → 450` revolver / `750 → 650` knife).
-- **Kira W coin 4 s ground-age gate for enemy knockback & flight root** (`KiraContracts.cs`, `KiraW.cs`, `KiraD.cs`, `KiraWView.cs`, `kira_abilities.kv.txt`, `AbilityVisuals.Kira.cs`, `TalentVisuals.Kira.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `KiraTests.cs`, `KiraFTests.cs`):
-  added `KiraMine.GroundAge` (snapshot-serialized) and `KiraW.CoinKnockbackDelay` (`4.0` s) so `KiraMineKind.Coin` blasts only knock back/root enemies after `4` s on the ground; damage, Heat Mark, and self Blast Jump stay immediate.
-- **Okada Izo (`Loadouts.Okada`, `0.6.22`)** (`Assets/Fbt/Core/Heroes/Okada/`, `OkadaLoadoutView.cs`, `OkadaVfxEngine.cs`, `OkadaCloneRig.cs`, `PatchNotesPanel.cs`, `OkadaTests.cs`):
-  Q returns to origin on whiff and passes `360` u through hit target; W decoy matches E `OkadaIaidoStanceModifier` (charge up to `+75%` dmg); F Hitokiri Pincers; T `380` u 3D slash dome; D parry uses `ParryKind.ReflectProjectiles` (stops dashes via `DashEnd.Blocked`, reflects projectiles back, intercepts unit-target casts, `0.35` s close-range melee channel stagger); trimmed HDR VFX + ground-clipping fix; audited `AbilityMimicKind` across all 15 heroes.
+- **Merged `origin/main` through `0.6.23`** (`fa6935c4`): Reaction Charms damage accumulation (`≥ 150` / `> 75`), Tohno Schizo dead-tick HUD fix, Tohno Void Nextbot & Mansion FFA rework (`0.6.22`).
+- **Okada Izo (`Loadouts.Okada`, sandbox-only, `0.6.24`)** (`Assets/Fbt/Core/Heroes/Okada/`, `OkadaLoadoutView.cs`, `OkadaVfxEngine.cs`, `OkadaCloneRig.cs`, `PatchNotesPanel.cs`, `OkadaTests.cs`):
+  Q reverse blink-dash (`360` u pass-through on hit); W single iaido decoy matching E `OkadaIaidoStanceModifier` (charge up to `+75%` dmg); F Hitokiri Pincers; T `380` u terrain-draped slash dome; D `ParryKind.ReflectProjectiles` (stops dashes via `DashEnd.Blocked`, reflects projectiles, intercepts unit-target casts, `0.35` s close-range melee channel stagger); `snt_s03` calm lobby/podium idle; `okada.fbtmodel.json` scale `110.0`; audited `AbilityMimicKind` across roster.
+- **Billy FP balance nerfs & Kira W coin 4 s gate (`0.6.24`)**:
+  hard-locked FP `BillyQ` LVL 0 (`ProjectileParams.LevelLocked`), −30% FP Q dmg (`0.60 → 0.42`), bhop caps `450/650`; `KiraW.CoinKnockbackDelay` (`4.0` s `KiraMine.GroundAge` gate for enemy knockback/root).
 
 ## Not committed
 

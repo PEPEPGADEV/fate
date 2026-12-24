@@ -765,7 +765,7 @@ namespace Fbt.View
                 ResetStashDockShift();
                 CloseItemContextMenu();
                 ClearItemDragVisuals();
-                bool showEnemyGold = ownHero != null && ownHero.CanSeeEnemyGold && hero.Team != ownHero.Team;
+                bool showEnemyGold = ownHero != null && ownHero.CanSeeEnemyGold && hero.IsHostile(ownHero);
                 HudChrome.SetDisplay(goldLabel, showEnemyGold ? DisplayStyle.Flex : DisplayStyle.None);
                 if (showEnemyGold && hero.Gold != shownGold)
                 {

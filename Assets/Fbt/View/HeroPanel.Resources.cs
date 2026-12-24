@@ -32,7 +32,7 @@ namespace Fbt.View
         void UpdateResourceBar(Simulation world, Unit unit)
         {
             bool isOwnerViewer = ownHero != null && unit != null && unit.Id == ownHero.Id;
-            bool hideEnemySeals = isInspecting && ownHero != null && unit != null && unit.Team != ownHero.Team
+            bool hideEnemySeals = isInspecting && ownHero != null && unit != null && unit.IsHostile(ownHero)
                 && !(net != null && net.CanPreview);
 
             ResourceBarState res = default, secRes = default;
@@ -83,10 +83,7 @@ namespace Fbt.View
                 shownResStyle = ResourceBarStyle.Nanaya;
                 shownResTenths = -1;
                 shownResAuxTenths = -1;
-                bool tickRunning = world != null && unit != null && unit.IsAlive
-                    && (!world.Rounds.Enabled || (world.Rounds.Active && !world.Rounds.InBuyPhase))
-                    && !world.Rounds.Duel.IsActive;
-                madnessBar.Show(res, unit.Id, isTickRunning: tickRunning, simPaused: world != null && world.IsSimulationPaused);
+                madnessBar.Show(res, unit.Id, isTickRunning: res.TickRunning, simPaused: world != null && world.IsSimulationPaused);
             }
             else
             {
