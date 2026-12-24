@@ -811,16 +811,17 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(DashEnd.Blocked, ikki.LastDashEnd);
             Assert.IsNull(ikki.FindModifier<DefenseModifier>(), "Interrupted Ikki W must not execute its end-of-dash strike/shield");
 
-            // 3) Parrying a projectile (Billy Q) reflects it straight back toward the shooter (Parried).
+            // 3) Parrying a projectile (Billy Q fired through Okada) reflects it straight back toward the shooter (Parried).
             ikki.Position = new Vector2(1800f, 0f);
             SimTest.StepSeconds(sim, 0.5f);
             d.CooldownRemaining = 0f;
             okada.Position = Vector2.Zero;
             billy.Position = new Vector2(360f, 0f);
+            Simulation.Face(billy, -Vector2.UnitX, instant: true);
             float billyHpBefore = billy.Health;
             Assert.IsTrue(sim.Apply(okada, Order.Cast(dIdx, okada.Position)));
             int billyQIdx = SimTest.AbilityIndex<BillyQ>(billy);
-            Assert.IsTrue(sim.Apply(billy, Order.Cast(billyQIdx, okada.Position)));
+            Assert.IsTrue(sim.Apply(billy, Order.Cast(billyQIdx, new Vector2(-500f, 0f))));
             SimTest.StepSeconds(sim, 0.55f);
             Assert.Less(billy.Health, billyHpBefore, "ParryKind.ReflectProjectiles must reflect linear projectiles back at the shooter");
 
@@ -841,18 +842,16 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(MetalBatF.Of(metalBat).IsSpinning, "Parrying close-range MetalBat F Tornado must interrupt its spin");
             Assert.AreEqual(okadaHpBeforeSpin, okada.Health, 1e-3f, "Interrupted Tornado must not hit Okada on subsequent ticks");
 
-            // 5) Interrupt-safety: Guard Charm on melee attacker blocks parry stagger cleanly.
+            // 5) Interrupt-safety: equal/higher-LVL non-bypassed defense on melee attacker blocks parry stagger cleanly.
             SimTest.StepSeconds(sim, 0.5f);
             d.CooldownRemaining = 0f;
             okada.Position = Vector2.Zero;
             metalBat.Position = new Vector2(180f, 0f);
-            Assert.IsTrue(sim.TryAddItem(metalBat, ItemId.GuardCharm));
-            int charmSlot = metalBat.FindItemSlot(ItemId.GuardCharm);
-            Assert.IsTrue(sim.Apply(metalBat, Order.UseItem(charmSlot, metalBat.Position)));
+            sim.ApplyDefense(metalBat, metalBat, level: 2, duration: 2f, angle: 360f, ParryKind.None);
             Assert.IsTrue(sim.Apply(okada, Order.Cast(dIdx, okada.Position)));
             sim.ResolveDefense(okada, 2, -Vector2.UnitX, metalBat.Position, canParry: true, out _,
                 blockedDamage: 100f, attackerAbility: MetalBatF.Of(metalBat), attacker: metalBat);
-            Assert.IsFalse(metalBat.IsStunned, "Parry stagger must respect equal/higher-LVL non-bypassed defenses like Guard Charm");
+            Assert.IsFalse(metalBat.IsStunned, "Parry stagger must respect equal/higher-LVL non-bypassed defenses");
         }
     }
 }
