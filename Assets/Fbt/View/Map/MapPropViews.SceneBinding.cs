@@ -26,6 +26,7 @@ namespace Fbt.View
             rootGo = new GameObject("MapPropViews_Runtime") { hideFlags = HideFlags.DontSave };
             arenaRootGo = new GameObject("ArenaProps") { hideFlags = HideFlags.DontSave };
             arenaRootGo.transform.SetParent(rootGo.transform, false);
+            FuyukiWinterTheme.SetDynamicPropsRoot(arenaRootGo.transform);
             duelRootGo = new GameObject("DuelProps") { hideFlags = HideFlags.DontSave };
             duelRootGo.transform.SetParent(rootGo.transform, false);
             duelRootGo.SetActive(false);

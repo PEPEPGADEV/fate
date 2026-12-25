@@ -629,6 +629,123 @@ namespace Fbt.Core
             return true;
         }
 
+        internal bool HasAnySharedBuildingRift()
+        {
+            Span<BuildingRiftViewEntry> scratch = stackalloc BuildingRiftViewEntry[1];
+            for (int uIdx = 0; uIdx < units.Count; uIdx++)
+            {
+                var u = units[uIdx];
+                if (u == null) continue;
+                if (BuildingRiftModifier.Of(u)?.HasActiveRifts == true)
+                    return true;
+                for (int i = 0; i < u.abilities.Count; i++)
+                    if (u.abilities[i] is IBuildingRiftAbility bra && bra.CopyActiveBuildingRifts(scratch) > 0)
+                        return true;
+            }
+            return false;
+        }
+
+        /// <summary>True when <paramref name="buildingId"/> already has an open building rift in the shared pool (Satsujinki Eyes or Nanatsuyoru).</summary>
+        public bool HasSharedBuildingRift(int buildingId)
+        {
+            if (buildingId < 0) return false;
+            Span<BuildingRiftViewEntry> scratch = stackalloc BuildingRiftViewEntry[12];
+            for (int uIdx = 0; uIdx < units.Count; uIdx++)
+            {
+                var u = units[uIdx];
+                if (u == null) continue;
+                if (BuildingRiftModifier.Of(u)?.HasBuildingRift(buildingId) == true)
+                    return true;
+                for (int i = 0; i < u.abilities.Count; i++)
+                {
+                    if (u.abilities[i] is IBuildingRiftAbility bra)
+                    {
+                        int n = bra.CopyActiveBuildingRifts(scratch);
+                        for (int r = 0; r < n; r++)
+                            if (scratch[r].BuildingId == buildingId) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public bool HasOwnBuildingRift(Unit hero, int buildingId) =>
+            hero != null && HasSharedBuildingRift(buildingId);
+
+        bool TryResolveSliceableBuilding(Unit hero, Vector2 point, out MapBuildingDef building)
+        {
+            building = null;
+            if (hero == null || Nav == null || !Nav.IsLoaded) return false;
+            if (!Nav.TryFindBuildingAtOrNear(point, maxDist: 160f, out var b)) return false;
+            byte heroZone = Nav.ZoneId(hero.Position.X, hero.Position.Y);
+            if (heroZone != MapNavGrid.ZoneOutside && b.Zone != heroZone) return false;
+            if (!BuildingRiftGeometry.CanSliceBuildingDef(this, b)) return false;
+            if (HasOwnBuildingRift(hero, b.Id)) return false;
+            building = b;
+            return true;
+        }
+
+        bool TryResolveBuildingItemTarget(Unit hero, ItemId id, Vector2 point, out MapBuildingDef building) =>
+            id == ItemId.Nanatsuyoru
+                ? TryResolveSliceableBuilding(hero, point, out building)
+                : TryResolveInfestableBuilding(hero, point, out building);
+
+        bool ExecuteNanatsuyoru(Unit hero, int slot, Vector2 point, Vector2? originOverride = null)
+        {
+            if (!TryResolveSliceableBuilding(hero, point, out var building))
+                return false;
+            var origin = originOverride ?? hero.Position;
+            float range = ItemCatalog.CastRange(ItemId.Nanatsuyoru);
+            float distSq = building.DistanceToEdgeSq(origin, Nav.Cell * 0.5f, out var wallPoint);
+            if (range > 0f && distSq > range * range)
+                return false;
+
+            // Probe on the aimed wall point while directing the cut cleanly into the building from the hero's side.
+            Vector2 probePoint = building.DistanceToEdgeSq(point, Nav.Cell * 0.5f, out var clickedWall) <= 220f * 220f
+                ? clickedWall
+                : wallPoint;
+            Vector2 toCenter = building.Center - origin;
+            Vector2 centerDir = toCenter.LengthSquared() > 1e-4f ? Vector2.Normalize(toCenter) : SafeForward(hero);
+            Vector2 toPoint = point - origin;
+            Vector2 dir = toPoint.LengthSquared() > 32f * 32f && Vector2.Dot(toPoint, centerDir) > 0.25f * toPoint.Length()
+                ? Vector2.Normalize(toPoint)
+                : centerDir;
+
+            if (!BuildingRiftGeometry.TryComputeSlice(
+                    this, building, probePoint, dir, ItemCatalog.NanatsuyoruRiftHalfWidth,
+                    out var entryA, out var exitB, out var cutOrigin, out var cutDir, relaxProbeTolerance: true)
+                && !BuildingRiftGeometry.TryComputeSlice(
+                    this, building, building.Center, centerDir,
+                    ItemCatalog.NanatsuyoruRiftHalfWidth,
+                    out entryA, out exitB, out cutOrigin, out cutDir, relaxProbeTolerance: true))
+            {
+                return false;
+            }
+
+            BreakInvisForItem(hero);
+            StartItemCooldown(hero, slot, ItemId.Nanatsuyoru, ItemCatalog.NanatsuyoruCooldown);
+            if (IsAuthority)
+            {
+                var mod = BuildingRiftModifier.Of(hero);
+                if (mod == null)
+                {
+                    mod = new BuildingRiftModifier
+                    {
+                        Parent = hero,
+                        Caster = hero,
+                        Remaining = ItemCatalog.NanatsuyoruRiftDuration,
+                    };
+                    hero.modifiers.Add(mod);
+                }
+                mod.AddRift(building.Id, entryA, exitB, cutOrigin, cutDir,
+                    ItemCatalog.NanatsuyoruRiftHalfWidth, ItemCatalog.NanatsuyoruRiftDuration);
+            }
+
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.Nanatsuyoru, position: cutOrigin);
+            EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.Nanatsuyoru, position: cutOrigin);
+            return true;
+        }
+
         bool ExecuteHitogamiRat(Unit hero, int slot, Vector2 point, Vector2? originOverride = null)
         {
             if (!TryResolveInfestableBuilding(hero, point, out var building))
@@ -787,7 +904,7 @@ namespace Fbt.Core
                 }
                 case ItemTargetKind.Building:
                 {
-                    if (!TryResolveInfestableBuilding(hero, point, out var building))
+                    if (!TryResolveBuildingItemTarget(hero, id, point, out var building))
                         return false;
                     float range = ItemCatalog.CastRange(id);
                     float distSq = building.DistanceToEdgeSq(origin, Nav.Cell * 0.5f, out var wallPoint);
@@ -829,9 +946,12 @@ namespace Fbt.Core
                 }
                 case ItemTargetKind.Building:
                 {
-                    if (!TryResolveInfestableBuilding(hero, point, out var building))
+                    if (!TryResolveBuildingItemTarget(hero, id, point, out var building))
                         return false;
-                    goalPos = building.TryFindNearestExit(hero.Position, out var exit, out _) ? exit : building.Center;
+                    var chaseAnchor = id == ItemId.Nanatsuyoru ? point : hero.Position;
+                    goalPos = building.TryFindNearestExit(chaseAnchor, out var exit, out _)
+                        ? exit
+                        : (building.TryFindNearestExit(hero.Position, out var heroExit, out _) ? heroExit : building.Center);
                     return true;
                 }
                 default:
@@ -1027,9 +1147,13 @@ namespace Fbt.Core
             return isolated;
         }
 
-        /// <summary>True when <paramref name="viewer"/> cannot see teammates outside personal line of sight (Round 10 Mansion Event).</summary>
+        /// <summary>True when <paramref name="viewer"/> has died inside the Round 10 Tohno Mansion FFA and spectates the entire mansion without fog.</summary>
+        public bool IsDeadMansionSpectator(Unit viewer) =>
+            viewer != null && Rounds.TohnoMansionEvent.Active && !viewer.IsAlive;
+
+        /// <summary>True when <paramref name="viewer"/> cannot see teammates outside personal line of sight (living fighter in Round 10 Mansion Event).</summary>
         public bool HidesOutOfSightAllies(Unit viewer) =>
-            viewer != null && Rounds.TohnoMansionEvent.Active;
+            viewer != null && Rounds.TohnoMansionEvent.Active && viewer.IsAlive;
 
         /// <summary>True when <paramref name="viewer"/> currently has personal-only vision (no shared sight from allies, wards, base, or capture zone).</summary>
         public bool IsVisionIsolated(Unit viewer)
@@ -1090,7 +1214,10 @@ namespace Fbt.Core
                 }
                 else
                 {
-                    float mansionCap = hasBeaconBoost ? TohnoMansionEventState.BeaconVisionCap : TohnoMansionEventState.DefaultVisionCap;
+                    float baseMansionCap = TohnoMansionEventState.ComputeCurrentVisionCap(Rounds.TohnoMansionEvent.Elapsed);
+                    float mansionCap = hasBeaconBoost
+                        ? Math.Min(HeroVisionRange, baseMansionCap + TohnoMansionEventState.BeaconVisionBonus)
+                        : baseMansionCap;
                     if (hasBeaconBoost && visionCap >= 0f && visionCap < mansionCap)
                         visionCap = Math.Min(mansionCap, visionCap + TohnoMansionEventState.BeaconVisionBonus);
                     visionCap = visionCap < 0f ? mansionCap : Math.Min(visionCap, mansionCap);
@@ -1517,7 +1644,7 @@ namespace Fbt.Core
         /// <summary>True if <paramref name="viewer"/> personally has sight of <paramref name="point"/> (isolated vision excludes allies, wards, base, and capture zone).</summary>
         public bool HasSightFor(Unit viewer, Vector2 point, bool ignoreWardsAndZone = false)
         {
-            if (viewer == null) return true;
+            if (viewer == null || IsDeadMansionSpectator(viewer)) return true;
             if (!IsVisionIsolated(viewer)) return HasTeamSight(point, viewer.Team, ignoreWardsAndZone);
             if (Nav == null || !Nav.IsLoaded) return true;
             if (!viewer.IsAlive || viewer.IsHiddenByItem) return false;
@@ -1640,6 +1767,7 @@ namespace Fbt.Core
                 return false;
             if (target.Loadout == Loadouts.HitogamiRat && HitogamiRatAbility.Of(target)?.Stage == HitogamiRatStage.Infested)
                 return false;
+            if (IsDeadMansionSpectator(viewer)) return true;
 
             if (TryGetPersonalTargetVisionMultiplier(viewer, target, out float targetVisionMult))
             {

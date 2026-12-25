@@ -390,7 +390,7 @@ namespace Fbt.Core
             var start = origin ?? source.Position;
             if (!IsFinite(start)) start = source.Position;
             p.Radius = float.IsFinite(p.Radius) ? Math.Max(0f, p.Radius) : 0f;
-            p.Level = Math.Clamp(p.Level, 0, 6);
+            p.Level = ClampUnitLevelCap(source, Math.Clamp(p.Level, 0, 6));
             if (p.HitUnits && p.Level == 0 && !p.CollideWithAttacks && source != null)
             {
                 int bonus = sourceItem != ItemId.None ? source.ItemCombatLevelBonus : source.CombatLevelBonus;

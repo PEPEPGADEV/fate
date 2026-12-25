@@ -21,10 +21,10 @@ RenderSettings:
   m_LinearFogStart: 0
   m_LinearFogEnd: 300
   m_AmbientSkyColor: {r: 0.525, g: 0.54599994, b: 0.595, a: 0.7}
-  m_AmbientEquatorColor: {r: 0.114, g: 0.125, b: 0.133, a: 1}
-  m_AmbientGroundColor: {r: 0.047, g: 0.043, b: 0.035, a: 1}
+  m_AmbientEquatorColor: {r: 0.51449996, g: 0.5241599, b: 0.56525004, a: 1}
+  m_AmbientGroundColor: {r: 0.378, g: 0.35489994, b: 0.35700002, a: 1}
   m_AmbientIntensity: 1
-  m_AmbientMode: 3
+  m_AmbientMode: 1
   m_SubtractiveShadowColor: {r: 0.42, g: 0.478, b: 0.627, a: 1}
   m_SkyboxMaterial: {fileID: 10304, guid: 0000000000000000f000000000000000, type: 0}
   m_HaloStrength: 0.5
@@ -1696,6 +1696,7 @@ MonoBehaviour:
   kiraStandModel: {fileID: 919132149155446097, guid: 126f83252c45e53468d79b0ec55fb7d6, type: 3}
   sheerHeartAttackModel: {fileID: 919132149155446097, guid: 9a86a8804bca3ef47a754071193f69d6, type: 3}
   okadaModel: {fileID: 919132149155446097, guid: d3e2c11c1fe795a4f9cc2b3d526c38dd, type: 3}
+  ryougiShikiModel: {fileID: 919132149155446097, guid: cc20e76cd7a950d4bbec5b09c96bb5e2, type: 3}
   kiritsuguModel: {fileID: 919132149155446097, guid: 2736bee3e330036449293e4f33d5acc0, type: 3}
   rinModel: {fileID: 919132149155446097, guid: 9f6d01a86b81afe42877d4faa0fa08f0, type: 3}
   ilyasvielModel: {fileID: 919132149155446097, guid: bce29a1974347504993da585818e3ca7, type: 3}
@@ -1703,6 +1704,8 @@ MonoBehaviour:
   lenModel: {fileID: 919132149155446097, guid: 1a4baf4b22520454e805667a159790a9, type: 3}
   lenCatModel: {fileID: 919132149155446097, guid: 5eb34751d1f7a6e4db6d31953570e6c8, type: 3}
   shiroModel: {fileID: 919132149155446097, guid: 16097923681ffa84b8a113c5013a82e3, type: 3}
+  darkSakuraModel: {fileID: 919132149155446097, guid: a0fb2fc681ab0d34e9701d6616d1ae5f, type: 3}
+  shadowGiantModel: {fileID: 919132149155446097, guid: fe6b67ce6ef529e48bc3657f113c13d2, type: 3}
 --- !u!4 &867889905
 Transform:
   m_ObjectHideFlags: 0

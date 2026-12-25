@@ -1,0 +1,107 @@
+{
+  "primaryMeshSource": "dark_sakura.fbx",
+  "scale": 1.2,
+  "materials": [
+    { "from": "0000_tex_02", "texture": "tex_02.png", "twoSided": true, "alphaClip": false },
+    { "from": "0001_tex_01", "texture": "tex_01.png", "twoSided": true, "alphaClip": false },
+    { "from": "0002_face_base", "texture": "face_base.png", "twoSided": false, "alphaClip": false },
+    { "from": "0003_mouth00", "texture": "mouth00.png", "twoSided": false, "alphaClip": false },
+    { "from": "0004_eye00", "texture": "eye00.png", "twoSided": false, "alphaClip": false }
+  ],
+  "hiddenNodes": [
+    "0003_Lhand00",
+    "0005_Lhand02",
+    "0007_Rhand00",
+    "0009_Rhand02"
+  ],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "dark_sakura.fbx",
+      "startFrame": 0,
+      "endFrame": 60,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.15,
+      "fadeOut": 0.15,
+      "bodygroups": [
+        { "frame": 0, "node": "0003_Lhand00", "visible": false },
+        { "frame": 0, "node": "0004_Lhand01", "visible": true },
+        { "frame": 0, "node": "0005_Lhand02", "visible": false },
+        { "frame": 0, "node": "0007_Rhand00", "visible": false },
+        { "frame": 0, "node": "0008_Rhand01", "visible": true },
+        { "frame": 0, "node": "0009_Rhand02", "visible": false }
+      ]
+    },
+    {
+      "name": "walk",
+      "source": "dark_sakura.fbx",
+      "startFrame": 70,
+      "endFrame": 111,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.15,
+      "fadeOut": 0.15,
+      "bodygroups": [
+        { "frame": 0, "node": "0003_Lhand00", "visible": false },
+        { "frame": 0, "node": "0004_Lhand01", "visible": true },
+        { "frame": 0, "node": "0005_Lhand02", "visible": false },
+        { "frame": 0, "node": "0007_Rhand00", "visible": false },
+        { "frame": 0, "node": "0008_Rhand01", "visible": true },
+        { "frame": 0, "node": "0009_Rhand02", "visible": false }
+      ]
+    },
+    {
+      "name": "death",
+      "source": "dark_sakura.fbx",
+      "startFrame": 120,
+      "endFrame": 150,
+      "framerate": 40,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.1,
+      "bodygroups": [
+        { "frame": 0, "node": "0003_Lhand00", "visible": false },
+        { "frame": 0, "node": "0004_Lhand01", "visible": true },
+        { "frame": 0, "node": "0005_Lhand02", "visible": false },
+        { "frame": 0, "node": "0007_Rhand00", "visible": false },
+        { "frame": 0, "node": "0008_Rhand01", "visible": true },
+        { "frame": 0, "node": "0009_Rhand02", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_f",
+      "source": "dark_sakura.fbx",
+      "startFrame": 160,
+      "endFrame": 189,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.15,
+      "bodygroups": [
+        { "frame": 0, "node": "0003_Lhand00", "visible": false },
+        { "frame": 0, "node": "0004_Lhand01", "visible": false },
+        { "frame": 0, "node": "0005_Lhand02", "visible": true },
+        { "frame": 0, "node": "0007_Rhand00", "visible": false },
+        { "frame": 0, "node": "0008_Rhand01", "visible": false },
+        { "frame": 0, "node": "0009_Rhand02", "visible": true }
+      ]
+    },
+    {
+      "name": "spell_r",
+      "source": "dark_sakura.fbx",
+      "startFrame": 200,
+      "endFrame": 230,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.15,
+      "bodygroups": [
+        { "frame": 0, "node": "0003_Lhand00", "visible": false },
+        { "frame": 0, "node": "0004_Lhand01", "visible": false },
+        { "frame": 0, "node": "0005_Lhand02", "visible": true },
+        { "frame": 0, "node": "0007_Rhand00", "visible": false },
+        { "frame": 0, "node": "0008_Rhand01", "visible": false },
+        { "frame": 0, "node": "0009_Rhand02", "visible": true }
+      ]
+    }
+  ]
+}

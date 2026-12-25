@@ -19,10 +19,13 @@ trigger: manual
 - HUD uses UI Toolkit (`Assets/Fbt/View/Resources/Hud`); ignore WASD directional focus moves during combat at the panel root. Never set `UsageHints.GroupTransform` on containers with `GradientBar` (`generateVisualContent`), nested `UsageHints.DynamicTransform` children, or `DisplayStyle` toggles (breaks Unity 6 UIR rendering).
 - Models import via `VmdlModelImporter` (`.fbtmodel.json` + `.png`, or `.vmdl`/`.vmat`/`.png` beside FBX; portrait cameras stripped).
   Read FBX take metadata in OnPreprocessAnimation and verify clips move skinned bones; prefer exact vmdl parent name before space fallback.
-- Runtime hero translucency & invisibility use `Assets/Fbt/View/Resources/HeroTranslucent.shader` (2-pass whole-unit
-  depth pre-pass + PBR/stealth optical-cloak Fresnel) rendered by `HoverOutlineRenderFeature` at AfterRenderingTransparents
-  (after skybox/water/rings, before `VfxRenderFeature`; never `Fbt/ParticleModel` or UnitStatusOverlay for stealth).
-  Two-sided materials use `Assets/Fbt/View/Resources/HeroLitTwoSided.shader`.
+- Character models import on `Assets/Fbt/View/Resources/HeroLit.shader` (shared `Assets/Fbt/View/Resources/FbtHeroLighting.hlsl`:
+  matte-first stylized lighting, baked UV2 AO & height via `HeroMeshAoBaker`, auto surface profiles, true-night Fresnel rim,
+  optional `_MaskMap`/`_BumpMap`, and stencil bit 5 `Ref 32` + hero silhouette mask driving `HoverOutlineRenderFeature` Pass 10–11
+  outer+inner character inking; units ground with `Assets/Fbt/View/Resources/HeroContactShadow.shader`). Runtime translucency &
+  invisibility use `Assets/Fbt/View/Resources/HeroTranslucent.shader` (same `FbtHeroLighting.hlsl` for 1-to-1 opaque parity +
+  2-pass depth pre-pass + optical-cloak Fresnel) at AfterRenderingTransparents (before `VfxRenderFeature`; never `Fbt/ParticleModel`
+  or UnitStatusOverlay for stealth). Non-character two-sided materials use `Assets/Fbt/View/Resources/HeroLitTwoSided.shader`.
 - Keep `MonoBehaviour` primary filenames/GUIDs (`UnitViews.cs`, `VfxPlayer.cs`, `PlayerInput.cs`, `GameHud.cs`),
   `[DefaultExecutionOrder]`, and `[SerializeField]` intact; assign new model refs via `SerializedObject` after compile.
 - Animated particle attachments update in `VfxPlayer` LateUpdate before simulation; reading sword bones in `UnitViews` Update lags a frame.

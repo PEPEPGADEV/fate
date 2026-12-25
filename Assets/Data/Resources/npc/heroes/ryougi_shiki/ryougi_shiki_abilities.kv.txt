@@ -1,0 +1,122 @@
+"DOTAAbilities"
+{
+	"ryougi_shiki_d"
+	{
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"knife_lifetime"			"6.0"
+			"max_knives"				"6"
+			"pickup_radius"				"95"
+			"pickup_slash_radius"		"210"
+			"pickup_slash_agi_mult"		"1.15"
+		}
+	}
+
+	"ryougi_shiki_q"
+	{
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.22"
+			"custom_cooldown"			"6.5"
+			"range"						"850"
+			"speed"						"1850"
+			"hit_radius"				"48"
+			"damage_agi_mult"			"1.45"
+			"ricochet_damage_agi_mult"	"1.85"
+			"ricochet_range"			"560"
+			"max_ricochets"				"2"
+			"knife_bounce_radius"		"64"
+			"knife_seek_radius"			"680"
+		}
+	}
+
+	"ryougi_shiki_w"
+	{
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.06"
+			"custom_cooldown"			"9.0"
+			"cast_range"				"700"
+			"dash_speed"				"2400"
+			"hit_radius"				"95"
+			"collision_radius"			"85"
+			"damage_agi_mult"			"1.35"
+			"enemy_overshoot"			"65"
+			"knife_snap_radius"			"200"
+			"enemy_snap_radius"			"150"
+		}
+	}
+
+	"ryougi_shiki_e"
+	{
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.15"
+			"custom_cooldown"			"8.5"
+			"range"						"760"
+			"speed"						"2000"
+			"hit_radius"				"52"
+			"damage_agi_mult"			"1.55"
+			"backhop_distance"			"240"
+			"backhop_duration"			"0.34"
+			"backhop_height"			"24"
+			"knife_drop_offset"			"75"
+		}
+	}
+
+	"ryougi_shiki_t"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"10.0"
+			"fall_delay"				"1.10"
+			"lock_window"				"0.10"
+			"peak_height"				"460"
+		}
+	}
+
+	"ryougi_shiki_r"
+	{
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.16"
+			"custom_cooldown"			"18.0"
+			"cast_range"				"200"
+			"leash_range"				"320"
+			"thrust_count"				"3"
+			"thrust_interval"			"0.28"
+			"launch_delay"				"0.32"
+			"launch_vault_delay"		"0.20"
+			"thrust_step_distance"		"45"
+			"thrust_offset"				"75"
+			"thrust_radius"				"95"
+			"thrust_agi_mult"			"0.70"
+			"thrust_stun_duration"		"0.38"
+			"thrust_push_distance"		"35"
+			"launch_step_distance"		"50"
+			"launch_offset"				"80"
+			"launch_radius"				"105"
+			"launch_agi_mult"			"1.15"
+			"launch_push_distance"		"125"
+			"launch_air_duration"		"0.98"
+			"launch_height"				"220"
+			"launch_stun_duration"		"0.85"
+			"vault_distance"			"320"
+			"vault_duration"			"0.64"
+			"vault_peak_height"			"155"
+			"vault_throw_time"			"0.30"
+			"knife_speed"				"2200"
+			"knife_range"				"950"
+			"knife_hit_radius"			"56"
+			"knife_agi_mult"			"1.45"
+			"knife_drop_offset"			"45"
+			"miss_recovery_duration"	"0.24"
+		}
+	}
+}

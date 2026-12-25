@@ -7,7 +7,7 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Tohno Shiki W (<c>tohno_shiki_w</c>): rapid 7-slash frontal knife flurry with slight forward drift
-    /// and a frontal LVL 1 <see cref="DefenseModifier"/> block active for the duration of the flurry.
+    /// and a frontal LVL 2 <see cref="DefenseModifier"/> block active for the duration of the flurry.
     /// </summary>
     public sealed class TohnoShikiW : Ability
     {
@@ -16,7 +16,7 @@ namespace Fbt.Core
         public const int CueFinalSlash = 2;
         public const int CueHit = 3;
 
-        public int CombatLevel { get; set; } = 1;
+        public int CombatLevel { get; set; } = 2;
         public float FlurryDuration { get; private set; } = 0.72f;
         public int SlashCount { get; private set; } = 7;
         public float FirstSlashDelay { get; private set; } = 0.02f;
@@ -45,7 +45,7 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new TohnoShikiW
             {
-                CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 1f))),
+                CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 2f))),
                 CastTime = Math.Max(0.02f, Kv1.Float(values, "custom_cast_time", 0.06f)),
                 Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 12.5f)),
                 FlurryDuration = Math.Max(0.05f, Kv1.Float(values, "flurry_duration", 0.72f)),

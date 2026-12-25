@@ -194,12 +194,17 @@ namespace Fbt.View
                     float castRange = ItemCatalog.CastRange(aimId);
                     byte heroZone = world.Nav.ZoneId(commandHero.Position.X, commandHero.Position.Y);
                     bool wrongZone = heroZone != MapNavGrid.ZoneOutside && hb.Zone != heroZone;
-                    bool alreadyInfested = world.HasTeamInfestedBuilding(commandHero, hoveredBuildingId);
+                    bool invalidTarget = aimId == ItemId.Nanatsuyoru
+                        ? (!BuildingRiftGeometry.CanSliceBuildingDef(world, hb) || world.HasOwnBuildingRift(commandHero, hoveredBuildingId))
+                        : world.HasTeamInfestedBuilding(commandHero, hoveredBuildingId);
                     bool inRange = castRange <= 0f || hb.DistanceToEdgeSq(commandHero.Position, world.Nav.Cell * 0.5f, out _) <= castRange * castRange;
-                    Color bOutline = (wrongZone || alreadyInfested)
+                    Color readyCol = aimId == ItemId.Nanatsuyoru
+                        ? new Color(1.00f, 0.24f, 0.36f, 1f)
+                        : new Color(0.38f, 1.00f, 0.30f, 1f);
+                    Color bOutline = (wrongZone || invalidTarget)
                         ? new Color(0.98f, 0.28f, 0.22f, 1f)
                         : inRange
-                            ? new Color(0.38f, 1.00f, 0.30f, 1f)
+                            ? readyCol
                             : new Color(1.00f, 0.78f, 0.24f, 1f);
                     views?.SetHoveredRenderers(hoveredBuildingRenderers, bOutline);
                 }
@@ -1483,6 +1488,11 @@ namespace Fbt.View
             }
             if (caster.Kind == UnitKind.Master)
             {
+                if (world.Rounds.Duel.IsTriadArena && LocalTriadRole != TriadRole.Hands)
+                {
+                    NotifyRejected(slot, "МАСТЕР У РУК");
+                    return false;
+                }
                 if (world.IsMasterBlockedInMansionEvent(caster)) { NotifyRejected(slot, "МАСТЕРА ЗАБЛОКИРОВАНЫ"); return false; }
                 if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
                 if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(slot, "ФИНАЛ РАУНДА"); return false; }
@@ -1502,7 +1512,7 @@ namespace Fbt.View
                 if (caster.HasModifierActionBlocker) { NotifyRejected(slot, "КОНТРОЛЬ"); return false; }
                 if (active is MasterAbilityBase mb)
                 {
-                    if (world.Rounds.Duel.IsFighting && mb.AppliesDuelTeamLockout
+                    if (world.Rounds.Duel.IsClassicFighting && mb.AppliesDuelTeamLockout
                         && MasterCoreAbility.Of(caster) is MasterCoreAbility duelCore
                         && duelCore.DuelLockoutRemaining > Mathf.Max(1e-4f, abilityCdLead))
                     {
@@ -1571,6 +1581,7 @@ namespace Fbt.View
             }
             else
             {
+                if (world.Rounds.Duel.IsTriadArena && LocalTriadRole != TriadRole.Head) { NotifyRejected(slot, "СПОСОБНОСТИ У ГОЛОВЫ"); return false; }
                 if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
                 if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(slot, "ФИНАЛ РАУНДА"); return false; }
                 if (world.IsBenchedInDuel(caster)) { NotifyRejected(slot, "ДУЭЛЬ 1×1"); return false; }

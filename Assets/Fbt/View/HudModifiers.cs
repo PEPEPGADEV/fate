@@ -1172,7 +1172,11 @@ namespace Fbt.View
                     case MansionBeaconVisionModifier beaconVis:
                     {
                         float rem = Mathf.Max(0f, beaconVis.Remaining);
-                        int visCap = Mathf.RoundToInt(TohnoMansionEventState.BeaconVisionCap);
+                        int bonus = Mathf.RoundToInt(TohnoMansionEventState.BeaconVisionBonus);
+                        int visCap = Mathf.RoundToInt(Mathf.Min(
+                            Simulation.HeroVisionRange,
+                            TohnoMansionEventState.ComputeCurrentVisionCap(world != null ? world.Rounds.TohnoMansionEvent.Elapsed : 0f)
+                                + TohnoMansionEventState.BeaconVisionBonus));
                         results.Add(new HudBuffInfo
                         {
                             Key = "mansion-beacon-vision",
@@ -1186,9 +1190,32 @@ namespace Fbt.View
                             Description = includeTooltipText
                                 ? DescriptionBlocks.Create()
                                     .Summary("Свет канделябра пробивает ночной туман поместья и на миг проявляет силуэт ближайшего живого соперника.")
-                                    .Stat("Личный обзор", DescriptionBlocks.Val(visCap.ToString()))
+                                    .Stat("Личный обзор", $"{DescriptionBlocks.Val(visCap.ToString())} {DescriptionBlocks.Muted($"(+{bonus} к текущему лимиту)")}")
                                     .Stat("Длительность", DescriptionBlocks.Sec(TohnoMansionEventState.BeaconBuffDuration, "0.#"))
                                     .Stat("Внимание соперников", "вспышка и звон выдают комнату бойцам поблизости")
+                                    .ToString()
+                                : null,
+                        });
+                        break;
+                    }
+                    case BuildingRiftModifier riftMod when riftMod.HasActiveRifts:
+                    {
+                        float rem = Mathf.Max(0f, riftMod.Remaining);
+                        var knifeIcon = ItemVisual.IconOf(ItemId.Nanatsuyoru);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "nanatsuyoru-building-rift",
+                            Kind = HudBuffKind.Buff,
+                            Icon = knifeIcon,
+                            Glyph = knifeIcon == null ? "РАЗРЕЗ" : null,
+                            Badge = null,
+                            Remaining = rem,
+                            Fraction = Mathf.Clamp01(rem / ItemCatalog.NanatsuyoruRiftDuration),
+                            Title = "Разрез Нанацуёру",
+                            Description = includeTooltipText
+                                ? DescriptionBlocks.Create()
+                                    .Summary("В здании Фуюки открыт скрытый проход: сквозь него могут проходить и совершать рывки владелец «Нанацуёру» и Сацудзинки с открытыми глазами.")
+                                    .Stat("Длительность", DescriptionBlocks.Sec(ItemCatalog.NanatsuyoruRiftDuration, "0.#"))
                                     .ToString()
                                 : null,
                         });
@@ -1222,7 +1249,6 @@ namespace Fbt.View
                     {
                         var mansionIcon = HudAssets.LoadTexture("Hud/tohno_eyes");
                         int ms = Mathf.RoundToInt(TohnoMansionEventState.HeroMoveSpeedBonus);
-                        int killPct = Mathf.RoundToInt(TohnoMansionEventState.KillSatsujinkiChancePercent);
                         results.Add(new HudBuffInfo
                         {
                             Key = "mansion-event-ms",
@@ -1234,7 +1260,7 @@ namespace Fbt.View
                             Fraction = -1f,
                             Title = "Поместье Тоно",
                             Description = includeTooltipText
-                                ? $"ФФА «Поместье Тоно» (все против всех): +{ms} к скорости передвижения. Каждое убийство, совершённое Тоно, повышает его шанс превращения в Сацудзинки на +{killPct}%; после битвы в финальной сцене решается исход эволюции. Раунд не даёт очков команде."
+                                ? $"ФФА «Поместье Тоно» (все против всех): +{ms} к скорости передвижения; туман постепенно рассеивается (+{Mathf.RoundToInt(TohnoMansionEventState.VisionRecoveryPerSecond)} к обзору в секунду), а после гибели открывается обзор всего поместья. Последний выживший получает непередаваемый нож «Нанацуёру»; раунд не даёт очков команде."
                                 : null,
                         });
                         break;

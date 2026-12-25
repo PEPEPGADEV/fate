@@ -49,6 +49,8 @@ namespace Fbt.View
         readonly AudioClip[] pingClips = new AudioClip[5];
         AudioClip goldTransferClip;
         AudioClip itemTransferClip;
+        AudioClip chatMsgClip;
+        AudioClip chatPingClip;
 
         bool matchActive;
         bool wasSuppressed;
@@ -103,6 +105,11 @@ namespace Fbt.View
         public static void PlayItemTransfer()
         {
             if (Instance != null) Instance.PlayItemTransferInternal();
+        }
+
+        public static void PlayChatMessage(bool isStatusPing)
+        {
+            if (Instance != null) Instance.PlayChatMessageInternal(isStatusPing);
         }
 
         void Awake()
@@ -189,6 +196,8 @@ namespace Fbt.View
             }
             if (goldTransferClip != null) { Destroy(goldTransferClip); goldTransferClip = null; }
             if (itemTransferClip != null) { Destroy(itemTransferClip); itemTransferClip = null; }
+            if (chatMsgClip != null) { Destroy(chatMsgClip); chatMsgClip = null; }
+            if (chatPingClip != null) { Destroy(chatPingClip); chatPingClip = null; }
         }
 
         void PlayMapPingInternal(MapPingKind kind)
@@ -213,6 +222,17 @@ namespace Fbt.View
             if (uiSource == null) return;
             var clip = itemTransferClip ??= CreateItemTransferClip();
             if (clip != null) uiSource.PlayOneShot(clip, GameSettings.Current.InterfaceVolume * 0.78f);
+        }
+
+        void PlayChatMessageInternal(bool isStatusPing)
+        {
+            if (uiSource == null) return;
+            float vol = GameSettings.Current.InterfaceVolume;
+            if (vol <= 0.001f) return;
+            var clip = isStatusPing
+                ? (chatPingClip ??= CreateChatClip(isStatusPing: true))
+                : (chatMsgClip ??= CreateChatClip(isStatusPing: false));
+            if (clip != null) uiSource.PlayOneShot(clip, vol * (isStatusPing ? 0.56f : 0.45f));
         }
 
         void PlayUiClickInternal()
@@ -639,6 +659,27 @@ namespace Fbt.View
                 data[i] = Mathf.Clamp(s, -0.95f, 0.95f);
             }
             var clip = AudioClip.Create("ItemTransferCue", n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        static AudioClip CreateChatClip(bool isStatusPing)
+        {
+            const int sr = 22050;
+            float dur = isStatusPing ? 0.16f : 0.11f;
+            int n = Mathf.RoundToInt(sr * dur);
+            var data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float s = isStatusPing
+                    ? (ToneSample(t, 0.00f, 880.0f, 34f, 0.003f)
+                        + 0.65f * ToneSample(t, 0.042f, 1318.5f, 26f, 0.003f)) * 0.24f
+                    : (ToneSample(t, 0.00f, 659.3f, 46f, 0.003f)
+                        + 0.35f * ToneSample(t, 0.00f, 987.8f, 52f, 0.003f)) * 0.22f;
+                data[i] = Mathf.Clamp(s, -0.95f, 0.95f);
+            }
+            var clip = AudioClip.Create(isStatusPing ? "ChatStatusPingCue" : "ChatMessageCue", n, 1, sr, false);
             clip.SetData(data, 0);
             return clip;
         }

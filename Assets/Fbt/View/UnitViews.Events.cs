@@ -737,6 +737,35 @@ namespace Fbt.View
                             }
                             break;
                         }
+                        case ItemId.Nanatsuyoru:
+                        {
+                            var localViewer = boundClient?.World != null && LocalOwnUnitId >= 0
+                                ? boundClient.World.GetUnit(LocalOwnUnitId) : null;
+                            bool viewerHasRiftPool = own || (posVisible && BuildingRiftGeometry.CanAccessBuildingRifts(localViewer));
+                            if (viewerHasRiftPool)
+                            {
+                                Vector3 cutPos = hasWorldPos
+                                    ? worldPos + Vector3.up * 1.65f
+                                    : e.Transform.position + e.Transform.forward * 1.50f + Vector3.up * 1.65f;
+                                var cutFx = SpawnTimed(ItemVisual.NanatsuyoruCutMdx, unit, -1, null, 0.44f,
+                                    cutPos, e.Transform.rotation * Quaternion.Euler(0f, 0f, 90f), destroyImmediate: true);
+                                if (cutFx != null) { cutFx.Scale = 3.20f; cutFx.BindClock(unit.Id, 1.15f); cutFx.TimeScale = 1.15f; }
+                                if (own)
+                                {
+                                    PlaySound(e, ItemVisual.NanatsuyoruSliceSfx, 1.00f);
+                                    FollowCamera.Shake(1.65f, 0.14f);
+                                    GameHud.TriggerScreenFlash(
+                                        new Color(0.92f, 0.08f, 0.16f, 0.24f),
+                                        new Color(0f, 0f, 0f, 0f),
+                                        0.16f);
+                                }
+                                else
+                                {
+                                    PlayPositionalSound(ItemVisual.NanatsuyoruSliceSfx, cutPos, unit.TimeScale, unit.Id, volumeScale: 0.85f);
+                                }
+                            }
+                            break;
+                        }
                         case ItemId.TohsakaTokiomi:
                             if (posVisible)
                                 SpawnTimed("particles/main/items/tohsaka_tokiomi/tohsaka_tokiomi.vpcf", unit, -1, null, 3f, worldPos, e.Transform.rotation);

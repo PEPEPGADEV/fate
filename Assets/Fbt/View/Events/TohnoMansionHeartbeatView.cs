@@ -95,7 +95,7 @@ namespace Fbt.View
 
             if (!active || world == null || !world.Rounds.TohnoMansionEvent.Active
                 || world.Rounds.TohnoMansionEvent.FinaleActive
-                || ownUnit == null)
+                || ownUnit == null || !ownUnit.IsAlive)
             {
                 HideAll();
                 return;

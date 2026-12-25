@@ -843,6 +843,7 @@ namespace Fbt.View
                     mr.sharedMaterials = flyMats;
                     mr.shadowCastingMode = ShadowCastingMode.On;
                     mr.receiveShadows = true;
+                    FuyukiWinterTheme.RefreshDynamicRenderer(mr);
                     if (hasTreeTint) ApplyTreeTintToRenderer(mr, treeTint);
 
                     var batter = sim.GetUnit(p.SenderId) ?? source;
@@ -937,6 +938,7 @@ namespace Fbt.View
             mr.sharedMaterials = slot.Materials;
             mr.shadowCastingMode = ShadowCastingMode.On;
             mr.receiveShadows = true;
+            FuyukiWinterTheme.RefreshDynamicRenderer(mr);
             if (slot.HasTreeTint) ApplyTreeTintToRenderer(mr, slot.TreeTint);
             go.SetActive(false);
             slot.RestingProxy = go;
@@ -1042,6 +1044,7 @@ namespace Fbt.View
                 if (trackedLights[i] != null) trackedLights[i].gameObject.SetActive(true);
             trackedLights.Clear();
 
+            FuyukiWinterTheme.SetDynamicPropsRoot(null);
             SafeDestroy(rootGo);
             rootGo = null;
             arenaRootGo = null;

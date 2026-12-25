@@ -2035,7 +2035,7 @@ namespace Fbt.Core
         void GetMansionFinaleDurations(out float defeatDuration, out float victoryDuration) { defeatDuration = 9.85f; victoryDuration = 12.05f; }
         void PrepareForForcedMansionEvent(Simulation sim, Unit caster) { }
         void OnMansionEventStarted(Simulation sim, Unit caster, bool isTriggerUnit) { }
-        void OnMansionEventEnded(Simulation sim, Unit caster, int mansionOutcome, bool isTriggerUnit, bool restarted = false) { }
+        void OnMansionEventEnded(Simulation sim, Unit caster, int mansionOutcome, bool isTriggerUnit, bool restarted = false, bool immediateAwakening = false) { }
     }
 
     /// <summary>
@@ -2106,10 +2106,18 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Role interface for abilities that reveal private sliced-building rifts to their owner.</summary>
+    /// <summary>Role interface for abilities that reveal and contribute to the shared sliced-building rift pool (Satsujinki Mystic Eyes &amp; Nanatsuyoru).</summary>
     public interface IBuildingRiftAbility
     {
+        bool CanPerceiveBuildingRifts(Unit owner);
         bool AreBuildingRiftsVisibleToOwner(Unit owner);
         int CopyBuildingRifts(Unit owner, Span<BuildingRiftViewEntry> buffer);
+        int CopyActiveBuildingRifts(Span<BuildingRiftViewEntry> buffer);
+    }
+
+    /// <summary>Role interface for hero or Master abilities that maintain an active player-controllable companion unit.</summary>
+    public interface IControllableCompanionAbility
+    {
+        Unit GetControlledCompanion(Simulation sim, Unit owner);
     }
 }

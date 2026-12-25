@@ -13,17 +13,19 @@ namespace Fbt.Core
     /// </summary>
     public static class InputPacket
     {
-        /// <summary>24 frames (~400 ms at 60 Hz continuous moves, <= 577 B worst-case Casts): covers high RTT + loss bursts well inside 1 MTU.</summary>
+        /// <summary>24 frames (~400 ms at 60 Hz continuous moves, <= 601 B worst-case Casts): covers high RTT + loss bursts well inside 1 MTU.</summary>
         public const int MaxFrames = 24;
-        const int MaxFrameBytes = 4 + 1 + 8 + 1 + 2 + 4 + 4; // Cast: Seq(4) + Kind(1) + Point(8) + Ability(1) + Target(2) + Angle(4) + ViewTick(4) = 24 B
+        const int MaxFrameBytes = 4 + 1 + 1 + 8 + 1 + 2 + 4 + 4; // Companion Cast: Seq(4) + Prefix(1) + Kind(1) + Point(8) + Ability(1) + Target(2) + Angle(4) + ViewTick(4) = 25 B
         /// <summary>Maximum encoded byte size of one <see cref="InputPacket"/>.</summary>
         public const int MaxEncodedBytes = 1 + MaxFrames * MaxFrameBytes;
         const byte MasterFlag = 0x80;
         const byte NoCancelFlag = 0x40;
         // On Cast: IsVector; on Move: first-person MoveFacing/StandFacing (carries AbilityIndex + Angle);
-        // on AttackMove: AttackUnit (carries AbilityIndex + TargetUnitId). Forbidden on all other kinds.
+        // on AttackMove: AttackUnit (carries AbilityIndex + TargetUnitId); on Aim: hovered TargetUnitId. Forbidden on all other kinds.
         const byte ExtraFlag = 0x20;
         const byte KindMask = 0x1F;
+        // 1-byte escape prefix emitted only on ForCompanion orders (0 extra bytes for normal Hero/Master frames).
+        const byte CompanionPrefix = 0x1F;
 
         /// <summary>True for discrete player actions that must never be dropped or overwritten by continuous Move/Aim/None frames.</summary>
         internal static bool IsDiscreteOrder(OrderKind k) =>
@@ -34,21 +36,23 @@ namespace Fbt.Core
             OrderKind.Cast => o.IsVector,
             OrderKind.Move => o.AbilityIndex != -1 || o.Angle != 0f,
             OrderKind.AttackMove => o.TargetUnitId != -1 || o.AbilityIndex != -1,
+            OrderKind.Aim => o.TargetUnitId != -1,
             _ => false,
         };
 
-        static int FrameByteLength(in Order o) => o.Kind switch
+        static int FrameByteLength(in Order o) => (o.ForCompanion ? 1 : 0) + (o.Kind switch
         {
             OrderKind.None or OrderKind.Stop => 4 + 1 + 4, // 9 B
             OrderKind.WeaponSwitch or OrderKind.QteInput => 4 + 1 + 1 + 4, // 10 B
-            OrderKind.Aim or OrderKind.Interact or OrderKind.RemoveZone => 4 + 1 + 8 + 4, // 17 B
+            OrderKind.Aim => HasExtraFields(o) ? (4 + 1 + 8 + 2 + 4) : (4 + 1 + 8 + 4), // 19 B / 17 B
+            OrderKind.Interact or OrderKind.RemoveZone => 4 + 1 + 8 + 4, // 17 B
             OrderKind.Move => HasExtraFields(o) ? (4 + 1 + 8 + 1 + 4 + 4) : (4 + 1 + 8 + 4), // 22 B / 17 B
             OrderKind.AttackMove => HasExtraFields(o) ? (4 + 1 + 8 + 1 + 2 + 4) : (4 + 1 + 8 + 4), // 20 B / 17 B
             OrderKind.ReleaseCast or OrderKind.DrawStroke => 4 + 1 + 8 + 1 + 4, // 18 B
             OrderKind.UseItem => 4 + 1 + 8 + 1 + 2 + 4, // 20 B
             OrderKind.Cast => 4 + 1 + 8 + 1 + 2 + 4 + 4, // 24 B
-            _ => MaxFrameBytes,
-        };
+            _ => MaxFrameBytes - 1,
+        });
 
         static ulong SelectWindowMask(IReadOnlyList<InputFrame> frames, out int windowStart, out int windowLen)
         {
@@ -134,7 +138,7 @@ namespace Fbt.Core
             var k = cur.Kind;
             if ((k != OrderKind.Move && k != OrderKind.Aim) || cur.RequestsJump) return false;
             var next = frames[index + 1].Order;
-            return next.Kind == k && next.ForMaster == cur.ForMaster && next.NoCancel == cur.NoCancel;
+            return next.Kind == k && next.ForMaster == cur.ForMaster && next.ForCompanion == cur.ForCompanion && next.NoCancel == cur.NoCancel;
         }
 
         /// <summary>
@@ -224,6 +228,8 @@ namespace Fbt.Core
         {
             var o = f.Order;
             BinaryPrimitives.WriteUInt32LittleEndian(span.Slice(at, 4), f.Seq); at += 4;
+            if (o.ForCompanion && o.Kind != OrderKind.None)
+                span[at++] = CompanionPrefix;
             byte kindByte = (byte)o.Kind;
             bool extra = HasExtraFields(o);
             if (o.Kind != OrderKind.None)
@@ -243,6 +249,13 @@ namespace Fbt.Core
                     span[at++] = (byte)(sbyte)o.AbilityIndex;
                     break;
                 case OrderKind.Aim:
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.X)); at += 4;
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.Y)); at += 4;
+                    if (extra)
+                    {
+                        BinaryPrimitives.WriteInt16LittleEndian(span.Slice(at, 2), (short)o.TargetUnitId); at += 2;
+                    }
+                    break;
                 case OrderKind.Interact:
                 case OrderKind.RemoveZone:
                     BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.X)); at += 4;
@@ -306,13 +319,21 @@ namespace Fbt.Core
             {
                 if (at + 5 > span.Length) { into.Clear(); return false; }
                 uint seq = BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(at, 4)); at += 4;
+                bool forCompanion = false;
                 byte rawKind = span[at++];
+                if (rawKind == CompanionPrefix)
+                {
+                    if (at + 1 > span.Length) { into.Clear(); return false; }
+                    forCompanion = true;
+                    rawKind = span[at++];
+                }
                 bool forMaster = (rawKind & MasterFlag) != 0;
                 bool noCancel = (rawKind & NoCancelFlag) != 0;
                 bool extra = (rawKind & ExtraFlag) != 0;
                 var kind = (OrderKind)(rawKind & KindMask);
-                bool extraAllowed = kind == OrderKind.Cast || kind == OrderKind.Move || kind == OrderKind.AttackMove;
-                if (kind > OrderKind.RemoveZone || (kind == OrderKind.None && (forMaster || noCancel || extra))
+                bool extraAllowed = kind == OrderKind.Cast || kind == OrderKind.Move || kind == OrderKind.AttackMove || kind == OrderKind.Aim;
+                if (kind > OrderKind.RemoveZone || (kind == OrderKind.None && (forMaster || forCompanion || noCancel || extra))
+                    || (forCompanion && forMaster)
                     || (kind == OrderKind.Stop && noCancel) || (extra && !extraAllowed))
                 {
                     into.Clear();
@@ -333,6 +354,14 @@ namespace Fbt.Core
                         ability = (sbyte)span[at++];
                         break;
                     case OrderKind.Aim:
+                        if (at + (extra ? 10 : 8) > span.Length) { into.Clear(); return false; }
+                        px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        if (extra)
+                        {
+                            target = BinaryPrimitives.ReadInt16LittleEndian(span.Slice(at, 2)); at += 2;
+                        }
+                        break;
                     case OrderKind.Interact:
                     case OrderKind.RemoveZone:
                         if (at + 8 > span.Length) { into.Clear(); return false; }
@@ -384,7 +413,7 @@ namespace Fbt.Core
                 }
                 if (at + 4 > span.Length) { into.Clear(); return false; }
                 int viewTick = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
-                into.Add(new InputFrame(seq, new Order(kind, new Vector2(px, py), ability, target, angle, forMaster, noCancel, isVector), viewTick));
+                into.Add(new InputFrame(seq, new Order(kind, new Vector2(px, py), ability, target, angle, forMaster, noCancel, isVector, forCompanion), viewTick));
             }
             if (at != span.Length)
             {

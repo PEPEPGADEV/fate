@@ -199,6 +199,26 @@ namespace Fbt.Core
             return count;
         }
 
+        Unit FindSoleAliveMansionHero()
+        {
+            Unit sole = null;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u) || (!u.IsAlive && !u.RoundRevivePending)) continue;
+                if (sole != null) return null;
+                sole = u;
+            }
+            return sole;
+        }
+
+        /// <summary>Sandbox/test helper: grants the Tohno Mansion victory trophy (<see cref="ItemId.Nanatsuyoru"/>).</summary>
+        public bool GiveNanatsuyoruForTesting(Unit hero)
+        {
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
+            return TryAddItem(hero, ItemId.Nanatsuyoru, preferMain: true, out _, allowStash: true);
+        }
+
         internal bool IsMansionTriggerVictoryPending()
         {
             var ev = Rounds.TohnoMansionEvent;
@@ -550,7 +570,7 @@ namespace Fbt.Core
             }
         }
 
-        internal void NotifyMansionEventEnded(int mansionOutcome, bool restarted = false)
+        internal void NotifyMansionEventEnded(int mansionOutcome, bool restarted = false, bool immediateAwakening = false)
         {
             var ev = Rounds.TohnoMansionEvent;
             if (!ev.Active) return;
@@ -563,7 +583,7 @@ namespace Fbt.Core
                 bool isTrig = u.Id == ev.TriggerUnitId;
                 for (int a = 0; a < u.abilities.Count; a++)
                     if (u.abilities[a] is IVoidTrialAbility vt)
-                        vt.OnMansionEventEnded(this, u, mansionOutcome, isTrig, restarted);
+                        vt.OnMansionEventEnded(this, u, mansionOutcome, isTrig, restarted, immediateAwakening);
             }
         }
 
@@ -677,6 +697,35 @@ namespace Fbt.Core
                 EndRound(-1, ev.FinaleEndReason);
         }
 
+        internal bool RollTohnoMansionSatsujinkiOutcome(out float finalChance, out float rollPercent, out int mansionOutcome)
+        {
+            var ev = Rounds.TohnoMansionEvent;
+            finalChance = Math.Clamp(ev.RolledChancePercent, 0f, 100f);
+            rollPercent = 100f;
+            mansionOutcome = -1;
+            if (ev.TriggerUnitId < 0) return false;
+
+            var trig = GetUnit(ev.TriggerUnitId);
+            if (trig == null) return false;
+
+            for (int a = 0; a < trig.abilities.Count; a++)
+            {
+                if (trig.abilities[a] is IVoidTrialAbility vt
+                    && vt.TryGetRound10MansionEventChance(this, trig, out float ch))
+                {
+                    finalChance = Math.Clamp(ch, 0f, 100f);
+                    break;
+                }
+            }
+            float roll = Roll(trig, 1010) * 100f;
+            rollPercent = Math.Clamp(roll, 0f, 100f);
+            ev.RolledChancePercent = finalChance;
+            ev.RollPercent = rollPercent;
+            bool becameSatsujinki = finalChance >= 100f || (finalChance > 0f && rollPercent < finalChance);
+            mansionOutcome = becameSatsujinki ? 1 : 0;
+            return true;
+        }
+
         bool CheckMansionFfaOutcome(TohnoMansionEventState ev)
         {
             if (!IsAuthority || !ev.Active || ev.FinaleActive) return false;
@@ -693,23 +742,11 @@ namespace Fbt.Core
             if (HasRoundEndBlocker())
                 return false;
 
-            float finalChance = ev.RolledChancePercent;
-            for (int a = 0; a < trig.abilities.Count; a++)
-            {
-                if (trig.abilities[a] is IVoidTrialAbility vt
-                    && vt.TryGetRound10MansionEventChance(this, trig, out float ch))
-                {
-                    finalChance = ch;
-                    break;
-                }
-            }
-            finalChance = Math.Clamp(finalChance, 0f, 100f);
-            float roll = Roll(trig, 1010) * 100f;
-            ev.RolledChancePercent = finalChance;
-            ev.RollPercent = Math.Clamp(roll, 0f, 100f);
-            bool becameSatsujinki = finalChance >= 100f || (finalChance > 0f && roll < finalChance);
+            var survivor = aliveCount == 1 ? FindSoleAliveMansionHero() : null;
+            ev.WinnerUnitId = survivor != null ? survivor.Id : -1;
 
-            EndRound(-1, becameSatsujinki ? RoundEndReason.MansionSurvived : RoundEndReason.MansionDefeat);
+            RollTohnoMansionSatsujinkiOutcome(out _, out _, out int mansionOutcome);
+            EndRound(-1, mansionOutcome > 0 ? RoundEndReason.MansionSurvived : RoundEndReason.MansionDefeat);
             return true;
         }
 

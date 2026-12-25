@@ -21,7 +21,7 @@
 		"ItemStackable" "0"
 		"AbilityValues"
 		{
-			"custom_cooldown" "30"
+			"custom_cooldown" "45"
 			"hide_delay" "1"
 			"hide_duration" "2"
 			"blink_range" "500"

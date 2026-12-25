@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 
@@ -364,6 +365,149 @@ namespace Fbt.Core
                 || !(TickInterval > 0.05f && TickInterval <= 10f) || !float.IsFinite(TickInterval)
                 || !(TickTimer >= -1f && TickTimer <= 10f) || !float.IsFinite(TickTimer))
                 throw new InvalidDataException("Bad Hitogami poison modifier.");
+        }
+    }
+
+    /// <summary>
+    /// Private owner-only building rifts opened by the Round 10 Tohno Mansion victory trophy
+    /// (<see cref="ItemId.Nanatsuyoru"/>). Allows any hero to see and walk/dash through their own
+    /// sliced Fuyuki building passage for 5 s, with safe ejection if a rift closes while inside terrain.
+    /// Must be registered append-only in <see cref="ModifierTypes"/>.
+    /// </summary>
+    public sealed class BuildingRiftModifier : Modifier
+    {
+        public const int ItemRiftIdOffset = 0x40000000;
+        const int MaxSerializedRifts = 6;
+
+        readonly List<BuildingRiftViewEntry> rifts = new List<BuildingRiftViewEntry>(ItemCatalog.NanatsuyoruRiftMaxCount);
+        int nextRiftId = 1;
+
+        public IReadOnlyList<BuildingRiftViewEntry> Rifts => rifts;
+        public bool HasActiveRifts => rifts.Count > 0;
+
+        public override bool SurvivesDeath => false;
+        public override bool SurvivesRoundReset => false;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public static BuildingRiftModifier Of(Unit unit) => unit?.FindModifier<BuildingRiftModifier>();
+
+        public bool HasBuildingRift(int buildingId)
+        {
+            for (int i = 0; i < rifts.Count; i++)
+                if (rifts[i].BuildingId == buildingId) return true;
+            return false;
+        }
+
+        public int CopyRifts(Span<BuildingRiftViewEntry> buffer)
+        {
+            int n = Math.Min(buffer.Length, rifts.Count);
+            for (int i = 0; i < n; i++)
+                buffer[i] = rifts[i];
+            return n;
+        }
+
+        internal void AddRift(int buildingId, Vector2 entryA, Vector2 exitB, Vector2 cutOrigin, Vector2 cutDir, float halfWidth, float duration)
+        {
+            for (int i = rifts.Count - 1; i >= 0; i--)
+                if (rifts[i].BuildingId == buildingId)
+                    rifts.RemoveAt(i);
+
+            while (rifts.Count >= ItemCatalog.NanatsuyoruRiftMaxCount)
+                rifts.RemoveAt(0);
+
+            int id = ItemRiftIdOffset | (nextRiftId++ & 0x3FFFFFFF);
+            rifts.Add(new BuildingRiftViewEntry(
+                id, buildingId, style: 1, entryA, exitB, cutOrigin, cutDir, halfWidth, duration, age: 0f));
+            SyncRemaining();
+        }
+
+        void SyncRemaining()
+        {
+            float maxRem = 0f;
+            for (int i = 0; i < rifts.Count; i++)
+                if (rifts[i].Remaining > maxRem) maxRem = rifts[i].Remaining;
+            Remaining = maxRem;
+        }
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            bool anyExpired = false;
+            for (int i = rifts.Count - 1; i >= 0; i--)
+            {
+                var r = rifts[i];
+                float nextAge = r.Age + dt;
+                if (nextAge >= r.Duration - 1e-4f)
+                {
+                    rifts.RemoveAt(i);
+                    anyExpired = true;
+                }
+                else
+                {
+                    rifts[i] = new BuildingRiftViewEntry(
+                        r.Id, r.BuildingId, r.Style, r.EntryA, r.ExitB, r.CutOrigin, r.CutDir, r.HalfWidth, r.Duration, nextAge);
+                }
+            }
+
+            SyncRemaining();
+
+            if (anyExpired)
+                BuildingRiftGeometry.EjectStuckUnitsFromClosedRifts(sim);
+
+            return rifts.Count == 0;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(nextRiftId);
+            int count = Math.Min(MaxSerializedRifts, rifts.Count);
+            w.Write((byte)count);
+            for (int i = 0; i < count; i++)
+            {
+                var r = rifts[i];
+                w.Write(r.Id);
+                w.Write(r.BuildingId);
+                w.Write(r.Style);
+                w.Write(r.EntryA.X); w.Write(r.EntryA.Y);
+                w.Write(r.ExitB.X); w.Write(r.ExitB.Y);
+                w.Write(r.CutOrigin.X); w.Write(r.CutOrigin.Y);
+                w.Write(r.CutDir.X); w.Write(r.CutDir.Y);
+                w.Write(r.HalfWidth);
+                w.Write(r.Duration);
+                w.Write(r.Age);
+            }
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            int nextId = r.ReadInt32();
+            byte count = r.ReadByte();
+            if (nextId < 1 || nextId > 100000000 || count > MaxSerializedRifts)
+                throw new InvalidDataException("Bad BuildingRiftModifier header.");
+            nextRiftId = nextId;
+            rifts.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                int id = r.ReadInt32();
+                int bId = r.ReadInt32();
+                byte style = r.ReadByte();
+                float ax = r.ReadSingle(), ay = r.ReadSingle();
+                float bx = r.ReadSingle(), by = r.ReadSingle();
+                float ox = r.ReadSingle(), oy = r.ReadSingle();
+                float dx = r.ReadSingle(), dy = r.ReadSingle();
+                float hw = r.ReadSingle(), dur = r.ReadSingle(), age = r.ReadSingle();
+                if (bId < 0 || style > 2
+                    || !float.IsFinite(ax) || !float.IsFinite(ay)
+                    || !float.IsFinite(bx) || !float.IsFinite(by)
+                    || !float.IsFinite(ox) || !float.IsFinite(oy)
+                    || !float.IsFinite(dx) || !float.IsFinite(dy)
+                    || !float.IsFinite(hw) || hw <= 0f || hw > 500f
+                    || !float.IsFinite(dur) || dur <= 0f || dur > 60f
+                    || !float.IsFinite(age) || age < 0f || age > dur + 1f)
+                    throw new InvalidDataException("Bad BuildingRiftModifier entry.");
+                rifts.Add(new BuildingRiftViewEntry(
+                    id, bId, style, new Vector2(ax, ay), new Vector2(bx, by),
+                    new Vector2(ox, oy), new Vector2(dx, dy), hw, dur, age));
+            }
         }
     }
 }

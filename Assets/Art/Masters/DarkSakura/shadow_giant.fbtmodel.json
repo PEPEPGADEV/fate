@@ -1,0 +1,19 @@
+{
+  "primaryMeshSource": "shadow_giant.fbx",
+  "scale": 1.0,
+  "materials": [
+    { "from": "shadow_giant_mat", "texture": "shadow_giant.png", "twoSided": false, "alphaClip": false }
+  ],
+  "clips": [
+    {
+      "name": "slam",
+      "source": "shadow_giant.fbx",
+      "startFrame": 0,
+      "endFrame": 126,
+      "looping": false,
+      "fadeIn": 0.05,
+      "fadeOut": 0.05,
+      "bodygroups": []
+    }
+  ]
+}

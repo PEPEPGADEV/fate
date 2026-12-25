@@ -193,10 +193,17 @@ namespace Fbt.View
                 DrawRing(team, world.Nav, sealCenter, DuelState.SealRadius, DuelState.SealRadius, 0.65f, 0.14f,
                     primary, accent, activeWeight, lockWeight, pulse, heroPosWs);
 
-                var merchPos = MapNavGrid.DuelLobbyMerchantCenter(team) + new Num.Vector2(0f, -120f);
-                float merchPulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.4f);
-                DrawRing(3 + team, world.Nav, merchPos, 220f, 220f, 0.50f, 0.12f,
-                    MerchantPrimary, MerchantAccent, 0.78f, 0.20f, merchPulse, heroPosWs);
+                if (!duel.IsTriad)
+                {
+                    var merchPos = MapNavGrid.DuelLobbyMerchantCenter(team) + new Num.Vector2(0f, -120f);
+                    float merchPulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.4f);
+                    DrawRing(3 + team, world.Nav, merchPos, 220f, 220f, 0.50f, 0.12f,
+                        MerchantPrimary, MerchantAccent, 0.78f, 0.20f, merchPulse, heroPosWs);
+                }
+                else
+                {
+                    HideSlot(3 + team);
+                }
             }
 
             UpdateIntroBarrierWalls(world, duel, ownTeam, isSpectator, heroPosWs, dt);
@@ -298,7 +305,7 @@ namespace Fbt.View
 
         internal static bool TryHitMerchantStall(Ray ray, Simulation world, Unit ownUnit)
         {
-            if (world == null || !world.Rounds.Enabled || !world.Rounds.Duel.IsSelection || ownUnit == null)
+            if (world == null || !world.Rounds.Enabled || !world.Rounds.Duel.IsSelection || world.Rounds.Duel.IsTriad || ownUnit == null)
                 return false;
             int team = ownUnit.Team;
             if (team != 0 && team != 1) return false;

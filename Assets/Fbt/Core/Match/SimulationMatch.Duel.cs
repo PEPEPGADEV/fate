@@ -12,7 +12,17 @@ namespace Fbt.Core
         /// Immediately starts the Round 8 Duel Event (F10 Events tab &amp; test entry point).
         /// Preserves team score/inventories/talents while cleanly entering the Round 8 waiting rooms.
         /// </summary>
-        public void StartDuelEventRound(bool showBriefing = true)
+        public void StartDuelEventRound(bool showBriefing = true) =>
+            StartDuelEventRoundInternal(DuelState.EventRound, showBriefing);
+
+        /// <summary>
+        /// Immediately starts the Round 16 Triad Duel Event (F10 Events tab &amp; test entry point;
+        /// requires &gt;= 3 heroes per team to enter Triad mode, otherwise falls back to Classic Duel).
+        /// </summary>
+        public void StartTriadDuelEventRound(bool showBriefing = true) =>
+            StartDuelEventRoundInternal(DuelState.RepeatEventRound, showBriefing);
+
+        void StartDuelEventRoundInternal(int targetRound, bool showBriefing)
         {
             if (!IsAuthority || !Rounds.Enabled) return;
             carryingVoidTrialAcrossRound = false;
@@ -40,11 +50,53 @@ namespace Fbt.Core
                 var u = units[i];
                 if (u.Kind == UnitKind.Ward) { u.Health = 0f; u.modifiers.Clear(); }
             }
-            Rounds.RoundNumber = DuelState.EventRound - 1;
+            Rounds.RoundNumber = targetRound - 1;
             unchecked { Rounds.FreshMatchSeq++; }
             suppressNextEventBriefing = !showBriefing;
             try { StartRound(); }
             finally { suppressNextEventBriefing = false; }
+        }
+
+        /// <summary>True when both teams have at least <see cref="DuelState.TriadMinTeamSize"/> round heroes (3v3+).</summary>
+        public bool CanStartTriadDuel()
+        {
+            int team0 = 0, team1 = 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u)) continue;
+                if (u.Team == 0) team0++;
+                else if (u.Team == 1) team1++;
+            }
+            return team0 >= DuelState.TriadMinTeamSize && team1 >= DuelState.TriadMinTeamSize;
+        }
+
+        /// <summary>
+        /// Claims, swaps, or unclaims a Triad role (<see cref="TriadRole.Head"/>, <see cref="TriadRole.Hands"/>,
+        /// or <see cref="TriadRole.Legs"/>) during Round 16 Triad Selection. Cannot steal an already-claimed role.
+        /// </summary>
+        public bool SelectTriadRole(Unit hero, TriadRole role)
+        {
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !Rounds.Duel.IsTriadSelection) return false;
+            if (!IsRoundHero(hero) || !hero.IsAlive || (hero.Team != 0 && hero.Team != 1)) return false;
+            if (role > TriadRole.Legs) return false;
+            if (role == TriadRole.None)
+            {
+                if (Rounds.Duel.GetTriadRole(hero) == TriadRole.None) return false;
+                Rounds.Duel.ClearTriadRoleOf(hero.Id);
+                return true;
+            }
+            int holder = Rounds.Duel.TriadPilotOf(hero.Team, role);
+            if (holder == hero.Id)
+            {
+                Rounds.Duel.SetTriadPilot(hero.Team, role, -1);
+                return true;
+            }
+            if (holder >= 0 && GetUnit(holder) is Unit current && IsRoundHero(current) && current.IsAlive && current.Team == hero.Team)
+                return false;
+            Rounds.Duel.ClearTriadRoleOf(hero.Id);
+            Rounds.Duel.SetTriadPilot(hero.Team, role, hero.Id);
+            return true;
         }
 
         /// <summary>Opens the authoritative start-of-event briefing pause until all required human heroes confirm.</summary>
@@ -59,13 +111,30 @@ namespace Fbt.Core
             return Rounds.EventBriefing.IsActive;
         }
 
-        /// <summary>Marks <paramref name="hero"/> as having read the active event briefing; resumes simulation once all required heroes confirm.</summary>
+        /// <summary>Marks <paramref name="hero"/> as ready to play the active event; resumes simulation once all required heroes decide.</summary>
         public bool AcknowledgeEventBriefing(Unit hero)
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.EventBriefing.IsActive) return false;
             var ownerHero = hero != null && hero.Kind != UnitKind.Hero ? GetHero(hero) : hero;
             if (ownerHero == null) return false;
-            return Rounds.EventBriefing.Acknowledge(ownerHero.Id);
+            var eventId = Rounds.EventBriefing.EventId;
+            if (!Rounds.EventBriefing.Acknowledge(ownerHero.Id, out var resolution)) return false;
+            if (resolution == EventBriefingResolution.Skip)
+                SkipActiveEventToNormalRound(eventId);
+            return true;
+        }
+
+        /// <summary>Casts <paramref name="hero"/>'s vote to skip the active event into a normal Fuyuki round (&gt; 50% required).</summary>
+        public bool VoteSkipEventBriefing(Unit hero)
+        {
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.EventBriefing.IsActive) return false;
+            var ownerHero = hero != null && hero.Kind != UnitKind.Hero ? GetHero(hero) : hero;
+            if (ownerHero == null) return false;
+            var eventId = Rounds.EventBriefing.EventId;
+            if (!Rounds.EventBriefing.VoteSkip(ownerHero.Id, out var resolution)) return false;
+            if (resolution == EventBriefingResolution.Skip)
+                SkipActiveEventToNormalRound(eventId);
+            return true;
         }
 
         /// <summary>Updates the connected human-player bitmask so disconnected players never softlock an active event briefing.</summary>
@@ -75,7 +144,107 @@ namespace Fbt.Core
             if (!IsAuthority || !Rounds.Enabled || !Rounds.EventBriefing.IsActive) return false;
             ulong allHeroes = ComputeRoundHeroMask();
             ulong required = connectedHumanMask != 0UL ? (connectedHumanMask & allHeroes) : allHeroes;
-            return Rounds.EventBriefing.SyncRequiredMask(required);
+            var eventId = Rounds.EventBriefing.EventId;
+            if (!Rounds.EventBriefing.SyncRequiredMask(required, out var resolution)) return false;
+            if (resolution == EventBriefingResolution.Skip)
+                SkipActiveEventToNormalRound(eventId);
+            return true;
+        }
+
+        void SkipActiveEventToNormalRound(RoundEventId eventId)
+        {
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active) return;
+
+            sbyte mansionOutcome = -1;
+            carryingVoidTrialAcrossRound = false;
+            projectiles.Clear();
+            ClearPendingClashOutcomes();
+            Rounds.DefeatRemaining0 = -1f;
+            Rounds.DefeatRemaining1 = -1f;
+            Rounds.OvertimeActive = false;
+            Rounds.OvertimeElapsed = 0f;
+            Rounds.OvertimeGraceRemaining = 0f;
+
+            if (Rounds.Duel.IsActive)
+            {
+                RestoreDuelZoneOverrides();
+                StripDuelItems();
+                Rounds.Duel.EndActive(-1, recordResult: false);
+                ClearAllMasterDuelState();
+
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!IsRoundHero(u)) continue;
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        if (u.abilities[a] is IVoidTrialAbility vt && vt.IsVoidTrialActive(u))
+                            vt.ExitVoidTrialImmediate(this, u);
+                }
+
+                ReturnSkippedEventHeroesToNormalBase();
+                RestoreNormalRoundClockAndZone();
+                if (!Rounds.BlackMarket.Open)
+                    StartBlackMarketAuction();
+            }
+            else if (Rounds.PepsimanRace.IsActive)
+            {
+                CleanupPepsimanRace(keepLastResult: false);
+                ReturnSkippedEventHeroesToNormalBase();
+                RestoreNormalRoundClockAndZone();
+                if (!Rounds.BlackMarket.Open)
+                    StartBlackMarketAuction();
+            }
+            else if (Rounds.TohnoMansionEvent.Active)
+            {
+                int outcome = -1;
+                float finalChance = Rounds.TohnoMansionEvent.RolledChancePercent;
+                float rollPct = Rounds.TohnoMansionEvent.RollPercent;
+                if (RollTohnoMansionSatsujinkiOutcome(out finalChance, out rollPct, out outcome))
+                    mansionOutcome = (sbyte)outcome;
+
+                ReturnSkippedEventHeroesToNormalBase();
+                NotifyMansionEventEnded(outcome, restarted: false, immediateAwakening: true);
+                Rounds.TohnoMansionEvent.EndActive();
+                Rounds.TohnoMansionEvent.RolledChancePercent = finalChance;
+                Rounds.TohnoMansionEvent.RollPercent = rollPct;
+                RestoreNormalRoundClockAndZone();
+                if (!Rounds.BlackMarket.Open)
+                    StartBlackMarketAuction();
+            }
+
+            Rounds.EventBriefing.RecordSkipped(eventId, mansionOutcome);
+            SyncTimeScales();
+        }
+
+        void ReturnSkippedEventHeroesToNormalBase()
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u)) continue;
+                u.modifiers.RemoveAll(m => m is DuelHorseMotivationModifier
+                    || m is DuelKneeBrokenModifier
+                    || m is DuelIntrusionModifier
+                    || m is MansionEventHeroModifier
+                    || m is PepsimanEventHeroModifier);
+                if (!u.IsAlive) continue;
+                CancelHeroActiveState(u, cancelCastWithCooldown: false);
+                SnapHeroToTeamSpawn(u);
+                var toEnemy = Rounds.SpawnOf(1 - u.Team) - u.Position;
+                if (toEnemy.LengthSquared() > 1f)
+                    Face(u, toEnemy, instant: true);
+                u.Health = u.MaxHealth;
+                if (u.FindModifier<RoundStartHasteModifier>() == null)
+                    ApplyModifier<RoundStartHasteModifier>(u, u, RoundState.RoundStartMoveSpeedDuration);
+            }
+        }
+
+        void RestoreNormalRoundClockAndZone()
+        {
+            Rounds.Remaining = RoundState.RoundDuration;
+            Rounds.BuyTimeRemaining = Rounds.BuyTimeDuration;
+            Rounds.BaseZoneRadius = RoundState.ComputeZoneRadiusForTeamSize(MaxTeamHeroCount());
+            Rounds.SelectZoneForCurrentScore();
         }
 
         /// <summary>Sandbox F10 helper: advances the active Duel event phase (Briefing -&gt; Selection -&gt; Intro -&gt; Fight).</summary>
@@ -147,7 +316,7 @@ namespace Fbt.Core
         /// </summary>
         public bool BuyDuelOffer(Unit hero, DuelMerchantOffer offer)
         {
-            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !Rounds.Duel.IsSelection) return false;
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !Rounds.Duel.IsSelection || Rounds.Duel.IsTriad) return false;
             if (hero == null || hero.Kind != UnitKind.Hero || !hero.IsAlive) return false;
             if (hero.Team != 0 && hero.Team != 1) return false;
 
@@ -238,7 +407,7 @@ namespace Fbt.Core
         /// </summary>
         public bool PlaceDuelBet(Unit hero, int targetTeam, int amount)
         {
-            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !Rounds.Duel.IsSelection) return false;
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !Rounds.Duel.IsSelection || Rounds.Duel.IsTriad) return false;
             if (hero == null || hero.Kind != UnitKind.Hero || !hero.IsAlive) return false;
             if (hero.Team != 0 && hero.Team != 1) return false;
             if (targetTeam != 0 && targetTeam != 1) return false;
@@ -302,7 +471,8 @@ namespace Fbt.Core
             Rounds.OvertimeElapsed = 0f;
             Rounds.OvertimeGraceRemaining = 0f;
 
-            Rounds.Duel.BeginSelection(DuelState.SelectionDuration);
+            bool isTriad = Rounds.RoundNumber == DuelState.RepeatEventRound && CanStartTriadDuel();
+            Rounds.Duel.BeginSelection(DuelState.SelectionDuration, isTriad ? DuelMode.Triad : DuelMode.Classic);
             ClearAllMasterDuelState();
 
             bool isFirstEventRound = Rounds.RoundNumber == DuelState.EventRound;
@@ -332,7 +502,7 @@ namespace Fbt.Core
 
             UpdateDuelSealCandidates();
             if (!suppressNextEventBriefing)
-                BeginEventBriefing(RoundEventId.Round8Duel);
+                BeginEventBriefing(isTriad ? RoundEventId.Round16TriadDuel : RoundEventId.Round8Duel);
             SyncTimeScales();
         }
 
@@ -544,7 +714,62 @@ namespace Fbt.Core
             if (duelist1Id >= 0 && GetUnit(duelist1Id) is Unit d1)
                 SnapDuelistToArena(d1, 1);
 
+            if (Rounds.Duel.IsTriad)
+            {
+                FinalizeTriadRolesForTeam(0, duelist0Id);
+                FinalizeTriadRolesForTeam(1, duelist1Id);
+                var c0 = duelist1Id >= 0 && GetUnit(duelist1Id) is Unit enemy1 ? enemy1.Position : DuelState.ArenaSpawnOf(1);
+                var c1 = duelist0Id >= 0 && GetUnit(duelist0Id) is Unit enemy0 ? enemy0.Position : DuelState.ArenaSpawnOf(0);
+                Rounds.Duel.SetTriadCursor(0, c0, -1);
+                Rounds.Duel.SetTriadCursor(1, c1, -1);
+            }
+
             SyncTimeScales();
+        }
+
+        void FinalizeTriadRolesForTeam(int team, int duelistId)
+        {
+            var claimed = new HashSet<int>();
+            TriadRole[] roles = { TriadRole.Head, TriadRole.Hands, TriadRole.Legs };
+            for (int r = 0; r < roles.Length; r++)
+            {
+                int id = Rounds.Duel.TriadPilotOf(team, roles[r]);
+                if (id >= 0 && GetUnit(id) is Unit u && IsRoundHero(u) && u.Team == team && u.IsAlive && !claimed.Contains(id))
+                    claimed.Add(id);
+                else
+                    Rounds.Duel.SetTriadPilot(team, roles[r], -1);
+            }
+
+            var pool = new List<int>(6);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u) || u.Team != team || !u.IsAlive || claimed.Contains(u.Id)) continue;
+                pool.Add(u.Id);
+            }
+
+            // Collect missing roles and assign them randomly; if the chosen Duelist hero hasn't claimed a role yet,
+            // guarantee they receive one of the missing roles first (picked uniformly among missing roles).
+            var missing = new List<TriadRole>(3);
+            for (int r = 0; r < roles.Length; r++)
+                if (Rounds.Duel.TriadPilotOf(team, roles[r]) < 0)
+                    missing.Add(roles[r]);
+
+            int duelistPoolIdx = duelistId >= 0 ? pool.IndexOf(duelistId) : -1;
+            if (duelistPoolIdx >= 0 && missing.Count > 0)
+            {
+                int mIdx = Rounds.NextRandomInt(missing.Count);
+                Rounds.Duel.SetTriadPilot(team, missing[mIdx], duelistId);
+                missing.RemoveAt(mIdx);
+                pool.RemoveAt(duelistPoolIdx);
+            }
+
+            for (int m = 0; m < missing.Count && pool.Count > 0; m++)
+            {
+                int pick = Rounds.NextRandomInt(pool.Count);
+                Rounds.Duel.SetTriadPilot(team, missing[m], pool[pick]);
+                pool.RemoveAt(pick);
+            }
         }
 
         void StepDuelIntro(float globalDt)
@@ -1036,9 +1261,13 @@ namespace Fbt.Core
             if (!Rounds.Duel.IsActive) return;
 
             bool wasFighting = Rounds.Duel.IsFighting || Rounds.Duel.IsVoidEscapeHold;
+            bool wasTriad = Rounds.Duel.IsTriad;
             int winnerDuelistId = wasFighting && (winner == 0 || winner == 1)
                 ? Rounds.Duel.DuelistOf(winner)
                 : -1;
+            int winHeadId = wasFighting && wasTriad && (winner == 0 || winner == 1) ? Rounds.Duel.TriadPilotOf(winner, TriadRole.Head) : -1;
+            int winHandsId = wasFighting && wasTriad && (winner == 0 || winner == 1) ? Rounds.Duel.TriadPilotOf(winner, TriadRole.Hands) : -1;
+            int winLegsId = wasFighting && wasTriad && (winner == 0 || winner == 1) ? Rounds.Duel.TriadPilotOf(winner, TriadRole.Legs) : -1;
 
             // Pay out Pig Merchant bets before EndActive clears them (2× payout on win, 1× refund on draw).
             if (wasFighting && Rounds.Duel.Bets.Count > 0)
@@ -1071,9 +1300,24 @@ namespace Fbt.Core
             Rounds.EventBriefing.ClearActive();
             Rounds.Duel.EndActive(winnerDuelistId, recordResult: wasFighting);
 
-            if (winnerDuelistId >= 0 && GetUnit(winnerDuelistId) is Unit winnerDuelist
+            if (wasTriad)
+            {
+                GrantTriadWinnerTalent(winHeadId, -1, -1);
+                GrantTriadWinnerTalent(winHandsId, winHeadId, -1);
+                GrantTriadWinnerTalent(winLegsId, winHeadId, winHandsId);
+            }
+            else if (winnerDuelistId >= 0 && GetUnit(winnerDuelistId) is Unit winnerDuelist
                 && TalentCatalog.HasManualNodesInTier(winnerDuelist.Loadout, TalentTier.Yellow))
+            {
                 AddTalentCurrency(winnerDuelist, TalentTier.Yellow, 1);
+            }
+        }
+
+        void GrantTriadWinnerTalent(int unitId, int prevA, int prevB)
+        {
+            if (unitId < 0 || unitId == prevA || unitId == prevB) return;
+            if (GetUnit(unitId) is Unit pilot && TalentCatalog.HasManualNodesInTier(pilot.Loadout, TalentTier.Yellow))
+                AddTalentCurrency(pilot, TalentTier.Yellow, 1);
         }
 
         internal Vector2 ResolveNearestInCurrentZone(Vector2 origin, Vector2 desired)

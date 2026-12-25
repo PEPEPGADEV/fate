@@ -14,6 +14,20 @@ namespace Fbt.Core
         VoidEscapeHold = 4,
     }
 
+    public enum DuelMode : byte
+    {
+        Classic = 0,
+        Triad = 1,
+    }
+
+    public enum TriadRole : byte
+    {
+        None = 0,
+        Head = 1,
+        Hands = 2,
+        Legs = 3,
+    }
+
     public enum DuelMerchantOffer : byte
     {
         HorseMotivation = 1,
@@ -43,6 +57,9 @@ namespace Fbt.Core
     {
         public const int EventRound = 8;
         public const int RepeatEventRound = 16;
+        public const int TriadMinTeamSize = 3;
+        /// <summary>Fallback snap radius (game units) around Hands' cursor when Head casts a unit-targeted skill.</summary>
+        public const float TriadCursorTargetSnapRadius = 220f;
         public static bool IsEventRound(int roundNumber) => roundNumber == EventRound || roundNumber == RepeatEventRound;
 
         public const float SelectionDuration = 45f;
@@ -116,16 +133,23 @@ namespace Fbt.Core
         public const short CueTomatoThrow = 8;
 
         public DuelPhase Phase { get; internal set; }
+        public DuelMode Mode { get; internal set; }
         public bool IsActive => Phase != DuelPhase.Inactive;
         public bool IsSelection => Phase == DuelPhase.Selection;
         public bool IsIntro => Phase == DuelPhase.Intro;
         public bool IsPreFight => Phase == DuelPhase.Selection || Phase == DuelPhase.Intro;
         public bool IsFighting => Phase == DuelPhase.Fighting;
         public bool IsVoidEscapeHold => Phase == DuelPhase.VoidEscapeHold;
+        public bool IsClassic => IsActive && Mode == DuelMode.Classic;
+        public bool IsClassicFighting => IsFighting && Mode == DuelMode.Classic;
+        public bool IsTriad => IsActive && Mode == DuelMode.Triad;
+        public bool IsTriadSelection => IsSelection && Mode == DuelMode.Triad;
+        public bool IsTriadFighting => IsFighting && Mode == DuelMode.Triad;
+        public bool IsTriadArena => IsTriad && (IsIntro || IsFighting);
         /// <summary>Temporarily disables the Duel Waiting Room Void Mirror so allies do not see Tohno's secret Void Trial.</summary>
         public const bool VoidMirrorEnabled = false;
         /// <summary>True while the Duel Waiting Room Void Mirror is active (Selection through Fighting; vanishes once the duel ends).</summary>
-        public bool IsVoidMirrorActive => VoidMirrorEnabled && (Phase == DuelPhase.Selection || Phase == DuelPhase.Intro || Phase == DuelPhase.Fighting);
+        public bool IsVoidMirrorActive => VoidMirrorEnabled && IsClassic && (Phase == DuelPhase.Selection || Phase == DuelPhase.Intro || Phase == DuelPhase.Fighting);
 
         /// <summary>Remaining seconds in the 45 s waiting-room champion selection phase.</summary>
         public float SelectionRemaining { get; internal set; }
@@ -147,6 +171,22 @@ namespace Fbt.Core
         public int Duelist0Id { get; internal set; } = -1;
         /// <summary>Unit ID of the selected Team 1 duelist (-1 outside Intro/Fighting).</summary>
         public int Duelist1Id { get; internal set; } = -1;
+
+        /// <summary>Triad Duel (Round 16, 3v3+) pilot hero unit IDs per team (-1 when unassigned).</summary>
+        public int TriadHead0Id { get; internal set; } = -1;
+        public int TriadHands0Id { get; internal set; } = -1;
+        public int TriadLegs0Id { get; internal set; } = -1;
+        public int TriadHead1Id { get; internal set; } = -1;
+        public int TriadHands1Id { get; internal set; } = -1;
+        public int TriadLegs1Id { get; internal set; } = -1;
+
+        /// <summary>Authoritative arena cursor streamed by each team's Hands pilot during Triad Duel.</summary>
+        public Vector2 TriadCursor0 { get; internal set; }
+        public Vector2 TriadCursor1 { get; internal set; }
+        public int TriadHoverTarget0Id { get; internal set; } = -1;
+        public int TriadHoverTarget1Id { get; internal set; } = -1;
+        public bool HasTriadCursor0 { get; internal set; }
+        public bool HasTriadCursor1 { get; internal set; }
 
         /// <summary>True when Team 0 / Team 1 purchased the 10 000 g Motivating Horse buff (+15 all stats) for this duel.</summary>
         public bool HorseBuff0 { get; internal set; }
@@ -205,6 +245,93 @@ namespace Fbt.Core
 
         public int CandidateOf(int team) => team == 0 ? Candidate0Id : team == 1 ? Candidate1Id : -1;
         public int DuelistOf(int team) => team == 0 ? Duelist0Id : team == 1 ? Duelist1Id : -1;
+
+        public int TriadPilotOf(int team, TriadRole role)
+        {
+            if (team == 0)
+                return role == TriadRole.Head ? TriadHead0Id : role == TriadRole.Hands ? TriadHands0Id : role == TriadRole.Legs ? TriadLegs0Id : -1;
+            if (team == 1)
+                return role == TriadRole.Head ? TriadHead1Id : role == TriadRole.Hands ? TriadHands1Id : role == TriadRole.Legs ? TriadLegs1Id : -1;
+            return -1;
+        }
+
+        internal void SetTriadPilot(int team, TriadRole role, int unitId)
+        {
+            if (team == 0)
+            {
+                if (role == TriadRole.Head) TriadHead0Id = unitId;
+                else if (role == TriadRole.Hands) TriadHands0Id = unitId;
+                else if (role == TriadRole.Legs) TriadLegs0Id = unitId;
+            }
+            else if (team == 1)
+            {
+                if (role == TriadRole.Head) TriadHead1Id = unitId;
+                else if (role == TriadRole.Hands) TriadHands1Id = unitId;
+                else if (role == TriadRole.Legs) TriadLegs1Id = unitId;
+            }
+        }
+
+        internal void ClearTriadRoleOf(int unitId)
+        {
+            if (unitId < 0) return;
+            if (TriadHead0Id == unitId) TriadHead0Id = -1;
+            if (TriadHands0Id == unitId) TriadHands0Id = -1;
+            if (TriadLegs0Id == unitId) TriadLegs0Id = -1;
+            if (TriadHead1Id == unitId) TriadHead1Id = -1;
+            if (TriadHands1Id == unitId) TriadHands1Id = -1;
+            if (TriadLegs1Id == unitId) TriadLegs1Id = -1;
+        }
+
+        public TriadRole GetTriadRole(int unitId)
+        {
+            if (!IsTriad || unitId < 0) return TriadRole.None;
+            if (unitId == TriadHead0Id || unitId == TriadHead1Id) return TriadRole.Head;
+            if (unitId == TriadHands0Id || unitId == TriadHands1Id) return TriadRole.Hands;
+            if (unitId == TriadLegs0Id || unitId == TriadLegs1Id) return TriadRole.Legs;
+            return TriadRole.None;
+        }
+
+        public TriadRole GetTriadRole(Unit unit) =>
+            unit != null && unit.Kind == UnitKind.Hero ? GetTriadRole(unit.Id) : TriadRole.None;
+
+        public bool IsTriadPilot(Unit unit) => GetTriadRole(unit) != TriadRole.None;
+
+        public Vector2 TriadCursorOf(int team) => team == 0 ? TriadCursor0 : team == 1 ? TriadCursor1 : MapNavGrid.DuelArenaCenter;
+        public int TriadHoverTargetOf(int team) => team == 0 ? TriadHoverTarget0Id : team == 1 ? TriadHoverTarget1Id : -1;
+        public bool HasTriadCursorOf(int team) => team == 0 ? HasTriadCursor0 : team == 1 && HasTriadCursor1;
+
+        internal void SetTriadCursor(int team, Vector2 point, int hoverTargetId)
+        {
+            if (!Simulation.IsFinite(point)) return;
+            if (team == 0)
+            {
+                TriadCursor0 = point;
+                TriadHoverTarget0Id = hoverTargetId;
+                HasTriadCursor0 = true;
+            }
+            else if (team == 1)
+            {
+                TriadCursor1 = point;
+                TriadHoverTarget1Id = hoverTargetId;
+                HasTriadCursor1 = true;
+            }
+        }
+
+        void ClearTriadState()
+        {
+            TriadHead0Id = -1;
+            TriadHands0Id = -1;
+            TriadLegs0Id = -1;
+            TriadHead1Id = -1;
+            TriadHands1Id = -1;
+            TriadLegs1Id = -1;
+            TriadCursor0 = default;
+            TriadCursor1 = default;
+            TriadHoverTarget0Id = -1;
+            TriadHoverTarget1Id = -1;
+            HasTriadCursor0 = false;
+            HasTriadCursor1 = false;
+        }
         public bool HasHorseBuff(int team) => team == 0 ? HorseBuff0 : team == 1 && HorseBuff1;
         public bool HasHorseDisrespect(int team) => team == 0 ? HorseDisrespect0 : team == 1 && HorseDisrespect1;
         public bool HasAssassin(int team) => team == 0 ? AssassinBought0 : team == 1 && AssassinBought1;
@@ -308,9 +435,12 @@ namespace Fbt.Core
         }
 
         internal bool HasSnapshotState =>
-            Phase != DuelPhase.Inactive || SelectionRemaining != 0f || IntroRemaining != 0f
+            Phase != DuelPhase.Inactive || Mode != DuelMode.Classic || SelectionRemaining != 0f || IntroRemaining != 0f
             || Candidate0Id != -1 || Candidate1Id != -1
             || Duelist0Id != -1 || Duelist1Id != -1
+            || TriadHead0Id != -1 || TriadHands0Id != -1 || TriadLegs0Id != -1
+            || TriadHead1Id != -1 || TriadHands1Id != -1 || TriadLegs1Id != -1
+            || HasTriadCursor0 || HasTriadCursor1
             || HorseBuff0 || HorseBuff1 || HorseDisrespect0 || HorseDisrespect1
             || SquashRainBought0 || SquashRainBought1 || SquashSquadBought0 || SquashSquadBought1
             || BigBobBought0 || BigBobBought1
@@ -348,9 +478,10 @@ namespace Fbt.Core
             bets.Clear();
         }
 
-        internal void BeginSelection(float duration)
+        internal void BeginSelection(float duration, DuelMode mode = DuelMode.Classic)
         {
             Phase = DuelPhase.Selection;
+            Mode = mode;
             SelectionRemaining = Math.Max(0f, duration);
             IntroRemaining = 0f;
             PendingVoidHoldWinner = -1;
@@ -360,6 +491,7 @@ namespace Fbt.Core
             Candidate1Id = -1;
             Duelist0Id = -1;
             Duelist1Id = -1;
+            ClearTriadState();
             ClearRoundOffersAndRain();
         }
 
@@ -406,6 +538,7 @@ namespace Fbt.Core
         internal void EndActive(int winnerDuelistId, bool recordResult)
         {
             Phase = DuelPhase.Inactive;
+            Mode = DuelMode.Classic;
             SelectionRemaining = 0f;
             IntroRemaining = 0f;
             PendingVoidHoldWinner = -1;
@@ -415,6 +548,7 @@ namespace Fbt.Core
             Candidate1Id = -1;
             Duelist0Id = -1;
             Duelist1Id = -1;
+            ClearTriadState();
             ClearRoundOffersAndRain();
             if (recordResult)
             {
@@ -435,7 +569,9 @@ namespace Fbt.Core
 
         internal void Write(BinaryWriter w)
         {
-            w.Write((byte)Phase);
+            byte phaseAndMode = (byte)Phase;
+            if (Mode == DuelMode.Triad) phaseAndMode |= 0x80;
+            w.Write(phaseAndMode);
             w.Write(SelectionRemaining);
             w.Write(IntroRemaining);
             w.Write((short)Candidate0Id);
@@ -485,11 +621,38 @@ namespace Fbt.Core
                 w.Write((byte)PendingVoidHoldReason);
                 w.Write(VoidHoldRemaining);
             }
+            if (Mode == DuelMode.Triad)
+            {
+                w.Write((short)TriadHead0Id);
+                w.Write((short)TriadHands0Id);
+                w.Write((short)TriadLegs0Id);
+                w.Write((short)TriadHead1Id);
+                w.Write((short)TriadHands1Id);
+                w.Write((short)TriadLegs1Id);
+                byte cursorFlags = 0;
+                if (HasTriadCursor0) cursorFlags |= 1 << 0;
+                if (HasTriadCursor1) cursorFlags |= 1 << 1;
+                w.Write(cursorFlags);
+                if (HasTriadCursor0)
+                {
+                    w.Write(TriadCursor0.X);
+                    w.Write(TriadCursor0.Y);
+                    w.Write((short)TriadHoverTarget0Id);
+                }
+                if (HasTriadCursor1)
+                {
+                    w.Write(TriadCursor1.X);
+                    w.Write(TriadCursor1.Y);
+                    w.Write((short)TriadHoverTarget1Id);
+                }
+            }
         }
 
         internal void Read(BinaryReader r)
         {
-            byte phaseByte = r.ReadByte();
+            byte rawPhase = r.ReadByte();
+            bool isTriadMode = (rawPhase & 0x80) != 0;
+            byte phaseByte = (byte)(rawPhase & 0x7F);
             float selRem = r.ReadSingle();
             float introRem = r.ReadSingle();
             int cand0 = r.ReadInt16();
@@ -557,7 +720,39 @@ namespace Fbt.Core
                 pendReason = (RoundEndReason)pendReasonByte;
             }
 
+            int th0 = -1, tha0 = -1, tl0 = -1, th1 = -1, tha1 = -1, tl1 = -1;
+            bool hc0 = false, hc1 = false;
+            Vector2 c0 = default, c1 = default;
+            int ht0 = -1, ht1 = -1;
+            if (isTriadMode)
+            {
+                th0 = r.ReadInt16();
+                tha0 = r.ReadInt16();
+                tl0 = r.ReadInt16();
+                th1 = r.ReadInt16();
+                tha1 = r.ReadInt16();
+                tl1 = r.ReadInt16();
+                byte cFlags = r.ReadByte();
+                if (th0 < -1 || tha0 < -1 || tl0 < -1 || th1 < -1 || tha1 < -1 || tl1 < -1 || (cFlags & ~0x03) != 0)
+                    throw new InvalidDataException("Bad triad duel state.");
+                hc0 = (cFlags & (1 << 0)) != 0;
+                hc1 = (cFlags & (1 << 1)) != 0;
+                if (hc0)
+                {
+                    c0 = new Vector2(r.ReadSingle(), r.ReadSingle());
+                    ht0 = r.ReadInt16();
+                    if (!Simulation.IsFinite(c0) || ht0 < -1) throw new InvalidDataException("Bad triad cursor 0.");
+                }
+                if (hc1)
+                {
+                    c1 = new Vector2(r.ReadSingle(), r.ReadSingle());
+                    ht1 = r.ReadInt16();
+                    if (!Simulation.IsFinite(c1) || ht1 < -1) throw new InvalidDataException("Bad triad cursor 1.");
+                }
+            }
+
             Phase = (DuelPhase)phaseByte;
+            Mode = isTriadMode ? DuelMode.Triad : DuelMode.Classic;
             SelectionRemaining = selRem;
             IntroRemaining = introRem;
             PendingVoidHoldWinner = pendWin;
@@ -567,6 +762,18 @@ namespace Fbt.Core
             Candidate1Id = cand1;
             Duelist0Id = duel0;
             Duelist1Id = duel1;
+            TriadHead0Id = th0;
+            TriadHands0Id = tha0;
+            TriadLegs0Id = tl0;
+            TriadHead1Id = th1;
+            TriadHands1Id = tha1;
+            TriadLegs1Id = tl1;
+            HasTriadCursor0 = hc0;
+            HasTriadCursor1 = hc1;
+            TriadCursor0 = c0;
+            TriadCursor1 = c1;
+            TriadHoverTarget0Id = ht0;
+            TriadHoverTarget1Id = ht1;
             HorseBuff0 = (offerFlags & (1 << 0)) != 0;
             HorseBuff1 = (offerFlags & (1 << 1)) != 0;
             IntroHorseEmitted = (offerFlags & (1 << 2)) != 0;

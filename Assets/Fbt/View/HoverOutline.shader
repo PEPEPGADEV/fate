@@ -1048,5 +1048,167 @@ Shader "Fbt/HoverOutline"
             }
             ENDHLSL
         }
+
+        // Pass 10: Subtle inner anatomy overlap ink on Fbt/HeroLit opaque pixels (Stencil == 32).
+        // Separates arm-over-torso, hair-over-face, collar, and weapon overlaps without shrinking outer limbs.
+        Pass
+        {
+            Name "HeroCharacterInk"
+            Blend DstColor Zero
+            ZWrite Off
+            ZTest Always
+            Cull Off
+            Stencil
+            {
+                Ref 32
+                ReadMask 32
+                Comp Equal
+            }
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertHeroInk
+            #pragma fragment FragHeroInk
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+
+            float4 _HeroInkTexelSize; // (1/w, 1/h, w, h)
+            float _MapNightShare;
+
+            struct AttributesHeroInk
+            {
+                uint vertexID : SV_VertexID;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct VaryingsHeroInk
+            {
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            VaryingsHeroInk VertHeroInk(AttributesHeroInk input)
+            {
+                VaryingsHeroInk output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                output.positionCS = GetFullScreenTriangleVertexPosition(input.vertexID);
+                return output;
+            }
+
+            float EvalInkPairJump(float dC, float dA, float dB, float thinThresh)
+            {
+                float dMax = max(dA, dB);
+                float dMin = min(dA, dB);
+                float drop = max(0.0, dMax - dC);
+                float oppSlope = max(0.0, dC - dMin);
+                float jump = max(0.0, drop - oppSlope * 1.85);
+                float bothFar = smoothstep(thinThresh * 0.5, thinThresh * 1.5, dMin - dC);
+                return jump * lerp(1.0, 0.25, bothFar);
+            }
+
+            half4 FragHeroInk(VaryingsHeroInk input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                float2 uv = GetNormalizedScreenSpaceUV(input.positionCS);
+                float rawC = SampleSceneDepth(uv);
+                #if UNITY_REVERSED_Z
+                    if (rawC <= 0.00001) discard;
+                #else
+                    if (rawC >= 0.99999) discard;
+                #endif
+                float dC = LinearEyeDepth(rawC, _ZBufferParams);
+
+                float radiusPx = lerp(1.15, 0.88, saturate((dC - 4.0) / 14.0));
+                float2 px = _HeroInkTexelSize.xy * radiusPx;
+                float2 dpx = px * 0.70710678;
+
+                float dL  = LinearEyeDepth(SampleSceneDepth(saturate(uv + float2(-px.x,  0.0))), _ZBufferParams);
+                float dR  = LinearEyeDepth(SampleSceneDepth(saturate(uv + float2( px.x,  0.0))), _ZBufferParams);
+                float dU  = LinearEyeDepth(SampleSceneDepth(saturate(uv + float2( 0.0,  px.y))), _ZBufferParams);
+                float dD  = LinearEyeDepth(SampleSceneDepth(saturate(uv + float2( 0.0, -px.y))), _ZBufferParams);
+                float dUL = LinearEyeDepth(SampleSceneDepth(saturate(uv + float2(-dpx.x,  dpx.y))), _ZBufferParams);
+                float dDR = LinearEyeDepth(SampleSceneDepth(saturate(uv + float2( dpx.x, -dpx.y))), _ZBufferParams);
+                float dUR = LinearEyeDepth(SampleSceneDepth(saturate(uv + float2( dpx.x,  dpx.y))), _ZBufferParams);
+                float dDL = LinearEyeDepth(SampleSceneDepth(saturate(uv + float2(-dpx.x, -dpx.y))), _ZBufferParams);
+
+                float innerThresh = max(0.068, dC * 0.0090);
+                float jH  = EvalInkPairJump(dC, dL,  dR,  innerThresh);
+                float jV  = EvalInkPairJump(dC, dU,  dD,  innerThresh);
+                float jD1 = EvalInkPairJump(dC, dUL, dDR, innerThresh);
+                float jD2 = EvalInkPairJump(dC, dUR, dDL, innerThresh);
+
+                float jump = max(max(jH, jV), max(jD1, jD2));
+                // Keep inner pass delicate (~0.40) so thin limbs keep full silhouette width while Pass 11 frames outside.
+                float edge = smoothstep(innerThresh, innerThresh * 2.5, jump) * 0.42;
+
+                float distFade = 1.0 - smoothstep(20.0, 38.0, dC) * 0.60;
+                edge *= distFade;
+                if (edge <= 0.005) discard;
+
+                half trueNight = smoothstep(0.62h, 0.96h, saturate((half)_MapNightShare));
+                half3 inkMult = lerp(half3(0.24h, 0.21h, 0.30h), half3(0.45h, 0.45h, 0.54h), trueNight);
+                half3 mult = lerp(half3(1.0h, 1.0h, 1.0h), inkMult, (half)edge);
+                return half4(mult, 1.0h);
+            }
+            ENDHLSL
+        }
+
+        // Pass 11: LoL / Eternal Return 1.15 px outer dark silhouette contour (Stencil != 32).
+        // Samples the visible FbtHeroMask R8 buffer via Blitter (_BlitTexture) and darkens the 1 px background border
+        // around every hero via multiplicative Blend DstColor Zero so dark & light heroes pop without thinning limbs.
+        Pass
+        {
+            Name "HeroOuterInk"
+            Blend DstColor Zero
+            ZWrite Off
+            ZTest Always
+            Cull Off
+            Stencil
+            {
+                Ref 32
+                ReadMask 32
+                Comp NotEqual
+            }
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex Vert
+            #pragma fragment FragOuterInk
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
+
+            float4 _HeroInkTexelSize; // (1/w, 1/h, w, h)
+            float _MapNightShare;
+
+            half SampleHeroMask(float2 uv)
+            {
+                return SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, saturate(uv), 0).r;
+            }
+
+            half4 FragOuterInk(Varyings input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                float2 uv = input.texcoord;
+                float2 px = _HeroInkTexelSize.xy * 1.15;
+                float2 dpx = _HeroInkTexelSize.xy * 0.85;
+
+                half mCard = max(
+                    max(SampleHeroMask(uv + float2( px.x,  0.0)), SampleHeroMask(uv + float2(-px.x,  0.0))),
+                    max(SampleHeroMask(uv + float2( 0.0,  px.y)), SampleHeroMask(uv + float2( 0.0, -px.y))));
+                half mDiag = max(
+                    max(SampleHeroMask(uv + float2( dpx.x,  dpx.y)), SampleHeroMask(uv + float2(-dpx.x,  dpx.y))),
+                    max(SampleHeroMask(uv + float2( dpx.x, -dpx.y)), SampleHeroMask(uv + float2(-dpx.x, -dpx.y))));
+
+                half edge = max(mCard, mDiag * 0.82h);
+                if (edge <= 0.02h) discard;
+
+                half trueNight = smoothstep(0.62h, 0.96h, saturate((half)_MapNightShare));
+                half3 outerMult = lerp(half3(0.22h, 0.19h, 0.27h), half3(0.46h, 0.46h, 0.54h), trueNight);
+                half3 mult = lerp(half3(1.0h, 1.0h, 1.0h), outerMult, saturate(edge * 0.86h));
+                return half4(mult, 1.0h);
+            }
+            ENDHLSL
+        }
     }
 }

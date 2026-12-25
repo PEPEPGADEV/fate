@@ -11,6 +11,8 @@ namespace Fbt.Net
 {
     public enum LobbyPhase : byte { PreMatch = 0, DraftHero = 1, DraftMaster = 2, InMatch = 3 }
 
+    public enum FuyukiMapTheme : byte { Classic = 0, Winter = 1 }
+
     [Serializable]
     public struct LobbySlotInfo : IBroadcast
     {
@@ -35,7 +37,7 @@ namespace Fbt.Net
     {
         SetTeam = 1, SetReady = 2, StartDraft = 3, StartImmediate = 4,
         PickHero = 5, PickMaster = 6, TogglePause = 7, Rematch = 8, ReturnToDraft = 9,
-        SetTestMode = 10,
+        SetTestMode = 10, SetMapTheme = 11,
     }
 
     public struct LobbyCommandBroadcast : IBroadcast
@@ -52,6 +54,7 @@ namespace Fbt.Net
         public int OwnSlotIndex;
         public int MatchEpoch;
         public bool TestMode;
+        public byte MapTheme;
         public byte[] SlotsData;
     }
 
@@ -60,6 +63,7 @@ namespace Fbt.Net
         public const float DraftHeroDuration = 30f;
         public const float DraftMasterDuration = 45f;
         public const string PlayerNamePrefKey = "Fbt.Lobby.PlayerName";
+        public const string MapThemePrefKey = "Fbt.Map.FuyukiTheme";
 
         static string sessionClientToken;
         static string ClientTokenPrefKey => $"Fbt.Lobby.ClientToken.{StablePathHash(Application.dataPath):X8}";
@@ -97,6 +101,9 @@ namespace Fbt.Net
         bool startingSession;
         bool soloSandboxSession;
         bool multiplayerTestMode;
+        bool loadedMapThemePref;
+        FuyukiMapTheme selectedMapTheme = FuyukiMapTheme.Classic;
+        FuyukiMapTheme sessionMapTheme = FuyukiMapTheme.Classic;
 
         public LobbyPhase CurrentLobbyPhase { get; private set; } = LobbyPhase.PreMatch;
         public float DraftRemaining { get; private set; }
@@ -104,7 +111,37 @@ namespace Fbt.Net
         public IReadOnlyList<LobbySlotInfo> LobbySlots => clientLobbySlots;
         public bool IsSoloSandbox => soloSandboxSession;
         public bool IsMultiplayerTestMode => multiplayerTestMode;
+        public FuyukiMapTheme SelectedMapTheme
+        {
+            get
+            {
+                EnsureMapThemeLoaded();
+                return selectedMapTheme;
+            }
+            set
+            {
+                EnsureMapThemeLoaded();
+                var clamped = ClampMapTheme((byte)value);
+                if (selectedMapTheme == clamped) return;
+                selectedMapTheme = clamped;
+                PlayerPrefs.SetInt(MapThemePrefKey, (int)clamped);
+                PlayerPrefs.Save();
+                if (!IsSessionActive)
+                    LobbyStateChanged?.Invoke();
+            }
+        }
+        public FuyukiMapTheme ActiveMapTheme => IsSessionActive ? sessionMapTheme : SelectedMapTheme;
         public string PlayerName { get; set; } = DefaultPlayerName();
+
+        static FuyukiMapTheme ClampMapTheme(byte raw) =>
+            raw == (byte)FuyukiMapTheme.Winter ? FuyukiMapTheme.Winter : FuyukiMapTheme.Classic;
+
+        void EnsureMapThemeLoaded()
+        {
+            if (loadedMapThemePref) return;
+            loadedMapThemePref = true;
+            selectedMapTheme = ClampMapTheme((byte)PlayerPrefs.GetInt(MapThemePrefKey, 0));
+        }
 
         public event Action LobbyStateChanged;
 
@@ -160,6 +197,16 @@ namespace Fbt.Net
         public void RequestRematch() => SendLobbyCommand(LobbyCommandKind.Rematch, 0, "");
         public void RequestReturnToDraft() => SendLobbyCommand(LobbyCommandKind.ReturnToDraft, 0, "");
         public void RequestSetTestMode(bool enabled) => SendLobbyCommand(LobbyCommandKind.SetTestMode, enabled ? 1 : 0, "");
+        public void RequestSetMapTheme(FuyukiMapTheme theme)
+        {
+            var clamped = ClampMapTheme((byte)theme);
+            if (!IsSessionActive)
+            {
+                SelectedMapTheme = clamped;
+                return;
+            }
+            SendLobbyCommand(LobbyCommandKind.SetMapTheme, (int)clamped, "");
+        }
 
         void SendLobbyCommand(LobbyCommandKind kind, int intArg, string strArg)
         {
@@ -275,6 +322,7 @@ namespace Fbt.Net
         {
             soloSandboxSession = true;
             multiplayerTestMode = false;
+            sessionMapTheme = SelectedMapTheme;
             pendingStart = PendingStart.None;
             pendingJoinAddress = null;
             stoppingNetwork = false;
@@ -349,6 +397,7 @@ namespace Fbt.Net
             {
                 soloSandboxSession = false;
                 multiplayerTestMode = false;
+                sessionMapTheme = SelectedMapTheme;
                 ResetServerSessionState(createServer: true, clearRoster: true);
                 CurrentLobbyPhase = LobbyPhase.PreMatch;
                 DraftRemaining = 0f;
@@ -725,6 +774,15 @@ namespace Fbt.Net
                     multiplayerTestMode = intArg != 0;
                     BroadcastLobbyState();
                     break;
+                case LobbyCommandKind.SetMapTheme:
+                    if (!isHost || (CurrentLobbyPhase != LobbyPhase.PreMatch && !multiplayerTestMode && !soloSandboxSession)) return;
+                    sessionMapTheme = ClampMapTheme((byte)intArg);
+                    EnsureMapThemeLoaded();
+                    selectedMapTheme = sessionMapTheme;
+                    PlayerPrefs.SetInt(MapThemePrefKey, (int)selectedMapTheme);
+                    PlayerPrefs.Save();
+                    BroadcastLobbyState();
+                    break;
                 case LobbyCommandKind.ReturnToDraft:
                     if (CurrentLobbyPhase != LobbyPhase.InMatch || !isHost || soloSandboxSession) return;
                     for (int i = players.Count - 1; i >= 0; i--)
@@ -832,8 +890,14 @@ namespace Fbt.Net
                 if (u != null && u.Kind == UnitKind.Hero && (uint)u.Id < 64u)
                     mask |= 1UL << u.Id;
             }
-            if (server.SyncEventBriefingRequiredMask(mask) && !soloSandboxSession)
-                BroadcastSnapshots();
+            byte prevSkipSeq = server.Rounds.EventBriefing.SkipSeq;
+            if (server.SyncEventBriefingRequiredMask(mask))
+            {
+                if (server.Rounds.EventBriefing.SkipSeq != prevSkipSeq)
+                    BroadcastEventSkippedSystemChat();
+                if (!soloSandboxSession)
+                    BroadcastSnapshots();
+            }
         }
 
         bool IsHostConnection(NetworkConnection conn) =>
@@ -968,7 +1032,7 @@ namespace Fbt.Net
                 {
                     Phase = (byte)CurrentLobbyPhase, DraftRemaining = DraftRemaining,
                     OwnSlotIndex = recipient.SlotIndex, MatchEpoch = serverMatchEpoch,
-                    TestMode = multiplayerTestMode,
+                    TestMode = multiplayerTestMode, MapTheme = (byte)sessionMapTheme,
                     SlotsData = slotsData,
                 }, channel: Channel.Reliable);
                 pendingServerSocketFlush = true;
@@ -1008,6 +1072,7 @@ namespace Fbt.Net
                 if (!isHost)
                 {
                     multiplayerTestMode = msg.TestMode;
+                    sessionMapTheme = ClampMapTheme(msg.MapTheme);
                     var prevPhase = CurrentLobbyPhase;
                     CurrentLobbyPhase = msg.Phase <= (byte)LobbyPhase.InMatch ? (LobbyPhase)msg.Phase : LobbyPhase.PreMatch;
                     DraftRemaining = Mathf.Max(0f, msg.DraftRemaining);

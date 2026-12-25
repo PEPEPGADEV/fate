@@ -308,6 +308,8 @@ namespace Fbt.View
         {
             if (views != null && views.ActiveSideCamera.Active && views.ActiveSideCamera.SuppressFogOfWar)
                 active = false;
+            if (world != null && world.IsDeadMansionSpectator(ownUnit))
+                active = false;
             if (!active || world == null || ownUnit == null)
             {
                 if (IsActive || boundNav != null) Clear();
@@ -735,7 +737,7 @@ namespace Fbt.View
                         IsAllied = true,
                     });
                 }
-                if (world.Rounds.Duel.IsActive && (world.Rounds.Duel.IsSelection || ownUnit == null || !world.Rounds.Duel.IsDuelist(ownUnit)))
+                if (world.Rounds.Duel.IsActive && !world.Rounds.Duel.IsTriadArena && (world.Rounds.Duel.IsSelection || ownUnit == null || !world.Rounds.Duel.IsDuelist(ownUnit)))
                 {
                     var lobbyPos = MapNavGrid.DuelLobbyCenter(ownTeam);
                     float lobbyR = DuelState.LobbyShopHalfExtent + 128f;

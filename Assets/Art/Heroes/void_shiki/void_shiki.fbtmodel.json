@@ -34,8 +34,8 @@
       "name": "attach_sword_end",
       "parentBone": "katana_r",
       "origin": [
-        0,
-        -0.91,
+        0.099,
+        -0.909,
         0
       ],
       "angles": [
@@ -46,11 +46,11 @@
     },
     {
       "name": "left_eye",
-      "parentBone": "head",
+      "parentBone": "eye_l",
       "origin": [
-        0.03,
-        0.03,
-        0.07
+        -0.010,
+        -0.010,
+        0.037
       ],
       "angles": [
         0,
@@ -60,11 +60,11 @@
     },
     {
       "name": "right_eye",
-      "parentBone": "head",
+      "parentBone": "eye_r",
       "origin": [
-        -0.03,
-        0.03,
-        0.07
+        -0.010,
+        0.012,
+        0.036
       ],
       "angles": [
         0,

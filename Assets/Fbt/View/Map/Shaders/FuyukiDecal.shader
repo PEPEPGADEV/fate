@@ -121,13 +121,26 @@ Shader "Fbt/Map/FuyukiDecal"
                 #endif
 
                 half3 decalAlbedo = tex.rgb;
+                half decalAlpha = tex.a;
                 half3 decalEmission = half3(0.0h, 0.0h, 0.0h);
+                float winter = _FbtWinterAmount;
+                if (winter > 0.001)
+                {
+                    // Turn fallen pink sakura petals into crisp pale snow flecks and darken/glaze puddles into frost ice.
+                    float pinkness = saturate((decalAlbedo.r - decalAlbedo.g) * 4.5);
+                    half lum = dot(decalAlbedo, half3(0.299h, 0.587h, 0.114h));
+                    half3 snowFleck = half3(0.64h, 0.73h, 0.85h) * (half)(0.85 + 0.25 * lum);
+                    half3 frostPuddle = lerp(half3(0.36h, 0.50h, 0.66h), half3(0.64h, 0.76h, 0.88h), lum);
+                    half3 winterDecal = lerp(frostPuddle, snowFleck, (half)pinkness);
+                    decalAlbedo = lerp(decalAlbedo, winterDecal, (half)winter);
+                    decalAlpha *= (half)lerp(1.0, lerp(0.85, 0.62, pinkness), winter);
+                }
                 FbtApplyWorldMadness(i.positionWS, (float3)nWS, decalAlbedo, decalEmission);
                 half3 col = decalAlbedo * lighting + decalEmission * (half)fowVis;
                 float fogCoord = InitializeInputDataFog(float4(i.positionWS, 1.0), i.fogFactor);
                 col = MixFog(col, fogCoord);
                 col = FbtApplyFogOfWarVis(col, fowVis);
-                return half4(col, tex.a);
+                return half4(col, decalAlpha);
             }
             ENDHLSL
         }

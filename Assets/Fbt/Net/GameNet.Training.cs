@@ -49,6 +49,8 @@ namespace Fbt.Net
         StartMansionBriefing = 36,
         StartMansionQuick = 37,
         SkipMansionTimer = 38,
+        StartTriadDuelBriefing = 39,
+        StartTriadDuelQuick = 40,
     }
 
     /// <summary>Reliable sandbox tool action sent by clients in host-enabled Multiplayer Test Mode (strictly rejected when TestMode is off).</summary>
@@ -310,6 +312,16 @@ namespace Fbt.Net
                     if (!server.Rounds.Enabled) return false;
                     server.StartDuelEventRound(showBriefing: false);
                     return true;
+                case TestActionKind.StartTriadDuelBriefing:
+                    if (!server.Rounds.Enabled) return false;
+                    EnsureTriadSandboxTeams(actor.HomeUnit ?? actor.Unit ?? target);
+                    server.StartTriadDuelEventRound(showBriefing: true);
+                    return true;
+                case TestActionKind.StartTriadDuelQuick:
+                    if (!server.Rounds.Enabled) return false;
+                    EnsureTriadSandboxTeams(actor.HomeUnit ?? actor.Unit ?? target);
+                    server.StartTriadDuelEventRound(showBriefing: false);
+                    return true;
                 case TestActionKind.SkipDuelTimer:
                     return server.SkipDuelEventTimer();
                 case TestActionKind.StartPepsimanBriefing:
@@ -444,6 +456,31 @@ namespace Fbt.Net
                 }
                 default:
                     return false;
+            }
+        }
+
+        void EnsureTriadSandboxTeams(Unit home)
+        {
+            if (server == null || home == null) return;
+            var heroes = Loadouts.PlayableHeroes;
+            var masters = Loadouts.PlayableMasters;
+            int pickOffset = 0;
+            for (int team = 0; team < 2; team++)
+            {
+                int count = 0;
+                for (int i = 0; i < server.Units.Count; i++)
+                {
+                    var u = server.Units[i];
+                    if (Simulation.IsRoundHero(u) && u.Team == team) count++;
+                }
+                while (count < DuelState.TriadMinTeamSize)
+                {
+                    string h = heroes[(count + team * 3 + pickOffset) % heroes.Count];
+                    string m = masters[(count + team * 2 + pickOffset) % masters.Count];
+                    pickOffset++;
+                    SpawnHeroInFrontOf(home, team, h, m);
+                    count++;
+                }
             }
         }
 

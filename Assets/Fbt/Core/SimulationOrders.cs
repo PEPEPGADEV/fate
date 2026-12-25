@@ -49,7 +49,25 @@ namespace Fbt.Core
 
         public bool ToggleAbilityMode(Unit unit, int abilityIndex)
         {
-            if (!IsAuthority || unit == null || abilityIndex < 0 || abilityIndex >= unit.abilities.Count) return false;
+            if (!IsAuthority || unit == null) return false;
+            if (Rounds.Duel.IsTriadArena)
+            {
+                if (!Rounds.Duel.IsTriadFighting) return false;
+                if (unit.Kind == UnitKind.Master)
+                {
+                    var owner = GetHero(unit);
+                    if (owner == null || Rounds.Duel.GetTriadRole(owner) != TriadRole.Hands) return false;
+                    unit = GetTriadControlledMaster(owner);
+                }
+                else if (unit.Kind == UnitKind.Hero)
+                {
+                    if (Rounds.Duel.GetTriadRole(unit) != TriadRole.Head) return false;
+                    unit = GetTriadControlledHero(unit);
+                }
+                else return false;
+                if (unit == null) return false;
+            }
+            if (abilityIndex < 0 || abilityIndex >= unit.abilities.Count) return false;
             if (unit.Kind == UnitKind.Master && IsMasterBlockedInMansionEvent(unit)) return false;
             var active = ActiveForm(unit, abilityIndex);
             if (active is IRightClickToggleAbility toggle && toggle.CanRightClickToggle(unit))
@@ -63,6 +81,12 @@ namespace Fbt.Core
         public bool SelectBountyTarget(Unit unit, int targetUnitId)
         {
             if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero) return false;
+            if (Rounds.Duel.IsTriadArena)
+            {
+                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(unit) != TriadRole.Head) return false;
+                unit = GetTriadControlledHero(unit);
+                if (unit == null) return false;
+            }
             var target = GetUnit(targetUnitId);
             if (target == null || target.Kind != UnitKind.Hero) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
@@ -74,6 +98,12 @@ namespace Fbt.Core
         public bool SelectRoundRule(Unit unit, int ruleId, int activationSeconds)
         {
             if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || IsInVoidTrial(unit)) return false;
+            if (Rounds.Duel.IsTriadArena)
+            {
+                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(unit) != TriadRole.Head) return false;
+                unit = GetTriadControlledHero(unit);
+                if (unit == null) return false;
+            }
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is IRoundRuleAbility picker && picker.TrySelectRoundRule(this, unit, ruleId, activationSeconds))
                     return true;
@@ -83,6 +113,12 @@ namespace Fbt.Core
         public bool PrepareCommandBook(Unit unit, int condSlot, int effSlot, int powSlot, int slotIndex = -1)
         {
             if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || IsInVoidTrial(unit)) return false;
+            if (Rounds.Duel.IsTriadArena)
+            {
+                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(unit) != TriadRole.Head) return false;
+                unit = GetTriadControlledHero(unit);
+                if (unit == null) return false;
+            }
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is ICommandBookAbility book && book.TryPrepareBookCommand(this, unit, slotIndex, condSlot, effSlot, powSlot))
                     return true;
@@ -92,6 +128,12 @@ namespace Fbt.Core
         public bool SelectCommandBookSlot(Unit unit, int slotIndex)
         {
             if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || IsInVoidTrial(unit)) return false;
+            if (Rounds.Duel.IsTriadArena)
+            {
+                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(unit) != TriadRole.Head) return false;
+                unit = GetTriadControlledHero(unit);
+                if (unit == null) return false;
+            }
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is ICommandBookAbility book && book.TrySelectBookSlot(this, unit, slotIndex))
                     return true;
@@ -103,7 +145,16 @@ namespace Fbt.Core
             if (!IsAuthority || unit == null) return false;
             var hero = unit.Kind == UnitKind.Hero ? unit : GetHero(unit);
             if (IsInVoidTrial(hero) || IsMasterBlockedInMansionEvent(hero)) return false;
-            var master = unit.Kind == UnitKind.Master ? unit : GetMaster(unit);
+            Unit master;
+            if (Rounds.Duel.IsTriadArena)
+            {
+                if (!Rounds.Duel.IsTriadFighting || hero == null || Rounds.Duel.GetTriadRole(hero) != TriadRole.Hands) return false;
+                master = GetTriadControlledMaster(hero);
+            }
+            else
+            {
+                master = unit.Kind == UnitKind.Master ? unit : GetMaster(unit);
+            }
             if (master == null || master.Kind != UnitKind.Master) return false;
             for (int i = 0; i < master.abilities.Count; i++)
                 if (master.abilities[i] is IMasterRouteAbility route && route.TrySelectRoute(this, master, routeId))
@@ -111,11 +162,12 @@ namespace Fbt.Core
             return false;
         }
 
-        /// <summary>True when hero Combo (G) is blocked by an active round event (Duel, Round 10 Tohno Mansion, or Round 12 Pepsiman Race).</summary>
+        /// <summary>True when hero Combo (G) is blocked by an active round event or unit corruption modifier.</summary>
         public bool IsAbilityBlockedInDuel(Unit unit, Ability ability) =>
             ability != null && ability.IsComboFor(unit) && unit != null
-            && (Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null || Rounds.PepsimanRace.IsActive || Rounds.TohnoMansionEvent.Active)
-            && !AllowsAbilityInVoidTrial(unit, ability);
+            && (unit.BlocksComboAbilities
+                || ((Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null || Rounds.PepsimanRace.IsActive || Rounds.TohnoMansionEvent.Active)
+                    && !AllowsAbilityInVoidTrial(unit, ability)));
 
         public bool IsInVoidTrial(Unit unit)
         {
@@ -152,6 +204,251 @@ namespace Fbt.Core
         public bool Apply(Unit unit, Order order)
         {
             if (IsSimulationPaused || IsMansionFinaleActive || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
+            if (Rounds.Duel.IsTriadArena && unit.Kind == UnitKind.Hero && (unit.Team == 0 || unit.Team == 1))
+                return ApplyTriadOrder(unit, order);
+            return ApplyInternal(unit, order);
+        }
+
+        int ValidateTriadHoverTarget(int team, int targetUnitId)
+        {
+            if (targetUnitId < 0) return -1;
+            var target = GetUnit(targetUnitId);
+            if (target == null || !target.IsAlive) return -1;
+            if (target.Team != team && !IsVisibleToTeam(target, team)) return -1;
+            return targetUnitId;
+        }
+
+        bool IsValidTriadCastTarget(Unit duelist, Ability ability, Unit candidate)
+        {
+            if (duelist == null || ability == null || candidate == null || !candidate.IsAlive) return false;
+            if (candidate != duelist && IsCamouflagedFrom(candidate, duelist)) return false;
+            if (duelist.IsSkillOpponent(candidate)
+                && (candidate.IsComboProtected || candidate.IsProtected || IsHarmPrevented(duelist, candidate) || !IsVisibleTo(candidate, duelist)))
+                return false;
+            return ability.CanTarget(this, duelist, CastTarget.On(candidate));
+        }
+
+        /// <summary>
+        /// Resolves the authoritative unit target for a Head cast in Round 16 Triad Duel using Hands' hovered unit
+        /// or a generous snap search (<see cref="DuelState.TriadCursorTargetSnapRadius"/>) around Hands' cursor.
+        /// </summary>
+        public int ResolveTriadCastTargetId(Unit duelist, Ability ability, Vector2 handsPos, int handsHoverId)
+        {
+            if (duelist == null || ability == null) return -1;
+            if (handsHoverId >= 0 && GetUnit(handsHoverId) is Unit hovered && IsValidTriadCastTarget(duelist, ability, hovered))
+                return hovered.Id;
+            if (!(ability.RequiresUnitTargetFor(duelist) || ability.AllowsOptionalUnitTarget(duelist) || ability is IUnitVectorTargetAbility))
+                return -1;
+            float maxR2 = DuelState.TriadCursorTargetSnapRadius * DuelState.TriadCursorTargetSnapRadius;
+            int bestId = -1;
+            float bestD2 = float.PositiveInfinity;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsValidTriadCastTarget(duelist, ability, u)) continue;
+                float d2 = Vector2.DistanceSquared(u.Position, handsPos);
+                if (d2 > maxR2) continue;
+                if (bestId < 0 || d2 < bestD2 - 1e-3f || (MathF.Abs(d2 - bestD2) <= 1e-3f && u.Kind == UnitKind.Hero))
+                {
+                    bestId = u.Id;
+                    bestD2 = d2;
+                }
+            }
+            return bestId;
+        }
+
+        Vector2 ResolveTriadCursorPoint(Unit duelist) =>
+            Rounds.Duel.HasTriadCursorOf(duelist.Team)
+                ? Rounds.Duel.TriadCursorOf(duelist.Team)
+                : duelist.Position + (duelist.Facing.LengthSquared() > 1e-4f ? Vector2.Normalize(duelist.Facing) : Vector2.UnitX) * 300f;
+
+        Order RewriteTriadHeadCastOrder(Unit duelist, Order order)
+        {
+            if (order.AbilityIndex < 0 || order.AbilityIndex >= duelist.abilities.Count) return order;
+            var handsPos = ResolveTriadCursorPoint(duelist);
+            int handsHoverId = Rounds.Duel.TriadHoverTargetOf(duelist.Team);
+            var activeForm = ActiveForm(duelist, order.AbilityIndex);
+            var previewTarget = new CastTarget(handsPos, GetUnit(handsHoverId), order.Angle, order.IsVector);
+            var activeAbility = activeForm.ResolveCastAbility(this, duelist, previewTarget);
+
+            int targetId;
+            if (activeAbility is ICommandBookAbility topBarBook && topBarBook.CanCastGloballyViaTopBar(this, duelist)
+                && order.TargetUnitId >= 0 && GetUnit(order.TargetUnitId) is Unit topTarget && topTarget.Kind == UnitKind.Hero && duelist.IsSkillOpponent(topTarget))
+            {
+                targetId = topTarget.Id;
+            }
+            else
+            {
+                targetId = ResolveTriadCastTargetId(duelist, activeAbility, handsPos, handsHoverId);
+            }
+
+            float angle = order.Angle;
+            bool isVector = order.IsVector;
+            if (activeAbility is IVectorBounceAbility || activeAbility is IUnitVectorTargetAbility)
+            {
+                var dir = handsPos - duelist.Position;
+                if (dir.LengthSquared() <= 1e-4f) dir = duelist.Facing;
+                angle = dir.LengthSquared() > 1e-4f ? MathF.Atan2(dir.Y, dir.X) : 0f;
+                isVector = true;
+            }
+            return new Order(OrderKind.Cast, handsPos, order.AbilityIndex, targetId, angle, forMaster: false, noCancel: order.NoCancel, isVector: isVector);
+        }
+
+        bool ApplyTriadOrder(Unit actor, Order order)
+        {
+            var role = Rounds.Duel.GetTriadRole(actor);
+            var duelist = GetTriadControlledHero(actor);
+            if (role == TriadRole.None || duelist == null) return false;
+            var duelistMaster = GetMaster(duelist);
+
+            if (Rounds.Duel.IsIntro)
+            {
+                if (role == TriadRole.Hands && order.Kind == OrderKind.Aim)
+                {
+                    Rounds.Duel.SetTriadCursor(actor.Team, order.Point, ValidateTriadHoverTarget(actor.Team, order.TargetUnitId));
+                    return true;
+                }
+                return false;
+            }
+
+            if (!Rounds.Duel.IsTriadFighting) return false;
+
+            switch (role)
+            {
+                case TriadRole.Hands:
+                {
+                    if (order.Kind == OrderKind.Aim)
+                    {
+                        Rounds.Duel.SetTriadCursor(actor.Team, order.Point, ValidateTriadHoverTarget(actor.Team, order.TargetUnitId));
+                        if (order.ForMaster && duelistMaster != null)
+                            IssueCastAim(duelistMaster, MirrorPointIfActive(duelistMaster, order.Point));
+                        IssueCastAim(duelist, MirrorPointIfActive(duelist, order.Point));
+                        return true;
+                    }
+                    if (order.Kind == OrderKind.UseItem)
+                    {
+                        if (order.Point != default)
+                            Rounds.Duel.SetTriadCursor(actor.Team, order.Point, ValidateTriadHoverTarget(actor.Team, order.TargetUnitId));
+                        return ApplyInternal(duelist, order);
+                    }
+                    if (order.ForMaster)
+                    {
+                        if (duelistMaster == null) return false;
+                        if (order.Kind == OrderKind.Cast || order.Kind == OrderKind.ReleaseCast
+                            || order.Kind == OrderKind.Move || order.Kind == OrderKind.AttackMove
+                            || order.Kind == OrderKind.Interact || order.Kind == OrderKind.RemoveZone)
+                        {
+                            Rounds.Duel.SetTriadCursor(actor.Team, order.Point, ValidateTriadHoverTarget(actor.Team, order.TargetUnitId));
+                        }
+                        return ApplyInternal(duelistMaster, order.WithMaster(false));
+                    }
+                    if (order.Kind == OrderKind.DrawStroke)
+                    {
+                        Rounds.Duel.SetTriadCursor(actor.Team, order.Point, -1);
+                        return ApplyInternal(duelist, order);
+                    }
+                    return false;
+                }
+                case TriadRole.Head:
+                {
+                    if (order.ForMaster) return false;
+                    switch (order.Kind)
+                    {
+                        case OrderKind.Cast:
+                            return ApplyInternal(duelist, RewriteTriadHeadCastOrder(duelist, order));
+                        case OrderKind.ReleaseCast:
+                        {
+                            var handsPos = ResolveTriadCursorPoint(duelist);
+                            var rel = new Order(OrderKind.ReleaseCast, handsPos, order.AbilityIndex, -1, order.Angle, false, order.NoCancel);
+                            return ApplyInternal(duelist, rel);
+                        }
+                        case OrderKind.RemoveZone:
+                            return ApplyInternal(duelist, Order.RemoveZone(ResolveTriadCursorPoint(duelist)));
+                        case OrderKind.WeaponSwitch:
+                        case OrderKind.QteInput:
+                            return ApplyInternal(duelist, order);
+                        case OrderKind.Stop:
+                            return IssueTriadHeadStop(duelist);
+                        default:
+                            return false;
+                    }
+                }
+                case TriadRole.Legs:
+                {
+                    if (order.ForMaster) return false;
+                    switch (order.Kind)
+                    {
+                        case OrderKind.Move:
+                        case OrderKind.AttackMove:
+                        case OrderKind.Interact:
+                            // Prevent Legs' continuous walk/attack clicks from cancelling Head's active cast windup or channel.
+                            return ApplyInternal(duelist, order.WithNoCancel(true));
+                        case OrderKind.Stop:
+                            return IssueTriadLegsStop(duelist);
+                        default:
+                            return false;
+                    }
+                }
+                default:
+                    return false;
+            }
+        }
+
+        bool IssueTriadHeadStop(Unit unit)
+        {
+            if (Paused || unit == null || !unit.IsAlive) return false;
+            bool hadBuffered = false;
+            for (int i = unit.bufferedOrders.Count - 1; i >= 0; i--)
+            {
+                var k = unit.bufferedOrders[i].Kind;
+                if (k == OrderKind.Cast || k == OrderKind.ReleaseCast || k == OrderKind.RemoveZone || k == OrderKind.WeaponSwitch || k == OrderKind.QteInput)
+                {
+                    unit.bufferedOrders.RemoveAt(i);
+                    hadBuffered = true;
+                }
+            }
+            var stop = Order.Stop();
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].BlocksOrder(unit, stop)) return hadBuffered;
+            for (int i = 0; i < unit.abilities.Count; i++)
+            {
+                using (BeginAbilityDamageScope(unit, i))
+                    if (unit.abilities[i].TryInterceptOrder(this, unit, stop)) return true;
+            }
+            for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+                if (i < unit.modifiers.Count && unit.modifiers[i].TryInterceptParentOrder(this, unit, stop)) return true;
+            unit.ClearPendingCast();
+            CancelAbilityShadow(unit);
+            CancelDashOnOrder(unit);
+            if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsComboFor(unit) && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
+                CancelCast(unit, startCooldown: false);
+            else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCastFor(unit))
+                CancelCast(unit, startCooldown: true);
+            return true;
+        }
+
+        bool IssueTriadLegsStop(Unit unit)
+        {
+            if (Paused || unit == null || !unit.IsAlive) return false;
+            for (int i = unit.bufferedOrders.Count - 1; i >= 0; i--)
+            {
+                var k = unit.bufferedOrders[i].Kind;
+                if (k == OrderKind.Move || k == OrderKind.AttackMove || k == OrderKind.Interact)
+                    unit.bufferedOrders.RemoveAt(i);
+            }
+            unit.MoveTarget = null;
+            unit.moveWaypoints.Clear();
+            unit.AttackWardId = -1;
+            unit.AttackSwingRemaining = 0f;
+            unit.ClearPendingCast();
+            if (unit.Casting == null && unit.Dash == null && !unit.MasterCastFacingLocked)
+                unit.FacingGoal = unit.Facing;
+            return true;
+        }
+
+        bool ApplyInternal(Unit unit, Order order)
+        {
+            if (IsSimulationPaused || IsMansionFinaleActive || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
             bool inVoidTrial = IsInVoidTrial(unit);
             if (!inVoidTrial && Rounds.Duel.IsVoidEscapeHold) return false;
             bool mansionBuyPause = Rounds.TohnoMansionEvent.Active && Rounds.InBuyPhase;
@@ -176,6 +473,15 @@ namespace Fbt.Core
                         return false;
                 }
                 return UseItem(itemHero, order.AbilityIndex, MirrorPointIfActive(itemHero, order.Point), order.TargetUnitId);
+            }
+            if (order.ForCompanion && unit.Kind == UnitKind.Hero)
+            {
+                if (inVoidTrial || Rounds.Duel.IsPreFight || mansionBuyPause) return false;
+                var companion = GetControlledCompanion(unit);
+                if (companion == null || !companion.IsAlive) return false;
+                companion.ViewLag = unit.ViewLag;
+                unit = companion;
+                order = order.WithCompanion(false);
             }
             if (order.ForMaster && unit.Kind == UnitKind.Hero)
             {
@@ -300,7 +606,7 @@ namespace Fbt.Core
                         unit.BufferOrder(order);
                         return true;
                     }
-                    if (unit.Kind == UnitKind.Hero && order.TargetUnitId >= 0)
+                    if (unit.IsHeroCombatant && order.TargetUnitId >= 0)
                     {
                         if (GetUnit(order.TargetUnitId) is Unit attackTarget)
                         {
@@ -571,7 +877,14 @@ namespace Fbt.Core
                 if (order.Kind == OrderKind.Cast && order.AbilityIndex >= 0 && order.AbilityIndex < unit.abilities.Count
                     && IsCastDelayed(unit, ActiveForm(unit, order.AbilityIndex))) { next++; continue; }
                 unit.bufferedOrders.RemoveAt(next);
-                if (Apply(unit, order)) return true;
+                if (Rounds.Duel.IsTriadFighting && unit.Kind == UnitKind.Hero && Rounds.Duel.IsDuelist(unit))
+                {
+                    if (order.Kind == OrderKind.Cast)
+                        order = RewriteTriadHeadCastOrder(unit, order);
+                    else if (order.Kind == OrderKind.ReleaseCast)
+                        order = new Order(OrderKind.ReleaseCast, ResolveTriadCursorPoint(unit), order.AbilityIndex, -1, order.Angle, false, order.NoCancel);
+                }
+                if (ApplyInternal(unit, order)) return true;
             }
             return false;
         }
@@ -795,8 +1108,11 @@ namespace Fbt.Core
                 }
                 return true;
             }
+            bool insideUnwalkableBypass = Nav != null && Nav.IsLoaded
+                && !Nav.IsWalkablePoint(unit.Position.X, unit.Position.Y)
+                && IsPointInTerrainBypass(unit, unit.Position);
             if (Nav != null && Nav.IsLoaded && (unit.HasFreePathing
-                || IsPointInTerrainBypass(unit, unit.Position)
+                || insideUnwalkableBypass
                 || IsPointInTerrainBypass(unit, point)
                 || CanDirectTraverseWithTerrainBypass(unit, unit.Position, point)))
             {
@@ -1163,10 +1479,10 @@ namespace Fbt.Core
             }
             if (!Rounds.InBuyPhase && CanAct(unit) && TryAbilityAttackMoveGround(unit, point))
                 return true;
-            if (!Rounds.InBuyPhase && unit.Kind == UnitKind.Hero && CanAct(unit)
+            if (!Rounds.InBuyPhase && unit.IsHeroCombatant && CanAct(unit)
                 && TryApplyAllyGroundZoneInteract(unit, point, requireAttackMoveFallback: true))
                 return true;
-            if (!Rounds.InBuyPhase && unit.Kind == UnitKind.Hero && CanAct(unit)
+            if (!Rounds.InBuyPhase && unit.IsHeroCombatant && CanAct(unit)
                 && FindAttackMoveTarget(unit, point) is Unit target)
                 return IssueAttackTarget(unit, target, allowCancel, fromAttackCommand: true);
             return IssueMove(unit, point, allowCancel);

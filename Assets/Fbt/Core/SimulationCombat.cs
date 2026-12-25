@@ -155,12 +155,6 @@ namespace Fbt.Core
             {
                 killer.Kills = (ushort)Math.Min(ushort.MaxValue, killer.Kills + 1);
                 killerId = killer.Id;
-                if (Rounds.TohnoMansionEvent.Active && !Rounds.TohnoMansionEvent.FinaleActive
-                    && killer != victim && victim.Kind == UnitKind.Hero
-                    && killer.Id == Rounds.TohnoMansionEvent.TriggerUnitId)
-                {
-                    Rounds.TohnoMansionEvent.TriggerKills++;
-                }
             }
             killAssisters.Clear();
             if (victim.recentDamageTicks.Count > 0)
@@ -565,6 +559,7 @@ namespace Fbt.Core
             bool degradedZero = level == 0 && caster != null && caster.AllowsZeroLevelReduction
                 && (source != null ? caster.DefenseLevelBonus : caster.ItemDefenseLevelBonus) < 0;
             if (!IsAuthority || !target.IsAlive || !(duration > 0f) || (level <= 0 && !degradedZero) || !(angle > 0f && angle <= 360f)) return null;
+            int cappedLevel = ClampUnitLevelCap(target, ClampUnitLevelCap(caster, Math.Min(level, 6)));
             for (int i = target.modifiers.Count - 1; i >= 0; i--)
                 if (target.modifiers[i] is DefenseModifier dm && dm.Persistent == persistent)
                     target.modifiers.RemoveAt(i);
@@ -574,7 +569,7 @@ namespace Fbt.Core
                 Parent = target,
                 Caster = caster,
                 Remaining = duration,
-                Level = Math.Min(level, 6),
+                Level = cappedLevel,
                 Angle = angle,
                 Parry = parry,
                 SourceAbility = source == null ? -1 : target.abilities.IndexOf(source),
@@ -594,7 +589,7 @@ namespace Fbt.Core
             if (!IsAuthority || target == null || source == null) return;
             int idx = target.abilities.IndexOf(source);
             if (idx < 0) return;
-            int clampedLevel = Math.Min(level, 6);
+            int clampedLevel = ClampUnitLevelCap(target, Math.Min(level, 6));
             for (int i = 0; i < target.modifiers.Count; i++)
             {
                 if (target.modifiers[i] is DefenseModifier d && !d.Persistent && d.SourceAbility == idx)
@@ -603,6 +598,14 @@ namespace Fbt.Core
                     d.Angle = angle;
                 }
             }
+        }
+
+        /// <summary>Applies any hard unit-level combat/defense cap (e.g. Corrupted Hero LVL 1 cap), leaving LVL 0 untouched.</summary>
+        public static int ClampUnitLevelCap(Unit unit, int level)
+        {
+            if (unit == null || level <= 0) return level;
+            int cap = unit.HardCombatLevelCap;
+            return cap < 6 && level > cap ? cap : level;
         }
 
         public static int BoostCombatLevel(Unit caster, int level) =>
@@ -627,10 +630,13 @@ namespace Fbt.Core
                 int raw = level + bonus;
                 int clamped = Math.Clamp(raw, effectiveLo, 5);
                 clampDelta = raw - clamped;
-                return TrainingDummyState.ApplyLevelMode(caster, clamped);
+                int leveled = TrainingDummyState.ApplyLevelMode(caster, clamped);
+                int capped = ClampUnitLevelCap(caster, leveled);
+                if (capped < leveled) clampDelta = 0;
+                return capped;
             }
             clampDelta = 0;
-            return level;
+            return ClampUnitLevelCap(caster, level);
         }
 
         public static int BoostDefenseLevel(Unit caster, int level)
@@ -639,9 +645,9 @@ namespace Fbt.Core
             {
                 int bonus = caster.DefenseLevelBonusFor(level);
                 int clamped = bonus != 0 ? Math.Clamp(level + bonus, bonus < 0 && caster.AllowsZeroLevelReduction ? 0 : 1, 5) : level;
-                return TrainingDummyState.ApplyLevelMode(caster, clamped);
+                return ClampUnitLevelCap(caster, TrainingDummyState.ApplyLevelMode(caster, clamped));
             }
-            return level;
+            return ClampUnitLevelCap(caster, level);
         }
 
         public static int BoostItemCombatLevel(Unit caster, int level)
@@ -650,9 +656,9 @@ namespace Fbt.Core
             {
                 int bonus = caster.ItemCombatLevelBonusFor(level);
                 int clamped = bonus != 0 ? Math.Clamp(level + bonus, bonus < 0 && caster.AllowsZeroLevelReduction ? 0 : 1, 5) : level;
-                return TrainingDummyState.ApplyLevelMode(caster, clamped);
+                return ClampUnitLevelCap(caster, TrainingDummyState.ApplyLevelMode(caster, clamped));
             }
-            return level;
+            return ClampUnitLevelCap(caster, level);
         }
 
         public static int BoostItemDefenseLevel(Unit caster, int level)
@@ -661,9 +667,9 @@ namespace Fbt.Core
             {
                 int bonus = caster.ItemDefenseLevelBonusFor(level);
                 int clamped = bonus != 0 ? Math.Clamp(level + bonus, bonus < 0 && caster.AllowsZeroLevelReduction ? 0 : 1, 5) : level;
-                return TrainingDummyState.ApplyLevelMode(caster, clamped);
+                return ClampUnitLevelCap(caster, TrainingDummyState.ApplyLevelMode(caster, clamped));
             }
-            return level;
+            return ClampUnitLevelCap(caster, level);
         }
 
         internal static int MatchupLevelBonus(Unit actor, Unit opponent, bool isItem = false)
@@ -680,7 +686,7 @@ namespace Fbt.Core
 
         internal static int EffectiveProjectileLevel(Projectile p, Unit attacker, Unit opponent) =>
             p.Params.LevelLocked
-                ? p.Params.Level
+                ? ClampUnitLevelCap(attacker, p.Params.Level)
                 : BoostLevelAgainst(attacker, opponent, p.Params.Level, 0,
                     minLevel: p.Params.CollideWithAttacks ? 0 : 1,
                     isItem: p.SourceItem != ItemId.None);
@@ -688,10 +694,12 @@ namespace Fbt.Core
         internal static int BoostLevelAgainst(Unit actor, Unit opponent, int level, int clampDelta = 0, int minLevel = 1, bool isItem = false)
         {
             int lo = Math.Clamp(minLevel, 0, 1);
-            if (level < lo || level > 5) return level;
+            if (level < lo) return level;
+            if (level > 5) return ClampUnitLevelCap(actor, level);
             int bonus = MatchupLevelBonus(actor, opponent, isItem);
             int effectiveLo = (bonus < 0 || clampDelta < 0) && actor != null && actor.AllowsZeroLevelReduction ? 0 : lo;
-            return bonus != 0 || clampDelta != 0 ? Math.Clamp(level + clampDelta + bonus, effectiveLo, 5) : level;
+            int resolved = bonus != 0 || clampDelta != 0 ? Math.Clamp(level + clampDelta + bonus, effectiveLo, 5) : level;
+            return ClampUnitLevelCap(actor, resolved);
         }
 
         /// <summary>
@@ -722,7 +730,7 @@ namespace Fbt.Core
             bool allowZero = zeroLevelBlocked || degradedZero;
             if (attackLevel < 0 || (attackLevel == 0 && !allowZero)) return DefenseResult.NoDefense;
             int effectiveAttack = ignoreMatchupLevelBonus
-                ? attackLevel
+                ? ClampUnitLevelCap(attacker, attackLevel)
                 : BoostLevelAgainst(attacker, target, attackLevel, attackLevelClampDelta, minLevel: allowZero ? 0 : 1, isItem: isItemAttack);
             DefenseModifier regular = null, persistent = null;
             foreach (var m in target.modifiers)
@@ -1752,12 +1760,12 @@ namespace Fbt.Core
         }
 
         /// <summary>Applies pre-mitigated deferred/stored damage without re-applying outgoing/incoming multipliers or re-deferring it.</summary>
-        public float ApplyStoredDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true)
+        public float ApplyStoredDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true, bool triggerReactions = true)
         {
             if (!IsAuthority || !(amount > 0f) || target == null || !target.IsAlive) return 0f;
             bool prev = inStoredDamageDetonation;
             inStoredDamageDetonation = true;
-            try { return ApplyDamage(source, target, amount, bypassInvulnerability, preResistanceAmount: amount, isDirect: isDirect, breaksInvisibility: breaksInvisibility); }
+            try { return ApplyDamage(source, target, amount, bypassInvulnerability, preResistanceAmount: amount, isDirect: isDirect, breaksInvisibility: breaksInvisibility, triggerReactions: triggerReactions); }
             finally { inStoredDamageDetonation = prev; }
         }
 

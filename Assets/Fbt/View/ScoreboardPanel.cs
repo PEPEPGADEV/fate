@@ -90,7 +90,7 @@ namespace Fbt.View
 
         bool pinnedOpen, holdOpen, minimalHud, suppressWorldChrome, shownDrawerOpen, fpModeHud;
         float holdStartUnscaled = -1f, roundEndTimer, fightTimer;
-        int trackedRound = -1, shownBuyRound = -1, shownBuySec = -1, shownBuyMode = -1, shownPauseTeam = -99;
+        int trackedRound = -1, trackedEventSkipSeq = -1, shownBuyRound = -1, shownBuySec = -1, shownBuyMode = -1, shownPauseTeam = -99;
         bool trackedBuyPhase, trackedDuelIntro, trackedMatchEnded, wasFogRound1Buy;
 
         internal bool IsBannerActive => bannerStack != null && bannerStack.style.display == DisplayStyle.Flex;
@@ -343,6 +343,7 @@ namespace Fbt.View
         void ResetTracking()
         {
             trackedRound = -1;
+            trackedEventSkipSeq = -1;
             trackedBuyPhase = trackedMatchEnded = wasFogRound1Buy = false;
             prevFogMatchSeq = -1;
             lastFogWorld = null;
@@ -360,7 +361,7 @@ namespace Fbt.View
             var rounds = world.Rounds;
             if (!rounds.Enabled)
             {
-                trackedRound = -1; trackedBuyPhase = trackedDuelIntro = trackedMatchEnded = false;
+                trackedRound = -1; trackedEventSkipSeq = -1; trackedBuyPhase = trackedDuelIntro = trackedMatchEnded = false;
                 shownBuyMode = -1;
                 roundEndTimer = fightTimer = 0f;
                 bannerStack.style.display = DisplayStyle.None;
@@ -382,6 +383,27 @@ namespace Fbt.View
                 }
             }
 
+            var briefing = rounds.EventBriefing;
+            if (trackedEventSkipSeq < 0)
+            {
+                trackedEventSkipSeq = briefing.SkipSeq;
+            }
+            else if (briefing.SkipSeq != trackedEventSkipSeq)
+            {
+                trackedEventSkipSeq = briefing.SkipSeq;
+                if (briefing.SkipSeq != 0)
+                {
+                    string skipMsg = FormatEventSkippedBanner(briefing, rounds.TohnoMansionEvent, out Color skipAccent);
+                    if (!string.IsNullOrEmpty(skipMsg))
+                    {
+                        roundEndTitle.text = skipMsg;
+                        roundEndFrame?.SetColors(skipAccent, HudTheme.Lighten(skipAccent, 0.35f));
+                        roundEndTimer = RoundEndBannerDuration;
+                        GameAudioManager.PlayUiClick();
+                    }
+                }
+            }
+
             bool inNormalBuy = rounds.InBuyPhase && !duel.IsActive;
             bool inDuelIntro = duel.IsIntro && rounds.Active && !rounds.MatchEnded;
             bool normalBuyEnded = !first && trackedBuyPhase && !rounds.InBuyPhase && !duel.IsActive && rounds.Active && !rounds.MatchEnded;
@@ -390,7 +412,7 @@ namespace Fbt.View
                 && ((first && world.Tick <= 180 && rounds.RoundNumber >= 1) || (!first && rounds.RoundNumber > trackedRound));
             if (duelFightStarted)
             {
-                fightTitle.text = "ДУЭЛЬ 1×1 — БОЙ!";
+                fightTitle.text = duel.IsTriad ? "ТРИУМВИРАТ — БОЙ!" : "ДУЭЛЬ 1×1 — БОЙ!";
                 fightTimer = FightBannerDuration;
                 GameAudioManager.PlayUiClick();
             }
@@ -415,13 +437,17 @@ namespace Fbt.View
                 if (shownBuyMode != 2 || rounds.RoundNumber != shownBuyRound || sec != shownBuySec)
                 {
                     shownBuyMode = 2; shownBuyRound = rounds.RoundNumber; shownBuySec = sec;
-                    buyTitle.text = $"ДУЭЛЬ 1×1 · СТАРТ ЧЕРЕЗ {sec} с";
+                    buyTitle.text = duel.IsTriad
+                        ? $"ТРИУМВИРАТ 3 В 1 · СТАРТ ЧЕРЕЗ {sec} с"
+                        : $"ДУЭЛЬ 1×1 · СТАРТ ЧЕРЕЗ {sec} с";
                     if (buySubtitle != null)
                     {
                         string d0 = DuelHeroShortName(world, duel.Duelist0Id);
                         string d1 = DuelHeroShortName(world, duel.Duelist1Id);
                         buySubtitle.text = !string.IsNullOrEmpty(d0) && !string.IsNullOrEmpty(d1)
-                            ? $"{d0}  VS  {d1} · Барьер спадёт при старте боя"
+                            ? (duel.IsTriad
+                                ? $"{d0}  VS  {d1} · Голова, Руки и Ноги — готовьтесь!"
+                                : $"{d0}  VS  {d1} · Барьер спадёт при старте боя")
                             : "Приготовьтесь к бою — барьер спадёт при старте";
                     }
                 }
@@ -452,6 +478,33 @@ namespace Fbt.View
             if (u == null) return null;
             var vis = HeroVisual.For(u.Loadout);
             return (vis.ShortName ?? vis.Name ?? u.Loadout ?? "").ToUpperInvariant();
+        }
+
+        static string FormatEventSkippedBanner(EventBriefingState briefing, TohnoMansionEventState mansion, out Color accent)
+        {
+            accent = HudTheme.Gold;
+            if (briefing == null || briefing.LastSkippedEventId == RoundEventId.None) return null;
+            if (briefing.LastSkippedEventId == RoundEventId.Round10TohnoMansion && briefing.LastSkipMansionOutcome >= 0)
+            {
+                string pct = mansion != null
+                    ? mansion.RolledChancePercent.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
+                    : "0";
+                if (briefing.LastSkipMansionOutcome > 0)
+                {
+                    accent = HudTheme.Crimson;
+                    return $"ПОМЕСТЬЕ ТОНО ПРОПУЩЕНО · ШАНС {pct}% → САЦУДЗИНКИ";
+                }
+                accent = HudTheme.Mana;
+                return $"ПОМЕСТЬЕ ТОНО ПРОПУЩЕНО · ШАНС {pct}% → ЧИСТЫЙ НАНАЯ";
+            }
+            return briefing.LastSkippedEventId switch
+            {
+                RoundEventId.Round8Duel => "ДУЭЛЬ 1×1 ПРОПУЩЕНА ГОЛОСОВАНИЕМ · ОБЫЧНЫЙ РАУНД",
+                RoundEventId.Round16TriadDuel => "ТРИУМВИРАТ 3 В 1 ПРОПУЩЕН ГОЛОСОВАНИЕМ · ОБЫЧНЫЙ РАУНД",
+                RoundEventId.Round12Pepsiman => "ЗАБЕГ ПЕПСИМЕНОВ ПРОПУЩЕН ГОЛОСОВАНИЕМ · ОБЫЧНЫЙ РАУНД",
+                RoundEventId.Round10TohnoMansion => "ПОМЕСТЬЕ ТОНО ПРОПУЩЕНО ГОЛОСОВАНИЕМ · ОБЫЧНЫЙ РАУНД",
+                _ => "ИВЕНТ ПРОПУЩЕН ГОЛОСОВАНИЕМ · ОБЫЧНЫЙ РАУНД",
+            };
         }
 
         static string FormatRoundEndBanner(sbyte winner, RoundEndReason reason)

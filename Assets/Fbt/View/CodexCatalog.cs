@@ -1158,6 +1158,14 @@ namespace Fbt.View
                     }
                     break;
                 }
+                case DarkSakuraShadowGiant g:
+                    node.Tags.Add(new CodexTag($"Задержка удара {g.SlamDelay:0.##} с · радиус {g.AoeRadius:0} · отбрасывание {g.KnockbackDistance:0}", CodexTagKind.Synergy));
+                    break;
+                case DarkSakuraCorruption dc:
+                    node.Tags.Add(new CodexTag($"Враг ({dc.Cooldown:0} с КД) или тело павшего союзника ({dc.AllyRaiseCooldown:0} с КД, управляет союзник)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Улучшена по умолчанию: распад {dc.UpgradedHpDecayPctPerSec:0.#}%/с · LVL 1 · без G", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag("Пожирает осколки Грааля (+1 макс. печать за каждый)", CodexTagKind.Synergy));
+                    break;
                 case ShiroSwordBarrage sb:
                     if (!ShiroEvolution.RoutesEnabled)
                     {
@@ -1359,7 +1367,11 @@ namespace Fbt.View
                 .ToString();
             zelretch.Tags.Add(new CodexTag($"Мастер: {HeroVisual.For(Loadouts.Rin).ShortName}", CodexTagKind.Upgrade));
 
-            return new List<CodexItemEntry> { zelretch };
+            var nanatsuyoru = CreateItemEntry(ItemId.Nanatsuyoru);
+            nanatsuyoru.Tags.Add(new CodexTag("Поместье Тоно", CodexTagKind.Upgrade));
+            nanatsuyoru.Tags.Add(new CodexTag("Не передаётся", CodexTagKind.Neutral));
+
+            return new List<CodexItemEntry> { zelretch, nanatsuyoru };
         }
 
         public static List<CodexItemEntry> GetMegaItems()

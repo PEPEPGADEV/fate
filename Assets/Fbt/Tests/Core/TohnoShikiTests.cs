@@ -347,18 +347,19 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void TohnoW_RespectsActiveDashLevel_Lvl2DashPiercesLvl1Flurry_AndLvl2WStopsLvl1Dash()
+        public void TohnoW_RespectsActiveDashLevel_Lvl3DashPiercesLvl2Flurry_AndDefaultLvl2WStopsLvl1Dash()
         {
-            // 1) Incoming LVL 2 dash (e.g. Ikki) flies through Tohno W's 275 u AoE without being cut/stunned and pierces W's LVL 1 frontal shield.
+            // 1) Incoming LVL 3 dash flies through default LVL 2 Tohno W's 275 u AoE without being cut/stunned and pierces W's LVL 2 frontal shield.
             var sim = new Simulation();
             var shiki = SpawnTohno(sim, 0, Vector2.Zero);
             var ikki = sim.Spawn(1, new Vector2(220f, 0f), 2000f, 340f, Loadouts.Ikki);
             var w = TohnoShikiW.Of(shiki);
+            Assert.AreEqual(2, w.CombatLevel, "Tohno W must be LVL 2 by default");
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(1, new Vector2(220f, 0f))));
             StepSeconds(sim, 0.07f); // Inside W flurry, right before first slash tick
             Assert.IsTrue(w.Active);
 
-            // Launch a LVL 2 Ikki dash straight into Tohno through W's active frontal hitbox.
+            // Launch a LVL 3 Ikki dash straight into Tohno through W's active frontal hitbox.
             var ikkiW = ikki.FindAbility<IkkiW>();
             Assert.IsNotNull(ikkiW);
             sim.StartDash(ikki, ikkiW, new Vector2(-40f, 0f), 1400f, new DashParams
@@ -368,19 +369,19 @@ namespace Fbt.Core.Tests
                 ForwardRadius = ikkiW.DashForwardRadius,
                 FrontOnly = true,
                 CollisionRadius = ikkiW.CollisionRadius,
-                Level = 2,
+                Level = 3,
                 StopOnHit = true,
             });
             StepSeconds(sim, 0.30f);
-            Assert.IsFalse(w.Active, "LVL 2 dash must pierce LVL 1 Tohno W shield and cancel the flurry");
-            Assert.Less(shiki.Health, shiki.MaxHealth, "LVL 2 dash must hit Tohno");
-            Assert.AreEqual(2000f, ikki.Health, 1e-3f, "LVL 1 Tohno W must not damage or stun an incoming LVL 2 dash");
+            Assert.IsFalse(w.Active, "LVL 3 dash must pierce LVL 2 Tohno W shield and cancel the flurry");
+            Assert.Less(shiki.Health, shiki.MaxHealth, "LVL 3 dash must hit Tohno");
+            Assert.AreEqual(2000f, ikki.Health, 1e-3f, "LVL 2 Tohno W must not damage or stun an incoming LVL 3 dash");
 
-            // 2) Boosted LVL 2 Tohno W (e.g. +1 LVL buff) beats a weaker LVL 1 dash.
+            // 2) Default LVL 2 Tohno W beats a weaker LVL 1 dash.
             var sim2 = new Simulation();
             var s2 = SpawnTohno(sim2, 0, Vector2.Zero);
             var e2 = sim2.Spawn(1, new Vector2(180f, 0f), 2000f, 340f, Loadouts.Ikki);
-            TohnoShikiW.Of(s2).CombatLevel = 2;
+            Assert.AreEqual(2, TohnoShikiW.Of(s2).CombatLevel, "Tohno W must be LVL 2 by default");
             Assert.IsTrue(sim2.Apply(s2, Order.Cast(1, new Vector2(180f, 0f))));
             StepSeconds(sim2, 0.07f);
             sim2.StartDash(e2, e2.FindAbility<IkkiW>(), new Vector2(400f, 0f), 600f, new DashParams

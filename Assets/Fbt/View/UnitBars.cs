@@ -290,7 +290,9 @@ namespace Fbt.View
                     }
                     else
                     {
-                        if (bar.HasLastHp && unit.Health < bar.LastHp - 0.5f)
+                        bool allowPopup = !unit.IsCorruptedHero
+                            || (unit.LastDamagedTick > bar.LastDummyDamageTick && unit.LastDamagedTick >= 0);
+                        if (allowPopup && bar.HasLastHp && unit.Health < bar.LastHp - 0.5f)
                             popupDmg = Mathf.RoundToInt(bar.LastHp - unit.Health);
                         bar.LastDummyDamageTick = unit.LastDamagedTick;
                     }
@@ -567,12 +569,14 @@ namespace Fbt.View
             bool isWardEnemy = own != null && !unit.IsAlly(own);
             bool disguisedHostile = !isOwnBar && IsLocallyDisguisedAsHostile(own, unit);
             bool perceivedEnemy = isWardEnemy || disguisedHostile;
-            // 0 = own / spectator chosen ally (green), 1 = ally / spectator Team 0 (blue), 2 = enemy / spectator Team 1 (red).
-            int teamStyle = isOwnBar ? 0
+            // 0 = own (green), 1 = ally (blue), 2 = enemy (red), 3 = ally/own corrupted (HF dark crimson), 4 = enemy corrupted (HF blood crimson).
+            int teamStyle = unit.IsCorruptedHero
+                ? (perceivedEnemy ? 4 : 3)
+                : isOwnBar ? 0
                 : isTeamColorMode ? (unit.Team == 0 ? 1 : 2)
                 : isAlly ? (own == null ? 0 : 1)
                 : 2;
-            if (disguisedHostile)
+            if (disguisedHostile && !unit.IsCorruptedHero)
                 teamStyle = 2;
             bool hideEnemyHp = perceivedEnemy && unit.Kind != UnitKind.Ward && unit.HidesHealthFromEnemies;
             var settings = GameSettings.Current;
@@ -778,9 +782,22 @@ namespace Fbt.View
         static void ApplyBarTeamPalette(Bar bar, int teamStyle, GameSettings settings, bool mysteryHp)
         {
             HudChrome.SetClass(bar.Root, "own", teamStyle == 0);
-            HudChrome.SetClass(bar.Root, "ally", teamStyle == 1);
-            HudChrome.SetClass(bar.Root, "enemy", teamStyle == 2);
+            HudChrome.SetClass(bar.Root, "ally", teamStyle == 1 || teamStyle == 3);
+            HudChrome.SetClass(bar.Root, "enemy", teamStyle == 2 || teamStyle == 4);
             HudChrome.SetClass(bar.Root, "hp-mystery", mysteryHp);
+
+            if (teamStyle == 3 || teamStyle == 4)
+            {
+                var corruptFill = teamStyle == 3
+                    ? new Color(0.76f, 0.08f, 0.28f, 1f)
+                    : new Color(0.94f, 0.09f, 0.14f, 1f);
+                var corruptName = teamStyle == 3
+                    ? new Color(1.00f, 0.56f, 0.68f, 1f)
+                    : new Color(1.00f, 0.44f, 0.48f, 1f);
+                bar.HealthBar.SetColor(mysteryHp ? HudTheme.MysteryHealthFill : corruptFill, literal: true);
+                bar.NameLabel.style.color = corruptName;
+                return;
+            }
 
             var team = teamStyle == 0 ? HealthBarTeam.Own : teamStyle == 1 ? HealthBarTeam.Ally : HealthBarTeam.Enemy;
             ref readonly var spec = ref HudStyleEngine.Current;
@@ -1031,7 +1048,10 @@ namespace Fbt.View
             if (string.IsNullOrEmpty(loadout))
                 return "";
             var vis = HeroVisual.For(loadout);
-            return vis.ShortName ?? vis.Name ?? "";
+            string baseName = vis.ShortName ?? vis.Name ?? "";
+            return unit.IsCorruptedHero && !string.IsNullOrEmpty(baseName)
+                ? $"ИСК. {baseName}"
+                : baseName;
         }
 
         static readonly string[] IllusionGlitchNames = { "РАЗРЕЗАТЬ", "НАНАЯ", "???" };

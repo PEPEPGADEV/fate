@@ -108,6 +108,16 @@ Shader "Fbt/Map/FuyukiBark"
                 float streak = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, float2(atan2(i.localFuyuki.z, i.localFuyuki.x) * 0.9 + i.localFuyuki.x, i.localFuyuki.y * 0.12)).r;
                 half3 albedo = _Tint.rgb * (half)lerp(0.7, 1.25, smoothstep(0.3, 0.7, streak));
                 half3 barkEm = half3(0.0h, 0.0h, 0.0h);
+                float winter = _FbtWinterAmount;
+                if (winter > 0.001)
+                {
+                    float3 nW = normalize(i.normalWS);
+                    half3 coldBark = albedo * half3(0.66h, 0.72h, 0.84h);
+                    float rime = smoothstep(0.22, 0.68, nW.y + (streak - 0.5) * 0.35);
+                    float windSide = smoothstep(0.35, 0.85, dot(nW.xz, float2(-0.7, 0.7)) * 0.5 + 0.5) * smoothstep(0.45, 0.80, streak) * 0.45;
+                    half3 snowBark = half3(0.58h, 0.67h, 0.79h);
+                    albedo = lerp(albedo, lerp(coldBark, snowBark, (half)saturate(rime * 0.85 + windSide)), (half)winter);
+                }
                 float mad = _FbtMadnessParams.x;
                 if (mad > 0.22)
                 {

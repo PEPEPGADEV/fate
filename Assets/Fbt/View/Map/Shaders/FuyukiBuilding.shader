@@ -12,6 +12,7 @@ Shader "Fbt/Map/FuyukiBuilding"
         _BumpMap ("Normal Map", 2D) = "bump" {}
         _BumpScale ("Normal Scale", Float) = 1.0
         _FadeAlpha ("Fade Alpha", Range(0, 1)) = 1.0
+        _WinterSnowScale ("Winter Snow Scale", Float) = 1.0
         [HideInInspector] _Cull ("Cull", Float) = 2
     }
     SubShader
@@ -52,6 +53,7 @@ Shader "Fbt/Map/FuyukiBuilding"
                 float _Cutoff;
                 float _BumpScale;
                 float _FadeAlpha;
+                float _WinterSnowScale;
             CBUFFER_END
 
             struct Attributes
@@ -140,6 +142,8 @@ Shader "Fbt/Map/FuyukiBuilding"
                 nWS = TransformTangentToWorld(nTS, half3x3(i.tangentWS.xyz, bitangent, i.normalWS.xyz));
                 #endif
 
+                FbtApplyWorldWinter(i.positionWS, normalize(nWS), _WinterSnowScale, albedo, smoothness, emission);
+
                 float madWet = smoothstep(0.25, 0.85, _FbtMadnessParams.x);
                 smoothness = max(smoothness, (half)(0.34 * madWet));
                 return FbtLitPBR(i.positionCS, i.positionWS, nWS, albedo, metallic, smoothness, emission, 1.0h, i.fogFactor);
@@ -204,6 +208,7 @@ Shader "Fbt/Map/FuyukiBuilding"
                 float _Cutoff;
                 float _BumpScale;
                 float _FadeAlpha;
+                float _WinterSnowScale;
             CBUFFER_END
 
             float3 _LightDirection;

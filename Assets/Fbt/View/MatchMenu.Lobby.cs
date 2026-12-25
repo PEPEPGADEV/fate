@@ -25,7 +25,7 @@ namespace Fbt.View
         VisualElement lobbyRoomPanel, preMatchView;
         Label roomPhaseTitle, roomSubtitle, preMatchSummary;
         Label preMatchSpecHeader;
-        Button preMatchReadyBtn, preMatchTestModeBtn, preMatchImmediateBtn, preMatchStartDraftBtn;
+        Button preMatchReadyBtn, preMatchWinterMapBtn, preMatchTestModeBtn, preMatchImmediateBtn, preMatchStartDraftBtn;
         Button joinBlueBtn, joinRedBtn, joinSpecBtn;
         VisualElement[] teamColumnLists;
         Label[] teamColumnHeaders;
@@ -374,6 +374,18 @@ namespace Fbt.View
             preMatchReadyBtn = new Button(OnToggleReadyClicked) { text = "ГОТОВ" };
             preMatchReadyBtn.AddToClassList("room-secondary-btn");
 
+            preMatchWinterMapBtn = new Button(() =>
+            {
+                GameAudioManager.PlayUiClick();
+                var next = net.ActiveMapTheme == FuyukiMapTheme.Winter ? FuyukiMapTheme.Classic : FuyukiMapTheme.Winter;
+                net.RequestSetMapTheme(next);
+            })
+            {
+                text = "ЗИМА",
+                tooltip = "Выбрать вариант арены (только хост): классический весенний или зимний заснеженный Фуюки",
+            };
+            preMatchWinterMapBtn.AddToClassList("room-secondary-btn");
+
             preMatchTestModeBtn = new Button(() => { GameAudioManager.PlayUiClick(); net.RequestSetTestMode(!net.IsMultiplayerTestMode); })
             {
                 text = "ТЕСТ-МОД",
@@ -389,6 +401,7 @@ namespace Fbt.View
             preMatchStartDraftBtn.AddToClassList("room-primary-btn");
 
             actions.Add(preMatchReadyBtn);
+            actions.Add(preMatchWinterMapBtn);
             actions.Add(preMatchTestModeBtn);
             actions.Add(preMatchImmediateBtn);
             actions.Add(preMatchStartDraftBtn);
@@ -534,6 +547,7 @@ namespace Fbt.View
             ulong h = 14695981039346656037UL;
             h = MixHashInt(h, isHost ? 1 : 0);
             h = MixHashInt(h, net != null && net.IsMultiplayerTestMode ? 1 : 0);
+            h = MixHashInt(h, net != null ? (int)net.ActiveMapTheme : 0);
             h = MixHashInt(h, hasOwn ? 1 : 0);
             h = MixHashInt(h, hasOwn ? ownSlot.SlotIndex : -1);
             h = MixHashInt(h, hasOwn ? ownSlot.Team : -1);
@@ -626,6 +640,11 @@ namespace Fbt.View
             preMatchReadyBtn.SetEnabled(hasOwn && !isSpec);
             preMatchReadyBtn.text = isReady ? "✓ ВЫ ГОТОВЫ" : "ГОТОВ";
             preMatchReadyBtn.EnableInClassList("ready-active", isReady);
+
+            bool winterOn = isFuyukiScene && net != null && net.ActiveMapTheme == FuyukiMapTheme.Winter;
+            preMatchWinterMapBtn.style.display = (isHost && isFuyukiScene) ? DisplayStyle.Flex : DisplayStyle.None;
+            preMatchWinterMapBtn.text = winterOn ? "✓ ЗИМА" : "ЗИМА";
+            preMatchWinterMapBtn.EnableInClassList("ready-active", winterOn);
 
             preMatchTestModeBtn.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;
             preMatchTestModeBtn.text = testModeOn ? "✓ ТЕСТ-МОД" : "ТЕСТ-МОД";
