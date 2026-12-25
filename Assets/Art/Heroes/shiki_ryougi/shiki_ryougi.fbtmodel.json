@@ -1,0 +1,493 @@
+{
+  "primaryMeshSource": "shiki_ryougi.fbx",
+  "scale": 110.0,
+  "attachments": [
+    {
+      "name": "attach_hitloc",
+      "parentBone": "chest",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "attach_weapon_base",
+      "parentBone": "knife_r",
+      "origin": [
+        0,
+        -0.05,
+        0
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "attach_weapon_end",
+      "parentBone": "knife_r",
+      "origin": [
+        0,
+        -0.29,
+        0
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "left_eye",
+      "parentBone": "head",
+      "origin": [
+        0.03,
+        0.03,
+        0.07
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "right_eye",
+      "parentBone": "head",
+      "origin": [
+        -0.03,
+        0.03,
+        0.07
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "from": "mat_cloth",
+      "texture": "shiki_ryougi_cloth.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_eye_left",
+      "texture": "shiki_ryougi_eye_left.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_face",
+      "texture": "shiki_ryougi_face.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_fur",
+      "texture": "shiki_ryougi_fur.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_hair",
+      "texture": "shiki_ryougi_hair.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_leather",
+      "texture": "shiki_ryougi_leather.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_skin",
+      "texture": "shiki_ryougi_skin.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_trans_clip",
+      "texture": "shiki_ryougi_trans.png",
+      "twoSided": true,
+      "alphaClip": true
+    },
+    {
+      "from": "mat_weapon",
+      "texture": "shiki_ryougi_weapon.png",
+      "twoSided": false,
+      "metallic": 0.25,
+      "smoothness": 0.45
+    }
+  ],
+  "clips": [
+    {
+      "name": "idle",
+      "startFrame": 0,
+      "endFrame": 59,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "smoothLoop": true
+    },
+    {
+      "name": "snt",
+      "startFrame": 62,
+      "endFrame": 121,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "smoothLoop": true
+    },
+    {
+      "name": "move",
+      "startFrame": 124,
+      "endFrame": 146,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.15,
+      "fadeOut": 0.15,
+      "smoothLoop": true
+    },
+    {
+      "name": "dash_run",
+      "startFrame": 149,
+      "endFrame": 163,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.12,
+      "fadeOut": 0.12,
+      "smoothLoop": true
+    },
+    {
+      "name": "dash_end",
+      "startFrame": 166,
+      "endFrame": 188,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "turn_180_l",
+      "startFrame": 191,
+      "endFrame": 204,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.12
+    },
+    {
+      "name": "turn_180_r",
+      "startFrame": 207,
+      "endFrame": 220,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.12
+    },
+    {
+      "name": "atk_a01",
+      "startFrame": 223,
+      "endFrame": 280,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_a02",
+      "startFrame": 283,
+      "endFrame": 345,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_b01",
+      "startFrame": 348,
+      "endFrame": 398,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_b02",
+      "startFrame": 401,
+      "endFrame": 451,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_q01",
+      "startFrame": 454,
+      "endFrame": 506,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_q02",
+      "startFrame": 509,
+      "endFrame": 561,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_ex01",
+      "startFrame": 564,
+      "endFrame": 635,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_sp01",
+      "startFrame": 638,
+      "endFrame": 710,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "skl",
+      "startFrame": 713,
+      "endFrame": 781,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "noble_st",
+      "startFrame": 784,
+      "endFrame": 964,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "noble_mot",
+      "startFrame": 967,
+      "endFrame": 1421,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "guard_up_l",
+      "startFrame": 1424,
+      "endFrame": 1452,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "guard_up_r",
+      "startFrame": 1455,
+      "endFrame": 1483,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "guard_low_l",
+      "startFrame": 1486,
+      "endFrame": 1514,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "guard_low_r",
+      "startFrame": 1517,
+      "endFrame": 1545,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "die",
+      "startFrame": 1548,
+      "endFrame": 1593,
+      "framerate": -1,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "knockdown",
+      "startFrame": 1596,
+      "endFrame": 1681,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "knockdown_standup",
+      "startFrame": 1684,
+      "endFrame": 1749,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "btlst_01",
+      "startFrame": 1752,
+      "endFrame": 1985,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "win_01",
+      "startFrame": 1988,
+      "endFrame": 2228,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "lose_01",
+      "startFrame": 2231,
+      "endFrame": 2471,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "emote_apl",
+      "startFrame": 2474,
+      "endFrame": 2821,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "mrm_00",
+      "startFrame": 2824,
+      "endFrame": 2883,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "smoothLoop": true
+    },
+    {
+      "name": "mrm_11",
+      "startFrame": 2886,
+      "endFrame": 2933,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "mrm_12",
+      "startFrame": 2936,
+      "endFrame": 3051,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "mrm_13",
+      "startFrame": 3054,
+      "endFrame": 3244,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "mrm_14",
+      "startFrame": 3247,
+      "endFrame": 3390,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "og_mrm_50",
+      "startFrame": 3393,
+      "endFrame": 3674,
+      "framerate": 15,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "og_mrm_51",
+      "startFrame": 3677,
+      "endFrame": 3885,
+      "framerate": 15,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "og_mrm_52",
+      "startFrame": 3888,
+      "endFrame": 4191,
+      "framerate": 15,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "og_mrm_53",
+      "startFrame": 4194,
+      "endFrame": 4494,
+      "framerate": 15,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "og_mrm_54",
+      "startFrame": 4497,
+      "endFrame": 4810,
+      "framerate": 15,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "og_mrm_55",
+      "startFrame": 4813,
+      "endFrame": 5123,
+      "framerate": 15,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    }
+  ]
+}
