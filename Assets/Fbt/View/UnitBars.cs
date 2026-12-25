@@ -14,6 +14,7 @@ namespace Fbt.View
     {
         const int MaxPopups = 24;
         const float PopupDuration = 0.85f;
+        const float PerfectParryDuration = 1.10f;
         const float WardAlertDuration = 1.90f;
         const float DamageTrailDecay = 0.8f;
 
@@ -147,11 +148,13 @@ namespace Fbt.View
             public VisualElement Anchor;
             public Label Label;
             public bool Active;
+            public int UnitId = -1;
             public CombatCalloutKind Kind;
             public bool IsCallout;
             public Vector3 WorldOrigin;
             public Vector2 ShownPos = new Vector2(float.NaN, float.NaN);
             public float ShownOpacity = -1f;
+            public float ShownScale = 1f;
             public float Elapsed;
             public float DriftX;
         }
@@ -290,7 +293,9 @@ namespace Fbt.View
                     }
                     else
                     {
-                        if (bar.HasLastHp && unit.Health < bar.LastHp - 0.5f)
+                        bool allowPopup = !unit.IsCorruptedHero
+                            || (unit.LastDamagedTick > bar.LastDummyDamageTick && unit.LastDamagedTick >= 0);
+                        if (allowPopup && bar.HasLastHp && unit.Health < bar.LastHp - 0.5f)
                             popupDmg = Mathf.RoundToInt(bar.LastHp - unit.Health);
                         bar.LastDummyDamageTick = unit.LastDamagedTick;
                     }
@@ -568,12 +573,14 @@ namespace Fbt.View
             bool isWardEnemy = own != null && !unit.IsAlly(own);
             bool disguisedHostile = !isOwnBar && IsLocallyDisguisedAsHostile(own, unit);
             bool perceivedEnemy = isWardEnemy || disguisedHostile;
-            // 0 = own / spectator chosen ally (green), 1 = ally / spectator Team 0 (blue), 2 = enemy / spectator Team 1 (red).
-            int teamStyle = isOwnBar ? 0
+            // 0 = own (green), 1 = ally (blue), 2 = enemy (red), 3 = ally/own corrupted (HF dark crimson), 4 = enemy corrupted (HF blood crimson).
+            int teamStyle = unit.IsCorruptedHero
+                ? (perceivedEnemy ? 4 : 3)
+                : isOwnBar ? 0
                 : isTeamColorMode ? (unit.Team == 0 ? 1 : 2)
                 : isAlly ? (own == null ? 0 : 1)
                 : 2;
-            if (disguisedHostile)
+            if (disguisedHostile && !unit.IsCorruptedHero)
                 teamStyle = 2;
             bool hideEnemyHp = perceivedEnemy && unit.Kind != UnitKind.Ward && unit.HidesHealthFrom(own);
             var settings = GameSettings.Current;
@@ -779,9 +786,22 @@ namespace Fbt.View
         static void ApplyBarTeamPalette(Bar bar, int teamStyle, GameSettings settings, bool mysteryHp)
         {
             HudChrome.SetClass(bar.Root, "own", teamStyle == 0);
-            HudChrome.SetClass(bar.Root, "ally", teamStyle == 1);
-            HudChrome.SetClass(bar.Root, "enemy", teamStyle == 2);
+            HudChrome.SetClass(bar.Root, "ally", teamStyle == 1 || teamStyle == 3);
+            HudChrome.SetClass(bar.Root, "enemy", teamStyle == 2 || teamStyle == 4);
             HudChrome.SetClass(bar.Root, "hp-mystery", mysteryHp);
+
+            if (teamStyle == 3 || teamStyle == 4)
+            {
+                var corruptFill = teamStyle == 3
+                    ? new Color(0.76f, 0.08f, 0.28f, 1f)
+                    : new Color(0.94f, 0.09f, 0.14f, 1f);
+                var corruptName = teamStyle == 3
+                    ? new Color(1.00f, 0.56f, 0.68f, 1f)
+                    : new Color(1.00f, 0.44f, 0.48f, 1f);
+                bar.HealthBar.SetColor(mysteryHp ? HudTheme.MysteryHealthFill : corruptFill, literal: true);
+                bar.NameLabel.style.color = corruptName;
+                return;
+            }
 
             var team = teamStyle == 0 ? HealthBarTeam.Own : teamStyle == 1 ? HealthBarTeam.Ally : HealthBarTeam.Enemy;
             ref readonly var spec = ref HudStyleEngine.Current;
@@ -1032,7 +1052,10 @@ namespace Fbt.View
             if (string.IsNullOrEmpty(loadout))
                 return "";
             var vis = HeroVisual.For(loadout);
-            return vis.ShortName ?? vis.Name ?? "";
+            string baseName = vis.ShortName ?? vis.Name ?? "";
+            return unit.IsCorruptedHero && !string.IsNullOrEmpty(baseName)
+                ? $"ИСК. {baseName}"
+                : baseName;
         }
 
         static readonly string[] IllusionGlitchNames = { "РАЗРЕЗАТЬ", "НАНАЯ", "???" };
@@ -1329,6 +1352,7 @@ namespace Fbt.View
             if (popups.Count == 0) return;
             var pop = NextPopup();
             pop.Active = true;
+            pop.UnitId = -1;
             pop.IsCallout = false;
             pop.Elapsed = 0f;
             pop.WorldOrigin = headWorld + Vector3.up * 0.16f;
@@ -1342,6 +1366,7 @@ namespace Fbt.View
             if (damage >= 250) lbl.AddToClassList("pop-heavy");
             pop.ShownOpacity = 1f;
             lbl.style.opacity = 1f;
+            SetPopupScale(pop, 1f);
             SetDisplay(pop.Anchor, DisplayStyle.Flex);
         }
 
@@ -1363,9 +1388,24 @@ namespace Fbt.View
                     }
                 }
             }
+            else if (callout.Kind == CombatCalloutKind.PerfectParry)
+            {
+                for (int i = 0; i < popups.Count; i++)
+                {
+                    var existing = popups[i];
+                    if (existing.Active && existing.IsCallout && existing.UnitId == callout.UnitId
+                        && (existing.Kind == CombatCalloutKind.Block || existing.Kind == CombatCalloutKind.Parry)
+                        && existing.Elapsed < 0.08f)
+                    {
+                        existing.Active = false;
+                        SetDisplay(existing.Anchor, DisplayStyle.None);
+                    }
+                }
+            }
 
             var pop = NextPopup();
             pop.Active = true;
+            pop.UnitId = callout.UnitId;
             pop.IsCallout = true;
             pop.Kind = callout.Kind;
             pop.Elapsed = 0f;
@@ -1378,7 +1418,15 @@ namespace Fbt.View
             CombatCalloutText.Apply(lbl, callout.Kind);
             pop.ShownOpacity = 1f;
             lbl.style.opacity = 1f;
+            SetPopupScale(pop, callout.Kind == CombatCalloutKind.PerfectParry ? 1.36f : 1f);
             SetDisplay(pop.Anchor, DisplayStyle.Flex);
+        }
+
+        static void SetPopupScale(Popup pop, float scale)
+        {
+            if (Mathf.Abs(scale - pop.ShownScale) <= 0.004f) return;
+            pop.ShownScale = scale;
+            pop.Anchor.style.scale = new Scale(new Vector3(scale, scale, 1f));
         }
 
         Popup NextPopup()
@@ -1408,6 +1456,7 @@ namespace Fbt.View
             lbl.RemoveFromClassList("pop-tremor");
             lbl.RemoveFromClassList("pop-ward-alert");
             lbl.RemoveFromClassList("pop-headshot");
+            lbl.RemoveFromClassList("pop-perfect");
         }
 
         void UpdatePopups(IPanel panel, Camera cam, float dt)
@@ -1417,7 +1466,8 @@ namespace Fbt.View
                 var pop = popups[i];
                 if (!pop.Active) continue;
                 bool isWardAlert = pop.IsCallout && pop.Kind == CombatCalloutKind.WardDestroyed;
-                float duration = isWardAlert ? WardAlertDuration : PopupDuration;
+                bool isPerfect = pop.IsCallout && pop.Kind == CombatCalloutKind.PerfectParry;
+                float duration = isWardAlert ? WardAlertDuration : isPerfect ? PerfectParryDuration : PopupDuration;
                 pop.Elapsed += dt;
                 if (pop.Elapsed >= duration)
                 {
@@ -1436,7 +1486,15 @@ namespace Fbt.View
                 float u = Mathf.Clamp01(pop.Elapsed / duration);
                 float lift = isWardAlert
                     ? 14f * (1f - (1f - Mathf.Min(1f, u * 3f)) * (1f - Mathf.Min(1f, u * 3f))) + Mathf.Sin(pop.Elapsed * 14f) * 3.5f * (1f - u)
-                    : 40f * (1f - (1f - u) * (1f - u));
+                    : isPerfect
+                        ? 46f * (1f - (1f - u) * (1f - u))
+                        : 40f * (1f - (1f - u) * (1f - u));
+                if (isPerfect)
+                {
+                    float punchT = Mathf.Clamp01(pop.Elapsed / 0.15f);
+                    float ease = 1f - (1f - punchT) * (1f - punchT);
+                    SetPopupScale(pop, Mathf.Lerp(1.36f, 1.0f, ease));
+                }
                 var localPt = combatTextContainer != null ? combatTextContainer.WorldToLocal(pt) : pt;
                 var pos = new Vector2(localPt.x + pop.DriftX * u, localPt.y - lift);
                 if (float.IsNaN(pop.ShownPos.x)

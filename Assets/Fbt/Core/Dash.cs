@@ -188,7 +188,7 @@ namespace Fbt.Core
     {
         internal KnockbackState(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f,
             int sourceAbilityIndex = -1, bool passThroughTerrain = false, byte startZone = 0, ushort startComponent = 0,
-            bool sweepEnemies = false, bool suppressImpactCallback = false)
+            bool sweepEnemies = false, bool suppressImpactCallback = false, float startHeight = 0f)
         {
             Start = start;
             End = end;
@@ -196,6 +196,7 @@ namespace Fbt.Core
             ClockOwnerId = clockOwnerId;
             Elapsed = elapsed;
             Height = height;
+            StartHeight = startHeight;
             SourceAbilityIndex = sourceAbilityIndex;
             PassThroughTerrain = passThroughTerrain;
             StartZone = startZone;
@@ -206,7 +207,7 @@ namespace Fbt.Core
 
         internal void Reset(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f,
             int sourceAbilityIndex = -1, bool passThroughTerrain = false, byte startZone = 0, ushort startComponent = 0,
-            bool sweepEnemies = false, bool suppressImpactCallback = false)
+            bool sweepEnemies = false, bool suppressImpactCallback = false, float startHeight = 0f)
         {
             Start = start;
             End = end;
@@ -214,6 +215,7 @@ namespace Fbt.Core
             ClockOwnerId = clockOwnerId;
             Elapsed = elapsed;
             Height = height;
+            StartHeight = startHeight;
             SourceAbilityIndex = sourceAbilityIndex;
             PassThroughTerrain = passThroughTerrain;
             StartZone = startZone;
@@ -228,6 +230,7 @@ namespace Fbt.Core
         public int ClockOwnerId { get; internal set; }
         public float Elapsed { get; internal set; }
         public float Height { get; internal set; }
+        public float StartHeight { get; internal set; }
         public int SourceAbilityIndex { get; internal set; }
         public bool PassThroughTerrain { get; internal set; }
         public byte StartZone { get; internal set; }
@@ -239,9 +242,9 @@ namespace Fbt.Core
         {
             get
             {
-                if (Height <= 0f || Duration <= 0f) return 0f;
+                if ((Height <= 0f && StartHeight <= 0f) || Duration <= 0f) return 0f;
                 float u = System.Math.Clamp(Elapsed / Duration, 0f, 1f);
-                return Height * 4f * u * (1f - u);
+                return StartHeight * (1f - u) + Height * 4f * u * (1f - u);
             }
         }
     }

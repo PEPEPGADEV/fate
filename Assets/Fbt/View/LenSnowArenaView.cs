@@ -135,23 +135,31 @@ namespace Fbt.View
         internal static void Update(Simulation world, Unit ownUnit, bool active, float dt)
         {
             LenSnowTransitionFx.Step(dt);
-            bool inSnow = active && MapWorld.Current != null && MapWorld.Current.ShownZone == MapWorld.SnowZone;
-            int slot = inSnow ? MapWorld.Current.ShownSnowSlot : 0;
-            if (!inSnow && active && world != null && ownUnit != null && ownUnit.IsAlive)
+            bool inSnow = false;
+            int slot = 0;
+            if (active)
             {
-                int unitSlot = MapNavGrid.SnowArenaSlotOf(ownUnit.Position.X, ownUnit.Position.Y);
-                if (world.Nav != null && world.Nav.IsLoaded)
+                if (MapWorld.Current != null)
                 {
-                    inSnow = world.Nav.ZoneId(ownUnit.Position.X, ownUnit.Position.Y) == MapNavGrid.ZoneSnow;
-                    if (inSnow && unitSlot >= 0) slot = unitSlot;
+                    inSnow = MapWorld.Current.ShownZone == MapWorld.SnowZone;
+                    if (inSnow) slot = MapWorld.Current.ShownSnowSlot;
                 }
-                else if (unitSlot >= 0)
+                else if (world != null && ownUnit != null && ownUnit.IsAlive)
                 {
-                    var slotCenter = MapNavGrid.SnowArenaCenterOf(unitSlot);
-                    inSnow = Vector2.SqrMagnitude(new Vector2(
-                        ownUnit.Position.X - slotCenter.X,
-                        ownUnit.Position.Y - slotCenter.Y)) <= MapNavGrid.SnowArenaWalkRadius * MapNavGrid.SnowArenaWalkRadius;
-                    if (inSnow) slot = unitSlot;
+                    int unitSlot = MapNavGrid.SnowArenaSlotOf(ownUnit.Position.X, ownUnit.Position.Y);
+                    if (world.Nav != null && world.Nav.IsLoaded)
+                    {
+                        inSnow = world.Nav.ZoneId(ownUnit.Position.X, ownUnit.Position.Y) == MapNavGrid.ZoneSnow;
+                        if (inSnow && unitSlot >= 0) slot = unitSlot;
+                    }
+                    else if (unitSlot >= 0)
+                    {
+                        var slotCenter = MapNavGrid.SnowArenaCenterOf(unitSlot);
+                        inSnow = Vector2.SqrMagnitude(new Vector2(
+                            ownUnit.Position.X - slotCenter.X,
+                            ownUnit.Position.Y - slotCenter.Y)) <= MapNavGrid.SnowArenaWalkRadius * MapNavGrid.SnowArenaWalkRadius;
+                        if (inSnow) slot = unitSlot;
+                    }
                 }
             }
 
@@ -218,6 +226,15 @@ namespace Fbt.View
             StartSnowSystem(nearSnowPs);
             StartSnowSystem(midSnowPs);
             StartSnowSystem(fineSquallPs);
+        }
+
+        internal static void OnZoneLeft()
+        {
+            if (root != null && root.activeSelf)
+                root.SetActive(false);
+            hasEmitterFocus = false;
+            activeSlot = -1;
+            RestoreAtmosphere();
         }
 
         internal static void HideAll()
@@ -415,6 +432,7 @@ namespace Fbt.View
 
         static void ApplyAtmosphere(float gust01)
         {
+            if (FollowCamera.BlackBackdropActive) return;
             if (!snowAtmosphereApplied)
             {
                 savedFogEnabled = RenderSettings.fog;
@@ -441,6 +459,12 @@ namespace Fbt.View
         {
             if (!snowAtmosphereApplied) return;
             snowAtmosphereApplied = false;
+            if (MapSky.Current != null && !FollowCamera.BlackBackdropActive)
+            {
+                hasSavedCamBg = false;
+                MapSky.Current.ReapplyBackdropToCamera();
+                return;
+            }
             RenderSettings.fog = savedFogEnabled;
             RenderSettings.fogMode = savedFogMode;
             RenderSettings.fogColor = savedFogColor;

@@ -269,7 +269,7 @@ namespace Fbt.Core
                     if (stunDur > 0f)
                         sim.ApplyModifier<StunModifier>(enemy, caster, stunDur, isDirect: isFinal);
                     if (isFinal)
-                        d?.ApplyBleed(sim, caster, enemy, 1, hadMarkForHit);
+                        d?.ApplyBleed(sim, caster, enemy, 2, hadMarkForHit);
                 }
 
                 float pushDist = isFinal ? KickPushDistance : PunchPushDistance;

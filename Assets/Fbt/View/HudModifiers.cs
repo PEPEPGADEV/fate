@@ -1172,7 +1172,11 @@ namespace Fbt.View
                     case MansionBeaconVisionModifier beaconVis:
                     {
                         float rem = Mathf.Max(0f, beaconVis.Remaining);
-                        int visCap = Mathf.RoundToInt(TohnoMansionEventState.BeaconVisionCap);
+                        int bonus = Mathf.RoundToInt(TohnoMansionEventState.BeaconVisionBonus);
+                        int visCap = Mathf.RoundToInt(Mathf.Min(
+                            Simulation.HeroVisionRange,
+                            TohnoMansionEventState.ComputeCurrentVisionCap(world != null ? world.Rounds.TohnoMansionEvent.Elapsed : 0f)
+                                + TohnoMansionEventState.BeaconVisionBonus));
                         results.Add(new HudBuffInfo
                         {
                             Key = "mansion-beacon-vision",
@@ -1186,9 +1190,32 @@ namespace Fbt.View
                             Description = includeTooltipText
                                 ? DescriptionBlocks.Create()
                                     .Summary("Свет канделябра пробивает ночной туман поместья и на миг проявляет силуэт ближайшего живого соперника.")
-                                    .Stat("Личный обзор", DescriptionBlocks.Val(visCap.ToString()))
+                                    .Stat("Личный обзор", $"{DescriptionBlocks.Val(visCap.ToString())} {DescriptionBlocks.Muted($"(+{bonus} к текущему лимиту)")}")
                                     .Stat("Длительность", DescriptionBlocks.Sec(TohnoMansionEventState.BeaconBuffDuration, "0.#"))
                                     .Stat("Внимание соперников", "вспышка и звон выдают комнату бойцам поблизости")
+                                    .ToString()
+                                : null,
+                        });
+                        break;
+                    }
+                    case BuildingRiftModifier riftMod when riftMod.HasActiveRifts:
+                    {
+                        float rem = Mathf.Max(0f, riftMod.Remaining);
+                        var knifeIcon = ItemVisual.IconOf(ItemId.Nanatsuyoru);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "nanatsuyoru-building-rift",
+                            Kind = HudBuffKind.Buff,
+                            Icon = knifeIcon,
+                            Glyph = knifeIcon == null ? "РАЗРЕЗ" : null,
+                            Badge = null,
+                            Remaining = rem,
+                            Fraction = Mathf.Clamp01(rem / ItemCatalog.NanatsuyoruRiftDuration),
+                            Title = "Разрез Нанацуёру",
+                            Description = includeTooltipText
+                                ? DescriptionBlocks.Create()
+                                    .Summary("В здании Фуюки открыт скрытый проход: сквозь него могут проходить и совершать рывки владелец «Нанацуёру» и Сацудзинки с открытыми глазами.")
+                                    .Stat("Длительность", DescriptionBlocks.Sec(ItemCatalog.NanatsuyoruRiftDuration, "0.#"))
                                     .ToString()
                                 : null,
                         });
@@ -1222,7 +1249,6 @@ namespace Fbt.View
                     {
                         var mansionIcon = HudAssets.LoadTexture("Hud/tohno_eyes");
                         int ms = Mathf.RoundToInt(TohnoMansionEventState.HeroMoveSpeedBonus);
-                        int killPct = Mathf.RoundToInt(TohnoMansionEventState.KillSatsujinkiChancePercent);
                         results.Add(new HudBuffInfo
                         {
                             Key = "mansion-event-ms",
@@ -1234,7 +1260,7 @@ namespace Fbt.View
                             Fraction = -1f,
                             Title = "Поместье Тоно",
                             Description = includeTooltipText
-                                ? $"ФФА «Поместье Тоно» (все против всех): +{ms} к скорости передвижения. Каждое убийство, совершённое Тоно, повышает его шанс превращения в Сацудзинки на +{killPct}%; после битвы в финальной сцене решается исход эволюции. Раунд не даёт очков команде."
+                                ? $"ФФА «Поместье Тоно» (все против всех): +{ms} к скорости передвижения; туман постепенно рассеивается (+{Mathf.RoundToInt(TohnoMansionEventState.VisionRecoveryPerSecond)} к обзору в секунду), а после гибели открывается обзор всего поместья. Последний выживший получает непередаваемый нож «Нанацуёру»; раунд не даёт очков команде."
                                 : null,
                         });
                         break;
@@ -1588,25 +1614,76 @@ namespace Fbt.View
                 });
             }
 
-            if (PepsimanEventHeroModifier.Of(unit) is PepsimanEventHeroModifier pepsiEventMod)
+            if (world != null && world.Rounds.PepsimanRace.IsActive)
             {
-                var pepsiIcon = HudAssets.LoadTexture("Hud/event_pepsiman");
+                float ignoreRem = world.Rounds.PepsimanRace.GetHeroIgnoreRemaining(unit.Id);
+                if (ignoreRem > 0.05f)
+                {
+                    var pepsiCanIcon = HudAssets.LoadTexture("Hud/item_pepsi_can");
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "pepsiman-pepsi-ignore",
+                        Kind = HudBuffKind.Buff,
+                        Icon = pepsiCanIcon,
+                        Glyph = pepsiCanIcon == null ? "ПЕПСИ" : null,
+                        Remaining = ignoreRem,
+                        Fraction = Mathf.Clamp01(ignoreRem / PepsimanRaceState.PepsiIgnoreDuration),
+                        Title = "Игнор Пепсимена",
+                        Description = includeTooltipText
+                            ? $"Вы угостили Пепсимена синей банкой — он полностью игнорирует вас и не берёт в цель ({ignoreRem:0.0} с)."
+                            : null,
+                    });
+                }
+            }
+
+            if (PepsimanColaMarkModifier.Of(unit) is PepsimanColaMarkModifier colaMark)
+            {
+                var colaIcon = HudAssets.LoadTexture("Hud/item_cola_can");
                 results.Add(new HudBuffInfo
                 {
-                    Key = "pepsiman-event-hero",
-                    Kind = HudBuffKind.Buff,
-                    Icon = pepsiIcon,
-                    Glyph = pepsiIcon == null ? "ПЕПСИ" : null,
-                    Badge = FormatPlus(Mathf.RoundToInt(PepsimanRaceState.HeroMoveSpeedBonus)),
-                    Remaining = -1f,
-                    Fraction = pepsiEventMod.RecentDamage > 0.5f
-                        ? Mathf.Clamp01(pepsiEventMod.RecentDamage / PepsimanRaceState.CanDropDamageThreshold)
-                        : -1f,
-                    Title = "Забег Пепсименов",
+                    Key = "pepsiman-cola-mark",
+                    Kind = HudBuffKind.Debuff,
+                    Icon = colaIcon,
+                    Glyph = colaIcon == null ? "КОЛА" : null,
+                    Remaining = colaMark.Remaining,
+                    Fraction = Mathf.Clamp01(colaMark.Remaining / PepsimanRaceState.ColaMarkDuration),
+                    Title = "Метка Колы",
                     Description = includeTooltipText
-                        ? $"+{PepsimanRaceState.HeroMoveSpeedBonus:0} к скорости передвижения на время ивента. При получении {PepsimanRaceState.CanDropDamageThreshold:0} урона за {PepsimanRaceState.CanDropDamageWindow:0.#} с из инвентаря выпадает случайная банка ({pepsiEventMod.RecentDamage:0}/{PepsimanRaceState.CanDropDamageThreshold:0})."
+                        ? $"Пепсимен в ярости охотится на вас со скоростью {PepsimanRaceState.EnragedSpeed:0} и наносит {PepsimanRaceState.EnragedTackleDamage:0} чистого урона при таране ({colaMark.Remaining:0.0} с). Раскрывает в тумане войны. Бросок банки Пепси в Пепсимена снимает метку."
                         : null,
                 });
+            }
+
+            if (PepsimanEventHeroModifier.Of(unit) is PepsimanEventHeroModifier pepsiEventMod)
+            {
+                bool hasCan = false;
+                for (int s = 0; s < unit.Inventory.Length; s++)
+                {
+                    if (!unit.Inventory[s].IsEmpty && ItemCatalog.IsPepsimanEventCan(unit.Inventory[s].Id))
+                    {
+                        hasCan = true;
+                        break;
+                    }
+                }
+                if (hasCan)
+                {
+                    var pepsiIcon = HudAssets.LoadTexture("Hud/event_pepsiman");
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "pepsiman-event-hero",
+                        Kind = HudBuffKind.Buff,
+                        Icon = pepsiIcon,
+                        Glyph = pepsiIcon == null ? "ПЕПСИ" : null,
+                        Remaining = -1f,
+                        Fraction = pepsiEventMod.RecentDamage > 0.5f
+                            ? Mathf.Clamp01(pepsiEventMod.RecentDamage / PepsimanRaceState.CanDropDamageThreshold)
+                            : -1f,
+                        Title = "Носитель банки",
+                        Description = includeTooltipText
+                            ? $"При получении {PepsimanRaceState.CanDropDamageThreshold:0} урона за {PepsimanRaceState.CanDropDamageWindow:0.#} с из инвентаря на землю выпадает случайная банка Пепси или Колы ({pepsiEventMod.RecentDamage:0}/{PepsimanRaceState.CanDropDamageThreshold:0})."
+                            : null,
+                    });
+                }
             }
 
             if (ZenitsuD.Of(unit) is ZenitsuD zd && ZenitsuTalents.HasThunderRetaliation(unit) && zd.ExecuteCooldownRemaining > 0.05f)

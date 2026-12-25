@@ -305,7 +305,7 @@ namespace Fbt.View
                 .Stat("Прочность и разгон", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(maxHp, "0"))} здоровья · {DescriptionBlocks.Val($"{DescriptionBlocks.Num(mr, "0")}%")} сопр. магии · скорость {DescriptionBlocks.Val($"{DescriptionBlocks.Num(minSpd, "0")} → {DescriptionBlocks.Num(baseSpd, "0")}")} {DescriptionBlocks.Muted($"(по метке до {DescriptionBlocks.Num(markSpd, "0")} · поиск {DescriptionBlocks.Num(searchRad, "0")})")}")
                 .Stat("Длительность и взвод", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(dur, "0"))} · повторный взвод {DescriptionBlocks.Val(DescriptionBlocks.Sec(rearm, "0.#"))}")
                 .Note(noWeak
-                    ? "Талант «Sheer Heart Attack не имеет слабостей!»: замедление левой руки снято, удары уроном больше не отбрасывают и не переворачивают бомбу (оглушение, смещение, парирование и разрушение брони по-прежнему действуют)."
+                    ? $"Талант «Sheer Heart Attack не имеет слабостей!»: замедление левой руки снято, мелкие удары больше не отбрасывают и не сбивают прыжок, но получение {DescriptionBlocks.Num(KiraTalents.NoWeaknessesBurstStaggerDamage, "0")} урона за {DescriptionBlocks.Sec(KiraTalents.NoWeaknessesBurstStaggerWindow, "0.#")} всё ещё переворачивает бомбу на спину (оглушение, смещение, парирование и разрушение брони также действуют)."
                     : $"Противодействие: удары от {DescriptionBlocks.Num(puntDmg, "0")} урона отбрасывают бомбу и сбивают разгон; оглушение, смещение, парирование взрыва или {DescriptionBlocks.Num(interceptDmg, "0")} урона во время приседа и прыжка срывают подрыв и переворачивают её на спину на {DescriptionBlocks.Sec(flipDur, "0.##")}. Пока бомба перевёрнута, оглушена, отброшена, замедлена более чем на 15% или разрушена, тяжесть левой руки замедляет Киру на {DescriptionBlocks.Num(handSlow, "0")}%.")
                 .Recast(noWeak ? $"ПОВТОРНОЕ F (КД {DescriptionBlocks.Sec(KiraTalents.NoWeaknessesCommandPounceCooldown, "0")}) · УПРАВЛЕНИЕ · ALT+F · ОТЗЫВ" : "ПОВТОРНОЕ F · ОТЗЫВ БОМБЫ",
                     noWeak
@@ -395,7 +395,7 @@ namespace Fbt.View
             bool relentless = u != null && u.HasTalent(KiraTalents.RelentlessRush);
             bool show = u != null && u.HasTalent(KiraTalents.DetonatorShow);
             float dashDist = KiraKv("kira_t", "dash_distance", 380f) + (relentless ? KiraTalents.RelentlessRushBonusRangeRT : 0f);
-            float windowDur = KiraKv("kira_t", "window_duration", 5.0f);
+            float windowDur = KiraKv("kira_t", "window_duration", 3.0f);
             float maxDetRange = KiraKv("kira_t", "max_detonate_range", 1350f);
             float grabStun = KiraKv("kira_t", "grab_stun_duration", 0.48f);
             float b1 = KiraKv("kira_t", "blast1_damage_multiplier", 0.90f);
@@ -414,8 +414,8 @@ namespace Fbt.View
                 .Stat("1-й ручной взрыв (D / T)", $"{DescriptionBlocks.Damage(KiraIntDmg(u, b1), $"{DescriptionBlocks.Num(b1, "0.##")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted($"· отлёт {DescriptionBlocks.Num(d1, "0")} · оглушение {DescriptionBlocks.Sec(s1, "0.##")}")}")
                 .Stat("2-й ручной взрыв (D / T)", $"{DescriptionBlocks.Damage(KiraIntDmg(u, b2), $"{DescriptionBlocks.Num(b2, "0.##")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted($"· отлёт {DescriptionBlocks.Num(d2, "0")} · оглушение {DescriptionBlocks.Sec(s2, "0.##")}")}")
                 .Stat("3-й финальный взрыв (D / T)", $"{DescriptionBlocks.Damage(KiraIntDmg(u, b3), $"{DescriptionBlocks.Num(b3, "0.##")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted($"· отлёт {DescriptionBlocks.Num(d3, "0")} · оглушение {DescriptionBlocks.Sec(stun, "0.##")}")}")
-                .Stat("Окно подрыва", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(windowDur, "0.#"))} {DescriptionBlocks.Muted("(продлевается после каждого взрыва; снимается развеиванием; без нажатия заряды гаснут)")}")
-                .Note("Кира сохраняет свободу передвижения между подрывами. Кнопка D ярко подсвечивается со счётчиком оставшихся зарядов (3/3 → 1/3), а каждый взрыв способен отбросить врага прямо в расставленные монеты W и пузыри E.");
+                .Stat("Окно подрыва", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(windowDur, "0.#"))} {DescriptionBlocks.Muted("(без перезарядки между взрывами; продлевается после каждого взрыва; снимается развеиванием; без нажатия заряды гаснут)")}")
+                .Note("Кира сохраняет свободу передвижения между подрывами и может быстро подрывать заряды подряд в воздухе, подбрасывая врага всё выше. Кнопка D ярко подсвечивается со счётчиком оставшихся зарядов (3/3 → 1/3), а каждый взрыв способен отбросить врага прямо в расставленные монеты W и пузыри E.");
 
             if (show)
             {

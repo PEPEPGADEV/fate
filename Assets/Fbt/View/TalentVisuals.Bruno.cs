@@ -318,7 +318,7 @@ namespace Fbt.View
                     .Summary("Увеличивает дальность и скорость броска руки Sticky Fingers в «Zipper Arm» (Q), а также повышает урон при первом попадании.")
                     .Stat("Дальность броска Q", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(BrunoTalents.LongZipperQRangeBonus, "0")}")} {DescriptionBlocks.Muted("(950 → 1150)")}")
                     .Stat("Скорость полёта Q", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(BrunoTalents.LongZipperQSpeedBonus, "0")}")} {DescriptionBlocks.Muted("(2100 → 2500)")}")
-                    .Stat("Урон попадания Q", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(BrunoTalents.LongZipperQHitAgiBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.15 → 1.5 × ЛОВ)")}")
+                    .Stat("Урон попадания Q", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(BrunoTalents.LongZipperQHitAgiBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.05 → 1.35 × ЛОВ)")}")
                     .ToString(),
 
                 BrunoTalents.SwiftZipperGlide => DescriptionBlocks.Create()
@@ -326,14 +326,14 @@ namespace Fbt.View
                     .Summary("Удлиняет дорожку молнии «Zipper Glide» (W), ускоряет скольжение по ней и усиливает удар ногой при отрыве по Q.")
                     .Stat("Длина дорожки W", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(BrunoTalents.SwiftGlideWTrackLengthBonus, "0")}")} {DescriptionBlocks.Muted("(1050 → 1300)")}")
                     .Stat("Скорость рывка W", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(BrunoTalents.SwiftGlideWDashSpeedBonus, "0")}")} {DescriptionBlocks.Muted("(2150 → 2500)")}")
-                    .Stat("Урон пинка W → Q", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(BrunoTalents.SwiftGlideWKickAgiBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.6 → 2 × ЛОВ)")}")
+                    .Stat("Урон пинка W → Q", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(BrunoTalents.SwiftGlideWKickAgiBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.45 → 1.8 × ЛОВ)")}")
                     .ToString(),
 
                 BrunoTalents.CleanSplit => DescriptionBlocks.Create()
                     .AbilityIcon("E", "Hud/bruno_e", "Zipper Split")
                     .Summary("Увеличивает дистанцию проскока «Zipper Split» (E), усиливает суммарный урон раскрытия 3 разрывов «Расстегнуть!» (E2) и продлевает его замедление.")
                     .Stat("Дальность проскока E", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(BrunoTalents.CleanSplitEDashDistanceBonus, "0")}")} {DescriptionBlocks.Muted("(600 → 690)")}")
-                    .Stat("Урон раскрытия E2", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(BrunoTalents.CleanSplitE2RipAgiBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.8 → 2.25 × ЛОВ)")}")
+                    .Stat("Урон раскрытия E2", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(BrunoTalents.CleanSplitE2RipAgiBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.62 → 2.04 × ЛОВ)")}")
                     .Stat("Замедление E2", $"{DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Sec(BrunoTalents.CleanSplitE2SlowDurationBonus, "0.#")}")} {DescriptionBlocks.Muted("(1.6 → 2.2\u00A0с)")}")
                     .ToString(),
 
@@ -355,7 +355,7 @@ namespace Fbt.View
                     .Summary("Позволяет держать открытым на один портал больше и добавляет +1 заряд «Open Zipper» (F), расширяет дальность связи между порталами и усиливает боевые выходы W и E из молнии.")
                     .Stat("Порталы и заряды F", $"{DescriptionBlocks.Guard($"+{BrunoTalents.DeepPocketBonusPortals}")} {DescriptionBlocks.Muted("(3 → 4)")}")
                     .Stat("Дальность связи порталов", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(BrunoTalents.DeepPocketLinkRangeBonus, "0")}")} {DescriptionBlocks.Muted("(2000 → 2400)")}")
-                    .Stat("Урон выходов F → W и F → E", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(BrunoTalents.DeepPocketExitDamageAgiBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.9 → 2.25 и 1.6 → 1.95 × ЛОВ)")}")
+                    .Stat("Урон выходов F → W и F → E", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(BrunoTalents.DeepPocketExitDamageAgiBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.7 → 2 и 1.45 → 1.75 × ЛОВ)")}")
                     .ToString(),
 
                 BrunoTalents.RelentlessAri => DescriptionBlocks.Create()
@@ -364,16 +364,16 @@ namespace Fbt.View
                     .Summary("Усиливает урон «Ari Rush» (R), расширяет радиус поиска подброшенных врагов для «Zipper Slam» (T) и «Arrivederci» и повышает их урон.")
                     .Stat("Урон «Ari Rush» (R)", $"{DescriptionBlocks.Accent($"+{ariPct}%")} {DescriptionBlocks.Muted("(серия и финальный удар)")}")
                     .Stat("Радиус поиска T / Arrivederci", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(BrunoTalents.RelentlessAriTSearchRadiusBonus, "0")}")} {DescriptionBlocks.Muted("(550 → 700 / 600 → 750)")}")
-                    .Stat("Урон T и финишера Arrivederci", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(BrunoTalents.RelentlessAriTDamageAgiBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(2.2 → 2.6 и 4 → 4.4 × ЛОВ)")}")
+                    .Stat("Урон T и финишера Arrivederci", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(BrunoTalents.RelentlessAriTDamageAgiBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(2 → 2.35 и 3.6 → 3.95 × ЛОВ)")}")
                     .ToString(),
 
                 BrunoTalents.AreYouPrepared => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/bruno_exit_e", "Захват в молнию (F → E)")
                     .Summary("После захвата врага через выход E из портала Бруно и Sticky Fingers сперва избивают пленника прямо внутри карманного измерения, а затем выплёвывают его из портала входа с высоким подбросом под «Zipper Slam» (T).")
-                    .Stat("Избиение в портале", $"{DescriptionBlocks.Val($"{BrunoTalents.AreYouPreparedBeatdownHits} ×")} {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.AreYouPreparedHitAgiMult, "0.##")} × ЛОВ")} за {DescriptionBlocks.Val(DescriptionBlocks.Sec(BrunoTalents.AreYouPreparedBeatdownDuration, "0.##"))} {DescriptionBlocks.Muted($"(маг., всего {DescriptionBlocks.Num(beatHitsTotal, "0.##")} × ЛОВ, не добивает внутри)")}")
+                    .Stat("Избиение в портале", $"{DescriptionBlocks.Val($"{BrunoTalents.AreYouPreparedBeatdownHits} ×")} {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.AreYouPreparedHitAgiMult, "0.###")} × ЛОВ")} за {DescriptionBlocks.Val(DescriptionBlocks.Sec(BrunoTalents.AreYouPreparedBeatdownDuration, "0.##"))} {DescriptionBlocks.Muted($"(маг., всего {DescriptionBlocks.Num(beatHitsTotal, "0.##")} × ЛОВ, не добивает внутри)")}")
                     .Stat("Выброс из портала", $"{DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.AreYouPreparedFinisherAgiMult, "0.##")} × ЛОВ")} · подбрасывание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(BrunoTalents.AreYouPreparedSpitKnockupDuration, "0.##"))} + обездвиживание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(BrunoTalents.AreYouPreparedSpitRootDuration, "0.##"))} {DescriptionBlocks.Muted("(открывает окно для T и Arrivederci)")}")
                     .TalentPoints("yellow", "ARE YOU PREPARED? (F → E)", "Hud/bruno_exit_e",
-                        $"Когда Sticky Fingers затягивает врага внутрь портала через {DescriptionBlocks.Val("F → E")}, внутри молнии обрушивается серия из {DescriptionBlocks.Val(BrunoTalents.AreYouPreparedBeatdownHits.ToString())} ударов по {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.AreYouPreparedHitAgiMult, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(маг., удерживается развеиваемым оглушением)")}.",
+                        $"Когда Sticky Fingers затягивает врага внутрь портала через {DescriptionBlocks.Val("F → E")}, внутри молнии обрушивается серия из {DescriptionBlocks.Val(BrunoTalents.AreYouPreparedBeatdownHits.ToString())} ударов по {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.AreYouPreparedHitAgiMult, "0.###")} × ЛОВ")} {DescriptionBlocks.Muted("(маг., удерживается развеиваемым оглушением)")}.",
                         $"После серии враг вылетает из портала входа с финальным уроном {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.AreYouPreparedFinisherAgiMult, "0.##")} × ЛОВ")} и высоким подбрасыванием на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(BrunoTalents.AreYouPreparedSpitKnockupDuration, "0.##"))}, позволяя сразу продолжить комбинацию через {DescriptionBlocks.Val("T")} или {DescriptionBlocks.Val("Arrivederci")}.")
                     .ToString(),
 

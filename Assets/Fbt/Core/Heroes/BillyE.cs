@@ -49,6 +49,7 @@ namespace Fbt.Core
         public float EffectiveBonusAgi(Unit caster) =>
             BonusAgi + (BillyTalents.HasSteadyAim(caster) ? BillyTalents.SteadyAimBonusAgi : 0f);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.WindBlade;
         public override float RangeHint => DashDistance;
         public override float RangeHintFor(Unit caster) =>
             BillyTalents.HasQuickdraw(caster) ? BillyTalents.QuickdrawETargetRange : DashDistance;

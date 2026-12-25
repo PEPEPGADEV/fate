@@ -710,6 +710,8 @@ namespace Fbt.Core
         public float FacingSeconds { get; internal set; }
         /// <summary>For <see cref="RohanBookCondition.FleeFromRohan"/>: armed once target enters within <see cref="RohanBookData.FleeArmDistance"/>.</summary>
         public bool FleeArmed { get; internal set; }
+        /// <summary>True once the target has appeared in Rohan's vision at least once this round (prevents round-start global rules from firing in fog).</summary>
+        public bool SeenByCaster { get; internal set; }
 
         public static RohanWrittenRuleModifier Of(Unit unit, Unit caster = null)
         {
@@ -731,7 +733,13 @@ namespace Fbt.Core
         {
             if (sim == null || !sim.IsAuthority) return false;
             if (Caster == null || !Caster.IsAlive || unit == null || !unit.IsAlive) return true;
-            if (Condition == RohanBookCondition.FleeFromRohan && !FleeArmed
+
+            var book = RohanStandController.Of(Caster);
+            if (book == null) return true;
+            if (!SeenByCaster && book.RefreshEnemySeen(sim, Caster, unit))
+                SeenByCaster = true;
+
+            if (SeenByCaster && Condition == RohanBookCondition.FleeFromRohan && !FleeArmed
                 && !Caster.IsHiddenFromMap && !unit.IsHiddenFromMap
                 && Vector2.DistanceSquared(Caster.Position, unit.Position) <= RohanBookData.FleeArmDistance * RohanBookData.FleeArmDistance)
                 FleeArmed = true;
@@ -743,6 +751,11 @@ namespace Fbt.Core
                 // Check distances at the boundary, but never count grace time toward a sustained look.
                 dt = 0f;
             }
+            if (!SeenByCaster)
+            {
+                FacingSeconds = 0f;
+                return false;
+            }
             if (Condition is RohanBookCondition.UsePig or RohanBookCondition.UseCounter) return false;
             if (unit.IsHiddenFromMap || unit.IsComboProtected || unit.IsProtected)
             {
@@ -750,8 +763,6 @@ namespace Fbt.Core
                 return false;
             }
 
-            var book = RohanStandController.Of(Caster);
-            if (book == null) return true;
             var throwCarry = RohanThrowCarryModifier.Of(unit);
             bool hostileForcedMove = unit.LastHostileForcedMoveTick == sim.Tick
                 || (throwCarry != null && throwCarry.IsEnemyGrab)
@@ -865,6 +876,7 @@ namespace Fbt.Core
             w.Write(ArmRemaining);
             w.Write(FacingSeconds);
             w.Write(FleeArmed);
+            w.Write(SeenByCaster);
         }
 
         internal override void Read(BinaryReader r)
@@ -876,6 +888,7 @@ namespace Fbt.Core
             float arm = r.ReadSingle();
             float facing = r.ReadSingle();
             bool fleeArmed = r.ReadBoolean();
+            bool seenByCaster = r.ReadBoolean();
             if (!RohanBookData.IsValidCondition(cond)
                 || !RohanBookData.IsValidEffect(eff)
                 || !RohanBookData.IsValidPower(pow)
@@ -890,6 +903,7 @@ namespace Fbt.Core
             ArmRemaining = arm;
             FacingSeconds = facing;
             FleeArmed = fleeArmed;
+            SeenByCaster = seenByCaster;
         }
     }
 

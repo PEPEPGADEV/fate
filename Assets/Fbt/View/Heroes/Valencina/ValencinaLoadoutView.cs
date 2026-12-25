@@ -29,7 +29,9 @@ namespace Fbt.View
         const float Elefante3Hit = 1.98f, Elefante3Hold = 2.12f, Elefante4Hit = 3.13f, ElefanteStance = 3.30f;
         // Disposal: its clip times live with its effects (ValencinaFx.DisposalStart, DisposalHit, DisposalHold). After the trigger
         // she stays in the pose for a moment.
-        const float DisposalEndLock = 0.3f, DisposalShake = 18f, DisposalShakeSeconds = 0.4f;
+        const float DisposalEndLock = 0.3f, DisposalShake = 30f, DisposalShakeSeconds = 0.6f;
+        static readonly float[] DisposalBlowShake = { 9f, 10f, 16f, 14f };
+        const float DisposalBlowSeconds = 0.22f;
         const float ShotShake = 12f, ShotShakeSeconds = 0.3f;
         const float PoseSettleSeconds = 0.22f;
         // The clips end in a deep lunge: standing up from it takes longer than breaking into a run.
@@ -92,8 +94,7 @@ namespace Fbt.View
             pendingShot = ValencinaCue.None;
         }
 
-        public bool IsComboMusicActive => audio.MusicActive;
-        public bool IsPassiveHeroMusic => true;
+        public bool SuppressesMatchMusic => audio.ThemeAudible;
         // Her clips are made at the real times of the two cuts; the saber is back in the scabbard and she stands at 0.92.
         public bool TryResolveBasicAttackAnim(Unit unit, Animation anim, bool toggle, out string clip, out float rate, out float duration)
         {
@@ -168,7 +169,7 @@ namespace Fbt.View
             else if (ability is ValencinaG)
             {
                 float rate = (ValencinaFx.DisposalStart[0] - ValencinaFx.DisposalDrawStart) / Mathf.Max(0.05f, cast);
-                PlayActionClipAt(e, unit, DisposalClip, ValencinaFx.DisposalDrawStart, cast, rate, -1f, fade: 0.05f);
+                PlayActionClipAt(e, unit, DisposalClip, ValencinaFx.DisposalDrawStart, cast, rate, -1f, ignoresStun: true, fade: 0.05f);
                 StartFx(owner, unit, rate, golden: false)?.PlayDisposalDraw(lastStrike);
             }
             else if (ability is ValencinaSeriesStrike { Series: ValencinaG } cut)
@@ -208,13 +209,13 @@ namespace Fbt.View
             return rate;
         }
 
-        // The flash comes before the blow is struck. A golden strike fires, so does a shot; in overheat only shots fire.
+        // The flash comes before the blow is struck. A golden strike fires, so does a shot.
         ValencinaFx StartFx(UnitViews owner, Unit unit, float rate, bool golden, bool shoots = false)
         {
             var d = ValencinaD.Of(unit);
             if (d == null) return null;
             fxRate = rate;
-            NoteStrike(d, golden, d.Overheated ? shoots : golden || shoots);
+            NoteStrike(d, golden, golden || shoots);
             return Fx(owner);
         }
 
@@ -222,7 +223,8 @@ namespace Fbt.View
 
         void NoteStrike(ValencinaD d, bool golden, bool spent)
         {
-            lastStrike = d.Overheated ? ValencinaStrike.Overheat : golden ? ValencinaStrike.Golden : ValencinaStrike.Normal;
+            // Golden in overheat = Candela: the player has to see that the press was on the beat.
+            lastStrike = golden ? ValencinaStrike.Golden : d.Overheated ? ValencinaStrike.Overheat : ValencinaStrike.Normal;
             lastSpent = spent;
             lastStreak = d.Streak;
             if (fx != null) fx.Streak = lastStreak;
@@ -254,7 +256,9 @@ namespace Fbt.View
             if (!flewThrough && (own || (owner.boundClient != null && ev.SecondaryId == owner.boundClient.OwnUnitId)))
             {
                 bool heavy = ability is ValencinaSeriesStrike { TremorBursts: > 0 };
+                var landed = BlowOf(ability);
                 if (ability is ValencinaPass { Finale: true }) FollowCamera.Shake(DisposalShake, DisposalShakeSeconds);
+                else if (landed >= ValencinaCue.Disposal1) FollowCamera.Shake(DisposalBlowShake[landed - ValencinaCue.Disposal1], DisposalBlowSeconds);
                 else if (shotFired && ability is ValencinaPass { Shoots: true }) FollowCamera.Shake(heavy ? 15f : ShotShake, ShotShakeSeconds);
                 else if (heavy) FollowCamera.Shake(9f, 0.22f);
             }
@@ -321,9 +325,7 @@ namespace Fbt.View
         /// <summary>Cervo and the waits of F, R and G are posed by their own clocks; any other skill clip ends here: at once when she walks, softly when she stands.</summary>
         public bool StepHeroView(UnitViews owner, Entry e, int entryIndex, Simulation drawnWorld, Unit unit, bool hidden, bool ownHeroUnit, Unit ownUnit, float unitSpeed)
         {
-            bool sameTeam = ownUnit != null && unit != null && unit.IsAlly(ownUnit);
-            bool lenStealthEnemy = !sameTeam && unit != null && drawnWorld != null && drawnWorld.HasLenStealth(unit);
-            audio.Step(owner, e, unit, hidden, lenStealthEnemy);
+            audio.Step(owner, e, unit, hidden);
             poseDrivingFxRate = false;
             if (StepSkillPose(e, unit, unitSpeed, hidden))
             {
@@ -466,7 +468,7 @@ namespace Fbt.View
             // The strike itself may have played on past its blow: the end goes on from there, not back.
             if (state == null || e.Clip != clip) tailFrom = from;
             else if (e.ActionBaseRate > 0f) tailFrom = Mathf.Clamp(state.time, from, hold);
-            float rate = d.Overheated ? 1f : Mathf.Max(1f, (hold - tailFrom) / Mathf.Max(0.05f, zoneStart));
+            float rate = d.NoRhythm ? 1f : Mathf.Max(1f, (hold - tailFrom) / Mathf.Max(0.05f, zoneStart));
             float clipTime = Mathf.Min(tailFrom + waited * rate, hold);
             fx?.PoseTail(clipTime);
             SampleClipAt(e, clip, clipTime);

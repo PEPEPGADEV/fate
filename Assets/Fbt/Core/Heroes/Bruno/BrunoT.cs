@@ -61,8 +61,8 @@ namespace Fbt.Core
         public float CastRadius { get; set; } = 550f;
         public float SlamWindup { get; set; } = 0.16f;
         public float SlamDropDuration { get; set; } = 0.12f;
-        public float SlamDamageMultiplier { get; set; } = 2.20f;
-        public float SlamStunDuration { get; set; } = 0.70f;
+        public float SlamDamageMultiplier { get; set; } = 2.00f;
+        public float SlamStunDuration { get; set; } = 0.20f;
         public int MaxStacks { get; set; } = 3;
 
         public BrunoTArrivederci ArrivederciForm { get; internal set; }
@@ -90,8 +90,8 @@ namespace Fbt.Core
                 CastRadius = Math.Max(150f, F("cast_radius", 550f)),
                 SlamWindup = Math.Clamp(F("slam_windup", 0.16f), 0.05f, 0.60f),
                 SlamDropDuration = Math.Clamp(F("slam_drop_duration", 0.12f), 0.05f, 0.50f),
-                SlamDamageMultiplier = Math.Max(0f, F("slam_damage_multiplier", 2.20f)),
-                SlamStunDuration = Math.Max(0f, F("slam_stun_duration", 0.70f)),
+                SlamDamageMultiplier = Math.Max(0f, F("slam_damage_multiplier", 2.00f)),
+                SlamStunDuration = Math.Max(0f, F("slam_stun_duration", 0.20f)),
                 MaxStacks = Math.Clamp((int)F("max_stacks", 3f), 1, 10),
             };
         }

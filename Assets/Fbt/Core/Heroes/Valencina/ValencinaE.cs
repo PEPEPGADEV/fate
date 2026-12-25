@@ -17,9 +17,9 @@ namespace Fbt.Core
 
         public float Window { get; private set; } = 0.4f;
         public int MissEye { get; private set; } = 3;
-        public int ReadLevelClear { get; private set; } = 2;
-        public int ReadLevelDim { get; private set; } = 1;
-        public int ReadLevelLow { get; private set; }
+        public int ReadLevelClear { get; private set; } = 3;
+        public int ReadLevelDim { get; private set; } = 2;
+        public int ReadLevelLow { get; private set; } = 1;
 
         public float SlashWindow { get; private set; } = 3f;
         public float SlashRange { get; private set; } = 600f;
@@ -48,9 +48,9 @@ namespace Fbt.Core
                 Cooldown = Kv1.Float(v, "custom_cooldown", 9f),
                 Window = Math.Clamp(Kv1.Float(v, "window", 0.4f), 0.05f, 10f),
                 MissEye = Math.Max(0, (int)Kv1.Float(v, "miss_eye", 3f)),
-                ReadLevelClear = (int)Kv1.Float(v, "read_level_clear", 2f),
-                ReadLevelDim = (int)Kv1.Float(v, "read_level_dim", 1f),
-                ReadLevelLow = (int)Kv1.Float(v, "read_level_low", 0f),
+                ReadLevelClear = (int)Kv1.Float(v, "read_level_clear", 3f),
+                ReadLevelDim = (int)Kv1.Float(v, "read_level_dim", 2f),
+                ReadLevelLow = (int)Kv1.Float(v, "read_level_low", 1f),
                 SlashWindow = Math.Clamp(Kv1.Float(v, "slash_window", 3f), 0f, 30f),
                 SlashRange = Math.Max(Simulation.WardAttackRange, Kv1.Float(v, "slash_range", 600f)),
                 SlashOvershoot = Math.Max(1f, Kv1.Float(v, "slash_overshoot", 100f)),
@@ -63,8 +63,9 @@ namespace Fbt.Core
         public int ReadLevel(ValencinaD d) =>
             d.Overheated || d.Eye <= 0 ? -1 : d.Eye >= d.EyeClear ? ReadLevelClear : d.Eye >= d.EyeDim ? ReadLevelDim : ReadLevelLow;
 
+        // Not inside G: she would stand and read while the scale of the series runs out, and that would end it.
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
-            !WindowOpen && ValencinaD.Of(caster) is ValencinaD d && !d.Overheated && d.Eye > 0;
+            !WindowOpen && !(caster.Casting is ValencinaG) && ValencinaG.Of(caster)?.Running != true && ValencinaD.Of(caster) is ValencinaD d && !d.Overheated && d.Eye > 0;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {

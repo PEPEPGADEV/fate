@@ -62,7 +62,7 @@ namespace Fbt.Core
                 return false;
             if (!(owner.abilities[abilityIndex] is IWorldRewindProvider))
                 return false;
-            if (Rounds.Enabled && (!Rounds.Active || Rounds.MatchEnded || Rounds.InBuyPhase || Rounds.Duel.IsPreFight || Rounds.PepsimanRace.IsActive))
+            if (Rounds.Enabled && (!Rounds.Active || Rounds.MatchEnded || Rounds.InBuyPhase || Rounds.Duel.IsPreFight))
                 return false;
 
             int curRound = Rounds.Enabled ? Rounds.RoundNumber : 0;
@@ -195,7 +195,7 @@ namespace Fbt.Core
                 return;
             }
 
-            if (Rounds.Enabled && (!Rounds.Active || Rounds.MatchEnded || Rounds.InBuyPhase || Rounds.Duel.IsPreFight || Rounds.PepsimanRace.IsActive))
+            if (Rounds.Enabled && (!Rounds.Active || Rounds.MatchEnded || Rounds.InBuyPhase || Rounds.Duel.IsPreFight))
                 ClearWorldRewindBuffer();
         }
 

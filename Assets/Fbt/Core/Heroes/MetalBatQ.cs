@@ -6,11 +6,11 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Metal Bat Q (metal_bat_q — Home Run Swing):
-    /// Direction-locked 0.28 s cast (accelerated by Fighting Spirit and +20% faster w/ Yellow 4 Pro Athlete), 7.0 s CD
-    /// (5.5 s w/ Red 2 Technicality; 2 charges w/ Pro Athlete), LVL 1 (gains +1 LVL against an enemy launched airborne
+    /// Direction-locked 0.28 s cast (accelerated by Fighting Spirit and +20% faster w/ Yellow 4 Pro Athlete), 6.0 s CD
+    /// (4.5 s w/ Red 2 Technicality; 2 charges w/ Pro Athlete), LVL 1 (gains +1 LVL against an enemy launched airborne
     /// by Yellow 2 D Heavy Ball). Sweeps a 195° 290 u horizontal arc that bats ALL projectiles and at most 1 street/airborne
     /// object (prioritizing airborne W/R props; Yellow 1 Baseball resets Q CD when at 0 charges with -20%..-60% damage on
-    /// subsequent rapid Baseball throws within 1.0 s), deals 1.2 × STR magical damage (1.5 × STR w/ Technicality), applies
+    /// subsequent rapid Baseball throws within 1.0 s), deals 1.38 × STR magical damage (1.73 × STR w/ Technicality), applies
     /// 280 u (+70 u w/ Tempered Bat) bowling knockback without direct hitstun (aimed toward clicked point with Pro Athlete),
     /// and launches Heavy Ball airborne enemies 680 u (+Tempered Bat) with sweeping bowling.
     /// </summary>
@@ -25,7 +25,7 @@ namespace Fbt.Core
         public int MaxCharges { get; private set; } = 1;
         public float SwingRadius { get; private set; } = 290f;
         public float SwingAngle { get; private set; } = 195f;
-        public float DamageMultiplier { get; private set; } = 1.2f;
+        public float DamageMultiplier { get; private set; } = 1.38f;
         public float KnockbackDistance { get; private set; } = 280f;
         public float KnockbackDuration { get; private set; } = 0.32f;
         public float KnockbackStunDuration { get; private set; } = 0f;
@@ -37,7 +37,7 @@ namespace Fbt.Core
         public bool NextCastBaseballFunded { get; private set; }
         public float BaseballWindowRemaining { get; private set; }
         public byte BaseballPenaltySteps { get; private set; }
-        ChargePool charges = new ChargePool(1, 7.0f);
+        ChargePool charges = new ChargePool(1, 6.0f);
         bool currentExecuteBaseballFunded;
 
         public static MetalBatQ Of(Unit unit) => unit?.FindAbility<MetalBatQ>();
@@ -46,7 +46,7 @@ namespace Fbt.Core
         {
             var kv = HeroData.Ability(Name);
             var v = Kv1.Block(kv, "AbilityValues");
-            float cd = Kv1.Float(v, "custom_cooldown", 7.0f);
+            float cd = Kv1.Float(v, "custom_cooldown", 6.0f);
             return new MetalBatQ
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 1f)),
@@ -55,7 +55,7 @@ namespace Fbt.Core
                 charges = new ChargePool(1, Math.Max(0.5f, cd)),
                 SwingRadius = Math.Max(50f, Kv1.Float(v, "swing_radius", 290f)),
                 SwingAngle = Math.Clamp(Kv1.Float(v, "swing_angle", 195f), 30f, 360f),
-                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.2f),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.38f),
                 KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 280f)),
                 KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.32f)),
                 KnockbackStunDuration = Math.Max(0f, Kv1.Float(v, "knockback_stun_duration", 0f)),

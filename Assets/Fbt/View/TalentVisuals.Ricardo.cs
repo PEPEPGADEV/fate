@@ -757,7 +757,7 @@ namespace Fbt.View
                 RicardoTalents.JaggedStrikes => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/ricardo_bleed", "Кровотечение")
                     .Summary("Усиливает все способности Рикардо, накладывающие Кровотечение: каждое наложение добавляет дополнительный заряд.")
-                    .Stat("Доп. Кровотечение", $"{DescriptionBlocks.Accent($"+{RicardoTalents.JaggedStrikesExtraBleed}")} {DescriptionBlocks.Muted("заряд за каждое срабатывание (до макс. 10)")}")
+                    .Stat("Доп. Кровотечение", $"{DescriptionBlocks.Accent($"+{RicardoTalents.JaggedStrikesExtraBleed}")} {DescriptionBlocks.Muted("заряд за каждое срабатывание (до макс. 20)")}")
                     .ToString(),
                 RicardoTalents.IronGuard => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/ricardo_g", "Стойка Среднего")

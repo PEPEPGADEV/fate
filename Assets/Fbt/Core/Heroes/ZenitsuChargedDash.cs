@@ -47,6 +47,7 @@ namespace Fbt.Core
             return Simulation.BoostCombatLevel(caster, raw);
         }
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DashSlash;
         public override DamageKind DamageKindFor(Unit caster) =>
             ZenitsuTalents.HasLightningForm(caster) ? DamageKind.Adaptive : DamageKind.Magical;
         public virtual float EffectiveDistance(Unit caster) => Distance;

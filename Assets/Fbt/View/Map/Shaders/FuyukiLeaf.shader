@@ -94,13 +94,15 @@ Shader "Fbt/Map/FuyukiLeaf"
                 corner = v.uv1 * UNITY_TO_FUYUKI;
 
                 float mad = _FbtMadnessParams.x;
+                float winter = _FbtWinterAmount;
                 float freezeBlend = smoothstep(0.18, 0.46, mad);
                 float riseBlend = smoothstep(0.48, 0.76, mad);
                 float swayScale = lerp(1.0, 0.12, smoothstep(0.18, 0.72, mad));
 
                 if (card.w > 0.5)
                 {
-                    float fall = frac(t * lerp(0.075, 0.14, card.z) + card.y * 7.0 + seed);
+                    float fallSpeed = lerp(1.0, 0.68, winter);
+                    float fall = frac(t * lerp(0.075, 0.14, card.z) * fallSpeed + card.y * 7.0 + seed);
                     float up = frac(t * lerp(0.045, 0.085, card.z) + card.y * 7.0 + seed);
                     float swing = card.y * 60.0 + seed * 20.0;
                     float drop = p.y;
@@ -113,10 +115,10 @@ Shader "Fbt/Map/FuyukiLeaf"
                     p.z += driftPhase * drop * 0.08 + cos(driftPhase * 10.0 + swing * 1.7) * 0.36 * swayScale;
                     float spin = t * lerp(2.0, 4.5, frac(card.y * 13.0)) * lerp(1.0, 0.25, freezeBlend) + swing;
                     corner = Turned(corner, spin * 0.6);
-                    corner.x *= 0.25 + 0.75 * abs(sin(spin));
+                    corner.x *= lerp(0.25 + 0.75 * abs(sin(spin)), 1.0, winter);
                     float envDown = smoothstep(0.0, 0.04, fall) * (1.0 - smoothstep(0.95, 1.0, fall));
                     float envUp = smoothstep(0.0, 0.08, up) * (1.0 - smoothstep(0.88, 1.0, up));
-                    corner *= lerp(envDown, lerp(1.0, envUp, riseBlend), freezeBlend) * lerp(1.0, 1.45, smoothstep(0.18, 0.68, mad));
+                    corner *= lerp(envDown, lerp(1.0, envUp, riseBlend), freezeBlend) * lerp(1.0, 1.45, smoothstep(0.18, 0.68, mad)) * lerp(1.0, 0.82, winter);
                 }
                 else
                 {
@@ -138,13 +140,15 @@ Shader "Fbt/Map/FuyukiLeaf"
                 corner = v.uv1 * UNITY_TO_FUYUKI;
 
                 float mad = _FbtMadnessParams.x;
+                float winter = _FbtWinterAmount;
                 float freezeBlend = smoothstep(0.18, 0.46, mad);
                 float riseBlend = smoothstep(0.48, 0.76, mad);
                 float swayScale = lerp(1.0, 0.12, smoothstep(0.18, 0.72, mad));
 
                 if (card.w > 0.5)
                 {
-                    float fall = frac(t * lerp(0.075, 0.14, card.z) + card.y * 7.0 + seed);
+                    float fallSpeed = lerp(1.0, 0.68, winter);
+                    float fall = frac(t * lerp(0.075, 0.14, card.z) * fallSpeed + card.y * 7.0 + seed);
                     float up = frac(t * lerp(0.045, 0.085, card.z) + card.y * 7.0 + seed);
                     float swing = card.y * 60.0 + seed * 20.0;
                     float drop = p.y;
@@ -157,10 +161,10 @@ Shader "Fbt/Map/FuyukiLeaf"
                     p.z += driftPhase * drop * 0.08 + cos(driftPhase * 10.0 + swing * 1.7) * 0.36 * swayScale;
                     float spin = t * lerp(2.0, 4.5, frac(card.y * 13.0)) * lerp(1.0, 0.25, freezeBlend) + swing;
                     corner = Turned(corner, spin * 0.6);
-                    corner.x *= 0.25 + 0.75 * abs(sin(spin));
+                    corner.x *= lerp(0.25 + 0.75 * abs(sin(spin)), 1.0, winter);
                     float envDown = smoothstep(0.0, 0.04, fall) * (1.0 - smoothstep(0.95, 1.0, fall));
                     float envUp = smoothstep(0.0, 0.08, up) * (1.0 - smoothstep(0.88, 1.0, up));
-                    corner *= lerp(envDown, lerp(1.0, envUp, riseBlend), freezeBlend) * lerp(1.0, 1.45, smoothstep(0.18, 0.68, mad));
+                    corner *= lerp(envDown, lerp(1.0, envUp, riseBlend), freezeBlend) * lerp(1.0, 1.45, smoothstep(0.18, 0.68, mad)) * lerp(1.0, 0.82, winter);
                 }
                 else
                 {
@@ -209,15 +213,29 @@ Shader "Fbt/Map/FuyukiLeaf"
 
             half4 Frag(Varyings i) : SV_Target
             {
+                float winter = _FbtWinterAmount;
                 half3 albedo;
                 half alpha;
                 if (i.card.w > 0.5)
                 {
-                    float2 spot = (i.uv0 - float2(0.5, 0.5)) * 4.0 - float2(1.0, 0.0);
-                    float body = length(spot * float2(1.0, 1.5) + float2(0.1, 0.0));
-                    float notch = length((spot - float2(0.95, 0.0)) * float2(1.0, 2.2));
-                    alpha = (half)(step(body, 0.88) * step(0.3, notch));
-                    albedo = lerp(i.vBase, half3(1.0h, 0.93h, 0.95h), (half)(0.35 + 0.4 * i.card.z)) * (half)lerp(0.8, 1.0, smoothstep(-0.9, 0.3, spot.x));
+                    if (winter > 0.5)
+                    {
+                        // Transform falling sakura petals into crisp drifting winter snowflakes.
+                        float2 flakeP = (i.uv0 - float2(0.5, 0.5)) * 2.4;
+                        float r = length(flakeP);
+                        float ang = atan2(flakeP.y, flakeP.x);
+                        float star = 0.72 + 0.22 * cos(ang * 6.0);
+                        alpha = (half)(1.0 - smoothstep(star * 0.68, star, r));
+                        albedo = lerp(half3(0.68h, 0.78h, 0.92h), half3(0.92h, 0.96h, 1.00h), (half)(0.45 + 0.45 * i.card.z));
+                    }
+                    else
+                    {
+                        float2 spot = (i.uv0 - float2(0.5, 0.5)) * 4.0 - float2(1.0, 0.0);
+                        float body = length(spot * float2(1.0, 1.5) + float2(0.1, 0.0));
+                        float notch = length((spot - float2(0.95, 0.0)) * float2(1.0, 2.2));
+                        alpha = (half)(step(body, 0.88) * step(0.3, notch));
+                        albedo = lerp(i.vBase, half3(1.0h, 0.93h, 0.95h), (half)(0.35 + 0.4 * i.card.z)) * (half)lerp(0.8, 1.0, smoothstep(-0.9, 0.3, spot.x));
+                    }
                 }
                 else
                 {
@@ -226,6 +244,30 @@ Shader "Fbt/Map/FuyukiLeaf"
                     half3 color = tone < 0.5 ? lerp(i.vDeep, i.vBase, (half)(tone * 2.0)) : lerp(i.vBase, i.vLit, (half)(tone * 2.0 - 1.0));
                     half3 accent = lerp(i.vLit, half3(0.7h, 0.16h, 0.32h), i.vBlossom);
                     color = lerp(color, accent, texel.g * lerp(0.3h, 0.36h, i.vBlossom) * (half)lerp(0.5, 1.0, tone));
+                    if (winter > 0.001)
+                    {
+                        // Green park trees -> rich deep winter spruce/pine with crisp snow sitting cleanly on upper boughs.
+                        // Sakura trees (vBlossom) -> sculptural hoarfrost ("juhyo") ice-white winter trees with cool slate depth.
+                        float topCrown = saturate(i.card.x * 0.62 + i.rise * 0.28 + texel.r * 0.26 + (i.card.z - 0.5) * 0.20);
+                        half3 pineDeep = half3(0.032h, 0.082h, 0.095h);
+                        half3 pineMid = half3(0.072h, 0.155h, 0.168h);
+                        half3 snowCap = half3(0.58h, 0.67h, 0.79h);
+                        half3 pineTree = tone < 0.54
+                            ? lerp(pineDeep, pineMid, (half)(tone / 0.54))
+                            : lerp(pineMid, snowCap, (half)smoothstep(0.52, 0.86, topCrown));
+                        pineTree = lerp(pineTree, half3(0.67h, 0.76h, 0.87h), (half)(smoothstep(0.76, 0.96, topCrown) * 0.72));
+
+                        half3 frostDeep = half3(0.19h, 0.28h, 0.42h);
+                        half3 frostMid = half3(0.42h, 0.52h, 0.68h);
+                        half3 frostLit = half3(0.64h, 0.73h, 0.85h);
+                        half3 frostTree = tone < 0.48
+                            ? lerp(frostDeep, frostMid, (half)(tone / 0.48))
+                            : lerp(frostMid, frostLit, (half)((tone - 0.48) / 0.52));
+                        frostTree = lerp(frostTree, half3(0.74h, 0.82h, 0.92h), (half)(texel.g * 0.28 * lerp(0.5, 1.0, tone)));
+
+                        half3 winterCanopy = lerp(pineTree, frostTree, i.vBlossom);
+                        color = lerp(color, winterCanopy, (half)winter);
+                    }
                     albedo = color * 0.92h;
                     alpha = texel.a;
                 }
@@ -243,19 +285,24 @@ Shader "Fbt/Map/FuyukiLeaf"
                 half3 totalLight = SampleSH(nWS) + CelLight(nWS, mainLight, true);
 
                 #if defined(_ADDITIONAL_LIGHTS)
+                half3 addLight = half3(0.0h, 0.0h, 0.0h);
                 uint pixelLightCount = GetAdditionalLightsCount();
                 #if USE_CLUSTER_LIGHT_LOOP
                 [loop] for (uint lightIndex = 0; lightIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); lightIndex++)
                 {
                     CLUSTER_LIGHT_LOOP_SUBTRACTIVE_LIGHT_CHECK
                     Light light = GetAdditionalLight(lightIndex, i.positionWS, shadowMask);
-                    totalLight += CelLight(nWS, light, false);
+                    addLight += CelLight(nWS, light, false);
                 }
                 #endif
                 LIGHT_LOOP_BEGIN(pixelLightCount)
                     Light light = GetAdditionalLight(lightIndex, i.positionWS, shadowMask);
-                    totalLight += CelLight(nWS, light, false);
+                    addLight += CelLight(nWS, light, false);
                 LIGHT_LOOP_END
+                // Softly compress point-light highlights on bright snow foliage so night streetlamps give warm rim glow without blooming.
+                if (winter > 0.001)
+                    addLight = lerp(addLight, addLight / (1.0h + addLight * 0.65h), (half)winter);
+                totalLight += addLight;
                 #endif
 
                 half3 leafEmission = half3(0.0h, 0.0h, 0.0h);

@@ -65,10 +65,10 @@ namespace Fbt.Core
 
         public float PhantomAloneRadius = 900f;
         public float PhantomTelegraphDuration = 0.48f;
-        public float PhantomQteWindow = 1.25f;
+        public float PhantomQteWindow = 0.95f;
         public int PhantomDoubleMinNanayaStacks = 75;
-        public float PhantomDoubleQteWindow = 1.60f;
-        public float PhantomWrongKeyGraceDuration = 0.50f;
+        public float PhantomDoubleQteWindow = 1.25f;
+        public float PhantomWrongKeyGraceDuration = 0.35f;
         public float PhantomAftermathDuration = 0.65f;
         public int PhantomPenaltyStacks = 3;
         public float PhantomFailDamage = 120f;

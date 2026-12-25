@@ -47,6 +47,19 @@ Shader "Fbt/Map/Backdrop"
                 float2 outside = max(max(_InnerRect.xy - i.worldXZ, i.worldXZ - _InnerRect.zw), float2(0.0, 0.0));
                 float away = length(outside);
                 half3 col = lerp(_NearColor.rgb, _FarColor.rgb, (half)smoothstep(0.0, _FadeMeters, away));
+                float winter = _FbtWinterAmount;
+                if (winter > 0.001)
+                {
+                    // Snow-covered winter outskirts skirt fading cleanly into daytime/nighttime winter fog.
+                    half3 dayNear = half3(0.46h, 0.54h, 0.66h);
+                    half3 dayFar = half3(0.34h, 0.43h, 0.56h);
+                    half3 nightNear = half3(0.055h, 0.085h, 0.145h);
+                    half3 nightFar = half3(0.025h, 0.042h, 0.085h);
+                    half3 wNear = lerp(dayNear, nightNear, (half)_MapNightShare);
+                    half3 wFar = lerp(dayFar, nightFar, (half)_MapNightShare);
+                    half3 winterBg = lerp(wNear, wFar, (half)smoothstep(0.0, _FadeMeters, away));
+                    col = lerp(col, winterBg, (half)winter);
+                }
                 float mad = saturate(_FbtMadnessParams.x + _FbtMadnessParams.z * 0.65);
                 if (mad > 0.01)
                 {

@@ -465,7 +465,7 @@ namespace Fbt.Core
                     {
                         var ab = unit.abilities[a];
                         if (ab.TicksOrdinaryCooldown && !ab.TicksCooldownWhileDead && ab.CooldownRemaining > 0f
-                            && !(Rounds.Duel.IsActive && ab is MasterAbilityBase mab && mab.IsCommonSeal))
+                            && !(Rounds.Duel.IsClassic && ab is MasterAbilityBase mab && mab.IsCommonSeal))
                             ab.CooldownRemaining = ab.CooldownRemaining - deadCdDt <= Epsilon ? 0f : ab.CooldownRemaining - deadCdDt;
                     }
                     uint deadMask = unit.stepWhileDeadMask;
@@ -579,6 +579,12 @@ namespace Fbt.Core
         internal bool HasActiveTerrainBypass(Unit mover)
         {
             if (mover == null) return false;
+            if (BuildingRiftGeometry.CanAccessBuildingRifts(mover))
+            {
+                for (int i = 0; i < units.Count; i++)
+                    if (BuildingRiftModifier.Of(units[i])?.HasActiveRifts == true)
+                        return true;
+            }
             EnsureAbilityCapabilities();
             int count = dynamicTerrainSources.Count;
             for (int i = 0; i < count; i++)
@@ -592,6 +598,15 @@ namespace Fbt.Core
         internal bool IsPointInTerrainBypass(Unit mover, Vector2 point)
         {
             if (mover == null) return false;
+            if (BuildingRiftGeometry.CanAccessBuildingRifts(mover))
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    if (BuildingRiftModifier.Of(units[i]) is BuildingRiftModifier brm && brm.HasActiveRifts
+                        && BuildingRiftGeometry.IsPointInRifts(brm.Rifts, point))
+                        return true;
+                }
+            }
             EnsureAbilityCapabilities();
             int count = dynamicTerrainSources.Count;
             for (int i = 0; i < count; i++)
@@ -606,6 +621,15 @@ namespace Fbt.Core
         {
             next = from;
             if (mover == null) return false;
+            if (BuildingRiftGeometry.CanAccessBuildingRifts(mover))
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    if (BuildingRiftModifier.Of(units[i]) is BuildingRiftModifier brm && brm.HasActiveRifts
+                        && BuildingRiftGeometry.TrySlideAlongRifts(brm.Rifts, from, goal, budget, out next, Nav))
+                        return true;
+                }
+            }
             EnsureAbilityCapabilities();
             int count = dynamicTerrainSources.Count;
             for (int i = 0; i < count; i++)
@@ -619,6 +643,15 @@ namespace Fbt.Core
         internal bool TryBuildTerrainBypassPath(Unit mover, Vector2 from, Vector2 goal, List<Vector2> outWaypoints)
         {
             if (mover == null) return false;
+            if (BuildingRiftGeometry.CanAccessBuildingRifts(mover))
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    if (BuildingRiftModifier.Of(units[i]) is BuildingRiftModifier brm && brm.HasActiveRifts
+                        && BuildingRiftGeometry.TryBuildRiftBypassPath(this, brm.Rifts, from, goal, outWaypoints))
+                        return true;
+                }
+            }
             EnsureAbilityCapabilities();
             int count = dynamicTerrainSources.Count;
             for (int i = 0; i < count; i++)
@@ -909,7 +942,7 @@ namespace Fbt.Core
                 : TickDt * unit.CachedCooldownTimeScale;
             foreach (var a in unit.abilities)
                 if (a.TicksOrdinaryCooldown && a.CooldownRemaining > 0f
-                    && !(Rounds.Duel.IsActive && a is MasterAbilityBase mab && mab.IsCommonSeal))
+                    && !(Rounds.Duel.IsClassic && a is MasterAbilityBase mab && mab.IsCommonSeal))
                     a.CooldownRemaining = a.CooldownRemaining - cdDt <= Epsilon ? 0f : a.CooldownRemaining - cdDt;
             if (unit.LockRemaining > 0f) unit.LockRemaining = unit.LockRemaining - dt <= Epsilon ? 0f : unit.LockRemaining - dt;
             if (unit.postCooldownModifierCount > 0)
@@ -917,7 +950,7 @@ namespace Fbt.Core
                 for (int i = unit.modifiers.Count - 1; i >= 0; i--)
                     if (i < unit.modifiers.Count) unit.modifiers[i].StepPostCooldown(this, unit);
             }
-            if (unit.Kind == UnitKind.Hero && unit.WardAttackCooldown > 0f)
+            if (unit.IsHeroCombatant && unit.WardAttackCooldown > 0f)
                 unit.WardAttackCooldown = unit.WardAttackCooldown - dt <= Epsilon ? 0f : unit.WardAttackCooldown - dt;
             uint stepMask = unit.stepAbilityMask;
             while (stepMask != 0u)
@@ -1065,7 +1098,7 @@ namespace Fbt.Core
 
                 if (StepPendingCast(unit)) return;
 
-                if (unit.Kind == UnitKind.Hero && unit.AttackWardId >= 0 && StepWardAttack(unit, dt))
+                if (unit.IsHeroCombatant && unit.AttackWardId >= 0 && StepWardAttack(unit, dt))
                     return;
             }
 
@@ -1087,7 +1120,7 @@ namespace Fbt.Core
                     unit.MoveTarget = null;
                     return;
                 }
-                if (!HasFirstPersonMode(unit) && !unit.MasterDirectFacingMove && !IsInVoidTrial(unit)) Face(unit, dir, instant: false);
+                if ((!HasFirstPersonMode(unit) || Rounds.Duel.IsTriadArena) && !unit.MasterDirectFacingMove && !IsInVoidTrial(unit)) Face(unit, dir, instant: false);
                 bool arrived = dist <= budget;
                 var desired = arrived ? goal : unit.Position + dir * budget;
                 var obsResolved = ResolveDynamicWalkStep(unit, unit.Position, desired, out bool blockedByObs, out _);
@@ -1237,6 +1270,14 @@ namespace Fbt.Core
                             repathedThisTick = true;
                             var finalGoal = unit.moveWaypoints[unit.moveWaypoints.Count - 1];
                             unit.moveWaypoints.Clear();
+                            if (HasActiveTerrainBypass(unit)
+                                && TryBuildTerrainBypassPath(unit, unit.Position, finalGoal, unit.moveWaypoints)
+                                && unit.moveWaypoints.Count > 0)
+                            {
+                                unit.MoveTarget = unit.moveWaypoints[0];
+                                unit.moveWaypoints.RemoveAt(0);
+                                continue;
+                            }
                             if (pathfinder.FindPath(Nav, unit.Position, finalGoal, unit.moveWaypoints, out var newFirst))
                             {
                                 unit.MoveTarget = newFirst;

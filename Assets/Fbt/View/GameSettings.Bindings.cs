@@ -46,6 +46,7 @@ namespace Fbt.View
             ActionBinding.RemovePortal => removePortalBind,
             ActionBinding.SeveredHand => severedHandBind,
             ActionBinding.SelfCast => selfCastBind,
+            ActionBinding.Shop => shopBind,
             _ => InputBind.Empty,
         };
 
@@ -200,6 +201,7 @@ namespace Fbt.View
             ActionBinding.RemovePortal => "Удалить портал (Бруно)",
             ActionBinding.SeveredHand => "Отрезать руку (Кира)",
             ActionBinding.SelfCast => "Применение на себя",
+            ActionBinding.Shop => "Лавка (магазин)",
             _ => action.ToString(),
         };
 
@@ -353,6 +355,10 @@ namespace Fbt.View
                 case ActionBinding.SelfCast:
                     selfCastBind = bind;
                     setString(KeySelfCastStr, bind.ToString());
+                    break;
+                case ActionBinding.Shop:
+                    shopBind = bind;
+                    setString(KeyShopStr, bind.ToString());
                     break;
             }
         }

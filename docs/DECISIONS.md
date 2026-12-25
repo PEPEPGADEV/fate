@@ -1235,7 +1235,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - A thrust and its round are two sounds (Limbus has one): the thrust on the pass cue, the shot on the first `SimEventKind.DashHit` of a shooting pass. An empty drum gives a dry click instead, and the grey glint clicks too. The parry sparks on her golden strike are muted (`VfxPlayer.Effect.Muted`): `parry_ember` carries a Dota sound, and the user heard it as a bell.
   - G: one of two phrases for the whole series, taking turns; a stun in the windup cuts it off. The later cuts of its clip stay silent: they would cover the glint of the rhythm scale.
   - The round of F, R and G is also heard at the end of a pass that met nobody, where its effect goes off.
-  - Her theme runs from the moment G opens (the end of her first overheat of the round) until her death, at half volume; 2026-12-21, user playtest: not from the overheat itself, and not at all while G is locked (in a match without her relic, `ItemId.ValencinaRelic`). It does not start through the fog and goes silent under another hero's combo music.
+  - (Replaced 2026-12-25: the theme belongs to G alone, see the hotfix entry.) Her theme ran from the moment G opens (the end of her first overheat of the round) until her death, at half volume; 2026-12-21, user playtest: not from the overheat itself, and not at all while G is locked (in a match without her relic, `ItemId.ValencinaRelic`). It does not start through the fog and goes silent under another hero's combo music.
   - Limbus clips are recorded at full scale: two at once clip and rasp, so a layered strike steps back under its layer.
   - Unity cannot read the Opus inside the ogg files of limbus-archive.com, so those clips are stored as wav.
 - 2026-12-20 — Valencina T, Time to Hunt (ValencinaT; removed 2026-12-21, see the end of the rework below):
@@ -1404,24 +1404,58 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     - The free Coniglio after a read stays aimed by itself, all the way through the attacker (the user: "let it fly on its own to the end"), and no longer needs vision of them: the read itself is the sight. Range `1400` u kept. Everything she presses aims at the cursor.
     - Both passes of W (and the free one) go through walls (`DashTerrainMode.PassThroughAndSettle`, like Ikki's book dash): Coniglio is the hare that slips through. An end inside a building or in a walled-off pocket settles back to the nearest free point of the side she started on. Her other strikes still slide along walls (checked on the real Fuyuki grid: no crossing).
   - Measured on a dummy, 30 s, all golden (base 6830): Fuoco 7320, Preda on the prey 7073 (off the prey 6830 at full gold, slightly less below), Deep Cut 6893. All eight whites 8222; with Spada and Contrattempo 9157, with Spada and Fuoco 8859.
-- 2026-12-21 — Round 12 Pepsiman Race & Big Pepsi Can (`PepsimanRaceState`, `SimulationMatch.Pepsiman.cs`,
-  `PepsimanModifiers.cs`, `UnitKind.Objective`, `ItemId.BigPepsiCan`, `PepsimanUnitView`, `PepsimanVendingView`,
-  `BigPepsiCanView`, `PepsimanRaceOverlayView`):
-  - **Canonical progress + sub-interval buff integration for exact tie math**: both Pepsimen advance along equal-length
-    Fuyuki A* routes (`12,631` vs `12,688` u, `< 0.5%` diff) using a canonical `0..15000` distance (`BaseSpeed = 250` u/s,
-    `CanSpeedDelta = ±200` u/s for `4` s = exact `±800` u per can) integrated per sub-interval (`min(effDt, buffRem)`) with
-    `WipeSpeedMultiplier = 3×` applied symmetrically to both runners after `10` s of full team death. Because `BaseSpeed > CanSpeedDelta`,
-    speed never clamps to `0` and equal net cans always finish on the exact same tick as `RoundEndReason.PepsimanDraw`.
-    (Rejected: raw path distance integration — small A* geometry jitter breaks exact ties.)
+- 2026-12-21 (reworked 2026-12-25) — Round 12 Pepsiman Containment Breach & Big Pepsi Can (`PepsimanRaceState`,
+  `SimulationMatch.Pepsiman.cs`, `PepsimanModifiers.cs`, `PepsimanColaMarkModifier`, `UnitKind.Objective`,
+  `ItemId.BigPepsiCan`, `PepsimanUnitView`, `PepsimanVendingView`, `BigPepsiCanView`, `PepsimanRaceOverlayView`):
+  - **Single-anomaly combat hazard layered over a normal capture-zone round (2026-12-25 rework)**: the original
+    two-runner cross-map race with 8 scattered vending machines and `+200` hero MS was disabled because players farmed cans
+    on separate halves of Fuyuki instead of fighting. Replaced with one invulnerable neutral `Loadouts.Pepsiman` anomaly
+    (`Team = 2`, free-pathing via `Simulation.ClampFreePathToArena`, `Modifier.GrantsComboProtection`) emerging from a
+    ground Pepsi emblem at the active capture-zone center after `30` s (Pepsiman Theme plays during `0–30` s, then switches
+    permanently to Second Warning) while keeping normal elimination, capture-zone win rules, combos G, and base hero speed
+    intact. Four vending machines (2 Pepsi + 2 Cola, `12` s CD — 2 inside the zone and 2 outside on symmetrical flanks) are live from `0` s;
+    `ItemId.ColaCan` (`1000` u, `ItemTargetKind.UnitEnemy`) applies `PepsimanColaMarkModifier` (enraged pursuit, `440` vs `310` speed / `320`
+    pure tackle), while `ItemId.PepsiCan` (`1000` u, `ItemTargetKind.PepsimanTarget`) pauses Pepsiman to drink for `1.8` s, clears the
+    thrower's Cola mark, and makes Pepsiman completely ignore that thrower for `5` s. Normal round victory awards `ItemId.BigPepsiCan`
+    to the winning team's damage + can-throw MVP. Tackle CC gates on `Simulation.HasBlockingDefense` + `Simulation.CanGrabEnemy`
+    (`combatLevel: 0`) with `triggerReactions: false` so shields/combos/parries are never broken.
+    (Rejected: keeping two separate runners — parallel routes encourage PvE avoidance over teamfighting.)
   - **Paired `UnitKind.Objective` vehicle + `BigPepsiCanDriverModifier` for Big Pepsi Can**: spawning a real targetable
-    `1000` HP / `0%` MR / stun-immune (`Modifier.Anchors`) `Loadouts.BigPepsiCanVehicle` unit while hiding the riding hero via
-    `Modifier.HidesFromMap` + order interception (`OrderKind.Move`/`OrderKind.Stop` steer & drift; primary Q slot detonates) reuses standard combat,
+    `1200` HP / `0%` MR / stun-immune (`Modifier.Anchors`) `Loadouts.BigPepsiCanVehicle` unit while hiding the riding hero via
+    `Modifier.HidesFromMap` + order interception (`OrderKind.Move`/`OrderKind.Stop` steer & drift; primary Q/W/E slots detonate/shrink/grow) reuses standard combat,
     vision, HP bars, and AoE targeting without adding vehicle-mode special cases to `Unit` health or `SimulationCombat.cs`.
-    (Rejected: hero-only shield/buff — cannot give the can independent `1000` HP / `0%` MR while keeping the driver untargetable.)
+    (Rejected: hero-only shield/buff — cannot give the can independent `1200` HP / `0%` MR while keeping the driver untargetable.)
 - 2026-12-23 — Okada Izo (`Loadouts.Okada`, `OkadaCombo`, `OkadaD`, `OkadaF`, `OkadaLoadoutView`, `OkadaCloneRig`):
-  - **Hero-agnostic `Modifier.IgnoresTrueSight` and `IPassiveStatsAbility.ItemCooldownPercent`**: added two narrow mechanic hooks on `Modifier`/`Unit` (respected in `Simulation.HasTrueSight`, `Simulation.HasTrueSightFor`, `Simulation.IsVisibleToTeam`) and `IPassiveStatsAbility`/`SimulationItems.cs` (`Unit.ItemCooldownMultiplier`) instead of hero-checking `Loadouts.Okada` in shared stealth or item cooldown code. This cleanly models G's 3 s Arming True Invisibility (immune to Sentry Wards & reveals, switching to regular invisibility in `OkadaComboStage.Stalking`) and SA4's `-25%` item CDR.
-  - **Base-kit F + direct G relic slot + 4 SA Yellow talents**: adapted Dota `fate/balance`'s W-autocast-toggle→F combo trigger and 4 separate SA upgrades into `fbt_unity`'s fighting-game conventions — `OkadaF` (`Select Prey`) is immediately available in the base kit (no T slot, matching `Loadouts.Valencina`/`Loadouts.TohnoShiki`), `OkadaCombo` lives directly on slot G gated by `ItemId.OkadaRelic`, and all four original SA attributes map 1-to-1 onto the four unrestricted Yellow talent nodes (`OkadaTalents.FalconSwordplay`, `OkadaTalents.SkyOnThatDay`, `OkadaTalents.Contractor`, `OkadaTalents.MoneyMakerDream`).
+  - **Hero-agnostic `Modifier.IgnoresTrueSight` and `IPassiveStatsAbility.ItemCooldownPercent`**: added two narrow mechanic hooks on `Modifier`/`Unit` (respected in `Simulation.HasTrueSight`, `Simulation.HasTrueSightFor`, `Simulation.IsVisibleToTeam`) and `IPassiveStatsAbility`/`SimulationItems.cs` (`Unit.ItemCooldownMultiplier`) instead of hero-checking `Loadouts.Okada` in shared stealth or item cooldown code.
+  - **2026-12-25 — Hero-agnostic `IStandoffDuelProvider` over `OrderKind.QteInput` & `Unit.PressLag` for `OkadaCombo`**: interactive two-player reaction duels (caster bluffs + victim draw before/after the crimson flash) route both participants' presses through the existing `OrderKind.QteInput` packet (`OkadaCombo` on caster, `OkadaComboHoldModifier` on victim) instead of adding a new `OrderKind` or hero checks in `PlayerInput.cs`/`GameHud.cs`, and use `Unit.PressLag` + a `0.20` s single-sided lag grace so remote clients compete fairly against the host. (Rejected: intercepting raw `OrderKind.Cast`/`OrderKind.Move` while stunned — `PlayerInput.cs` blocks `OrderKind.Cast` during `Unit.IsStunned`, and walking right-clicks would cause accidental victim false starts.)
+  - **Base-kit F + direct G relic slot + 4 mechanical Yellow talents (2026-12-25 rework)**: adapted Dota `fate/balance`'s W-autocast-toggle→F combo trigger and 4 separate SA stat sticks into `fbt_unity`'s fighting-game conventions — `OkadaF` (`Select Prey`) is immediately available in the base kit (no T slot, matching `Loadouts.Valencina`/`Loadouts.TohnoShiki`), `OkadaCombo` lives directly on slot G gated by `ItemId.OkadaRelic`, E stun was removed across all variations (root-only), and the four unrestricted Yellow nodes were reworked into distinct mechanical upgrades (`OkadaTalents.GeniusEye` passive R sight-copy via `ICastAndItemObserver` + D-parry mastery, `OkadaTalents.CompressedStep` Q mid-dash brake recast + instant F snap, `OkadaTalents.SheathPoise` faster iaido charge + `OkadaSheathChargeModifier` carry + projectile slicing, and `OkadaTalents.SkyOnThatDay` T early recast + Blood Thread + damage-sustained Manslayer with no CD resets or healing).
   - **Legacy `.vpcf` texture & trail-tint fallback in `Fbt.Vfx` (`SpriteCard.cs`, `RenderTrails.cs`)**: stock Dota 2 `phantom_assassin_crit_impact_*.vpcf` blood children predate `m_vecTexturesInput` and store top-level `m_hTexture`, `m_flFinalTextureScaleU/V`, `m_flFinalTextureOffsetU/V`, and `m_vEndTrailTintFactor`. Falling back to these fields when `m_vecTexturesInput` / `m_vecTailColorScale` are absent preserves authentic blood decals/sprays without hand-rewriting 12 upstream `.vpcf` files.
+  - **2026-12-24 — Hero-agnostic `Ability.PreservesCursorPointOnSelfCast` & `IParryProjectileHook` for Okada Red Capstones (`OkadaTalents.PhantomIaido` / `OkadaTalents.SteelRhythm`)**: self-cast (`Alt+W`) normally overwrites `Order.Point` with `caster.Position`; exposing `Ability.PreservesCursorPointOnSelfCast` lets `Order.CastOn(index, caster.Id, cursorPoint)` carry both the self-cast intent and the live ground cursor for nearest-clone selection without adding hero checks to `PlayerInput.cs` or a new `OrderKind`. Likewise, `IParryProjectileHook` lets `SimulationProjectile.cs` notify a deflecting defense ability immediately after projectile reflection (boosting reflected projectile speed/LVL) without branching on `OkadaD`. (Rejected: hero-specific `Alt+W` branches in `PlayerInput.cs` or mutating `sim.Projectiles` retroactively from `OkadaD.StepAbility`.)
+- 2026-12-25 — Round 16 Triad Duel ("Триумвират 3 в 1", `DuelMode.Triad`, `TriadRole`, `RoundEventId.Round16TriadDuel`,
+  `TriadCursorView`, `TriadRolePanel`, `PlayerInput.Triad.cs`):
+  - **UI Role Picker beside the existing Entry Seal rather than 3 physical floor pads**: a player volunteering their own hero
+    on the cavern Entry Seal cannot simultaneously stand on a second role pad. Keeping one physical Entry Seal for Hero choice
+    plus a 3-button role picker (`MatchActionKind.SelectTriadRole`, non-stealable, unclaimed roles auto-filled randomly with
+    priority to the volunteered Duelist in 4v4+) lets every player freely choose both Hero and Role.
+  - **Authoritative `Simulation.Apply` internal split + `OrderKind.Aim` hover target + `Order.NoCancel` Legs moves**: external inputs
+    route through Triad order dispatch (Head → Duelist abilities rewritten to Hands' authoritative `DuelState.TriadCursor0` / `DuelState.TriadCursor1` with `220` u
+    unit-target snap; Hands → `OrderKind.Aim` with optional 2-byte `Order.TargetUnitId`, Duelist items, and the Duelist's sole unlocked
+    Master; Legs → Duelist `OrderKind.Move`/`OrderKind.AttackMove`/`OrderKind.Interact` forced `.WithNoCancel(true)` so walk spam never cancels Head's cast
+    windup under Master Len; split Head/Legs `OrderKind.Stop` preserves the other pilot's state), while buffered order replay bypasses
+    external role dispatch (refreshing buffered Head casts from the live team cursor) so cross-player buffered orders never
+    trip the external role guard when the arena duelist is owned by a non-Head pilot.
+  - **Top-down Triad override for First-Person mode**: suppressing `IFirstPersonModeAbility` camera/WASD during
+    `DuelState.IsTriadArena` avoids splitting a first-person camera across 3 independent players while preserving Billy's full
+    kit and ammo mechanics on the shared top-down reticle.
+- 2026-12-25 — Dark Sakura R Grail Corruption (`DarkSakuraCorruption`, `CorruptedHeroModifier`, `IControllableCompanionAbility`, `PlayerControlSelector`, `DarkSakuraCorruptionView`):
+  - **1-byte `InputPacket` escape prefix (`Order.ForCompanion`) + `IControllableCompanionAbility`**: instead of widening every normal Hero/Master input frame with a 2-byte unit id or overloading `Order.ForMaster`, `InputPacket` emits a single `0x1F` escape prefix only on companion orders (`0` extra bytes for Hero/Master, 25 B max frame still well under `1100` B MTU) while preserving all flags (`Order.NoCancel`, `Order.IsVector`, `OrderKind.DrawStroke`, `OrderKind.WeaponSwitch`, `OrderKind.Aim`). `SimulationOrders.cs` routes `Order.ForCompanion` through hero-agnostic `Simulation.GetControlledCompanion`.
+  - **`UnitKind.Decoy` + `Modifier.HardCombatLevelCap` (instead of `UnitKind.Hero` or negative `Modifier.CombatLevelBonus`)**: spawning the Corrupted Hero as a targetable `UnitKind.Decoy` automatically excludes it from `Simulation.IsRoundHero` (no false round stall, scoreboard deaths, gold, or respawns) while letting every hero's prefab, animations, `UnitViews.IUnitLoadoutView`, Stands, and targetability work natively. Enforcing LVL 1 via `Simulation.ClampUnitLevelCap` (`Unit.HardCombatLevelCap` inherited through `Unit.OwnerUnitId` onto Stands) guarantees every LVL `>= 1` attack/dash/projectile/defense caps to `1` while leaving non-clashable LVL `0` completely untouched (negative `Modifier.CombatLevelBonus` would have forced `DashParams.ClashesAtZeroLevel`/`ProjectileParams.CollideWithAttacks` and degraded LVL 1 down to 0).
+  - **Per-renderer `_Corruption` property in `FbtHeroLighting.hlsl` (`HeroLit.shader` / `HeroTranslucent.shader`)**: driving Heaven's Feel obsidian blackening + world-space ridged blood-crimson Grail veins + crimson rim via `MaterialPropertyBlock` early-outs at `0` for normal heroes with zero extra materials per hero and works automatically across every playable Servant and Stand.
+  - **Default upgrade + own Grail shard devour (`MasterCore.IsUpgradedByDefault`, `MasterCore.DevoursOwnGrailShards`, `MasterCoreAbility.DevouredGrailShards`)**: storing `MasterCoreAbility.DevouredGrailShards` directly on `MasterCoreAbility` and adding it inside `MasterCore.MaxManaForRound` ensures Dark Sakura's `+1` max Seal per devoured shard survives round transitions and snapshots cleanly, while granting the Round 6 Yellow Talent inside `Simulation.AddHolyGrailShards` before devouring preserves the paired hero's talent progression and resetting `Unit.MasterUpgraded` inside `Simulation.SetMasterLoadout` when switching away from Dark Sakura avoids leaking her default upgrade to other Masters in sandbox.
+  - **Queue-layered Heaven's Feel VFX & 2-pass `DarkSakuraCrownVfx.shader` (SRPDefaultUnlit `Cull Front` -> UniversalForward `Cull Back`)**: separating persistent aura discs (`Transparent+12`), burst portals/craters (`Transparent+14`), 2-pass ordered 3D crowns (`Transparent+17`), and aerial ribbons/wisps/needles (`Transparent+18`), retiring active cast pools on `DarkSakuraCorruption.CueCorruptSummon` with full-alpha handoff, and delaying underfoot aura puddle emerge past `0.55` s eliminates transparent sort-order flips, coplanar ground Z-fighting, and summon blinking.
+- 2026-12-25 — Event Briefing Skip Voting (`EventBriefingState`, `Simulation.VoteSkipEventBriefing`, `MatchActionKind.VoteSkipEventBriefing`, `EventBriefingPanel`):
+  - **Briefing-only strict-majority (`> 50%`) vote converting in-place to a normal Fuyuki round**: confining skip voting to the authoritative start-of-event `EventBriefingState` pause (where `EventBriefingState.RequiredMask`, disconnect auto-unblock, and same-tick paused snapshot caching already exist) avoids messy mid-event rollbacks of Pig Merchant bets, deaths, or cooldowns. Each connected human player may switch freely between Ready (`EventBriefingState.AcknowledgedMask`) and Skip (`EventBriefingState.SkipVoteMask`) until either `EventBriefingState.HasSkipMajority` (immediate conversion to a normal Fuyuki round with base spawns, capture zone, Buy Phase, and Black Market without re-granting round gold) or `EventBriefingState.AllDecided` without skip majority (event starts).
+  - **Immediate Satsujinki chance roll on skipped Round 10 Mansion + `20%` base chance without kill bonus**: removing the per-kill Mansion Satsujinki bonus (`TohnoShikiD.BaseMansionChancePercent` raised from `10%` to `20%`) ensures skipping Round 10 Mansion never penalizes a 3rd-route Tohno; on skip, `Simulation.RollTohnoMansionSatsujinkiOutcome` evaluates the same deterministic chance immediately and passes `immediateAwakening: true` to `IVoidTrialAbility.OnMansionEventEnded` so Satsujinki awakens on Fuyuki Round 10 instead of deferring to Round 11.
 
 ## Networking
 
@@ -1746,6 +1780,33 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   `activeDepthTexture`, exact HDR/MSAA/depth format) budgeted at 6/frame in Lobby/Draft/BuyPhase
   and 2/frame in combat. (Rejected: `Shader.WarmupAllShaders` multi-second startup stalls and
   offscreen dummy RTs whose format/MSAA mismatch still forces D3D12 PSO recompilation on first cast.)
+- 2026-12-25 — Unified stylized MOBA / anime hero shading, Baked AO/Height, outer+inner Character Inking & Contact Shadow
+  (`Assets/Fbt/View/Resources/FbtHeroLighting.hlsl`, `Assets/Fbt/View/Resources/HeroLit.shader`,
+  `Assets/Fbt/View/Resources/HeroTranslucent.shader`, `Assets/Fbt/View/Resources/HeroContactShadow.shader`,
+  `Assets/Fbt/View/HoverOutline.shader` Pass 10–11, `HoverOutlineRenderFeature.cs`, `HeroMeshAoBaker.cs`,
+  `HeroModelPostprocessor.cs`, `VmdlModelImporter.cs`, `VmdlModel.cs`, `UnitViews.StatusFx.cs`, `MapSky.cs`,
+  `Assets/Settings/PC_Renderer.asset`, `Assets/Settings/SampleSceneProfile.asset`):
+  - **Unified matte-first `Fbt/HeroLit` + shared `FbtHeroLighting.hlsl` + Baked UV2 AO/Height over raw `URP/Lit`**:
+    most imported hero/master models (FGO Arcade, JoJo ASBR, WC3/Dota) ship diffuse-only textures without normal
+    or roughness maps, turning chalky and grey-faced under stock Lambert + `AmbientMode.Flat`. Routing character
+    FBXs through `Fbt/HeroLit` (shared 1-to-1 with `Fbt/HeroTranslucent` for zero alpha `1 → 0.99` shift)
+    provides strictly matte Cloth/Skin (zero greasy Blinn-Phong plastic on fabrics/skin), tight Metal/Leather
+    highlights, sculpted anime shadow planes, true-night-gated (`_MapNightShare > 0.62`, zero blue haze on Sunset/Dawn)
+    Fresnel rim, automatic surface profiles (incl. Japanese Billy materials and Metal Bat exclusion), optional
+    `_MaskMap` + `_BumpMap`, crisp `Aniso 4 / Trilinear / mipBias -0.35 / CompressedHQ` hero textures, and
+    import-time Bunnell surfel Baked Mesh AO + normalized feet-to-head Height in UV2 (`HeroMeshAoBaker`, zero
+    runtime GPU cost, zero-default-safe encoding). `MapSky` uses `AmbientMode.Trilight`, SSAO direct lighting
+    drops to `0.06`, `SampleSceneProfile.asset` raises Bloom threshold (`0.8 → 1.12`, intensity `0.8 → 0.36`)
+    with gentle `ColorAdjustments`, and `UnitViews` adds a procedural terrain-sloped contact-shadow quad under
+    each unit (`HeroContactShadow.shader`) so heroes stay grounded even inside building shadows.
+  - **Two-pass outer+inner silhouette Character Inking (Pass 10–11, stencil bit 5 `0x20`) over inverted-hull extrusion**:
+    14 of 17 hero rigs use two-sided thin coats/skirts/hair and split WC3 normals where backface hull extrusion
+    bleeds black onto inner capes and cracks at hard seams. Tagging opaque `Fbt/HeroLit` pixels with unused
+    stencil bit 5 (`Ref 32, WriteMask 32`, disjoint from GroundDecal bit 6 `64`) lets Pass 10 draw delicate
+    inner depth-overlap creases (`Stencil == 32`) while the hero silhouette mask pass + Pass 11 draw a crisp 1.15 px outer
+    multiplicative silhouette border (`Stencil != 32`) that frames both dark and light heroes without thinning
+    limbs at 70–95 px MOBA height. (Rejected: inverted-hull pass — breaks two-sided cloth/hair cards; inner-only
+    outline — invisible on dark outfits and thins limbs.)
 
 ## HUD, camera & controls
 
@@ -2145,6 +2206,13 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 - 2026-12-21 — Valencina: two holes found by a review with random fights, closed without new rules:
   - A dash she has read flies on and met the free Coniglio that answers it: an equal LVL cancelled both, a higher one only hers (Lei Heng Q and W, Metal Bat E, D and W of another Valencina). One cast has one outcome, so a read dash no longer clashes with any of her dashes (`ValencinaD` as `IClashEvader`).
   - The slash after a read froze the window of an open chain but not its scale: a press after the scale struck without gold and without a price. The scale now waits through the slash like the window, W's window too, and the slash refills no beat while a scale waits.
+- 2026-12-25 — Valencina hotfix and buff, the points are the user's after matches, the numbers mine:
+  - E reads LVL 3 / 2 / 1 by the eye. The free pass that answers a read is combo-protected while it runs (`ValencinaW.Countering`, as Ricardo's counter dash) and faster; a cast W and the empowered basic attack are not protected.
+  - G broke off mostly by her own E: it opened a standing read while the scale of G ran out. E is refused from the draw of G to its end. The draw also ignores stuns now; rejected: protection for F and R too, they are ordinary skills.
+  - A kill reopens G after `ValencinaG.KillResetCooldown`, a plain cooldown: the button shows it by itself and AF only shortens it a little.
+  - Candela overheated too often and was empty there. The golden zones stay in overheat as a pure bonus (the long windows of overheat are kept, a miss is free) and the eye burns twice as slowly. AF stays 0 in overheat and the damage penalty stays. Rejected: a pause of the burn out of combat (the price of the talent is that it does not stop) and a faster exit by golden hits (a shorter overheat reopens G sooner).
+  - `ValencinaD.InFight` counts an enemy who hides in her sight, invisible or off the map, so the eye may be burnt before a fight; fog and walls still do not count.
+  - Her theme plays with G only, as Hei's: spatial, from her, silent for who does not see her. This replaces the theme from the first overheat to her death.
 - 2026-12-21 — Local-only hallucination pipeline (`AbilityRoles.cs` `ILocalIllusionAbility` / `LocalIllusionState`,
   `TohnoSchizophrenia.cs`, `MapPropViews.Chairs.cs`, `ViewClock.cs`, `LocalIllusionOverlay.cs`,
   `TohnoSchizophreniaView.cs`):
@@ -2368,3 +2436,39 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - **Balance is measured, not guessed** (user: about the average damage). A script played Lancelot and the fifteen upstream heroes for `24` s against a standing dummy without talents, over hundreds of button orders. He was a little below the average with bare hands and street props, and his Overload took a quarter of a health bar for one press right after the form opened. So the bare slams, the props and R got stronger, and Overload, the third blow, E and R of Madness weaker. His short exchange stays below the average on purpose: he pays for it with the steal.
   - **Talent emblem is the user's own picture** (`TalentVisuals.LancelotLake.cs`, `RasterEmblemCompositor`; the drawn helmet was rejected): the Berserker on a black lake, his reflection is the Saber he was. Seven talents lie on the armour of each;
     choosing one red puts out the other knight. The sword is lit always, it belongs to both. No outlines and no lines over the art: a learned part lights up by itself, shoulders turn to gold.
+- 2026-12-25 — Winter Fuyuki seasonal variant (`FuyukiMapTheme`, `FuyukiWinterTheme`, `FuyukiWinterMinimapBaker`,
+  `MapSky.SetWinterMode`, `FbtMapCommon.hlsl`, `GameNet.Lobby.cs`, `MatchMenu.cs`, `HudMinimap.cs`):
+  - **Zero-duplication runtime shader/material winterization over scene cloning**: instead of duplicating
+    `Assets/Scenes/Fuyuki.unity`, 8 layer prefabs, and 747 materials (which would desync with `FuyukiMapOptimizer`,
+    `FuyukiNavBaker`, and district builders and require scene reloads), `FuyukiWinterTheme` drives global
+    `_FbtWinterAmount` across all 13 `Fbt/Map/*` shaders (early-outing at 0 for bit-identical Classic Fuyuki) and
+    lazily swaps active Arena `Universal Render Pipeline/Lit` renderers to cached `HideFlags.HideAndDontSave`
+    `Fbt/Map/FuyukiBuilding` clones classified by `_WinterSnowScale` (deep snow on turf/lawns/flowers, patchy
+    wind-swept snow preserving combat contrast on walkways/stairs/bridges, sculpted rooftop snow on architecture,
+    and zero snow on emissive bulbs/signs, skipping transparent queues). Toggling Classic ↔ Winter resets
+    `MapWorld.ResetOccluderMaterialCache` and restores every original `sharedMaterials` array cleanly.
+  - **Lobby-synced pure-visual variant (`LobbyStateBroadcast.MapTheme`)**: because Winter Fuyuki shares the exact
+    `fuyuki.nav.bytes` navgrid and combat geometry, `FuyukiMapTheme` syncs via `LobbyCommandKind.SetMapTheme` and
+    `LobbyStateBroadcast.MapTheme` (which already covers joins, reconnects, and mid-match spectators) with zero
+    `Simulation.WriteState` snapshot bloat. `FuyukiWinterTheme.Sync` gates active winter visuals and gentle
+    FoW-aware snowfall (`LenBlizzardSnow.shader`) strictly to `MapWorld.ArenaZone` so Mansion, Duel, UBW, AOTK,
+    Void, and Len's Snowstorm remain unaffected, while `FuyukiWinterMinimapBaker` renders an exact orthographic
+    `Assets/Fbt/View/Resources/Hud/minimap_arena_winter.png` (with orthographic depth support in `FuyukiRiver.shader`,
+    keeping `RenderSettings.fog = true` at `fogDensity = 0` so the bake reuses compiled exponential fog variants,
+    and temporarily muting scene point lights during the full-arena orthographic capture).
+  - **3-draw-call batched Christmas & Japanese New Year (*Oshogatsu*) props (`FuyukiWinterFestiveProps`, `FuyukiFestiveGlow.shader`)**:
+    procedural runtime decorations (6 illuminated Christmas trees with tinsel & wrapped gifts on fountains, church porch,
+    and promenade planters; tufted pine & round-bulb garlands; exact-profile crimson arch & icicle-curtain illumination;
+    Keyakizaka-style illuminated trees; Ryuudou/Emiya Kadomatsu, Shimenawa & chochin lanterns; snowmen; eaves icicles;
+    and festive konbini windows in `FuyukiShopfront.shader`) merge into 3 static `HideFlags.HideAndDontSave` batches
+    (1 `_VERTEX_PALETTE` `FuyukiBuilding.shader` opaque mesh with `_WinterSnowScale = 0` to keep festive colors crisp +
+    1 `FuyukiFestiveGlow.shader` bulbs/stars/lanterns mesh + 1 additive halo mesh) plus 7 FoW/night-scaled point lights.
+    Every ground prop sits on a verified `MapNavGrid.IsBlocked` spot with zero navgrid or scene changes.
+- 2026-12-25 — Hero-agnostic model & victim-screen chromatic severing (`Modifier.TryGetChromaticDrain`, `Unit.TryGetScreenChromaticDrain`, `ChromaticSever.shader`, `FbtHeroLighting.hlsl`):
+  - **Symmetric 10-band hue drain → monochrome gray → pitch-black void**:
+    both the victim's model (`HeroLit.shader` / `HeroTranslucent.shader` via `MaterialPropertyBlock`) and the victim player's
+    own camera (`HoverOutlineRenderFeature.SetChromaticSever` at `RenderPassEvent.AfterRenderingTransparents` + 4 via
+    `ChromaticSever.shader`) share an O(1) 10-sector hue-band bitmask lookup paired with progressive `1/9` global
+    desaturation — stripping colors symmetrically down to 100% monochrome gray at 9 cuts and pure pitch-black void
+    (with optional post-death linger via `Modifier.SurvivesDeath` and smooth fade via `Modifier.ChromaticScreenWeight`) at 10.
+    Preserved as reusable engine plumbing for future hero mechanics (Ryougi's prototype G combo was removed).

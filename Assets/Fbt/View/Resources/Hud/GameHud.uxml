@@ -64,6 +64,8 @@
                 <ui:Label name="controls-abilities" text="Q W E D F R T G — Способности" class="controls-line" picking-mode="Ignore" />
                 <ui:Label name="controls-attack" text="A + ЛКМ — Атака / Блинк" class="controls-line" picking-mode="Ignore" />
                 <ui:Label name="controls-switch" text="TAB — Герой / Мастер" class="controls-line" picking-mode="Ignore" />
+                <ui:Label name="controls-shop" text="B — Лавка" class="controls-line" picking-mode="Ignore" />
+                <ui:Label name="controls-chat" text="Enter — Чат · Alt + ЛКМ — в чат" class="controls-line" picking-mode="Ignore" />
             </ui:VisualElement>
         </ui:VisualElement>
 
@@ -226,30 +228,6 @@
                                 </ui:VisualElement>
                             </ui:VisualElement>
                         </ui:VisualElement>
-
-                        <ui:VisualElement name="relic-shop-panel" class="popover-panel chamfer-host">
-                            <ui:VisualElement class="popover-header">
-                                <ui:Label text="ЛАВКА" class="popover-title" />
-                                <ui:Label name="base-shop-header" text="на базе — доступна" class="popover-status-chip" />
-                                <ui:Button name="shop-close-btn" text="✕" class="popover-close-btn" />
-                            </ui:VisualElement>
-                            <ui:VisualElement name="base-shop-grid" class="base-shop-grid" />
-                            <ui:VisualElement class="popover-divider" picking-mode="Ignore" />
-                            <ui:VisualElement name="shop-footer-row" class="shop-footer-row">
-                                <ui:VisualElement name="relic-shop-section" class="shop-relic-section">
-                                    <ui:Label text="РЕЛИКВИЯ ГЕРОЯ" class="shop-section-title" />
-                                    <ui:VisualElement name="relic-offer" class="relic-offer">
-                                        <ui:VisualElement name="relic-offer-icon" class="relic-offer-icon" picking-mode="Ignore" />
-                                        <ui:VisualElement name="relic-offer-info" class="relic-offer-info" picking-mode="Ignore">
-                                            <ui:Label name="relic-offer-title" text="Реликвия героя" class="relic-offer-title" picking-mode="Ignore" />
-                                            <ui:Label name="relic-offer-cost" text="10 000 зол." class="relic-offer-cost" picking-mode="Ignore" />
-                                            <ui:Label name="relic-offer-status" text="" class="relic-offer-status" picking-mode="Ignore" />
-                                        </ui:VisualElement>
-                                        <ui:Button name="buy-relic-btn" text="КУПИТЬ" class="primary relic-buy-btn" />
-                                    </ui:VisualElement>
-                                </ui:VisualElement>
-                            </ui:VisualElement>
-                        </ui:VisualElement>
                     </ui:VisualElement>
 
                     <ui:VisualElement name="right-top-actions" class="right-top-actions">
@@ -264,7 +242,9 @@
                             <ui:Button name="shop-toggle-btn" text="" class="shop-bar-btn">
                                 <ui:VisualElement class="shop-bar-inner" picking-mode="Ignore">
                                     <ui:VisualElement name="shop-bar-left" class="shop-bar-left" picking-mode="Ignore">
+                                        <ui:VisualElement name="shop-bar-icon" class="shop-bar-icon" picking-mode="Ignore" />
                                         <ui:Label text="ЛАВКА" class="shop-bar-title" picking-mode="Ignore" />
+                                        <ui:Label name="shop-bar-key" text="B" class="shop-bar-key" picking-mode="Ignore" />
                                         <ui:Label name="shop-zone-label" text="" class="shop-zone-label" picking-mode="Ignore" />
                                     </ui:VisualElement>
                                     <ui:VisualElement name="shop-bar-right" class="shop-bar-right" picking-mode="Ignore">
@@ -295,6 +275,61 @@
                         </ui:VisualElement>
                     </ui:VisualElement>
                 </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- Right-Edge Arsenal Shop Drawer -->
+        <ui:VisualElement name="shop-anchor" class="shop-anchor" picking-mode="Ignore">
+            <ui:VisualElement name="relic-shop-panel" class="shop-drawer chamfer-host">
+                <ui:VisualElement class="shop-header">
+                    <ui:VisualElement class="shop-header-left" picking-mode="Ignore">
+                        <ui:VisualElement name="shop-emblem-box" class="shop-emblem-box" picking-mode="Ignore" />
+                        <ui:VisualElement class="shop-title-stack" picking-mode="Ignore">
+                            <ui:VisualElement class="shop-title-row" picking-mode="Ignore">
+                                <ui:Label text="ЛАВКА" class="popover-title shop-title" picking-mode="Ignore" />
+                                <ui:Label name="shop-header-key" text="B" class="shop-key-chip" picking-mode="Ignore" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="shop-zone-row" picking-mode="Ignore">
+                                <ui:VisualElement name="shop-zone-dot" class="shop-zone-dot" picking-mode="Ignore" />
+                                <ui:Label name="base-shop-header" text="НА БАЗЕ · 1×" class="shop-zone-text" picking-mode="Ignore" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:VisualElement class="shop-header-right">
+                        <ui:VisualElement class="shop-gold-pill" picking-mode="Ignore">
+                            <ui:VisualElement name="shop-gold-icon" class="shop-gold-icon" picking-mode="Ignore" />
+                            <ui:Label name="shop-gold-label" text="0" class="shop-gold-label" picking-mode="Ignore" />
+                        </ui:VisualElement>
+                        <ui:Button name="shop-close-btn" text="✕" class="popover-close-btn shop-close-btn" tooltip="Закрыть лавку (Esc)" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement name="shop-header-rule" class="shop-header-rule" picking-mode="Ignore" />
+                <ui:ScrollView name="shop-body-scroll" class="shop-body-scroll" mode="Vertical" horizontal-scroller-visibility="Hidden" vertical-scroller-visibility="Auto">
+                    <ui:VisualElement name="base-shop-grid" class="shop-catalog" />
+                    <ui:VisualElement name="shop-footer-row" class="shop-services-host">
+                        <ui:VisualElement name="relic-shop-section" class="shop-section shop-relic-section">
+                            <ui:VisualElement class="shop-section-head" picking-mode="Ignore">
+                                <ui:Label text="РЕЛИКВИЯ ГЕРОЯ" class="shop-section-title" picking-mode="Ignore" />
+                                <ui:Label name="relic-section-pill" text="ОТКРЫВАЕТ КОМБО G" class="shop-section-pill relic" picking-mode="Ignore" />
+                            </ui:VisualElement>
+                            <ui:VisualElement name="relic-offer" class="relic-offer">
+                                <ui:VisualElement name="relic-offer-icon" class="relic-offer-icon" picking-mode="Ignore" />
+                                <ui:VisualElement name="relic-offer-info" class="relic-offer-info" picking-mode="Ignore">
+                                    <ui:VisualElement class="relic-offer-top" picking-mode="Ignore">
+                                        <ui:Label name="relic-offer-title" text="Реликвия героя" class="relic-offer-title" picking-mode="Ignore" />
+                                        <ui:Label name="relic-offer-cost" text="10 000 з." class="relic-offer-cost" picking-mode="Ignore" />
+                                    </ui:VisualElement>
+                                    <ui:Label name="relic-offer-status" text="" class="relic-offer-status" picking-mode="Ignore" />
+                                    <ui:VisualElement name="relic-progress-track" class="relic-progress-track" picking-mode="Ignore">
+                                        <ui:VisualElement name="relic-progress-fill" class="relic-progress-fill" picking-mode="Ignore" />
+                                    </ui:VisualElement>
+                                </ui:VisualElement>
+                                <ui:Button name="buy-relic-btn" text="КУПИТЬ" class="primary relic-buy-btn" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                </ui:ScrollView>
+                <ui:Label name="shop-footer-hint" text="ЛКМ / ПКМ — купить   ·   Перетащите предмет сюда для продажи" class="shop-footer-hint" picking-mode="Ignore" />
             </ui:VisualElement>
         </ui:VisualElement>
 
@@ -407,6 +442,10 @@
                                 <ui:VisualElement name="lobby-map-card" class="lobby-map-card">
                                     <ui:VisualElement name="lobby-map-preview" class="lobby-map-preview" picking-mode="Ignore" />
                                     <ui:VisualElement class="lobby-map-scrim" picking-mode="Ignore" />
+                                    <ui:VisualElement name="lobby-map-season-row" class="lobby-map-season-row">
+                                        <ui:Button name="lobby-map-classic" text="ВЕСНА" class="lobby-map-season-btn active" tooltip="Классический весенний Фуюки" />
+                                        <ui:Button name="lobby-map-winter" text="ЗИМА" class="lobby-map-season-btn" tooltip="Зимний заснеженный Фуюки" />
+                                    </ui:VisualElement>
                                     <ui:VisualElement class="lobby-map-texts" picking-mode="Ignore">
                                         <ui:Label text="АРЕНА" class="lobby-map-eyebrow" picking-mode="Ignore" />
                                         <ui:Label name="lobby-map-name" text="Фуюки" class="lobby-map-title" picking-mode="Ignore" />
@@ -532,7 +571,8 @@
                                     <ui:Button name="win-red-btn" text="+1 КОМ. 2" class="drawer-team-red" />
                                 </ui:VisualElement>
                                 <ui:Toggle name="no-time-limit" class="settings-toggle drawer-toggle" label="Без лимита времени" />
-                                <ui:Toggle name="preview-podium" class="settings-toggle drawer-toggle drawer-toggle-last" label="Сцена пьедестала" tooltip="Показать 3D-сцену итогов матча с пьедесталами номинаций" />
+                                <ui:Toggle name="preview-podium" class="settings-toggle drawer-toggle" label="Сцена пьедестала" tooltip="Показать 3D-сцену итогов матча с пьедесталами номинаций" />
+                                <ui:Toggle name="winter-map" class="settings-toggle drawer-toggle drawer-toggle-last" label="Зимний Фуюки" tooltip="Переключить вариант арены на зимний заснеженный Фуюки" />
                             </ui:VisualElement>
                             <ui:VisualElement class="drawer-card">
                                 <ui:VisualElement class="drawer-card-head">
@@ -568,7 +608,7 @@
                                     <ui:Button name="event-duel-quick-btn" text="БЫСТРЫЙ СТАРТ" tooltip="Запустить дуэльный раунд (8 / 16) сразу без паузы брифинга" />
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row">
-                                    <ui:Button name="event-duel-skip-btn" text="ПРОП. ТАЙМЕР" tooltip="Пропустить текущую задержку (брифинг / выбор 30 с / старт 5 с / 10 с до круга)" />
+                                    <ui:Button name="event-duel-skip-btn" text="ПРОП. ТАЙМЕР" tooltip="Пропустить текущую задержку (брифинг / выбор / старт 5 с / 10 с до круга)" />
                                     <ui:Button name="event-duel-gold-btn" text="+20К ВСЕМ" tooltip="Выдать 20 000 золота всем героям для проверки лавки Свина" />
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
@@ -578,20 +618,34 @@
                             </ui:VisualElement>
                             <ui:VisualElement class="drawer-card">
                                 <ui:VisualElement class="drawer-card-head">
-                                    <ui:Label text="РАУНД 12 · ЗАБЕГ ПЕПСИМЕНОВ (ОТКЛЮЧЁН)" class="drawer-title" />
-                                    <ui:Label name="event-pepsi-status" text="НЕ АКТИВЕН" class="drawer-meta-pill" tooltip="Текущая стадия забега Пепсименов" />
+                                    <ui:Label text="РАУНД 16 (3×3+) · ТРИУМВИРАТ 3 В 1" class="drawer-title" />
+                                    <ui:Label name="event-triad-status" text="НЕ АКТИВЕН" class="drawer-meta-pill" tooltip="Стадия режима Триумвират (Голова / Руки / Ноги)" />
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row">
-                                    <ui:Button name="event-pepsi-start-btn" text="С БРИФИНГОМ" class="drawer-accent" tooltip="Запустить забег Пепсименов (12 раунд) с экраном брифинга" />
-                                    <ui:Button name="event-pepsi-quick-btn" text="БЫСТРЫЙ СТАРТ" tooltip="Запустить забег Пепсименов сразу без брифинга" />
+                                    <ui:Button name="event-triad-start-btn" text="С БРИФИНГОМ" class="drawer-accent" tooltip="Доспавнить до 3×3 и запустить 16-й раунд «Триумвират» с брифингом" />
+                                    <ui:Button name="event-triad-quick-btn" text="БЫСТРЫЙ СТАРТ" tooltip="Доспавнить до 3×3 и запустить 16-й раунд «Триумвират» без паузы" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
+                                    <ui:Button name="event-triad-briefing-btn" text="БРИФИНГ" tooltip="Показать стартовый брифинг Триумвирата без паузы" />
+                                    <ui:Button name="event-triad-encyclopedia-btn" text="ЭНЦИКЛОПЕДИЯ" tooltip="Открыть статью о Триумвирате в энциклопедии" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
+                            <ui:VisualElement class="drawer-card">
+                                <ui:VisualElement class="drawer-card-head">
+                                    <ui:Label text="РАУНД 12 · ПРОРЫВ ПЕПСИМЕНА" class="drawer-title" />
+                                    <ui:Label name="event-pepsi-status" text="НЕ АКТИВЕН" class="drawer-meta-pill" tooltip="Текущая стадия ивента «Прорыв Пепсимена»" />
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row">
-                                    <ui:Button name="event-pepsi-skip-btn" text="ПРОП. 10 С" tooltip="Пропустить 10-секундную задержку старта Пепсименов" />
+                                    <ui:Button name="event-pepsi-start-btn" text="С БРИФИНГОМ" class="drawer-accent" tooltip="Запустить «Прорыв Пепсимена» (12 раунд) с экраном брифинга" />
+                                    <ui:Button name="event-pepsi-quick-btn" text="БЫСТРЫЙ СТАРТ" tooltip="Запустить «Прорыв Пепсимена» сразу без брифинга" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row">
+                                    <ui:Button name="event-pepsi-skip-btn" text="ПРОП. 30 С" tooltip="Пропустить 30-секундный отсчёт до выхода Пепсимена" />
                                     <ui:Button name="event-pepsi-bigcan-btn" text="БОЛЬШАЯ БАНКА" tooltip="Выдать предмет «Большая банка Пепси» выбранному герою" />
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
-                                    <ui:Button name="event-pepsi-briefing-btn" text="БРИФИНГ" tooltip="Показать брифинг забега Пепсименов без паузы" />
-                                    <ui:Button name="event-pepsi-encyclopedia-btn" text="ЭНЦИКЛОПЕДИЯ" tooltip="Открыть забег Пепсименов в энциклопедии ивентов" />
+                                    <ui:Button name="event-pepsi-briefing-btn" text="БРИФИНГ" tooltip="Показать брифинг «Прорыва Пепсимена» без паузы" />
+                                    <ui:Button name="event-pepsi-encyclopedia-btn" text="ЭНЦИКЛОПЕДИЯ" tooltip="Открыть «Прорыв Пепсимена» в энциклопедии ивентов" />
                                 </ui:VisualElement>
                             </ui:VisualElement>
                             <ui:VisualElement name="event-mansion-card" class="drawer-card">

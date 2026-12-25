@@ -575,9 +575,40 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(ShaStage.Chasing, ab.Stage);
             Assert.AreEqual(enemy.Id, ab.TargetUnitId, "SHA should be locked onto enemy hero before manual F command");
 
-            // 1. Immune to damage punts & damage-intercept flips, and zero left-hand slow even when stunned!
-            sim.ApplyMagicalDamage(enemy, sha, 200f, isDirect: true);
-            Assert.IsNull(sha.Knockback, "NoWeaknesses SHA must NOT be punted by raw damage");
+            // 1. Ignores small damage punts (<200 dmg), decays spaced-out hits after 2 s, flips at >=200 dmg within 2 s, and zero left-hand slow!
+            sim.ApplyMagicalDamage(enemy, sha, 200f, isDirect: true); // 90 post-MR damage (< 200 threshold)
+            Assert.IsNull(sha.Knockback, "NoWeaknesses SHA must NOT be punted by sub-threshold damage");
+            Assert.AreEqual(ShaStage.Chasing, ab.Stage, "Sub-threshold damage must NOT flip NoWeaknesses SHA");
+            Assert.Greater(ab.BurstStaggerDamage, 80f);
+            Assert.Greater(ab.BurstStaggerWindowRemaining, 1.5f);
+
+            // Snapshot round-trip preserves burst stagger progress.
+            var staggerMirror = SimTest.RoundTrip(sim);
+            var staggerMirrorAb = SheerHeartAttackAbility.Of(staggerMirror.GetUnit(sha.Id));
+            Assert.AreEqual(ab.BurstStaggerDamage, staggerMirrorAb.BurstStaggerDamage, 1e-2f);
+            Assert.AreEqual(ab.BurstStaggerWindowRemaining, staggerMirrorAb.BurstStaggerWindowRemaining, 1e-2f);
+
+            // Letting the 2.0 s window expire resets accumulated burst damage so spaced hits don't flip SHA.
+            SimTest.StepSeconds(sim, KiraTalents.NoWeaknessesBurstStaggerWindow + 0.10f);
+            Assert.AreEqual(0f, ab.BurstStaggerDamage, 1e-4f, "Burst stagger damage must reset after 2.0 s window");
+            sim.ApplyDamage(enemy, sha, 120f, isDirect: true);
+            Assert.AreNotEqual(ShaStage.Flipped, ab.Stage, "120 dmg alone after decay must NOT flip NoWeaknesses SHA (even during Windup)");
+
+            // Reaching >= 200 damage within 2.0 s flips/stuns NoWeaknesses SHA cleanly without slowing Kira!
+            sim.ApplyDamage(enemy, sha, 90f, isDirect: true);
+            Assert.AreEqual(ShaStage.Flipped, ab.Stage, "Dealing >= 200 damage within 2.0 s must flip/stun NoWeaknesses SHA");
+            Assert.AreEqual(0f, ab.BurstStaggerDamage, 1e-4f, "Triggering burst flip must reset stagger counter");
+            Assert.IsNull(kira.FindModifier<KiraLeftHandWeightModifier>(), "NoWeaknesses must still apply zero left-hand slow on burst flip");
+
+            // Recover SHA cleanly back to Chasing & full HP before verifying normal stuns and subsequent talent perks.
+            sha.Health = sha.MaxHealth;
+            sha.Knockback = null;
+            sha.Position = new Vector2(0f, 200f);
+            enemy.Position = new Vector2(520f, 200f);
+            SimTest.StepSeconds(sim, kiraF.FlippedDuration + 0.25f);
+            Assert.AreEqual(ShaStage.Chasing, ab.Stage);
+            ab.RearmRemaining = 0f;
+
             sim.ApplyModifier<StunModifier>(sha, enemy, 0.5f, isDirect: true);
             sim.Step();
             Assert.IsNull(kira.FindModifier<KiraLeftHandWeightModifier>(), "NoWeaknesses must completely remove left-hand weight slow");

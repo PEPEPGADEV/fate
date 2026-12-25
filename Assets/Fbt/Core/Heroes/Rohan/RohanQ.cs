@@ -43,6 +43,7 @@ namespace Fbt.Core
         }
 
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.WindBlade;
         public override DamageKind DamageKindFor(Unit caster) => RohanCombo.RohanDamageKindFor(caster);
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);

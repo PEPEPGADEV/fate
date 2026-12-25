@@ -1953,50 +1953,49 @@ namespace Fbt.Core.Tests
             d.EnterSchizoRoute(sim, shiki);
 
             var ch0 = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
-            Assert.AreEqual(10.0f, ch0.BaseChancePct, 1e-4f);
-            Assert.AreEqual(10.0f, ch0.TotalChancePct, 1e-4f);
+            Assert.AreEqual(20.0f, ch0.BaseChancePct, 1e-4f);
+            Assert.AreEqual(20.0f, ch0.TotalChancePct, 1e-4f);
             Assert.AreEqual(0f, ch0.RoundDiffPct, 1e-4f);
             Assert.AreEqual(0f, ch0.SchizoRoundsPct, 1e-4f);
             Assert.AreEqual(0f, ch0.ShardPct, 1e-4f);
             Assert.AreEqual(0f, ch0.VoidEscapePct, 1e-4f);
             Assert.AreEqual(0f, ch0.MadnessPct, 1e-4f);
             Assert.AreEqual(0f, ch0.LowVisionPct, 1e-4f);
-            Assert.AreEqual(0f, ch0.MansionKillsPct, 1e-4f);
 
             // Leading 6-0 -> 0% round diff bonus (only enemy lead raises chance).
             sim.Rounds.Team0Score = 6;
             sim.Rounds.Team1Score = 0;
             Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).RoundDiffPct, 1e-4f);
 
-            // Trailing 0-4 -> 10% base + 4 * 2.5% = 20%; trailing 0-8 -> capped at 6 * 2.5% = 15% (+10% base = 25%).
+            // Trailing 0-4 -> 20% base + 4 * 2.5% = 30%; trailing 0-8 -> capped at 6 * 2.5% = 15% (+20% base = 35%).
             sim.Rounds.Team0Score = 0;
             sim.Rounds.Team1Score = 4;
             Assert.AreEqual(10.0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).RoundDiffPct, 1e-4f);
-            Assert.AreEqual(20.0f, d.ComputeTohnoMansionEventChance(sim, shiki), 1e-4f);
+            Assert.AreEqual(30.0f, d.ComputeTohnoMansionEventChance(sim, shiki), 1e-4f);
             sim.Rounds.Team1Score = 8;
             var chTrail = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
-            Assert.AreEqual(25.0f, chTrail.TotalChancePct, 1e-4f);
+            Assert.AreEqual(35.0f, chTrail.TotalChancePct, 1e-4f);
             Assert.AreEqual(15.0f, chTrail.RoundDiffPct, 1e-4f);
 
-            // Rounds spent in 3rd route: +3.5% per round (4 rounds -> +14%, running total 39%).
+            // Rounds spent in 3rd route: +3.5% per round (4 rounds -> +14%, running total 49%).
             d.SchizoRoundsCount = 4;
             var chRounds = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(14.0f, chRounds.SchizoRoundsPct, 1e-4f);
-            Assert.AreEqual(39.0f, chRounds.TotalChancePct, 1e-4f);
+            Assert.AreEqual(49.0f, chRounds.TotalChancePct, 1e-4f);
 
-            // Memory shards: 10 * 1.75% = +17.5% (capped at 10; running total 56.5%).
+            // Memory shards: 10 * 1.75% = +17.5% (capped at 10; running total 66.5%).
             d.MemoryShardsCollected = 10;
             var chShards = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(17.5f, chShards.ShardPct, 1e-4f);
-            Assert.AreEqual(56.5f, chShards.TotalChancePct, 1e-4f);
+            Assert.AreEqual(66.5f, chShards.TotalChancePct, 1e-4f);
 
-            // Void Mansion escape (requires key -> Exit): +5% once (running total 61.5%).
+            // Void Mansion escape (requires key -> Exit): +5% once (running total 71.5%).
             d.MarkVoidMansionEscaped(sim, shiki);
             var chEsc = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(5.0f, chEsc.VoidEscapePct, 1e-4f);
-            Assert.AreEqual(61.5f, chEsc.TotalChancePct, 1e-4f);
+            Assert.AreEqual(71.5f, chEsc.TotalChancePct, 1e-4f);
 
-            // Brink of Madness: 79 -> +0%, 80 -> +5%, 89 -> +5%, 90 -> +10% (running total 71.5%).
+            // Brink of Madness: 79 -> +0%, 80 -> +5%, 89 -> +5%, 90 -> +10% (running total 81.5%).
             d.NanayaBaseStacks = 79;
             Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).MadnessPct, 1e-4f);
             d.NanayaBaseStacks = 80;
@@ -2006,27 +2005,27 @@ namespace Fbt.Core.Tests
             d.NanayaBaseStacks = 90;
             var chMad = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(10.0f, chMad.MadnessPct, 1e-4f);
-            Assert.AreEqual(71.5f, chMad.TotalChancePct, 1e-4f);
+            Assert.AreEqual(81.5f, chMad.TotalChancePct, 1e-4f);
 
-            // Low Mystic Eyes vision: 900 -> +0%, <900 -> +5% (running total 76.5%).
+            // Low Mystic Eyes vision: 900 -> +0%, <900 -> +5% (running total 86.5%).
             eyes.PermanentVisionRadius = 900f;
             Assert.AreEqual(0f, d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki).LowVisionPct, 1e-4f);
             eyes.PermanentVisionRadius = 899f;
             var chVis = d.ComputeTohnoMansionEventChanceBreakdown(sim, shiki);
             Assert.AreEqual(5.0f, chVis.LowVisionPct, 1e-4f);
-            Assert.AreEqual(76.5f, chVis.TotalChancePct, 1e-4f);
+            Assert.AreEqual(86.5f, chVis.TotalChancePct, 1e-4f);
 
             var preRoundTrip = SimTest.RoundTrip(sim);
             var cloneShiki = preRoundTrip.GetUnit(shiki.Id);
             var cloneD = TohnoShikiD.Of(cloneShiki);
             var cloneChance = cloneD.ComputeTohnoMansionEventChanceBreakdown(preRoundTrip, cloneShiki);
             Assert.IsTrue(cloneD.VoidMansionEscaped, "VoidMansionEscaped must survive snapshot round-trip.");
-            Assert.AreEqual(10.0f, cloneChance.BaseChancePct, 1e-4f);
+            Assert.AreEqual(20.0f, cloneChance.BaseChancePct, 1e-4f);
             Assert.AreEqual(14.0f, cloneChance.SchizoRoundsPct, 1e-4f);
             Assert.AreEqual(17.5f, cloneChance.ShardPct, 1e-4f);
             Assert.AreEqual(5.0f, cloneChance.VoidEscapePct, 1e-4f);
             Assert.AreEqual(5.0f, cloneChance.LowVisionPct, 1e-4f);
-            Assert.AreEqual(76.5f, cloneChance.TotalChancePct, 1e-4f);
+            Assert.AreEqual(86.5f, cloneChance.TotalChancePct, 1e-4f);
 
             // 3. Round 10 Mansion Event stub starts cleanly, teleports heroes into ZoneMansion, opens briefing, and round-trips snapshots.
             sim.StartTohnoMansionEventRound(showBriefing: true);
@@ -2789,7 +2788,7 @@ namespace Fbt.Core.Tests
             shiki.Position = sim.Rounds.ZoneCenter + new Vector2(sim.Rounds.ZoneRadius + 400f, 0f);
             enemy.Position = sim.Rounds.ZoneCenter + new Vector2(-(sim.Rounds.ZoneRadius + 400f), 0f);
 
-            // 2. Outside capture zone: ticks at 1.0x speed -> +1 Nanaya after 60 s.
+            // 2. Outside capture zone: ticks at 1.0x speed -> +1 Nanaya after 35 s base CD.
             int stacksBefore = d.NanayaStacks(shiki);
             StepSeconds(sim, d.SchizoPassiveBaseInterval * 0.5f);
             Assert.AreEqual(stacksBefore, d.NanayaStacks(shiki));
@@ -2894,18 +2893,19 @@ namespace Fbt.Core.Tests
             enemy3.Position = sim.Rounds.ZoneCenter; // keep zone contested so round stays active
             shiki.Health = 0f;
             Assert.IsFalse(shiki.IsAlive);
-            d.SchizoPassiveBaseCooldown = 60f;
+            d.SchizoPassiveBaseCooldown = d.SchizoPassiveBaseInterval;
             d.SchizoRoundsCount = 0;
             d.NanayaBaseStacks = 50;
             d.SchizoPassiveNanayaElapsed = 0f;
             Assert.IsTrue(sim.TryGetResourceBar(shiki, out var deadBar) && deadBar.Style == ResourceBarStyle.Nanaya && deadBar.TickRunning,
                 "HUD resource bar must report TickRunning=true while Tohno is dead during an active round.");
             int stacksWhileDeadBefore = d.NanayaStacks(shiki);
-            StepSeconds(sim, 30.0f);
+            float halfBase = d.SchizoPassiveBaseInterval * 0.5f;
+            StepSeconds(sim, halfBase);
             Assert.IsFalse(shiki.IsAlive, "Tohno must still be dead during the dead-stacking check.");
-            Assert.AreEqual(30.0f, d.SchizoPassiveNanayaElapsed, 0.3f, "Passive Nanaya timer must advance while Tohno is dead.");
-            StepSeconds(sim, 30.2f);
-            Assert.AreEqual(stacksWhileDeadBefore + 1, d.NanayaStacks(shiki), "Tohno must gain +1 Nanaya stack while dead after 60 s base CD.");
+            Assert.AreEqual(halfBase, d.SchizoPassiveNanayaElapsed, 0.3f, "Passive Nanaya timer must advance while Tohno is dead.");
+            StepSeconds(sim, halfBase + 0.2f);
+            Assert.AreEqual(stacksWhileDeadBefore + 1, d.NanayaStacks(shiki), "Tohno must gain +1 Nanaya stack while dead after base CD.");
             Assert.IsNotNull(allyAlive);
             shiki.Health = shiki.MaxHealth;
 
@@ -3107,9 +3107,9 @@ namespace Fbt.Core.Tests
             d.TohnoStacks = 50;
             d.NanayaBaseStacks = 50;
             d.EnterSchizoRoute(sim, shiki);
-            Assert.AreEqual(10.0f, d.ComputeTohnoMansionEventChance(sim, shiki), 1e-4f);
+            Assert.AreEqual(20.0f, d.ComputeTohnoMansionEventChance(sim, shiki), 1e-4f);
 
-            // Advance into Round 10 naturally -> Mansion Event MUST always trigger regardless of low 10% base Satsujinki chance!
+            // Advance into Round 10 naturally -> Mansion Event MUST always trigger regardless of low 20% base Satsujinki chance!
             sim.Rounds.RoundNumber = TohnoMansionEventState.EventRound - 1;
             sim.StartRound();
             Assert.AreEqual(TohnoMansionEventState.EventRound, sim.Rounds.RoundNumber);

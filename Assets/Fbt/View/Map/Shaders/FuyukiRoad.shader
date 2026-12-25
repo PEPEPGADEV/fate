@@ -78,10 +78,18 @@ Shader "Fbt/Map/FuyukiRoad"
                 float grain = NoiseLayer(roadP, 0.9, 0.7) * 0.6 + NoiseLayer(roadP, 2.3, 2.0) * 0.4;
                 half3 albedo;
                 half3 roadEmission = half3(0.0h, 0.0h, 0.0h);
+                float winter = _FbtWinterAmount;
                 if (_Kind > 0.5)
                 {
                     float wear = smoothstep(0.3, 0.6, NoiseLayer(roadP, 0.19, 1.7) * 0.7 + grain * 0.3);
                     albedo = lerp(_AsphaltColor.rgb * 1.3h, _MarkingColor.rgb, (half)(0.55 + 0.45 * wear)) * (half)(0.92 + 0.08 * grain);
+                    if (winter > 0.001)
+                    {
+                        // Slightly frosted crosswalk & road markings with light blown snow dusting.
+                        half3 coldMark = albedo * half3(0.88h, 0.93h, 1.02h);
+                        float snowDust = smoothstep(0.46, 0.80, patches * 0.7 + grain * 0.3);
+                        albedo = lerp(albedo, lerp(coldMark, half3(0.56h, 0.64h, 0.76h), (half)(snowDust * 0.50)), (half)winter);
+                    }
                     if (mad > 0.26)
                     {
                         // Selective dried-rust / coagulated-blood streaks across worn nocturnal crosswalks (never solid neon-red zebras).
@@ -94,6 +102,20 @@ Shader "Fbt/Map/FuyukiRoad"
                 else
                 {
                     albedo = _AsphaltColor.rgb * (half)(0.86 + 0.22 * patches) * (half)(0.9 + 0.2 * grain);
+                    if (winter > 0.001)
+                    {
+                        // Dark damp winter charcoal-slate asphalt (crisp combat readability!) with wind-swept powdery snow patches & subtle ice glaze.
+                        half3 winterAsphalt = albedo * half3(0.78h, 0.84h, 0.96h);
+                        float driftNoise = NoiseLayer(roadP, 0.045, 0.85) * 0.65 + NoiseLayer(roadP, 0.14, 2.1) * 0.35;
+                        float snowDrift = smoothstep(0.52, 0.82, driftNoise * 0.72 + patches * 0.28);
+                        half3 roadSnow = lerp(half3(0.40h, 0.49h, 0.62h), half3(0.58h, 0.66h, 0.77h), (half)(0.35 + 0.65 * grain));
+                        albedo = lerp(albedo, lerp(winterAsphalt, roadSnow, (half)(snowDrift * 0.62)), (half)winter);
+                        // Subtle icy wet-road grazing reflection (kept very gentle so hero abilities pop cleanly).
+                        float3 viewDirW = normalize(_WorldSpaceCameraPos - i.positionWS);
+                        float fresW = pow(1.0 - saturate(dot(normalize(i.normalWS), viewDirW)), 4.0);
+                        float icePatch = smoothstep(0.55, 0.82, patches) * (1.0 - snowDrift * 0.7);
+                        roadEmission += half3(0.05h, 0.075h, 0.11h) * (half)(icePatch * fresW * winter * 0.32);
+                    }
                     if (mad > 0.14)
                     {
                         // Wet midnight obsidian asphalt with rain-slick moonlight & distant crimson/cyan puddle sheen.

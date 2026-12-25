@@ -57,6 +57,8 @@ namespace Fbt.View
             public float NearClipPlane;
             public float FarClipPlane;
             public bool BlackBackdrop;
+            /// <summary>Optional solid clear color when <see cref="BlackBackdrop"/> is true (alpha &gt; 0 overrides default pitch black).</summary>
+            public Color BackdropColor;
             public bool HideHud;
             /// <summary>When non-empty alongside <see cref="BlackBackdrop"/>, keeps <see cref="MapWorld"/> visible and activates this map zone (e.g. <c>mansion</c>) with dark sky clear instead of hiding the map.</summary>
             public string BackdropZone;

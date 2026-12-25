@@ -98,6 +98,7 @@ namespace Fbt.View
             drawStoryBind = LoadActionBind(KeyDrawStoryStr, null, Key.None, DefaultDrawStoryBind);
             removePortalBind = LoadActionBind(KeyRemovePortalStr, null, Key.None, DefaultRemovePortalBind);
             severedHandBind = LoadActionBind(KeySeveredHandStr, null, Key.None, DefaultSeveredHandBind);
+            shopBind = LoadActionBind(KeyShopStr, null, Key.None, DefaultShopBind);
             string rawSelfCast = getString(KeySelfCastStr, null);
             selfCastBind = rawSelfCast != null && InputBind.TryParseSelfCast(rawSelfCast, out var parsedSelfCast)
                 ? parsedSelfCast
@@ -110,6 +111,16 @@ namespace Fbt.View
             cancelActionOnlyWithStop = getInt(KeyCancelActionOnlyWithStop, 0) != 0;
             autoRepeatRightMouse = getInt(KeyAutoRepeatRmb, 1) != 0;
             groundZoneInteractByAttackClick = getInt(KeyGroundZoneInteractByAttackClick, 0) != 0;
+            int rawTrackInteract = getInt(KeyGroundTrackInteractByAttackClick, -1);
+            if (rawTrackInteract < 0)
+            {
+                groundTrackInteractByAttackClick = groundZoneInteractByAttackClick;
+                setInt(KeyGroundTrackInteractByAttackClick, groundTrackInteractByAttackClick ? 1 : 0);
+            }
+            else
+            {
+                groundTrackInteractByAttackClick = rawTrackInteract != 0;
+            }
             lockCommandBookWhenFull = getInt(KeyLockCommandBookWhenFull, 0) != 0;
             wheelCameraZoom = getInt(KeyWheelZoom, 1) != 0;
 
@@ -238,6 +249,7 @@ namespace Fbt.View
                     cancelActionOnlyWithStop = false; setInt(KeyCancelActionOnlyWithStop, 0);
                     autoRepeatRightMouse = true; setInt(KeyAutoRepeatRmb, 1);
                     groundZoneInteractByAttackClick = false; setInt(KeyGroundZoneInteractByAttackClick, 0);
+                    groundTrackInteractByAttackClick = false; setInt(KeyGroundTrackInteractByAttackClick, 0);
                     lockCommandBookWhenFull = false; setInt(KeyLockCommandBookWhenFull, 0);
                     break;
                 case "keys":
@@ -272,6 +284,7 @@ namespace Fbt.View
                     WriteActionBind(ActionBinding.RemovePortal, DefaultRemovePortalBind);
                     WriteActionBind(ActionBinding.SeveredHand, DefaultSeveredHandBind);
                     WriteActionBind(ActionBinding.SelfCast, DefaultSelfCastBind);
+                    WriteActionBind(ActionBinding.Shop, DefaultShopBind);
                     SyncLegacyKeyFields();
                     break;
                 case "firstperson":

@@ -89,9 +89,10 @@ namespace Fbt.Core
     /// Bruno Bucciarati W — Zipper Glide:
     /// Sticky Fingers slams the ground to lay a fixed-length zipper track from Bruno's current position in the aimed direction for 10 s,
     /// and Bruno immediately grabs the pull tab to dash rapidly along it.
-    /// At any moment during the dash, Bruno can press Q to kick forward off the zipper (LVL 1 damage + knockback + short stun)
+    /// At any moment during the dash, Bruno can press Q to kick forward off the zipper (LVL 1 damage + knockup + root, no stun)
     /// or W to sharply reverse back; reaching the end of the track without pressing Q ends the ride cleanly without kicking.
     /// While the zipper stays on the ground, clicking it (RMB by default, or A-click if enabled in Settings) rides it again.
+    /// After MaxRides rides along the same zipper track (default 2: initial cast + 1 ground ride), the track disappears.
     /// </summary>
     public sealed class BrunoW : Ability, IGroundZoneInteractAbility
     {
@@ -111,6 +112,7 @@ namespace Fbt.Core
         public float CastRange { get; set; } = 1050f;
         public float TrackLength { get; set; } = 1050f;
         public float TrackDuration { get; set; } = 10.0f;
+        public int MaxRides { get; set; } = 2;
         public float ClickRadius { get; set; } = 95f;
         public float GrabRange { get; set; } = 160f;
         public float RecastWindow { get; set; } = 2.2f;
@@ -123,12 +125,11 @@ namespace Fbt.Core
         public float KickDashSpeed { get; set; } = 1500f;
         public float KickRadius { get; set; } = 180f;
         public float KickRange { get; set; } = 215f;
-        public float KickDamageMultiplier { get; set; } = 1.60f;
+        public float KickDamageMultiplier { get; set; } = 1.45f;
         public float KickKnockbackDistance { get; set; } = 130f;
         public float KickKnockbackDuration { get; set; } = 0.90f;
         public float KickKnockbackHeight { get; set; } = 290f;
         public float KickStunDuration { get; set; } = 0.95f;
-        public float KickMicroStunDuration { get; set; } = 0.20f;
         public float KickAnimDuration { get; set; } = 0.58f;
 
         public BrunoWRecast RecastForm { get; internal set; }
@@ -140,6 +141,7 @@ namespace Fbt.Core
         public Vector2 TrackStart { get; internal set; }
         public Vector2 TrackEnd { get; internal set; }
         public float TrackRemaining { get; internal set; }
+        public int TrackRidesUsed { get; internal set; }
         public bool TrackIsOpen { get; internal set; }
         public float TrackSliderU { get; internal set; }
 
@@ -170,6 +172,7 @@ namespace Fbt.Core
                 CastRange = Math.Max(120f, F("cast_range", 1050f)),
                 TrackLength = Math.Max(300f, F("track_length", 1050f)),
                 TrackDuration = Math.Max(2f, F("track_duration", 10.0f)),
+                MaxRides = Math.Clamp((int)F("max_rides", 2f), 1, 16),
                 ClickRadius = Math.Max(60f, F("click_radius", 95f)),
                 GrabRange = Math.Max(80f, F("grab_range", 160f)),
                 RecastWindow = Math.Max(0.4f, F("recast_window", 2.2f)),
@@ -182,12 +185,11 @@ namespace Fbt.Core
                 KickDashSpeed = Math.Max(400f, F("kick_dash_speed", 1500f)),
                 KickRadius = Math.Max(80f, F("kick_radius", 180f)),
                 KickRange = Math.Max(100f, F("kick_range", 215f)),
-                KickDamageMultiplier = Math.Max(0f, F("kick_damage_multiplier", 1.60f)),
+                KickDamageMultiplier = Math.Max(0f, F("kick_damage_multiplier", 1.45f)),
                 KickKnockbackDistance = Math.Max(0f, F("kick_knockback_distance", 130f)),
                 KickKnockbackDuration = Math.Max(0.10f, F("kick_knockback_duration", 0.90f)),
                 KickKnockbackHeight = Math.Max(0f, F("kick_knockback_height", 290f)),
                 KickStunDuration = Math.Max(0f, F("kick_stun_duration", 0.95f)),
-                KickMicroStunDuration = Math.Max(0f, F("kick_micro_stun_duration", 0.20f)),
                 KickAnimDuration = Math.Max(0.20f, F("kick_anim_duration", 0.58f)),
             };
         }
@@ -203,6 +205,7 @@ namespace Fbt.Core
 
         public override int BaseCombatLevel => CombatLevel;
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DashSlash;
         public override float RangeHint => TrackLength;
         public override float RangeHintFor(Unit caster) => EffectiveTrackLength(caster);
         public override bool AimOnHudClick => true;
@@ -238,6 +241,7 @@ namespace Fbt.Core
 
         public bool CanInitiateRide(Unit caster) =>
             caster != null && caster.IsAlive && TrackActive
+            && TrackRidesUsed < MaxRides
             && (Phase == BrunoWPhase.None || Phase == BrunoWPhase.Approaching)
             && RideCooldownRemaining <= 0f
             && !caster.IsHiddenFromMap && !caster.IsHiddenByItem
@@ -310,9 +314,10 @@ namespace Fbt.Core
             return false;
         }
 
-        // IGroundZoneInteractAbility: RMB by default (or A-click via Settings) anywhere along the 10 s zipper track to grab & dash along it!
+        // IGroundZoneInteractAbility: RMB by default (or A-click via its own Settings toggle) anywhere along the 10 s zipper track to grab & dash along it!
         bool IGroundZoneInteractAbility.UsesAttackMoveInteract(Unit owner) => false;
         bool IGroundZoneInteractAbility.UsesUserInteractSetting(Unit owner) => true;
+        GroundZoneInteractPreference IGroundZoneInteractAbility.UserInteractPreference(Unit owner) => GroundZoneInteractPreference.Track;
 
         bool IGroundZoneInteractAbility.TryGetInteractiveZone(Unit owner, out Vector2 center, out float radius, out float maxClickRange)
         {
@@ -446,6 +451,7 @@ namespace Fbt.Core
             TrackStart = startSpot;
             TrackEnd = endSpot;
             TrackRemaining = TrackDuration;
+            TrackRidesUsed = 0;
             TrackIsOpen = false;
             TrackSliderU = 0.06f;
             RecastRemaining = 0f;
@@ -561,12 +567,14 @@ namespace Fbt.Core
             RideDirection = dir;
             Simulation.Face(caster, dir, instant: true);
             UpdateSliderFromUnit(caster.Position);
+            TrackRidesUsed++;
 
             if (dist < 42.0)
             {
                 RideCooldownRemaining = RideCooldown;
                 PostRideQLockoutRemaining = PostRideQLockoutDuration;
                 ResetRidePhase();
+                ExpireTrackIfExhausted(sim, caster);
                 return;
             }
 
@@ -590,6 +598,7 @@ namespace Fbt.Core
             {
                 SettleIfOffNav(sim, caster);
                 ResetRidePhase();
+                ExpireTrackIfExhausted(sim, caster);
                 return;
             }
             if (emitRideStartCue)
@@ -599,6 +608,8 @@ namespace Fbt.Core
         internal bool TriggerKickFromRide(Simulation sim, Unit caster)
         {
             if (sim == null || !CanTriggerMidRideChoice(caster)) return false;
+            if (Phase == BrunoWPhase.Grabbing)
+                TrackRidesUsed++;
             if (IsOwnDash(caster)) caster.Dash = null;
             BeginKick(sim, caster);
             return true;
@@ -633,6 +644,7 @@ namespace Fbt.Core
                 PostRideQLockoutRemaining = PostRideQLockoutDuration;
                 ResetRidePhase();
                 EmitCue(sim, caster, CueRideReverse, caster.Position);
+                ExpireTrackIfExhausted(sim, caster);
                 return true;
             }
 
@@ -649,6 +661,7 @@ namespace Fbt.Core
             {
                 SettleIfOffNav(sim, caster);
                 ResetRidePhase();
+                ExpireTrackIfExhausted(sim, caster);
                 return false;
             }
             EmitCue(sim, caster, CueRideReverse, caster.Position);
@@ -657,6 +670,7 @@ namespace Fbt.Core
 
         void BeginKick(Simulation sim, Unit caster)
         {
+            ExpireTrackIfExhausted(sim, caster);
             Phase = BrunoWPhase.Kicking;
             PhaseRemaining = KickAnimDuration;
             RideCooldownRemaining = RideCooldown;
@@ -708,6 +722,7 @@ namespace Fbt.Core
                 RideCooldownRemaining = RideCooldown;
                 PostRideQLockoutRemaining = PostRideQLockoutDuration;
                 ResetRidePhase();
+                ExpireTrackIfExhausted(sim, caster);
                 return;
             }
 
@@ -780,8 +795,6 @@ namespace Fbt.Core
 
             if (KickStunDuration > 0f && !Simulation.IgnoresActiveStun(target) && !ReactionCharmModifier.IsStunGuarded(target))
                 sim.ApplyModifier<RootModifier>(target, caster, KickStunDuration);
-            if (KickMicroStunDuration > 0f && !Simulation.IgnoresActiveStun(target) && !ReactionCharmModifier.IsStunGuarded(target))
-                sim.ApplyModifier<StunModifier>(target, caster, KickMicroStunDuration, isDirect: false);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
@@ -800,14 +813,10 @@ namespace Fbt.Core
                 // Keep track alive while Bruno is actively riding so it never vanishes out from under his hand!
                 if (Phase != BrunoWPhase.Riding && Phase != BrunoWPhase.Grabbing)
                     TrackRemaining = Math.Max(0f, TrackRemaining - dt);
-                if (TrackRemaining <= 0f)
+                if (TrackRemaining <= 0f
+                    || (TrackRidesUsed >= MaxRides && Phase != BrunoWPhase.Riding && Phase != BrunoWPhase.Grabbing))
                 {
-                    var expirePos = (TrackStart + TrackEnd) * 0.5f;
-                    TrackActive = false;
-                    RecastRemaining = 0f;
-                    if (Phase == BrunoWPhase.Approaching)
-                        ResetRidePhase();
-                    EmitCue(sim, caster, CueTrackExpired, expirePos);
+                    ExpireTrack(sim, caster);
                 }
             }
 
@@ -823,6 +832,7 @@ namespace Fbt.Core
                     SettleIfOffNav(sim, caster);
                 }
                 ResetRidePhase();
+                ExpireTrackIfExhausted(sim, caster);
                 return;
             }
 
@@ -862,6 +872,7 @@ namespace Fbt.Core
                 {
                     PostRideQLockoutRemaining = PostRideQLockoutDuration;
                     ResetRidePhase();
+                    ExpireTrackIfExhausted(sim, caster);
                 }
                 return;
             }
@@ -955,6 +966,25 @@ namespace Fbt.Core
             return a + ab * t;
         }
 
+        void ExpireTrackIfExhausted(Simulation sim, Unit caster)
+        {
+            if (TrackActive && TrackRidesUsed >= MaxRides)
+                ExpireTrack(sim, caster);
+        }
+
+        void ExpireTrack(Simulation sim, Unit caster)
+        {
+            if (!TrackActive) return;
+            var expirePos = (TrackStart + TrackEnd) * 0.5f;
+            TrackActive = false;
+            TrackRemaining = 0f;
+            TrackRidesUsed = 0;
+            RecastRemaining = 0f;
+            if (Phase == BrunoWPhase.Approaching)
+                ResetRidePhase();
+            EmitCue(sim, caster, CueTrackExpired, expirePos);
+        }
+
         void ResetRidePhase()
         {
             Phase = BrunoWPhase.None;
@@ -972,29 +1002,32 @@ namespace Fbt.Core
                 SettleIfOffNav(sim, caster);
             }
             ResetRidePhase();
+            ExpireTrackIfExhausted(sim, caster);
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
-            CancelActive(sim, caster);
             TrackActive = false;
             TrackRemaining = 0f;
+            TrackRidesUsed = 0;
             RecastRemaining = 0f;
             PostRideQLockoutRemaining = 0f;
+            CancelActive(sim, caster);
         }
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
-            CancelActive(sim, caster);
             TrackActive = false;
             TrackRemaining = 0f;
+            TrackRidesUsed = 0;
             RecastRemaining = 0f;
             RideCooldownRemaining = 0f;
             PostRideQLockoutRemaining = 0f;
+            CancelActive(sim, caster);
         }
 
         internal override bool HasSnapshotState =>
-            TrackActive || TrackId > 0 || Phase != BrunoWPhase.None
+            TrackActive || TrackId > 0 || TrackRidesUsed > 0 || Phase != BrunoWPhase.None
             || RecastRemaining > 0f || RideCooldownRemaining > 0f
             || PostRideQLockoutRemaining > 0f
             || ReverseCooldownRemaining > 0f || ReversesUsed > 0;
@@ -1006,6 +1039,7 @@ namespace Fbt.Core
             w.Write(TrackStart.X); w.Write(TrackStart.Y);
             w.Write(TrackEnd.X); w.Write(TrackEnd.Y);
             w.Write(TrackRemaining);
+            w.Write(TrackRidesUsed);
             w.Write(TrackIsOpen);
             w.Write(TrackSliderU);
             w.Write((byte)Phase);
@@ -1028,6 +1062,7 @@ namespace Fbt.Core
             float sx = r.ReadSingle(), sy = r.ReadSingle();
             float ex = r.ReadSingle(), ey = r.ReadSingle();
             float rem = r.ReadSingle();
+            int ridesUsed = r.ReadInt32();
             bool isOpen = r.ReadBoolean();
             float sliderU = r.ReadSingle();
             byte phase = r.ReadByte();
@@ -1046,6 +1081,7 @@ namespace Fbt.Core
                 || !float.IsFinite(sx) || !float.IsFinite(sy)
                 || !float.IsFinite(ex) || !float.IsFinite(ey)
                 || !(rem >= 0f) || float.IsInfinity(rem)
+                || ridesUsed < 0 || ridesUsed > 16
                 || !float.IsFinite(sliderU)
                 || !(phaseRem >= 0f) || float.IsInfinity(phaseRem)
                 || !float.IsFinite(dx) || !float.IsFinite(dy)
@@ -1062,6 +1098,7 @@ namespace Fbt.Core
             TrackStart = new Vector2(sx, sy);
             TrackEnd = new Vector2(ex, ey);
             TrackRemaining = rem;
+            TrackRidesUsed = ridesUsed;
             TrackIsOpen = isOpen;
             TrackSliderU = Math.Clamp(sliderU, 0f, 1f);
             Phase = (BrunoWPhase)phase;
@@ -1085,6 +1122,7 @@ namespace Fbt.Core
             TrackStart = default;
             TrackEnd = default;
             TrackRemaining = 0f;
+            TrackRidesUsed = 0;
             TrackIsOpen = false;
             TrackSliderU = 0f;
             RideForward = true;

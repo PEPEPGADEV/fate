@@ -80,6 +80,17 @@ Shader "Fbt/Map/Tinted"
                 #endif
                 half strength = SAMPLE_TEXTURE2D(_TintMask, sampler_TintMask, i.uv).g;
                 half3 albedo = color.rgb * lerp(half3(1.0h, 1.0h, 1.0h), _ObjectTint.rgb, strength) * _ConstantTint.rgb;
+                float winter = _FbtWinterAmount;
+                if (winter > 0.001)
+                {
+                    // Evergreen planter bushes: deep cold winter spruce with a crisp white snow cap on top.
+                    float3 nW = normalize(i.normalWS);
+                    float drift = FbtWinterFbm(i.positionWS.xz * 1.4);
+                    half3 winterBush = half3(0.075h, 0.145h, 0.165h) * (half)(0.75 + 0.55 * dot(albedo, half3(0.3h, 0.6h, 0.1h)));
+                    float snowCap = smoothstep(0.18, 0.66, nW.y + (drift - 0.45) * 0.35);
+                    winterBush = lerp(winterBush, half3(0.62h, 0.71h, 0.83h), (half)(snowCap * 0.92));
+                    albedo = lerp(albedo, winterBush, (half)winter);
+                }
                 return FbtLitMatte(i.positionWS, i.normalWS, i.positionCS, albedo, half3(0.0h, 0.0h, 0.0h), i.fogFactor);
             }
             ENDHLSL

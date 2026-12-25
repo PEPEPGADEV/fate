@@ -94,13 +94,17 @@ namespace Fbt.Core
         public readonly HashSet<string> KeepNodes = new HashSet<string>();
         /// <summary>FBX nodes imported as selectable bodygroup meshes (exclude_by_default = true).</summary>
         public readonly HashSet<string> BodygroupNodes = new HashSet<string>();
-        /// <summary>Optional PBR overrides from a Unity .fbtmodel.json manifest (URP Lit).</summary>
+        /// <summary>Optional PBR / stylized hero overrides from a Unity .fbtmodel.json manifest.</summary>
         public sealed class PbrMaterial
         {
             public string NormalMap;
             public string MetallicGlossMap;
+            public string MaskMap;
+            public string SurfaceProfile;
             public float Metallic = -1f;
             public float Smoothness = -1f;
+            public float RimScale = -1f;
+            public float ShadowWarmth = 0f;
             public float[] BaseColor;
         }
 

@@ -11,10 +11,31 @@ namespace Fbt.View
         VisualElement dragItemCapturer;
         int capturedPointerId = -1;
         VisualElement masterShopSection, masterSealCard, masterRefreshCard;
-        Label masterSealCostLabel, masterRefreshCostLabel;
+        Label masterSealCostLabel, masterRefreshCostLabel, masterSealStatusLabel, masterRefreshStatusLabel, masterSectionPill;
         readonly int[] shownShopStockKey = new int[ItemCatalog.BaseShopItems.Length];
+        readonly int[] shownShopStateKey = new int[ItemCatalog.BaseShopItems.Length];
         float nextStashPulseTime;
+        float suppressShopToggleUntil;
+        float suppressBuyRelicUntil;
         bool stashShiftDirty = true;
+        const string DefaultShopFooterHint = "ЛКМ / ПКМ — купить   ·   Перетащите предмет сюда для продажи";
+
+        internal void ToggleShop()
+        {
+            if (IsReadOnlyInspect || economyHero == null) return;
+            GameAudioManager.PlayUiClick();
+            shopOpen = !shopOpen;
+            if (shopOpen) grailOpen = false;
+            CloseItemContextMenu();
+            HideTooltip();
+        }
+
+        bool IsFpAltFreeCursorActive()
+        {
+            if (hudRoot == null || !hudRoot.ClassListContains("fp-mode-hud")) return false;
+            var bind = GameSettings.Current.GetFirstPersonBind(FirstPersonBinding.FreeCursor);
+            return bind.Key == Key.LeftAlt || bind.Key == Key.RightAlt;
+        }
         int lastStashShiftScreenW, lastStashShiftScreenH, lastStashShiftStyleKey;
 
         void InitEconomyAndPopovers(VisualElement root)
@@ -35,6 +56,10 @@ namespace Fbt.View
 
             goldLabel = root.Q<Label>("gold-label");
             shopZoneLabel = root.Q<Label>("shop-zone-label");
+            shopBarKeyLabel = root.Q<Label>("shop-bar-key");
+            var shopBarIcon = root.Q("shop-bar-icon");
+            if (shopBarIcon != null && HudStyleEngine.LoadIcon("icon_shop") is VectorImage barShopVi)
+                shopBarIcon.style.backgroundImage = new StyleBackground(barShopVi);
             stashDock = root.Q("stash-dock");
             hudRoot?.RegisterCallback<GeometryChangedEvent>(OnStashShiftGeometryChanged);
             bottomDock?.RegisterCallback<GeometryChangedEvent>(OnStashShiftGeometryChanged);
@@ -89,13 +114,19 @@ namespace Fbt.View
             shopToggleBtn = root.Q<Button>("shop-toggle-btn");
             if (shopToggleBtn != null)
             {
+                shopToggleBtn.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    if (!HudChatAnnouncer.IsAltClick(e) || IsFpAltFreeCursorActive()) return;
+                    e.StopPropagation();
+                    suppressShopToggleUntil = Time.unscaledTime + 0.2f;
+                    var goldHero = economyHero ?? ownHero;
+                    bool isEnemy = isInspecting && ownHero != null && goldHero != null && goldHero.IsHostile(ownHero);
+                    HudChatAnnouncer.AnnounceGold(net, ownHero, goldHero, isEnemy, net != null && net.CanPreview);
+                }, TrickleDown.TrickleDown);
                 shopToggleBtn.clicked += () =>
                 {
-                    GameAudioManager.PlayUiClick();
-                    shopOpen = !shopOpen;
-                    if (shopOpen) grailOpen = false;
-                    CloseItemContextMenu();
-                    HideTooltip();
+                    if (Time.unscaledTime < suppressShopToggleUntil) return;
+                    ToggleShop();
                 };
             }
             grailToggleBtn = root.Q<Button>("grail-toggle-btn");
@@ -170,6 +201,12 @@ namespace Fbt.View
                 {
                     card.RegisterCallback<PointerDownEvent>(e =>
                     {
+                        if (HudChatAnnouncer.IsAltClick(e))
+                        {
+                            e.StopPropagation();
+                            HudChatAnnouncer.AnnounceGrailBoon(this.net, economyHero ?? ownHero, boon);
+                            return;
+                        }
                         if (e.button != 0) return;
                         e.StopPropagation();
                         GameAudioManager.PlayUiClick();
@@ -181,63 +218,50 @@ namespace Fbt.View
             }
 
             relicShopPanel = root.Q("relic-shop-panel");
-            ChamferFrame.Attach(relicShopPanel, cut: 10f, border: HudTheme.Gold, accent: Color.clear, shadow: 9f, sheen: 0.07f);
+            ChamferFrame.Attach(relicShopPanel, cut: 11f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 10f, sheen: 0.08f);
+            relicShopPanel?.RegisterCallback<PointerDownEvent>(e => e.StopPropagation());
+            var shopEmblemBox = root.Q("shop-emblem-box");
+            if (shopEmblemBox != null)
+                shopEmblemBox.Add(HudStyleEngine.CreateIcon("icon_shop", "shop-header-icon"));
+            var shopGoldIcon = root.Q("shop-gold-icon");
+            if (shopGoldIcon != null && HudStyleEngine.LoadIcon("icon_coin") is VectorImage coinVi)
+                shopGoldIcon.style.backgroundImage = new StyleBackground(coinVi);
+            var shopHeaderRule = root.Q("shop-header-rule");
+            if (shopHeaderRule != null)
+                shopHeaderRule.Add(new OrnamentDivider { style = { height = 10f } });
+            shopGoldLabel = root.Q<Label>("shop-gold-label");
+            shopHeaderKeyLabel = root.Q<Label>("shop-header-key");
+            shopZoneDot = root.Q("shop-zone-dot");
+            shopFooterHintLabel = root.Q<Label>("shop-footer-hint");
+            var shopGoldPill = shopGoldLabel?.parent;
+            if (shopGoldPill != null)
+            {
+                shopGoldPill.pickingMode = PickingMode.Position;
+                shopGoldPill.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    if (!HudChatAnnouncer.IsAltClick(e) || IsFpAltFreeCursorActive()) return;
+                    e.StopPropagation();
+                    var goldHero = economyHero ?? ownHero;
+                    bool isEnemy = isInspecting && ownHero != null && goldHero != null && goldHero.IsHostile(ownHero);
+                    HudChatAnnouncer.AnnounceGold(net, ownHero, goldHero, isEnemy, net != null && net.CanPreview);
+                });
+            }
             baseShopHeader = root.Q<Label>("base-shop-header");
             baseShopGrid = root.Q("base-shop-grid");
             if (baseShopGrid != null)
             {
-                for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
-                {
-                    var itemId = ItemCatalog.BaseShopItems[i];
-                    var card = new VisualElement();
-                    card.AddToClassList("shop-item-card");
-                    if (i % 4 == 3) card.AddToClassList("row-end");
-                    var icon = new VisualElement { pickingMode = PickingMode.Ignore };
-                    icon.AddToClassList("shop-item-icon");
-                    var tex = ItemVisual.IconOf(itemId);
-                    if (tex != null) icon.style.backgroundImage = new StyleBackground(tex);
-                    if (ItemCatalog.HasShopStock(itemId))
-                    {
-                        var restock = new Label { pickingMode = PickingMode.Ignore };
-                        restock.AddToClassList("shop-item-restock");
-                        var stock = new Label { pickingMode = PickingMode.Ignore };
-                        stock.AddToClassList("shop-item-stock");
-                        icon.Add(restock);
-                        icon.Add(stock);
-                        baseShopRestockLabels[i] = restock;
-                        baseShopStockLabels[i] = stock;
-                    }
-                    var texts = new VisualElement { pickingMode = PickingMode.Ignore };
-                    texts.AddToClassList("shop-item-texts");
-                    var title = new Label(ItemVisual.TitleOf(itemId)) { pickingMode = PickingMode.Ignore };
-                    title.AddToClassList("shop-item-name");
-                    var cost = new Label($"{ItemCatalog.Cost(itemId):N0}") { pickingMode = PickingMode.Ignore };
-                    cost.AddToClassList("shop-item-cost");
-                    texts.Add(title);
-                    texts.Add(cost);
-                    card.Add(icon);
-                    card.Add(texts);
-                    card.RegisterCallback<PointerDownEvent>(e =>
-                    {
-                        if (e.button != 0 && e.button != 1) return;
-                        e.StopPropagation();
-                        GameAudioManager.PlayUiClick();
-                        if (this.net != null) this.net.RequestBuyShopItem(itemId);
-                    });
-                    card.RegisterCallback<PointerEnterEvent>(_ => OpenShopItemTooltip(itemId, card));
-                    card.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredShopItem == itemId) HideTooltip(); });
-                    baseShopGrid.Add(card);
-                    baseShopCards[i] = card;
-                    baseShopCostLabels[i] = cost;
-                    shownShopStockKey[i] = int.MinValue;
-                }
+                BuildCategorizedShopGrid();
                 InitMasterShopServices(root);
             }
+            relicShopSection = root.Q("relic-shop-section");
             relicOffer = root.Q("relic-offer");
             relicOfferIcon = root.Q("relic-offer-icon");
+            if (relicOfferIcon != null) HudChrome.AttachSocketOverlay(relicOfferIcon);
             relicOfferTitle = root.Q<Label>("relic-offer-title");
             relicOfferCost = root.Q<Label>("relic-offer-cost");
             relicOfferStatus = root.Q<Label>("relic-offer-status");
+            relicProgressTrack = root.Q("relic-progress-track");
+            relicProgressFill = root.Q("relic-progress-fill");
             var shopClose = root.Q<Button>("shop-close-btn");
             if (shopClose != null) shopClose.clicked += () => { GameAudioManager.PlayUiClick(); shopOpen = false; HideTooltip(); };
             buyRelicBtn = root.Q<Button>("buy-relic-btn");
@@ -245,15 +269,206 @@ namespace Fbt.View
             {
                 buyRelicBtn.clicked += () =>
                 {
+                    if (Time.unscaledTime < suppressBuyRelicUntil) return;
                     GameAudioManager.PlayUiClick();
                     if (this.net != null) this.net.RequestBuyRelic();
                 };
             }
             if (relicOffer != null)
             {
+                relicOffer.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    if (!HudChatAnnouncer.IsAltClick(e)) return;
+                    e.StopPropagation();
+                    suppressBuyRelicUntil = Time.unscaledTime + 0.2f;
+                    HudChatAnnouncer.AnnounceRelicOffer(this.net, world, economyHero ?? ownHero);
+                }, TrickleDown.TrickleDown);
                 relicOffer.RegisterCallback<PointerEnterEvent>(_ => OpenRelicOfferTooltip(relicOffer));
                 relicOffer.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredRelicOffer) HideTooltip(); });
             }
+        }
+
+        static readonly ItemId[] ShopConsumablesOrder =
+        {
+            ItemId.PigBrick,
+            ItemId.PigBrickPoint,
+            ItemId.TeterivBeer,
+            ItemId.WardObserver,
+            ItemId.WardSentry,
+            ItemId.DustOfAppearance,
+        };
+
+        static readonly ItemId[] ShopArtifactsOrder =
+        {
+            ItemId.GuardCharm,
+            ItemId.VanishStep,
+            ItemId.Kaleidoscope,
+            ItemId.DoomShroom,
+        };
+
+        static readonly ItemId[] ShopReactionsOrder =
+        {
+            ItemId.TohsakaTokiomi,
+            ItemId.Bat,
+            ItemId.Kawarimi,
+        };
+
+        static (string shortTitle, string tag, string subtitle) GetShopCardCopy(ItemId id) => id switch
+        {
+            ItemId.PigBrick => ("Кирпич", "ЦЕЛЬ", null),
+            ItemId.PigBrickPoint => ("Кирпич", "ЛИНИЯ", null),
+            ItemId.TeterivBeer => ("Пиво", "ХИЛ", null),
+            ItemId.WardObserver => ("Observer", null, null),
+            ItemId.WardSentry => ("Sentry", null, null),
+            ItemId.DustOfAppearance => ("Даст", "ОБЗОР", null),
+            ItemId.GuardCharm => ("Оберег защиты", "LVL 1", "Блок урона · 3 с"),
+            ItemId.VanishStep => ("Шаг в тень", null, "Неуязвимость · Блинк"),
+            ItemId.Kaleidoscope => ("Калейдоскоп", null, "Сброс КД · +15% ур."),
+            ItemId.DoomShroom => ("Взрывной гриб", null, "Взрыв при смерти"),
+            ItemId.TohsakaTokiomi => ("Тосака", null, "Стан вокруг"),
+            ItemId.Bat => ("Лет. мышь", null, "За спину"),
+            ItemId.Kawarimi => ("Каварими", null, "Блинк · Инвиз"),
+            _ => (ItemVisual.TitleOf(id), null, null),
+        };
+
+        void BuildCategorizedShopGrid()
+        {
+            var placed = new bool[ItemCatalog.BaseShopItems.Length];
+            var artifactsExtra = new System.Collections.Generic.List<ItemId>(ShopArtifactsOrder);
+
+            // Ensure any future BaseShopItems entry is never silently omitted.
+            for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
+            {
+                var id = ItemCatalog.BaseShopItems[i];
+                if (Array.IndexOf(ShopConsumablesOrder, id) < 0
+                    && Array.IndexOf(ShopArtifactsOrder, id) < 0
+                    && Array.IndexOf(ShopReactionsOrder, id) < 0)
+                    artifactsExtra.Add(id);
+            }
+
+            baseShopGrid.Add(BuildShopSection("РАСХОДНИКИ И ОБЗОР", "ДОСТУПНЫ ВЕЗДЕ", ShopConsumablesOrder, cols: 3, wide: false, placed, out shopConsumablesBadge));
+            baseShopGrid.Add(BuildShopSection("АРТЕФАКТЫ БАЗЫ", "ЗАЩИТА И СИЛА", artifactsExtra.ToArray(), cols: 2, wide: true, placed, out shopArtifactsBadge));
+            baseShopGrid.Add(BuildShopSection("ТАЛИСМАНЫ РЕАКЦИИ", "ОБЩИЙ КД 20 С", ShopReactionsOrder, cols: 3, wide: false, placed, out shopReactionsBadge));
+        }
+
+        VisualElement BuildShopSection(string headingText, string pillText, ItemId[] items, int cols, bool wide, bool[] placed, out Label pillLabel)
+        {
+            var section = new VisualElement();
+            section.AddToClassList("shop-section");
+
+            var head = new VisualElement { pickingMode = PickingMode.Ignore };
+            head.AddToClassList("shop-section-head");
+            var title = new Label(headingText) { pickingMode = PickingMode.Ignore };
+            title.AddToClassList("shop-section-title");
+            pillLabel = new Label(pillText) { pickingMode = PickingMode.Ignore };
+            pillLabel.AddToClassList("shop-section-pill");
+            head.Add(title);
+            head.Add(pillLabel);
+            section.Add(head);
+
+            var grid = new VisualElement();
+            grid.AddToClassList(cols == 2 ? "shop-grid-2" : "shop-grid-3");
+
+            int totalRows = (items.Length + cols - 1) / cols;
+            for (int k = 0; k < items.Length; k++)
+            {
+                var itemId = items[k];
+                int catalogIdx = Array.IndexOf(ItemCatalog.BaseShopItems, itemId);
+                if (catalogIdx < 0 || placed[catalogIdx]) continue;
+                placed[catalogIdx] = true;
+
+                bool rowEnd = (k % cols) == (cols - 1);
+                bool lastRow = (k / cols) == (totalRows - 1);
+                var card = CreateBaseShopCard(catalogIdx, itemId, wide, rowEnd, lastRow);
+                grid.Add(card);
+            }
+
+            section.Add(grid);
+            return section;
+        }
+
+        VisualElement CreateBaseShopCard(int catalogIdx, ItemId itemId, bool wide, bool rowEnd, bool lastRow)
+        {
+            var (shortTitle, tagText, subtitle) = GetShopCardCopy(itemId);
+            var card = new VisualElement();
+            card.AddToClassList("shop-item-card");
+            card.AddToClassList(wide ? "card-wide" : "card-compact");
+            if (rowEnd) card.AddToClassList("row-end");
+            if (lastRow) card.AddToClassList("last-row");
+
+            var icon = new VisualElement { pickingMode = PickingMode.Ignore };
+            icon.AddToClassList("shop-item-icon");
+            var tex = ItemVisual.IconOf(itemId);
+            if (tex != null) icon.style.backgroundImage = new StyleBackground(tex);
+            HudChrome.AttachSocketOverlay(icon);
+
+            Label stock = null;
+            if (ItemCatalog.HasShopStock(itemId))
+            {
+                var restock = new Label { pickingMode = PickingMode.Ignore };
+                restock.AddToClassList("shop-item-restock");
+                icon.Add(restock);
+                baseShopRestockLabels[catalogIdx] = restock;
+
+                stock = new Label { pickingMode = PickingMode.Ignore };
+                stock.AddToClassList("shop-item-stock");
+                baseShopStockLabels[catalogIdx] = stock;
+            }
+
+            var texts = new VisualElement { pickingMode = PickingMode.Ignore };
+            texts.AddToClassList("shop-item-texts");
+
+            var topRow = new VisualElement { pickingMode = PickingMode.Ignore };
+            topRow.AddToClassList("shop-item-top-row");
+            var title = new Label(shortTitle) { pickingMode = PickingMode.Ignore };
+            title.AddToClassList("shop-item-name");
+            topRow.Add(title);
+            if (stock != null)
+            {
+                topRow.Add(stock);
+            }
+            else if (!string.IsNullOrEmpty(tagText))
+            {
+                var tag = new Label(tagText) { pickingMode = PickingMode.Ignore };
+                tag.AddToClassList("shop-item-tag");
+                topRow.Add(tag);
+            }
+            texts.Add(topRow);
+
+            if (!string.IsNullOrEmpty(subtitle))
+            {
+                var sub = new Label(subtitle) { pickingMode = PickingMode.Ignore };
+                sub.AddToClassList("shop-item-sub");
+                texts.Add(sub);
+            }
+
+            var cost = new Label($"{ItemCatalog.Cost(itemId):N0}") { pickingMode = PickingMode.Ignore };
+            cost.AddToClassList("shop-item-cost");
+            texts.Add(cost);
+
+            card.Add(icon);
+            card.Add(texts);
+            card.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (HudChatAnnouncer.IsAltClick(e))
+                {
+                    e.StopPropagation();
+                    HudChatAnnouncer.AnnounceShopItem(this.net, world, economyHero ?? ownHero, itemId);
+                    return;
+                }
+                if (e.button != 0 && e.button != 1) return;
+                e.StopPropagation();
+                GameAudioManager.PlayUiClick();
+                if (this.net != null) this.net.RequestBuyShopItem(itemId);
+            });
+            card.RegisterCallback<PointerEnterEvent>(_ => OpenShopItemTooltip(itemId, card));
+            card.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredShopItem == itemId) HideTooltip(); });
+
+            baseShopCards[catalogIdx] = card;
+            baseShopCostLabels[catalogIdx] = cost;
+            shownShopStockKey[catalogIdx] = int.MinValue;
+            shownShopStateKey[catalogIdx] = int.MinValue;
+            return card;
         }
 
         void InitMasterShopServices(VisualElement root)
@@ -261,32 +476,30 @@ namespace Fbt.View
             if (baseShopGrid?.parent == null) return;
             var footerRow = root?.Q("shop-footer-row");
             masterShopSection = new VisualElement { name = "master-shop-services" };
-            if (footerRow != null)
-            {
-                masterShopSection.AddToClassList("shop-master-section");
-            }
-            else
-            {
-                var divider = new VisualElement { pickingMode = PickingMode.Ignore };
-                divider.AddToClassList("popover-divider");
-                masterShopSection.Add(divider);
-            }
+            masterShopSection.AddToClassList("shop-section");
+            masterShopSection.AddToClassList("shop-master-section");
 
+            var head = new VisualElement { pickingMode = PickingMode.Ignore };
+            head.AddToClassList("shop-section-head");
             var heading = new Label("УСЛУГИ МАСТЕРА") { pickingMode = PickingMode.Ignore };
             heading.AddToClassList("shop-section-title");
-            masterShopSection.Add(heading);
+            masterSectionPill = new Label("КОМАНДНЫЕ ПЕЧАТИ") { pickingMode = PickingMode.Ignore };
+            masterSectionPill.AddToClassList("shop-section-pill");
+            head.Add(heading);
+            head.Add(masterSectionPill);
+            masterShopSection.Add(head);
 
             var row = new VisualElement();
-            row.AddToClassList("shop-master-row");
+            row.AddToClassList("shop-grid-2");
 
             masterSealCard = CreateMasterServiceCard(
-                "shop-buy-master-seal", "+1 Командная Печать",
+                "shop-buy-master-seal", "+1 Печать Мастера",
                 RoundState.MasterSealShopCost, "Hud/cmd_seal_4",
-                isRefresh: false, out masterSealCostLabel);
+                isRefresh: false, out masterSealCostLabel, out masterSealStatusLabel);
             masterRefreshCard = CreateMasterServiceCard(
-                "shop-refresh-master-seals", "Обновить КД печатей",
+                "shop-refresh-master-seals", "Сброс КД печатей",
                 RoundState.MasterRefreshSealsCost, "Hud/master_resonator",
-                isRefresh: true, out masterRefreshCostLabel);
+                isRefresh: true, out masterRefreshCostLabel, out masterRefreshStatusLabel);
             masterRefreshCard.AddToClassList("row-end");
 
             row.Add(masterSealCard);
@@ -299,30 +512,48 @@ namespace Fbt.View
                 baseShopGrid.parent.Insert(baseShopGrid.parent.IndexOf(baseShopGrid) + 1, masterShopSection);
         }
 
-        VisualElement CreateMasterServiceCard(string elementName, string titleText, int baseCost, string iconPath, bool isRefresh, out Label costLabel)
+        VisualElement CreateMasterServiceCard(
+            string elementName, string titleText, int baseCost, string iconPath, bool isRefresh,
+            out Label costLabel, out Label statusLabel)
         {
             var card = new VisualElement { name = elementName };
             card.AddToClassList("shop-item-card");
+            card.AddToClassList("card-service");
 
             var icon = new VisualElement { pickingMode = PickingMode.Ignore };
             icon.AddToClassList("shop-item-icon");
-            var tex = Resources.Load<Texture2D>(iconPath);
+            var tex = HudAssets.LoadTexture(iconPath);
             if (tex != null) icon.style.backgroundImage = new StyleBackground(tex);
+            HudChrome.AttachSocketOverlay(icon);
 
             var texts = new VisualElement { pickingMode = PickingMode.Ignore };
             texts.AddToClassList("shop-item-texts");
             var title = new Label(titleText) { pickingMode = PickingMode.Ignore };
             title.AddToClassList("shop-item-name");
+
+            var bottomRow = new VisualElement { pickingMode = PickingMode.Ignore };
+            bottomRow.AddToClassList("shop-item-bottom-row");
             costLabel = new Label($"{baseCost:N0}") { pickingMode = PickingMode.Ignore };
             costLabel.AddToClassList("shop-item-cost");
+            statusLabel = new Label("") { pickingMode = PickingMode.Ignore };
+            statusLabel.AddToClassList("shop-item-service-status");
+            bottomRow.Add(costLabel);
+            bottomRow.Add(statusLabel);
+
             texts.Add(title);
-            texts.Add(costLabel);
+            texts.Add(bottomRow);
 
             card.Add(icon);
             card.Add(texts);
 
             card.RegisterCallback<PointerDownEvent>(e =>
             {
+                if (HudChatAnnouncer.IsAltClick(e))
+                {
+                    e.StopPropagation();
+                    HudChatAnnouncer.AnnounceMasterService(this.net, world, economyHero ?? ownHero, isRefresh);
+                    return;
+                }
                 if (e.button != 0 && e.button != 1) return;
                 e.StopPropagation();
                 GameAudioManager.PlayUiClick();
@@ -375,6 +606,23 @@ namespace Fbt.View
 
             slotRoot.RegisterCallback<PointerDownEvent>(e =>
             {
+                if (HudChatAnnouncer.IsAltClick(e))
+                {
+                    e.StopPropagation();
+                    var itemHero = economyHero ?? ownHero;
+                    if (itemHero != null && !IsItemConcealed(itemHero, slotIndex))
+                    {
+                        var shownItem = DisplayedItemSlot(itemHero, slotIndex);
+                        if (!shownItem.IsEmpty)
+                        {
+                            bool isEnemy = isInspecting && ownHero != null && itemHero.IsHostile(ownHero);
+                            HudChatAnnouncer.AnnounceItem(
+                                net, ownHero, itemHero, shownItem, slotIndex,
+                                isEnemy, restrictEnemyItems, net != null && net.CanPreview);
+                        }
+                    }
+                    return;
+                }
                 if (IsReadOnlyInspect) return;
                 if (e.button == 0)
                 {
@@ -584,6 +832,7 @@ namespace Fbt.View
             }
             if (canCombineTarget)
             {
+                UpdateShopSellDropFeedback(panelPos, allowSell: false);
                 ClearAllyDropTarget();
                 if (itemDragHint != null)
                 {
@@ -594,7 +843,23 @@ namespace Fbt.View
                 }
                 return;
             }
+            UpdateShopSellDropFeedback(panelPos, allowSell: nextTarget < 0);
             UpdateAllyDropTarget(panelPos);
+        }
+
+        void UpdateShopSellDropFeedback(Vector2 panelPos, bool allowSell)
+        {
+            if (relicShopPanel == null || shopFooterHintLabel == null) return;
+            int refund = allowSell && shopOpen && draggingItem && dragItemSlot >= 0 && world != null && economyHero != null
+                ? world.GetSellRefund(economyHero, dragItemSlot)
+                : 0;
+            bool active = refund > 0;
+            bool hot = active && relicShopPanel.worldBound.Contains(panelPos);
+            HudChrome.SetClass(relicShopPanel, "sell-drop-active", active);
+            HudChrome.SetClass(relicShopPanel, "sell-drop-hot", hot);
+            shopFooterHintLabel.text = active
+                ? (hot ? $"ОТПУСТИТЕ, ЧТОБЫ ПРОДАТЬ (+{refund:N0} з.)" : $"ПЕРЕТАЩИТЕ СЮДА ДЛЯ ПРОДАЖИ (+{refund:N0} з.)")
+                : DefaultShopFooterHint;
         }
 
         void HighlightCombineCandidates(int sourceSlot)
@@ -720,6 +985,9 @@ namespace Fbt.View
                 HudChrome.SetClass(itemSlotViews[i]?.Root, "combine-candidate", false);
             dropTargetSlot = -1;
             ClearAllyDropTarget();
+            HudChrome.SetClass(relicShopPanel, "sell-drop-active", false);
+            HudChrome.SetClass(relicShopPanel, "sell-drop-hot", false);
+            if (shopFooterHintLabel != null) shopFooterHintLabel.text = DefaultShopFooterHint;
             HudChrome.SetDisplay(itemDragGhost, DisplayStyle.None);
         }
 
@@ -794,7 +1062,9 @@ namespace Fbt.View
                 if (hero.Gold != shownGold)
                 {
                     shownGold = hero.Gold;
-                    if (goldLabel != null) goldLabel.text = $"{hero.Gold:N0}";
+                    string goldText = $"{hero.Gold:N0}";
+                    if (goldLabel != null) goldLabel.text = goldText;
+                    if (shopGoldLabel != null) shopGoldLabel.text = goldText;
                 }
                 if (dragItemSlot >= 0 && IsItemConcealed(hero, dragItemSlot))
                     ClearItemDragVisuals();
@@ -1021,15 +1291,24 @@ namespace Fbt.View
             HudChrome.SetClass(shopToggleBtn, "highlight", canBuyRelic);
             HudChrome.SetClass(shopToggleBtn, "open", shopOpen);
 
-            if (hero.GrailShards != shownGrailShards)
+            var grailMaster = world.GetMaster(hero);
+            bool devoursGrail = grailMaster != null && MasterCore.DevoursOwnGrailShards(grailMaster.Loadout);
+            int devouredShards = devoursGrail ? (MasterCoreAbility.Of(grailMaster)?.DevouredGrailShards ?? 0) : 0;
+            int grailDisplaySig = devoursGrail ? -(devouredShards + 1) : hero.GrailShards;
+
+            if (grailDisplaySig != shownGrailShards)
             {
-                shownGrailShards = hero.GrailShards;
+                shownGrailShards = grailDisplaySig;
                 if (grailToggleBtn != null)
-                    grailToggleBtn.text = hero.GrailShards > 0 ? $"Грааль · {hero.GrailShards}" : "Грааль";
+                    grailToggleBtn.text = devoursGrail
+                        ? (devouredShards > 0 ? $"Грааль · +{devouredShards}" : "Грааль")
+                        : (hero.GrailShards > 0 ? $"Грааль · {hero.GrailShards}" : "Грааль");
                 if (grailShardsLabel != null)
-                    grailShardsLabel.text = $"осколки: {hero.GrailShards}";
+                    grailShardsLabel.text = devoursGrail
+                        ? $"поглощено: {devouredShards} (+{devouredShards} макс. печ.)"
+                        : $"осколки: {hero.GrailShards}";
             }
-            HudChrome.SetClass(grailToggleBtn, "highlight", hero.GrailShards > 0);
+            HudChrome.SetClass(grailToggleBtn, "highlight", !devoursGrail && hero.GrailShards > 0);
             HudChrome.SetClass(grailToggleBtn, "open", grailOpen);
 
             if (talentToggleBtn != null)
@@ -1054,9 +1333,10 @@ namespace Fbt.View
                     var card = grailBoonCards[b - 1];
                     var stateLbl = grailBoonStates[b - 1];
                     if (card == null) continue;
-                    bool used = hero.HasGrailBoon(b);
-                    bool avail = !used && hero.GrailShards > 0;
-                    int stateCode = used ? 2 : avail ? 1 : 0;
+                    bool defaultUpg = devoursGrail && b == RoundState.BoonMasterUpgrade && grailMaster.MasterUpgraded;
+                    bool used = defaultUpg || hero.HasGrailBoon(b);
+                    bool avail = !devoursGrail && !used && hero.GrailShards > 0;
+                    int stateCode = defaultUpg ? 3 : devoursGrail ? 4 : used ? 2 : avail ? 1 : 0;
                     if (stateCode != shownGrailBoonStates[b - 1])
                     {
                         shownGrailBoonStates[b - 1] = stateCode;
@@ -1064,7 +1344,7 @@ namespace Fbt.View
                         HudChrome.SetClass(card, "available", avail);
                         HudChrome.SetClass(card, "locked", !used && !avail);
                         if (stateLbl != null)
-                            stateLbl.text = used ? "ВЗЯТО" : avail ? "ВЫБРАТЬ" : "1 ОСК.";
+                            stateLbl.text = defaultUpg ? "ПО УМОЛЧ." : devoursGrail ? "ПОГЛОЩЕНО" : used ? "ВЗЯТО" : avail ? "ВЫБРАТЬ" : "1 ОСК.";
                     }
                 }
             }
@@ -1072,18 +1352,52 @@ namespace Fbt.View
             SetDisplay(relicShopPanel, shopOpen ? DisplayStyle.Flex : DisplayStyle.None);
             if (relicShopPanel != null && shopOpen)
             {
-                int baseHeaderState = inOwnBase ? 2 : inEnemyBase ? 1 : 0;
-                if (baseShopHeader != null && baseHeaderState != shownBaseShopHeaderState)
+                if (shopGoldLabel != null && string.IsNullOrEmpty(shopGoldLabel.text))
+                    shopGoldLabel.text = $"{hero.Gold:N0}";
+                int baseHeaderState = world.Rounds.UniversalShop ? 3 : inOwnBase ? 2 : inEnemyBase ? 1 : 0;
+                if (baseHeaderState != shownBaseShopHeaderState)
                 {
                     shownBaseShopHeaderState = baseHeaderState;
-                    baseShopHeader.text = baseHeaderState switch
+                    if (baseShopHeader != null)
                     {
-                        2 => "на базе — доступна",
-                        1 => "чужая база — 1× (без тайника)",
-                        _ => "вне базы — расходники ×1.5",
-                    };
-                    HudChrome.SetClass(baseShopHeader, "in-base", inBaseShop);
-                    HudChrome.SetClass(baseShopHeader, "away", !inBaseShop);
+                        baseShopHeader.text = baseHeaderState switch
+                        {
+                            3 => "ВЕЗДЕ · ЦЕНА 1×",
+                            2 => "НА БАЗЕ · ЦЕНА 1×",
+                            1 => "ЧУЖАЯ БАЗА · 1× (БЕЗ ТАЙНИКА)",
+                            _ => "ВНЕ БАЗЫ · РАСХОДНИКИ ×1.5",
+                        };
+                        HudChrome.SetClass(baseShopHeader, "universal", baseHeaderState == 3);
+                        HudChrome.SetClass(baseShopHeader, "enemy", baseHeaderState == 1);
+                        HudChrome.SetClass(baseShopHeader, "remote", baseHeaderState == 0);
+                    }
+                    if (shopZoneDot != null)
+                    {
+                        HudChrome.SetClass(shopZoneDot, "universal", baseHeaderState == 3);
+                        HudChrome.SetClass(shopZoneDot, "enemy", baseHeaderState == 1);
+                        HudChrome.SetClass(shopZoneDot, "remote", baseHeaderState == 0);
+                    }
+                    bool away = baseHeaderState == 0;
+                    if (shopConsumablesBadge != null)
+                    {
+                        shopConsumablesBadge.text = away ? "ВНЕ БАЗЫ ×1.5" : "ДОСТУПНЫ ВЕЗДЕ";
+                        HudChrome.SetClass(shopConsumablesBadge, "remote", away);
+                    }
+                    if (shopArtifactsBadge != null)
+                    {
+                        shopArtifactsBadge.text = away ? "ТОЛЬКО НА БАЗЕ" : "ЗАЩИТА И СИЛА";
+                        HudChrome.SetClass(shopArtifactsBadge, "locked", away);
+                    }
+                    if (shopReactionsBadge != null)
+                    {
+                        shopReactionsBadge.text = away ? "ТОЛЬКО НА БАЗЕ · КД 20 С" : "ОБЩИЙ КД 20 С";
+                        HudChrome.SetClass(shopReactionsBadge, "locked", away);
+                    }
+                    if (masterSectionPill != null)
+                    {
+                        masterSectionPill.text = away ? "ТОЛЬКО НА БАЗЕ" : "КОМАНДНЫЕ ПЕЧАТИ";
+                        HudChrome.SetClass(masterSectionPill, "locked", away);
+                    }
                 }
                 for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
                 {
@@ -1091,7 +1405,7 @@ namespace Fbt.View
                     if (card == null) continue;
                     var itemId = ItemCatalog.BaseShopItems[i];
                     int itemCost = world.GetBaseShopItemCost(hero, itemId);
-                    bool isRemotePrice = !inBaseShop && ItemCatalog.IsBuyableAnywhere(itemId);
+                    bool isRemotePrice = !inBaseShop && !world.Rounds.UniversalShop && ItemCatalog.IsBuyableAnywhere(itemId);
                     bool inStock = true;
                     if (ItemCatalog.HasShopStock(itemId))
                     {
@@ -1137,10 +1451,23 @@ namespace Fbt.View
                             HudChrome.SetClass(baseShopCostLabels[i], "remote-price", isRemotePrice);
                         }
                     }
+                    bool locationAllowed = inBaseShop || world.Rounds.UniversalShop || ItemCatalog.IsBuyableAnywhere(itemId);
+                    bool affordable = hero.Gold >= itemCost;
                     bool hasRoom = world.CanReceiveItem(hero, itemId, projected: false, allowStash: inOwnBase);
-                    bool canBuy = inStock && (inBaseShop || ItemCatalog.IsBuyableAnywhere(itemId)) && hero.Gold >= itemCost && hasRoom;
-                    HudChrome.SetClass(card, "can-buy", canBuy);
-                    HudChrome.SetClass(card, "disabled", !canBuy);
+                    int stateCode = !locationAllowed ? 1
+                        : !inStock ? 2
+                        : !affordable ? 3
+                        : !hasRoom ? 4
+                        : 5;
+                    if (stateCode != shownShopStateKey[i])
+                    {
+                        shownShopStateKey[i] = stateCode;
+                        HudChrome.SetClass(card, "can-buy", stateCode == 5);
+                        HudChrome.SetClass(card, "locked-base", stateCode == 1);
+                        HudChrome.SetClass(card, "out-of-stock", stateCode == 2);
+                        HudChrome.SetClass(card, "unaffordable", stateCode == 3);
+                        HudChrome.SetClass(card, "no-room", stateCode == 4);
+                    }
                 }
                 var shopMaster = world.GetMaster(hero);
                 if (masterShopSection != null)
@@ -1160,7 +1487,35 @@ namespace Fbt.View
                             shownMasterRefreshCost = refreshCost;
                             if (masterRefreshCostLabel != null) masterRefreshCostLabel.text = $"{refreshCost:N0}";
                         }
-                        bool canBuySeal = inBaseShop && hero.IsAlive && shopMaster.MasterMana < shopMaster.MasterMaxMana && hero.Gold >= sealCost;
+                        bool canShopMaster = inBaseShop || world.Rounds.UniversalShop;
+                        int curSeals = shopMaster.MasterMana;
+                        int maxSeals = shopMaster.MasterMaxMana;
+                        bool sealsNeedRefill = curSeals < maxSeals;
+                        int sealState = !canShopMaster ? 1
+                            : !hero.IsAlive ? 2
+                            : !sealsNeedRefill ? 3
+                            : hero.Gold < sealCost ? 4
+                            : 5;
+                        int sealSig = (sealState << 12) ^ (curSeals << 6) ^ maxSeals;
+                        if (sealSig != shownMasterSealSig)
+                        {
+                            shownMasterSealSig = sealSig;
+                            HudChrome.SetClass(masterSealCard, "can-buy", sealState == 5);
+                            HudChrome.SetClass(masterSealCard, "locked-base", sealState == 1);
+                            HudChrome.SetClass(masterSealCard, "service-idle", sealState == 2 || sealState == 3);
+                            HudChrome.SetClass(masterSealCard, "unaffordable", sealState == 4);
+                            if (masterSealStatusLabel != null)
+                            {
+                                masterSealStatusLabel.text = sealState switch
+                                {
+                                    1 => "На базе",
+                                    2 => "Мёртв",
+                                    3 => $"{curSeals}/{maxSeals} макс.",
+                                    _ => $"{curSeals}/{maxSeals}",
+                                };
+                            }
+                        }
+
                         bool anyMasterCd = Perception.Find(ownHero, PerceptionEffect.Cooldowns) != null;
                         if (!anyMasterCd)
                         {
@@ -1173,61 +1528,96 @@ namespace Fbt.View
                                 }
                             }
                         }
-                        bool canRefreshSeals = inBaseShop && hero.IsAlive && anyMasterCd && hero.Gold >= refreshCost;
-                        HudChrome.SetClass(masterSealCard, "can-buy", canBuySeal);
-                        HudChrome.SetClass(masterSealCard, "disabled", !canBuySeal);
-                        HudChrome.SetClass(masterRefreshCard, "can-buy", canRefreshSeals);
-                        HudChrome.SetClass(masterRefreshCard, "disabled", !canRefreshSeals);
-                    }
-                }
-                if (hero.Loadout != shownRelicLoadout || relicCost != shownRelicCost)
-                {
-                    shownRelicLoadout = hero.Loadout;
-                    shownRelicCost = relicCost;
-                    var tex = relicId != ItemId.None ? ItemVisual.IconOf(relicId) : ItemVisual.RelicTokenIcon;
-                    if (relicOfferIcon != null)
-                        relicOfferIcon.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
-                    if (relicOfferTitle != null)
-                        relicOfferTitle.text = relicId != ItemId.None ? ItemVisual.TitleOf(relicId) : "Реликвия героя";
-                    if (relicOfferCost != null)
-                        relicOfferCost.text = $"{relicCost:N0} зол.";
-                }
-                if (relicOfferStatus != null)
-                {
-                    int statusKind = relicId == ItemId.None ? 0
-                        : hasRelic ? 1
-                        : !inBaseShop ? 2
-                        : hero.Gold < relicCost ? 3
-                        : !hasRelicSlot ? (inOwnBase ? 4 : 6)
-                        : 5;
-                    int statusGold = statusKind == 3 ? hero.Gold : -1;
-                    int statusCost = statusKind == 3 ? relicCost : -1;
-                    if (statusKind != shownRelicStatusKind || statusGold != shownRelicStatusGold || statusCost != shownRelicStatusCost)
-                    {
-                        shownRelicStatusKind = statusKind;
-                        shownRelicStatusGold = statusGold;
-                        shownRelicStatusCost = statusCost;
-                        relicOfferStatus.text = statusKind switch
+                        int refreshState = !canShopMaster ? 1
+                            : !hero.IsAlive ? 2
+                            : !anyMasterCd ? 3
+                            : hero.Gold < refreshCost ? 4
+                            : 5;
+                        if (refreshState != shownMasterRefreshSig)
                         {
-                            0 => "Нет реликвии для этого героя",
-                            1 => "Уже куплена",
-                            2 => "Подойдите к базе",
-                            3 => $"Недостаточно золота ({hero.Gold:N0} / {relicCost:N0})",
-                            4 => "Инвентарь и тайник заполнены",
-                            6 => "Нет свободного слота в инвентаре",
-                            _ => "Готово к покупке",
-                        };
-                        HudChrome.SetClass(relicOfferStatus, "ready", canBuyRelic);
+                            shownMasterRefreshSig = refreshState;
+                            HudChrome.SetClass(masterRefreshCard, "can-buy", refreshState == 5);
+                            HudChrome.SetClass(masterRefreshCard, "locked-base", refreshState == 1);
+                            HudChrome.SetClass(masterRefreshCard, "service-idle", refreshState == 2 || refreshState == 3);
+                            HudChrome.SetClass(masterRefreshCard, "unaffordable", refreshState == 4);
+                            if (masterRefreshStatusLabel != null)
+                            {
+                                masterRefreshStatusLabel.text = refreshState switch
+                                {
+                                    1 => "На базе",
+                                    2 => "Мёртв",
+                                    3 => "Готовы",
+                                    _ => "Сбросить",
+                                };
+                            }
+                        }
                     }
                 }
-                if (buyRelicBtn != null)
+                bool hasHeroRelic = relicId != ItemId.None;
+                SetDisplay(relicShopSection, hasHeroRelic ? DisplayStyle.Flex : DisplayStyle.None);
+                if (hasHeroRelic)
                 {
-                    int buyBtnState = (hasRelic ? 2 : 0) | (canBuyRelic ? 1 : 0);
-                    if (buyBtnState != shownBuyRelicBtnState)
+                    if (hero.Loadout != shownRelicLoadout || relicCost != shownRelicCost)
                     {
-                        shownBuyRelicBtnState = buyBtnState;
-                        buyRelicBtn.text = hasRelic ? "КУПЛЕНО" : "КУПИТЬ";
-                        buyRelicBtn.SetEnabled(canBuyRelic);
+                        shownRelicLoadout = hero.Loadout;
+                        shownRelicCost = relicCost;
+                        var tex = ItemVisual.IconOf(relicId) ?? ItemVisual.RelicTokenIcon;
+                        if (relicOfferIcon != null)
+                            relicOfferIcon.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
+                        if (relicOfferTitle != null)
+                            relicOfferTitle.text = ItemVisual.TitleOf(relicId);
+                        if (relicOfferCost != null)
+                            relicOfferCost.text = $"{relicCost:N0} з.";
+                    }
+                    bool canShopRelicHere = inBaseShop || world.Rounds.UniversalShop;
+                    bool canBuyRelicNow = !hasRelic && canShopRelicHere && hero.Gold >= relicCost && hasRelicSlot;
+                    HudChrome.SetClass(relicOffer, "owned", hasRelic);
+                    HudChrome.SetClass(relicOffer, "can-buy", canBuyRelicNow);
+                    HudChrome.SetClass(relicOffer, "locked-base", !hasRelic && !canShopRelicHere);
+                    SetDisplay(relicProgressTrack, !hasRelic ? DisplayStyle.Flex : DisplayStyle.None);
+                    if (!hasRelic && relicProgressFill != null)
+                    {
+                        int pct = relicCost > 0 ? Mathf.Clamp(Mathf.RoundToInt(hero.Gold * 100f / relicCost), 0, 100) : 100;
+                        if (pct != shownRelicProgressPct)
+                        {
+                            shownRelicProgressPct = pct;
+                            relicProgressFill.style.width = Length.Percent(pct);
+                        }
+                    }
+                    if (relicOfferStatus != null)
+                    {
+                        int statusKind = hasRelic ? 1
+                            : !canShopRelicHere ? 2
+                            : hero.Gold < relicCost ? 3
+                            : !hasRelicSlot ? (inOwnBase ? 4 : 6)
+                            : 5;
+                        int missingGold = statusKind == 3 ? Math.Max(0, relicCost - hero.Gold) : -1;
+                        if (statusKind != shownRelicStatusKind || missingGold != shownRelicStatusGold || relicCost != shownRelicStatusCost)
+                        {
+                            shownRelicStatusKind = statusKind;
+                            shownRelicStatusGold = missingGold;
+                            shownRelicStatusCost = relicCost;
+                            relicOfferStatus.text = statusKind switch
+                            {
+                                1 => "Получена · Комбо G открыто",
+                                2 => hero.Gold >= relicCost ? "Золота хватает · Подойдите к базе" : $"На базе · Не хватает {Math.Max(0, relicCost - hero.Gold):N0} з.",
+                                3 => $"Не хватает {missingGold:N0} з. ({hero.Gold:N0} / {relicCost:N0})",
+                                4 => "Инвентарь и тайник заполнены",
+                                6 => "Нужен свободный слот в инвентаре",
+                                _ => "Готово к покупке · Открывает комбо G",
+                            };
+                            HudChrome.SetClass(relicOfferStatus, "ready", canBuyRelicNow);
+                        }
+                    }
+                    if (buyRelicBtn != null)
+                    {
+                        int buyBtnState = (hasRelic ? 2 : 0) | (canBuyRelicNow ? 1 : 0);
+                        if (buyBtnState != shownBuyRelicBtnState)
+                        {
+                            shownBuyRelicBtnState = buyBtnState;
+                            buyRelicBtn.text = hasRelic ? "ПОЛУЧЕНА" : "КУПИТЬ";
+                            buyRelicBtn.SetEnabled(canBuyRelicNow);
+                        }
                     }
                 }
             }

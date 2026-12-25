@@ -4,15 +4,15 @@ using System.IO;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Shared skill-triggered Bleed debuff (used by Vespa and Ricardo): lasts 9s (refreshed on re-application, max 10 stacks).
+    /// Shared skill-triggered Bleed debuff (used by Vespa and Ricardo): lasts 9s (refreshed on re-application, max 20 stacks).
     /// Every skill cast by the afflicted unit deals stat * Multiplier * Stacks magical damage and reduces Stacks by 2.
     /// </summary>
     public sealed class VespaBleedModifier : Modifier
     {
         public int Stacks { get; internal set; }
-        public int MaxStacks { get; internal set; } = 10;
+        public int MaxStacks { get; internal set; } = 20;
         public float TotalDuration { get; internal set; } = 9f;
-        public float AgiMultiplier { get; internal set; } = 0.15f;
+        public float AgiMultiplier { get; internal set; } = 0.09f;
         public int StackDecay { get; internal set; } = 2;
         public bool ScaleWithStrength { get; internal set; }
 

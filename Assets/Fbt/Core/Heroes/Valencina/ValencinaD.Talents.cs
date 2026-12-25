@@ -161,6 +161,10 @@ namespace Fbt.Core
         bool candle; // the talent, looked up every step: GainFromHit and the HUD have no unit at hand
         /// <summary>Candela: her strike has hit a hero, so the eye burns until overheat.</summary>
         public bool Lit { get; internal set; }
+        /// <summary>Overheat takes the scale and the golden zones, except under Candela.</summary>
+        public bool NoRhythm => Overheated && !candle;
+        /// <summary>Seconds at the peak that burn one eye.</summary>
+        public float EyeBurnInterval => candle ? ValencinaTalents.CandelaEyeInterval : PeakEyeInterval;
         /// <summary>Candela holds her AF at the full.</summary>
         public bool HasCandle => candle;
 

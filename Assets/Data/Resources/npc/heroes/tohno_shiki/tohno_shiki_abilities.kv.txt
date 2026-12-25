@@ -24,7 +24,7 @@
 
 	"tohno_shiki_w"
 	{
-		"CombatLevel"					"1"
+		"CombatLevel"					"2"
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.06"
@@ -125,7 +125,7 @@
 			"mystic_eyes_tohno_cap"		"25"
 			"passive_tohno_stack_interval"	"15.0"
 			"len_master_nanaya_bonus"	"25"
-			"schizo_passive_nanaya_base_cd"	"60.0"
+			"schizo_passive_nanaya_base_cd"	"35.0"
 			"schizo_passive_nanaya_max_cd"	"90.0"
 			"schizo_passive_nanaya_min_cd"	"5.0"
 			"schizo_passive_nanaya_round_reduction"	"5.0"
@@ -152,10 +152,10 @@
 			"schizo_chair_max_stacks"		"5"
 			"schizo_chair_max_duration"		"10.0"
 			"schizo_phantom_alone_radius"	"900"
-			"schizo_phantom_qte_window"		"1.25"
+			"schizo_phantom_qte_window"		"0.95"
 			"schizo_phantom_double_min_nanaya_stacks" "75"
-			"schizo_phantom_double_qte_window" "1.60"
-			"schizo_phantom_wrong_key_grace" "0.50"
+			"schizo_phantom_double_qte_window" "1.25"
+			"schizo_phantom_wrong_key_grace" "0.35"
 			"schizo_phantom_penalty"		"3"
 			"schizo_phantom_fail_damage"	"120"
 			"schizo_phantom_fail_stun"		"0.55"

@@ -14,6 +14,7 @@ Shader "Fbt/OkadaSlash"
         _WaveMode ("Wave Mode (0=Whip Arc, 1=Continuous Flying Crescent)", Float) = 0.0
         _SrcBlend ("Src Blend", Float) = 5
         _DstBlend ("Dst Blend", Float) = 1
+        _ZTest ("ZTest", Float) = 4
     }
 
     SubShader
@@ -25,7 +26,7 @@ Shader "Fbt/OkadaSlash"
             Name "OkadaSlash"
             Blend [_SrcBlend] [_DstBlend]
             ZWrite Off
-            ZTest LEqual
+            ZTest [_ZTest]
             Offset -1, -1
             Cull Off
 

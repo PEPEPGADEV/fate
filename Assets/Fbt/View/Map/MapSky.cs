@@ -63,6 +63,12 @@ namespace Fbt.View
         MapSkyPreset runtimeMansionPreset;
         MapSkyPreset runtimeVoidMansionPreset;
         MapSkyPreset runtimeAbandonedMansionPreset;
+        MapSkyPreset runtimeWinterDayPreset;
+        MapSkyPreset runtimeWinterSunsetPreset;
+        MapSkyPreset runtimeWinterNightPreset;
+        MapSkyPreset runtimeWinterDawnPreset;
+        bool winterMode;
+        string lastBasePresetName = "day";
         float transitionElapsed;
         float transitionDuration;
         float currentNightShare;
@@ -110,6 +116,19 @@ namespace Fbt.View
         }
 
         public MapSkyPreset[] Presets => presets;
+        public bool WinterMode => winterMode;
+        internal float EffectiveNightShare => ComputeEffectiveLampShare();
+
+        public void SetWinterMode(bool winter, float transitionSeconds = 0.65f)
+        {
+            if (winterMode == winter) return;
+            winterMode = winter;
+            string presetToApply = !string.IsNullOrEmpty(lastBasePresetName) ? lastBasePresetName : initialPreset;
+            if (!string.IsNullOrEmpty(presetToApply))
+                Apply(presetToApply, Application.isPlaying ? transitionSeconds : 0f);
+            else
+                PushValues();
+        }
 
         public static string PresetForRound(int roundNumber) =>
             RoundOrder[Mathf.Max(roundNumber - 1, 0) % RoundOrder.Length];
@@ -173,6 +192,17 @@ namespace Fbt.View
                 DestroyImmediate(runtimeAbandonedMansionPreset);
                 runtimeAbandonedMansionPreset = null;
             }
+            DestroyRuntimePreset(ref runtimeWinterDayPreset);
+            DestroyRuntimePreset(ref runtimeWinterSunsetPreset);
+            DestroyRuntimePreset(ref runtimeWinterNightPreset);
+            DestroyRuntimePreset(ref runtimeWinterDawnPreset);
+        }
+
+        static void DestroyRuntimePreset(ref MapSkyPreset preset)
+        {
+            if (preset == null) return;
+            DestroyImmediate(preset);
+            preset = null;
         }
 
         void Update()
@@ -414,6 +444,8 @@ namespace Fbt.View
 
         public void Apply(string presetName, float seconds = 2f)
         {
+            if (!string.IsNullOrEmpty(presetName))
+                lastBasePresetName = presetName;
             var target = FindPreset(presetName);
             if (target == null)
             {
@@ -447,7 +479,9 @@ namespace Fbt.View
             CollectReferences();
             toPreset = null;
             currentPreset = preset;
-            if (!Application.isPlaying && initialPreset != preset.PresetName)
+            if (!string.IsNullOrEmpty(preset.PresetName) && !preset.PresetName.StartsWith("winter_", StringComparison.OrdinalIgnoreCase))
+                lastBasePresetName = preset.PresetName;
+            if (!Application.isPlaying && !preset.PresetName.StartsWith("winter_", StringComparison.OrdinalIgnoreCase) && initialPreset != preset.PresetName)
                 initialPreset = preset.PresetName;
 
             curAngles = preset.SunAngles;
@@ -465,6 +499,17 @@ namespace Fbt.View
 
         MapSkyPreset FindPreset(string presetName)
         {
+            if (winterMode)
+            {
+                if (string.Equals(presetName, "day", StringComparison.OrdinalIgnoreCase))
+                    return EnsureWinterDayPreset();
+                if (string.Equals(presetName, "sunset", StringComparison.OrdinalIgnoreCase))
+                    return EnsureWinterSunsetPreset();
+                if (string.Equals(presetName, "night", StringComparison.OrdinalIgnoreCase))
+                    return EnsureWinterNightPreset();
+                if (string.Equals(presetName, "dawn", StringComparison.OrdinalIgnoreCase))
+                    return EnsureWinterDawnPreset();
+            }
             if (presets != null)
             {
                 foreach (var p in presets)
@@ -482,6 +527,86 @@ namespace Fbt.View
             if (string.Equals(presetName, "abandoned_mansion", StringComparison.OrdinalIgnoreCase))
                 return EnsureAbandonedMansionPreset();
             return presets != null && presets.Length > 0 ? presets[0] : null;
+        }
+
+        MapSkyPreset EnsureWinterDayPreset()
+        {
+            if (runtimeWinterDayPreset != null) return runtimeWinterDayPreset;
+            var p = ScriptableObject.CreateInstance<MapSkyPreset>();
+            p.hideFlags = HideFlags.HideAndDontSave;
+            p.PresetName = "winter_day";
+            // Low crisp December golden afternoon sun + powder-blue snow shadows + warm lamps gently starting to glow!
+            p.SunAngles = new Vector2(35f, -48f);
+            p.SunColor = new Color(1.00f, 0.95f, 0.89f, 1f);
+            p.SunIntensity = 0.96f;
+            p.AmbientColor = new Color(0.56f, 0.70f, 0.90f, 1f);
+            p.AmbientIntensity = 0.76f;
+            p.BackgroundColor = new Color(0.42f, 0.55f, 0.74f, 1f);
+            p.FogColor = new Color(0.75f, 0.82f, 0.93f, 1f);
+            p.FogDensity = 0.00145f;
+            p.LampShare = 0.28f;
+            runtimeWinterDayPreset = p;
+            return p;
+        }
+
+        MapSkyPreset EnsureWinterSunsetPreset()
+        {
+            if (runtimeWinterSunsetPreset != null) return runtimeWinterSunsetPreset;
+            var p = ScriptableObject.CreateInstance<MapSkyPreset>();
+            p.hideFlags = HideFlags.HideAndDontSave;
+            p.PresetName = "winter_sunset";
+            // Christmas Eve rose-gold twilight over violet-cobalt snow with festive illumination blazing warmly.
+            p.SunAngles = new Vector2(21f, -76f);
+            p.SunColor = new Color(1.00f, 0.64f, 0.44f, 1f);
+            p.SunIntensity = 1.46f;
+            p.AmbientColor = new Color(0.34f, 0.42f, 0.74f, 1f);
+            p.AmbientIntensity = 0.74f;
+            p.BackgroundColor = new Color(0.15f, 0.11f, 0.22f, 1f);
+            p.FogColor = new Color(0.82f, 0.62f, 0.66f, 1f);
+            p.FogDensity = 0.00180f;
+            p.LampShare = 0.72f;
+            runtimeWinterSunsetPreset = p;
+            return p;
+        }
+
+        MapSkyPreset EnsureWinterNightPreset()
+        {
+            if (runtimeWinterNightPreset != null) return runtimeWinterNightPreset;
+            var p = ScriptableObject.CreateInstance<MapSkyPreset>();
+            p.hideFlags = HideFlags.HideAndDontSave;
+            p.PresetName = "winter_night";
+            // Silent Night: starry sapphire moonlight, soft blue snow bounce, radiant golden streetlamps & holiday lights.
+            p.SunAngles = new Vector2(46f, -198f);
+            p.SunColor = new Color(0.56f, 0.75f, 1.00f, 1f);
+            p.SunIntensity = 0.44f;
+            p.AmbientColor = new Color(0.26f, 0.36f, 0.62f, 1f);
+            p.AmbientIntensity = 0.46f;
+            p.BackgroundColor = new Color(0.025f, 0.045f, 0.105f, 1f);
+            p.FogColor = new Color(0.085f, 0.135f, 0.26f, 1f);
+            p.FogDensity = 0.0041f;
+            p.LampShare = 1.0f;
+            runtimeWinterNightPreset = p;
+            return p;
+        }
+
+        MapSkyPreset EnsureWinterDawnPreset()
+        {
+            if (runtimeWinterDawnPreset != null) return runtimeWinterDawnPreset;
+            var p = ScriptableObject.CreateInstance<MapSkyPreset>();
+            p.hideFlags = HideFlags.HideAndDontSave;
+            p.PresetName = "winter_dawn";
+            // New Year's Morning (Hatsuhinode): rose-champagne frosty sunrise across blue snow.
+            p.SunAngles = new Vector2(19f, 108f);
+            p.SunColor = new Color(0.98f, 0.80f, 0.80f, 1f);
+            p.SunIntensity = 1.18f;
+            p.AmbientColor = new Color(0.44f, 0.58f, 0.86f, 1f);
+            p.AmbientIntensity = 0.74f;
+            p.BackgroundColor = new Color(0.18f, 0.17f, 0.28f, 1f);
+            p.FogColor = new Color(0.78f, 0.81f, 0.94f, 1f);
+            p.FogDensity = 0.00235f;
+            p.LampShare = 0.42f;
+            runtimeWinterDawnPreset = p;
+            return p;
         }
 
         MapSkyPreset EnsureMansionPreset()
@@ -621,7 +746,23 @@ namespace Fbt.View
                     sun.intensity = effSunInt;
                 }
 
-                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+                bool snowBounce = winterMode && madDereal < 0.45f;
+                RenderSettings.ambientSkyColor = new Color(
+                    effAmbCol.r * 1.06f,
+                    effAmbCol.g * 1.10f,
+                    effAmbCol.b * (snowBounce ? 1.24f : 1.20f),
+                    1f);
+                RenderSettings.ambientEquatorColor = new Color(
+                    effAmbCol.r * (snowBounce ? 0.96f : 0.98f),
+                    effAmbCol.g * (snowBounce ? 0.99f : 0.96f),
+                    effAmbCol.b * (snowBounce ? 1.06f : 0.95f),
+                    1f);
+                RenderSettings.ambientGroundColor = new Color(
+                    effAmbCol.r * (snowBounce ? 0.78f : 0.72f),
+                    effAmbCol.g * (snowBounce ? 0.82f : 0.65f),
+                    effAmbCol.b * (snowBounce ? 0.92f : 0.60f),
+                    1f);
                 RenderSettings.ambientLight = effAmbCol;
             }
             bool backdropLocked = Application.isPlaying && FollowCamera.BlackBackdropActive;

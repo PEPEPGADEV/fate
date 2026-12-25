@@ -489,6 +489,33 @@
       "looping": false,
       "fadeIn": 0.1,
       "fadeOut": 0.2
+    },
+    {
+      "name": "noble_sit",
+      "startFrame": 2161,
+      "endFrame": 2351,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.1
+    },
+    {
+      "name": "noble_spring",
+      "startFrame": 2354,
+      "endFrame": 2389,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.02,
+      "fadeOut": 0.1
+    },
+    {
+      "name": "noble_rip",
+      "startFrame": 2392,
+      "endFrame": 2587,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.03,
+      "fadeOut": 0.18
     }
   ]
 }

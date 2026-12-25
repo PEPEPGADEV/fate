@@ -140,7 +140,10 @@ Shader "Fbt/Map/FuyukiShopfront"
                     {
                         c = _FrameColor.rgb * 0.7h;
                     }
-                    return FbtLitPBR(i.positionCS, i.positionWS, n, c, 0.5h, 0.6h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
+                    half3 frameEm = half3(0.0h, 0.0h, 0.0h);
+                    half frameSmooth = 0.6h;
+                    FbtApplyWorldWinter(i.positionWS, n, 0.85, c, frameSmooth, frameEm);
+                    return FbtLitPBR(i.positionCS, i.positionWS, n, c, 0.5h, frameSmooth, frameEm, 1.0h, i.fogFactor);
                 }
                 else
                 {
@@ -314,7 +317,50 @@ Shader "Fbt/Map/FuyukiShopfront"
                         + 0.6 * smoothstep(0.0, 0.006, s - 0.64) * smoothstep(0.0, 0.006, 0.665 - s);
                     float refl = clamp(fres + 0.3 * streak, 0.0, 0.9);
                     half3 albedo = _ReflectTint.rgb * (half)refl;
-                    half3 emission = (half3)(col * (1.0 - refl) * _Glow * shopGlowScale);
+                    float winter = _FbtWinterAmount;
+                    float effectiveGlow = winter > 0.001 ? max(_Glow, lerp(_Glow, 0.62, winter)) : _Glow;
+                    half3 emission = (half3)(col * (1.0 - refl) * effectiveGlow * shopGlowScale);
+                    if (winter > 0.001)
+                    {
+                        // Cozy warm Christmas convenience-store interior, frosted snow corners, twinkling top-edge fairy lights,
+                        // and a festive pine wreath / star decal inside each window bay!
+                        float tShopW = FbtMapTime();
+                        float bayU = frac(gx * 0.5);
+                        float edgeX = min(bayU, 1.0 - bayU);
+                        float edgeY = min(saturate(gy / CEIL), 1.0 - saturate(gy / CEIL));
+                        float cornerFrost = (1.0 - smoothstep(0.02, 0.26, min(edgeX, edgeY))) * (0.48 + 0.52 * FbtWinterFbm(float2(gx * 1.7, gy * 1.7)));
+                        // Frost sill accumulation along bottom of glass.
+                        float bottomSnow = (1.0 - smoothstep(0.18, 0.38, gy)) * (0.55 + 0.45 * FbtWinterFbm(float2(gx * 2.4, 1.3)));
+                        float frostTotal = saturate(max(cornerFrost, bottomSnow * 0.85));
+                        albedo = lerp(albedo, half3(0.66h, 0.77h, 0.90h), (half)(frostTotal * winter * 0.72));
+                        emission *= lerp(half3(1.0h, 1.0h, 1.0h), half3(1.16h, 1.06h, 0.86h), (half)(winter * (1.0 - frostTotal * 0.45)));
+
+                        // Twinkling Christmas string lights draped along upper glass edge (subtle catenary swag per 2 m bay).
+                        float swagY = CEIL - 0.11 - 0.16 * sin(bayU * 3.14159);
+                        float bulbIdx = floor(gx * 4.5);
+                        float bulbLocalX = frac(gx * 4.5) - 0.5;
+                        float bulbDist = length(float2(bulbLocalX * 0.22, gy - swagY));
+                        float bulbGlow = (1.0 - smoothstep(0.015, 0.075, bulbDist));
+                        float bulbCore = (1.0 - smoothstep(0.008, 0.028, bulbDist));
+                        float bKind = fmod(bulbIdx, 3.0);
+                        half3 bulbCol = bKind < 0.5 ? half3(1.35h, 0.92h, 0.38h)
+                            : (bKind < 1.5 ? half3(1.28h, 0.22h, 0.20h) : half3(0.45h, 1.10h, 0.62h));
+                        float twinkle = 0.76 + 0.24 * sin(tShopW * (2.6 + frac(bulbIdx * 0.37) * 2.2) + bulbIdx * 2.3 + _Seed);
+                        emission += bulbCol * (half)((bulbGlow * 0.55 + bulbCore * 0.95) * twinkle * winter * lerp(0.85, 1.35, _MapNightShare));
+
+                        // Festive pine wreath with scarlet bow in non-door window bays.
+                        if (!door)
+                        {
+                            float2 wrP = float2((bayU - 0.5) * 2.0, gy - 1.58);
+                            float wrR = length(wrP);
+                            float wreathRing = (1.0 - smoothstep(0.055, 0.095, abs(wrR - 0.24)));
+                            float bowDot = 1.0 - smoothstep(0.035, 0.075, length(wrP - float2(0.0, -0.24)));
+                            albedo = lerp(albedo, half3(0.06h, 0.24h, 0.10h), (half)(wreathRing * winter * 0.85));
+                            albedo = lerp(albedo, half3(0.75h, 0.09h, 0.11h), (half)(bowDot * winter * 0.92));
+                            emission = lerp(emission, half3(0.32h, 0.24h, 0.08h), (half)(wreathRing * winter * 0.35));
+                            emission += half3(0.55h, 0.08h, 0.09h) * (half)(bowDot * winter * 0.45);
+                        }
+                    }
                     return FbtLitPBR(i.positionCS, i.positionWS, n, albedo, 0.0h, 0.7h, emission, 1.0h, i.fogFactor);
                 }
             }

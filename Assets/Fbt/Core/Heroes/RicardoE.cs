@@ -454,7 +454,7 @@ namespace Fbt.Core
             {
                 float stun1 = Hit1Stun + (!Empowered ? CounterExtraStun : 0f);
                 if (stun1 > 0f) sim.ApplyModifier<StunModifier>(victim, caster, stun1, isDirect: true);
-                d?.ApplyBleed(sim, caster, victim, 1, EmpoweredHadMark);
+                d?.ApplyBleed(sim, caster, victim, 2, EmpoweredHadMark);
             }
 
             Stage = RicardoEStage.Strike1;

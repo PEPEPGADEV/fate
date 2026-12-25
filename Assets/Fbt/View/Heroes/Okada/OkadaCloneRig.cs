@@ -5,8 +5,11 @@ using static Fbt.View.UnitViews;
 namespace Fbt.View
 {
     /// <summary>
-    /// Reusable pool of up to three spectral Okada Izo clones for Q (flanking), W (iaido decoy), E (2/3 Hitokiri Pincers),
-    /// and Shimatsuken DashSlash. Uses <see cref="ViewRuntimeUtils.DestroySafe"/> on teardown and strictly respects fog visibility.
+    /// Reusable pool of spectral Okada Izo clones split into dedicated channels:
+    /// - 3 persistent W/Q/E/T iaido decoy slots (Red 12 PhantomIaido supports up to 3 standing clones at once)
+    /// - 3 synchronized iaido dash-lunge slots (animated clone lunges on E/trap/T trigger)
+    /// - 3 transient action slots for F Pincers, Q flanking clones, and Shimatsuken DashSlash.
+    /// Uses <see cref="ViewRuntimeUtils.DestroySafe"/> on teardown and strictly respects fog visibility.
     /// </summary>
     internal sealed class OkadaCloneRig
     {
@@ -23,7 +26,9 @@ namespace Fbt.View
             public bool LastManslayer;
         }
 
-        readonly Slot[] slots = { new Slot(), new Slot(), new Slot() };
+        readonly Slot[] decoySlots = { new Slot(), new Slot(), new Slot() };
+        readonly Slot[] syncDashSlots = { new Slot(), new Slot(), new Slot() };
+        readonly Slot[] actionSlots = { new Slot(), new Slot(), new Slot() };
         bool initialized;
         MaterialPropertyBlock tintBlock;
 
@@ -38,14 +43,20 @@ namespace Fbt.View
             var prefab = owner.GetPreviewPrefab(Loadouts.Okada);
             if (prefab == null) return;
 
-            for (int i = 0; i < slots.Length; i++)
+            InitPool(prefab, decoySlots, "OkadaDecoy");
+            InitPool(prefab, syncDashSlots, "OkadaSyncDash");
+            InitPool(prefab, actionSlots, "OkadaClone");
+        }
+
+        static void InitPool(GameObject prefab, Slot[] pool, string prefix)
+        {
+            for (int i = 0; i < pool.Length; i++)
             {
                 var go = Object.Instantiate(prefab);
-                go.name = $"OkadaClone_{i}";
+                go.name = $"{prefix}_{i}";
                 go.SetActive(false);
-                var anim = go.GetComponentInChildren<Animation>();
-                slots[i].Root = go;
-                slots[i].Anim = anim;
+                pool[i].Root = go;
+                pool[i].Anim = go.GetComponentInChildren<Animation>();
             }
         }
 
@@ -57,7 +68,44 @@ namespace Fbt.View
                 return;
             }
 
-            // Priority: F Pincers (2 or 3 phantoms) -> W Decoy (1 iaido clone) -> Q Flanking (2) -> Shimatsuken DashClone (1)
+            // 1. Persistent W / Q / E / T iaido decoys (up to 3 simultaneously under Red 12 PhantomIaido)
+            var w = OkadaW.Of(unit);
+            int decoyCount = w != null ? Mathf.Min(decoySlots.Length, w.DecoyCount) : 0;
+            if (decoyCount > 0) EnsureSlots(owner);
+            for (int i = 0; i < decoySlots.Length; i++)
+            {
+                if (i < decoyCount)
+                {
+                    var d = w.GetDecoy(i);
+                    ShowSlot(decoySlots[i], unit.Id, d.Position, d.Facing, "idiot_jump1", 0.35f, showTrail: false, manslayer: d.Manslayer);
+                }
+                else
+                {
+                    HideSlot(decoySlots[i]);
+                }
+            }
+
+            // 2. Synchronized iaido clone lunges (E / trap-chain / T emerge under Red 12)
+            int syncCount = w != null ? Mathf.Min(syncDashSlots.Length, w.SyncDashCount) : 0;
+            if (syncCount > 0) EnsureSlots(owner);
+            for (int i = 0; i < syncDashSlots.Length; i++)
+            {
+                if (i < syncCount)
+                {
+                    var sd = w.GetSyncDash(i);
+                    float dur = Mathf.Max(0.01f, sd.TotalDuration);
+                    float t = Mathf.Clamp01(1f - sd.Remaining / dur);
+                    var pos = System.Numerics.Vector2.Lerp(sd.Start, sd.End, t);
+                    var dir = OkadaCommon.SafeDir(sd.End - sd.Start, unit.Facing);
+                    ShowSlot(syncDashSlots[i], unit.Id, pos, dir, "pierce_jump", 1.5f, showTrail: true, manslayer: sd.Manslayer);
+                }
+                else
+                {
+                    HideSlot(syncDashSlots[i]);
+                }
+            }
+
+            // 3. Transient action clones: F Pincers (2 or 3) -> Q Flanking (2) -> Shimatsuken DashClone (1)
             var f = OkadaF.Of(unit);
             if (f != null && f.CloneStage != OkadaFCloneStage.None && f.PhantomCount > 0)
             {
@@ -72,7 +120,7 @@ namespace Fbt.View
                 }
                 bool showTrail = f.CloneStage == OkadaFCloneStage.Dashing;
                 int count = Mathf.Min(3, f.PhantomCount);
-                for (int i = 0; i < 3; i++)
+                for (int i = 0; i < actionSlots.Length; i++)
                 {
                     if (i < count)
                     {
@@ -80,23 +128,13 @@ namespace Fbt.View
                         var end = f.GetPhantomEnd(i);
                         var pos = System.Numerics.Vector2.Lerp(start, end, t);
                         var dir = OkadaCommon.SafeDir(end - start, unit.Facing);
-                        ShowSlot(i, unit.Id, pos, dir, clip, speed, showTrail, f.CloneManslayer);
+                        ShowSlot(actionSlots[i], unit.Id, pos, dir, clip, speed, showTrail, f.CloneManslayer);
                     }
                     else
                     {
-                        HideSlot(i);
+                        HideSlot(actionSlots[i]);
                     }
                 }
-                return;
-            }
-
-            var w = OkadaW.Of(unit);
-            if (w != null && w.DecoyActive)
-            {
-                EnsureSlots(owner);
-                ShowSlot(0, unit.Id, w.DecoyPos, w.DecoyFacing, "idiot_jump1", 0.35f, showTrail: false, manslayer: w.DecoyManslayer);
-                HideSlot(1);
-                HideSlot(2);
                 return;
             }
 
@@ -109,9 +147,9 @@ namespace Fbt.View
                 var posR = System.Numerics.Vector2.Lerp(q.CloneRightStart, q.CloneRightEnd, progress);
                 var dirL = OkadaCommon.SafeDir(q.CloneLeftEnd - q.CloneLeftStart, unit.Facing);
                 var dirR = OkadaCommon.SafeDir(q.CloneRightEnd - q.CloneRightStart, unit.Facing);
-                ShowSlot(0, unit.Id, posL, dirL, "pierce_jump", 1.1f, showTrail: true, manslayer: q.ClonesManslayer);
-                ShowSlot(1, unit.Id, posR, dirR, "pierce_jump", 1.1f, showTrail: true, manslayer: q.ClonesManslayer);
-                HideSlot(2);
+                ShowSlot(actionSlots[0], unit.Id, posL, dirL, "pierce_jump", 1.1f, showTrail: true, manslayer: q.ClonesManslayer);
+                ShowSlot(actionSlots[1], unit.Id, posR, dirR, "pierce_jump", 1.1f, showTrail: true, manslayer: q.ClonesManslayer);
+                HideSlot(actionSlots[2]);
                 return;
             }
 
@@ -122,19 +160,18 @@ namespace Fbt.View
                 float t = Mathf.Clamp01(1f - shim.DashCloneTimer / 0.22f);
                 var pos = System.Numerics.Vector2.Lerp(shim.DashCloneStart, shim.DashCloneEnd, t);
                 var dir = OkadaCommon.SafeDir(shim.DashCloneEnd - shim.DashCloneStart, unit.Facing);
-                ShowSlot(0, unit.Id, pos, dir, "dash_run", 1.4f, showTrail: true, manslayer: manslayer);
-                HideSlot(1);
-                HideSlot(2);
+                ShowSlot(actionSlots[0], unit.Id, pos, dir, "dash_run", 1.4f, showTrail: true, manslayer: manslayer);
+                HideSlot(actionSlots[1]);
+                HideSlot(actionSlots[2]);
                 return;
             }
 
-            HideAll();
+            HidePool(actionSlots);
         }
 
-        void ShowSlot(int idx, int unitId, System.Numerics.Vector2 simPos, System.Numerics.Vector2 simDir,
+        void ShowSlot(Slot slot, int unitId, System.Numerics.Vector2 simPos, System.Numerics.Vector2 simDir,
             string clip, float speed, bool showTrail, bool manslayer)
         {
-            var slot = slots[idx];
             if (slot.Root == null) return;
 
             var worldPos = WorldScale.ToWorld(simPos);
@@ -177,9 +214,8 @@ namespace Fbt.View
                 renderers[i].SetPropertyBlock(tintBlock);
         }
 
-        void HideSlot(int idx)
+        static void HideSlot(Slot slot)
         {
-            var slot = slots[idx];
             if (slot.Visible && slot.Root != null)
             {
                 slot.Root.SetActive(false);
@@ -193,26 +229,40 @@ namespace Fbt.View
             }
         }
 
+        static void HidePool(Slot[] pool)
+        {
+            for (int i = 0; i < pool.Length; i++)
+                HideSlot(pool[i]);
+        }
+
         public void HideAll()
         {
-            for (int i = 0; i < slots.Length; i++)
-                HideSlot(i);
+            HidePool(decoySlots);
+            HidePool(syncDashSlots);
+            HidePool(actionSlots);
+        }
+
+        static void DisposePool(Slot[] pool)
+        {
+            for (int i = 0; i < pool.Length; i++)
+            {
+                HideSlot(pool[i]);
+                if (pool[i].Root != null)
+                {
+                    ViewRuntimeUtils.DestroySafe(pool[i].Root);
+                    pool[i].Root = null;
+                }
+                pool[i].Anim = null;
+                pool[i].LastClip = null;
+                pool[i].Visible = false;
+            }
         }
 
         public void Dispose()
         {
-            HideAll();
-            for (int i = 0; i < slots.Length; i++)
-            {
-                if (slots[i].Root != null)
-                {
-                    ViewRuntimeUtils.DestroySafe(slots[i].Root);
-                    slots[i].Root = null;
-                }
-                slots[i].Anim = null;
-                slots[i].LastClip = null;
-                slots[i].Visible = false;
-            }
+            DisposePool(decoySlots);
+            DisposePool(syncDashSlots);
+            DisposePool(actionSlots);
             initialized = false;
         }
 

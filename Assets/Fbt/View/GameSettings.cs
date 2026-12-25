@@ -141,6 +141,7 @@ namespace Fbt.View
         public static readonly InputBind DefaultRemovePortalBind = InputBind.FromKey(Key.C);
         public static readonly InputBind DefaultSeveredHandBind = InputBind.FromKey(Key.Z);
         public static readonly InputBind DefaultSelfCastBind = InputBind.FromSelfCastKey(Key.LeftAlt);
+        public static readonly InputBind DefaultShopBind = InputBind.FromKey(Key.B);
 
         public static readonly int FirstPersonBindCount = Enum.GetValues(typeof(FirstPersonBinding)).Length;
         public static readonly InputBind[] DefaultFirstPersonBinds =
@@ -191,6 +192,7 @@ namespace Fbt.View
         const string KeyRemovePortalStr = "Fbt.BindStr.RemovePortal";
         const string KeySeveredHandStr = "Fbt.BindStr.SeveredHand";
         const string KeySelfCastStr = "Fbt.BindStr.SelfCast";
+        const string KeyShopStr = "Fbt.BindStr.Shop";
         const string KeyItemBindStrPrefix = "Fbt.BindStr.Item";
         const string KeyItemCastPrefix = "Fbt.CastMode.Item";
         const string KeyAttackMoveCastMode = "Fbt.CastMode.AttackMove";
@@ -202,6 +204,7 @@ namespace Fbt.View
         const string KeyCancelActionOnlyWithStop = "Fbt.Input.CancelActionOnlyWithStop";
         const string KeyAutoRepeatRmb = "Fbt.Input.AutoRepeatRmb";
         const string KeyGroundZoneInteractByAttackClick = "Fbt.Input.GroundZoneInteractByAttackClick";
+        const string KeyGroundTrackInteractByAttackClick = "Fbt.Input.GroundTrackInteractByAttackClick";
         const string KeyLockCommandBookWhenFull = "Fbt.Input.LockCommandBookWhenFull";
         const string KeyWheelZoom = "Fbt.Camera.WheelZoom";
 
@@ -337,6 +340,13 @@ namespace Fbt.View
         {
             get => groundZoneInteractByAttackClick;
             set => SetBool(ref groundZoneInteractByAttackClick, value, KeyGroundZoneInteractByAttackClick);
+        }
+
+        bool groundTrackInteractByAttackClick;
+        public bool GroundTrackInteractByAttackClick
+        {
+            get => groundTrackInteractByAttackClick;
+            set => SetBool(ref groundTrackInteractByAttackClick, value, KeyGroundTrackInteractByAttackClick);
         }
 
         bool lockCommandBookWhenFull;
@@ -996,7 +1006,7 @@ namespace Fbt.View
             return 3;
         }
 
-        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind, pingBind, drawStoryBind, removePortalBind, severedHandBind, selfCastBind;
+        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind, pingBind, drawStoryBind, removePortalBind, severedHandBind, selfCastBind, shopBind;
         CastMode attackMoveCastMode;
         bool lastFocused = true;
 
@@ -1080,7 +1090,8 @@ namespace Fbt.View
                 || IsExactModifiedBindPress(pingBind, exclude, kb, mouse)
                 || IsExactModifiedBindPress(drawStoryBind, exclude, kb, mouse)
                 || IsExactModifiedBindPress(removePortalBind, exclude, kb, mouse)
-                || IsExactModifiedBindPress(severedHandBind, exclude, kb, mouse);
+                || IsExactModifiedBindPress(severedHandBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(shopBind, exclude, kb, mouse);
         }
 
         bool HasMoreSpecificRawBindPress(InputBind candidate, Keyboard kb, Mouse mouse)
@@ -1102,7 +1113,8 @@ namespace Fbt.View
                 || IsMoreSpecificRawBindPress(pingBind, candidate, kb, mouse)
                 || IsMoreSpecificRawBindPress(drawStoryBind, candidate, kb, mouse)
                 || IsMoreSpecificRawBindPress(removePortalBind, candidate, kb, mouse)
-                || IsMoreSpecificRawBindPress(severedHandBind, candidate, kb, mouse);
+                || IsMoreSpecificRawBindPress(severedHandBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(shopBind, candidate, kb, mouse);
         }
 
         /// <summary>True when any configured modified bind (Ctrl/Alt/Shift + key/mouse) matched its exact modifiers this frame.</summary>

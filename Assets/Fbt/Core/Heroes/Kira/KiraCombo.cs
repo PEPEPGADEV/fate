@@ -16,12 +16,12 @@ namespace Fbt.Core
     /// [MinFateLoopDuration, ImplantDuration]) with Kira still alive, every doomed enemy explodes for 50% of their
     /// max health as pure damage and a 2.0 s stun. Zero emblem nodes modify this combo.
     /// </summary>
-    public sealed class KiraCombo : Ability, IWorldRewindProvider, IAllyDamageListener
+    public sealed class KiraCombo : Ability, IWorldRewindProvider, IAllyDamageListener, ISandboxPresetAbility
     {
         public const string Name = "kira_g";
         public const int MaxHostDamagers = 16;
         public const int MaxRewindTrails = 16;
-        public const float DefaultCinematicDuration = 15.00f;
+        public const float DefaultCinematicDuration = 13.20f;
         public const float AllySnapRadius = 240f;
         const float DirectSelfClickRadius = 90f;
 
@@ -989,6 +989,66 @@ namespace Fbt.Core
             implantStartTick = -1;
             preCinematicTick = -1;
             hostDamagerCount = 0;
+        }
+
+        public string SandboxSectionTitle => "BITES THE DUST (G)";
+
+        public int GetSandboxPresets(Unit caster, Span<SandboxPresetInfo> presets)
+        {
+            if (caster == null || presets.Length < 1) return 0;
+            presets[0] = new SandboxPresetInfo(
+                "Активировать Bites the Dust",
+                "Мгновенно запускает ролик и петлю времени Bites the Dust на ближайшего живого вражеского героя.",
+                isActive: Stage == KiraBtdStage.Cinematic,
+                presetId: 0);
+            return 1;
+        }
+
+        public void ApplySandboxPreset(Simulation sim, Unit caster, int presetIndex)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive) return;
+            if (presetIndex != 0) return;
+            if (Stage == KiraBtdStage.Cinematic || hasPendingRewindHandoff) return;
+
+            Unit nearest = FindNearestEnemyHero(sim, caster);
+            if (nearest == null) return;
+
+            if (Stage == KiraBtdStage.FateLoop)
+                BreakFateLoopOnDeath(sim, caster);
+
+            if (Stage == KiraBtdStage.None)
+            {
+                KiraStandController.Of(caster)?.DismissStand(sim, caster, emitCue: false);
+                KiraF.Of(caster)?.DismissForBtd(sim, caster);
+                int abilityIdx = AbilityIndexOn(caster);
+                if (abilityIdx >= 0)
+                    sim.CaptureWorldRewindCheckpoint(caster, abilityIdx);
+                HostUnitId = caster.Id;
+                implantStartTick = sim.Tick;
+                hostDamagerCount = 0;
+            }
+
+            BeginBitesTheDustCinematic(sim, caster, nearest);
+        }
+
+        static Unit FindNearestEnemyHero(Simulation sim, Unit caster)
+        {
+            Unit best = null;
+            float bestDistSq = float.PositiveInfinity;
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (u == null || !u.IsAlive || u.IsHiddenFromMap || u.SharesOwnerHealth) continue;
+                if (u.Kind != UnitKind.Hero) continue;
+                if (!sim.AreHostile(caster, u)) continue;
+                float dSq = Vector2.DistanceSquared(caster.Position, u.Position);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    best = u;
+                }
+            }
+            return best;
         }
     }
 }

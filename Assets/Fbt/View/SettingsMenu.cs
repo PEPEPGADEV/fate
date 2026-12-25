@@ -63,6 +63,7 @@ namespace Fbt.View
             ActionBinding.SelectMaster,
             ActionBinding.CameraCenter,
             ActionBinding.CameraToggle,
+            ActionBinding.Shop,
             ActionBinding.MatchMenu,
             ActionBinding.Scoreboard,
             ActionBinding.PauseMatch,

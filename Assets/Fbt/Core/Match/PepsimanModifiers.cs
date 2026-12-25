@@ -22,14 +22,14 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Marks a Pepsiman race runner: completely invulnerable, unstoppable, ignores collisions/CC/walls,
-    /// and carries its live speed/buff indicators for HUD inspection.
+    /// Marks the neutral Pepsiman anomaly: completely invulnerable, unstoppable, ignores collisions/CC/walls,
+    /// always visible through fog of war, and carries live chase/rage/drinking/friendly state for presentation.
     /// </summary>
     public sealed class PepsimanRunnerModifier : Modifier
     {
-        public byte TeamIndex { get; internal set; }
-        public float LiveSpeed { get; internal set; } = PepsimanRaceState.BaseSpeed;
-        public bool RevealedForVictory { get; internal set; }
+        public float LiveSpeed { get; internal set; }
+        public bool IsEnraged { get; internal set; }
+        public bool IsDrinking { get; internal set; }
 
         public override bool InfiniteDuration => true;
         public override bool Anchors => true;
@@ -37,7 +37,7 @@ namespace Fbt.Core
         public override bool GrantsFreePathing => true;
         public override bool IgnoresMoveSpeedSlows => true;
         public override bool BlocksActions => true;
-        public override bool RevealsParentThroughFogToTeam(int viewerTeam) => RevealedForVictory;
+        public override bool RevealsParentThroughFogToTeam(int viewerTeam) => true;
         public override float MoveSpeedAbsolute => LiveSpeed;
         public override float MoveSpeedCap => 2000f;
 
@@ -51,18 +51,21 @@ namespace Fbt.Core
 
         internal override void Write(BinaryWriter w)
         {
-            w.Write(TeamIndex);
             w.Write(LiveSpeed);
-            w.Write(RevealedForVictory);
+            byte flags = 0;
+            if (IsEnraged) flags |= 1 << 0;
+            if (IsDrinking) flags |= 1 << 1;
+            w.Write(flags);
         }
 
         internal override void Read(BinaryReader r)
         {
-            TeamIndex = r.ReadByte();
             LiveSpeed = r.ReadSingle();
-            RevealedForVictory = r.ReadBoolean();
-            if (TeamIndex > 1 || !float.IsFinite(LiveSpeed) || LiveSpeed < 0f || LiveSpeed > 5000f)
+            byte flags = r.ReadByte();
+            if ((flags & ~0x03) != 0 || !float.IsFinite(LiveSpeed) || LiveSpeed < 0f || LiveSpeed > 5000f)
                 throw new InvalidDataException("Bad pepsiman runner modifier.");
+            IsEnraged = (flags & (1 << 0)) != 0;
+            IsDrinking = (flags & (1 << 1)) != 0;
         }
     }
 
@@ -109,31 +112,46 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Marks one of the 2 invulnerable finish-line Pepsi target vending machines (visible to all through fog).</summary>
-    public sealed class PepsimanTargetMachineModifier : Modifier
+    /// <summary>
+    /// Cola mark debuff applied to an enemy hero hit by <see cref="ItemId.ColaCan"/> during Round 12.
+    /// Reveals the hero through fog of war and drives the Pepsiman anomaly into enraged pursuit
+    /// with increased speed and higher tackle damage until expiry, death, or appeasing Pepsiman with Pepsi.
+    /// </summary>
+    public sealed class PepsimanColaMarkModifier : Modifier
     {
-        public byte TeamIndex { get; internal set; }
+        public long MarkedTick { get; internal set; }
 
-        public override bool InfiniteDuration => true;
-        public override bool Anchors => true;
-        public override bool GrantsComboProtection => true;
-        public override bool BlocksActions => true;
+        public override bool SurvivesDeath => false;
+        public override bool SurvivesRoundReset => false;
         public override bool RevealsParentThroughFogToTeam(int viewerTeam) => true;
 
-        public static PepsimanTargetMachineModifier Of(Unit u)
+        public override bool TryGetSource(out ModifierSourceKind kind, out short index)
+        {
+            kind = ModifierSourceKind.Item;
+            index = (short)ItemId.ColaCan;
+            return true;
+        }
+
+        public static PepsimanColaMarkModifier Of(Unit u)
         {
             if (u == null) return null;
             for (int i = 0; i < u.modifiers.Count; i++)
-                if (u.modifiers[i] is PepsimanTargetMachineModifier m) return m;
+                if (u.modifiers[i] is PepsimanColaMarkModifier m) return m;
             return null;
         }
 
-        internal override void Write(BinaryWriter w) => w.Write(TeamIndex);
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            Remaining -= dt;
+            return Remaining <= 1e-4f;
+        }
+
+        internal override void Write(BinaryWriter w) => w.Write(MarkedTick);
 
         internal override void Read(BinaryReader r)
         {
-            TeamIndex = r.ReadByte();
-            if (TeamIndex > 1) throw new InvalidDataException("Bad pepsiman target machine modifier.");
+            MarkedTick = r.ReadInt64();
+            if (MarkedTick < 0) throw new InvalidDataException("Bad pepsiman cola mark modifier.");
         }
     }
 
@@ -144,9 +162,9 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Applied to every round hero for the duration of the Round 12 Pepsiman Race:
-    /// grants +200 move speed (raising the cap to 1000) and tracks incoming damage over a 3 s sliding window
-    /// so crossing 200 damage knocks a random Pepsi/Cola can out of the hero's inventory.
+    /// Applied to every round hero for the duration of the Round 12 Pepsiman Containment Breach:
+    /// tracks incoming damage over a 3 s sliding window so crossing 200 damage knocks a random
+    /// Pepsi/Cola can out of the hero's inventory (with no passive move-speed bonus).
     /// </summary>
     public sealed class PepsimanEventHeroModifier : Modifier
     {
@@ -159,8 +177,6 @@ namespace Fbt.Core
         public override bool InfiniteDuration => true;
         public override bool SurvivesDeath => true;
         public override bool SurvivesRoundReset => false;
-        public override float MoveSpeedBonus => PepsimanRaceState.HeroMoveSpeedBonus;
-        public override float MoveSpeedCap => PepsimanRaceState.HeroMoveSpeedCap;
 
         public static PepsimanEventHeroModifier Of(Unit u)
         {

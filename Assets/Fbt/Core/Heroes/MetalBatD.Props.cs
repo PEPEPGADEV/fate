@@ -364,17 +364,17 @@ namespace Fbt.Core
             float mult;
             (mult, stunDur, kbDist, kbDur) = kind switch
             {
-                MapPropKind.Car => (1.24f, 0f, 320f, 0.28f),
-                MapPropKind.Tree => (1.09f, 0f, 290f, 0.26f),
-                MapPropKind.VendingMachine => (0.75f, 0f, 240f, 0.24f),
-                MapPropKind.Manhole => (0.75f, 0f, 240f, 0.22f),
-                MapPropKind.Bench => (0.68f, 0f, 220f, 0.22f),
-                MapPropKind.Hydrant => (0.68f, 0f, 220f, 0.22f),
-                MapPropKind.Crate => (0.68f, 0f, 220f, 0.22f),
-                MapPropKind.Tire => (0.68f, 0f, 220f, 0.22f),
-                MapPropKind.StreetLamp => (0.60f, 0f, 200f, 0.20f),
-                MapPropKind.Cone => (0.60f, 0f, 200f, 0.20f),
-                _ => (0.68f, 0f, 220f, 0.22f), // TrashBin
+                MapPropKind.Car => (1.43f, 0f, 320f, 0.28f),
+                MapPropKind.Tree => (1.25f, 0f, 290f, 0.26f),
+                MapPropKind.VendingMachine => (0.86f, 0f, 240f, 0.24f),
+                MapPropKind.Manhole => (0.86f, 0f, 240f, 0.22f),
+                MapPropKind.Bench => (0.78f, 0f, 220f, 0.22f),
+                MapPropKind.Hydrant => (0.78f, 0f, 220f, 0.22f),
+                MapPropKind.Crate => (0.78f, 0f, 220f, 0.22f),
+                MapPropKind.Tire => (0.78f, 0f, 220f, 0.22f),
+                MapPropKind.StreetLamp => (0.69f, 0f, 200f, 0.20f),
+                MapPropKind.Cone => (0.69f, 0f, 200f, 0.20f),
+                _ => (0.78f, 0f, 220f, 0.22f), // TrashBin
             };
             if (MetalBatTalents.HasTechnicality(attacker))
                 stunDur = MetalBatTalents.TechnicalityPropStunDuration;

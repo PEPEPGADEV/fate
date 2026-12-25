@@ -17,6 +17,7 @@ namespace Fbt.View
         WardDestroyed,
         Headshot,
         Incision,
+        PerfectParry,
     }
 
     public readonly struct CombatCallout
@@ -51,6 +52,7 @@ namespace Fbt.View
                 CombatCalloutKind.WardDestroyed => ("!", "pop-ward-alert"),
                 CombatCalloutKind.Incision => ("ВСКРЫТИЕ!", "pop-heavy"),
                 CombatCalloutKind.Headshot => ("ХЕДШОТ!", "pop-headshot"),
+                CombatCalloutKind.PerfectParry => ("PERFECT", "pop-perfect"),
                 _ => ("КЛЭШ!", "pop-clash"),
             };
             label.text = text;

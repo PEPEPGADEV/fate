@@ -96,6 +96,7 @@ namespace Fbt.View.Tests
                 "README.md",
                 Path.Combine(".agents", "skills", "handoff", "SKILL.md"),
                 Path.Combine(".agents", "skills", "wc3-port-audit", "SKILL.md"),
+                Path.Combine(".agents", "skills", "hero-vfx", "SKILL.md"),
             })
             {
                 var fullSingle = Path.Combine(Root, single);

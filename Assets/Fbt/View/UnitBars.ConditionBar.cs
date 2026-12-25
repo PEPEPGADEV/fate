@@ -43,6 +43,17 @@ namespace Fbt.View
             public int ShownCondTier = -1; // 0 = empty, 1 = active (1..3), 2 = empowered (4), 3 = max (5)
             public float CondPulsePhase;
             public int ShownCondPulseBucket = -1;
+
+            // Sekiro-style center-outward Posture gauge + Deathblow banner
+            public VisualElement PostureRow;
+            public Label PostureBanner;
+            public VisualElement PostureFrame;
+            public VisualElement PostureFill;
+            public bool PostureVisible;
+            public float ShownPostureFill = -1f;
+            public bool ShownPostureBroken;
+            public float PosturePulsePhase;
+            public int ShownPosturePulseBucket = -1;
         }
 
         static void EnsureConditionBoltTextures()
@@ -192,18 +203,220 @@ namespace Fbt.View
             bar.CondBarRow = row;
             bar.CondBarFrame = frame;
             bar.CondBarPips = pips;
+
+            InitPostureBar(bar, insertIdx + 1);
+        }
+
+        static void InitPostureBar(Bar bar, int insertIdx)
+        {
+            var row = new VisualElement { pickingMode = PickingMode.Ignore };
+            row.style.flexDirection = FlexDirection.Column;
+            row.style.alignItems = Align.Center;
+            row.style.marginBottom = 3f;
+            row.style.display = DisplayStyle.None;
+
+            var banner = new Label("КАЗНЬ!") { pickingMode = PickingMode.Ignore };
+            banner.style.fontSize = 11f;
+            banner.style.unityFontStyleAndWeight = FontStyle.Bold;
+            banner.style.color = new Color(1.00f, 0.92f, 0.86f, 1f);
+            banner.style.backgroundColor = new Color(0.78f, 0.06f, 0.10f, 0.95f);
+            banner.style.paddingLeft = 6f;
+            banner.style.paddingRight = 6f;
+            banner.style.paddingTop = 1f;
+            banner.style.paddingBottom = 1f;
+            banner.style.marginBottom = 2f;
+            banner.style.borderTopLeftRadius = 3f;
+            banner.style.borderTopRightRadius = 3f;
+            banner.style.borderBottomLeftRadius = 3f;
+            banner.style.borderBottomRightRadius = 3f;
+            banner.style.borderTopWidth = 1f;
+            banner.style.borderBottomWidth = 1f;
+            banner.style.borderLeftWidth = 1f;
+            banner.style.borderRightWidth = 1f;
+            HudChrome.BorderColor(banner, new Color(1.00f, 0.45f, 0.35f, 1f));
+            banner.style.display = DisplayStyle.None;
+            row.Add(banner);
+
+            var frame = new VisualElement { pickingMode = PickingMode.Ignore };
+            frame.style.width = 116f;
+            frame.style.height = 10f;
+            frame.style.backgroundColor = new Color(0.05f, 0.04f, 0.06f, 0.94f);
+            frame.style.borderTopWidth = 1.5f;
+            frame.style.borderBottomWidth = 1.5f;
+            frame.style.borderLeftWidth = 1.5f;
+            frame.style.borderRightWidth = 1.5f;
+            frame.style.borderTopLeftRadius = 2f;
+            frame.style.borderTopRightRadius = 2f;
+            frame.style.borderBottomLeftRadius = 2f;
+            frame.style.borderBottomRightRadius = 2f;
+            HudChrome.BorderColor(frame, new Color(0.86f, 0.68f, 0.24f, 0.95f));
+            frame.style.alignItems = Align.Center;
+            frame.style.justifyContent = Justify.Center;
+            frame.style.overflow = Overflow.Hidden;
+
+            // Symmetrical center-outward Sekiro posture fill
+            var fill = new VisualElement { pickingMode = PickingMode.Ignore };
+            fill.style.height = Length.Percent(100f);
+            fill.style.width = Length.Percent(0f);
+            fill.style.backgroundColor = new Color(0.96f, 0.72f, 0.20f, 1f);
+            frame.Add(fill);
+
+            // Center calibration tick
+            var notch = new VisualElement { pickingMode = PickingMode.Ignore };
+            notch.style.position = Position.Absolute;
+            notch.style.width = 2f;
+            notch.style.height = Length.Percent(100f);
+            notch.style.backgroundColor = new Color(0.08f, 0.04f, 0.04f, 0.78f);
+            frame.Add(notch);
+
+            row.Add(frame);
+            bar.Root.Insert(Mathf.Min(insertIdx, bar.Root.childCount), row);
+
+            bar.PostureRow = row;
+            bar.PostureBanner = banner;
+            bar.PostureFrame = frame;
+            bar.PostureFill = fill;
         }
 
         static void HideConditionBar(Bar bar)
         {
-            if (bar.CondBarRow == null) return;
-            bar.CondBarVisible = false;
-            bar.ShownCondCount = -1;
-            bar.ShownCondMax = -1;
-            bar.ShownCondTier = -1;
-            bar.CondPulsePhase = 0f;
-            bar.ShownCondPulseBucket = -1;
-            SetDisplay(bar.CondBarRow, DisplayStyle.None);
+            if (bar.CondBarRow != null)
+            {
+                bar.CondBarVisible = false;
+                bar.ShownCondCount = -1;
+                bar.ShownCondMax = -1;
+                bar.ShownCondTier = -1;
+                bar.CondPulsePhase = 0f;
+                bar.ShownCondPulseBucket = -1;
+                SetDisplay(bar.CondBarRow, DisplayStyle.None);
+            }
+            HidePostureBar(bar);
+        }
+
+        static void HidePostureBar(Bar bar)
+        {
+            if (bar.PostureRow == null) return;
+            bar.PostureVisible = false;
+            bar.ShownPostureFill = -1f;
+            bar.ShownPostureBroken = false;
+            bar.PosturePulsePhase = 0f;
+            bar.ShownPosturePulseBucket = -1;
+            SetDisplay(bar.PostureRow, DisplayStyle.None);
+            if (bar.PostureBanner != null) SetDisplay(bar.PostureBanner, DisplayStyle.None);
+        }
+
+        static bool TryQueryPostureBar(Simulation sim, Unit own, Unit target, out TargetPostureBarState state)
+        {
+            state = default;
+            if (sim == null || target == null || !target.IsAlive) return false;
+
+            // Check own hero first (fast path), then any living hero in sim applying posture to target
+            // so the target themselves and teammates also see the Sekiro Posture bar building up!
+            if (own != null && own.IsAlive)
+            {
+                var viewer = sim.GetUnit(own.Id) ?? own;
+                var ownAb = viewer.Abilities;
+                for (int i = 0; i < ownAb.Count; i++)
+                {
+                    if (ownAb[i] is ITargetPostureBarAbility p && p.TryGetTargetPostureBar(sim, viewer, target, out state))
+                        return true;
+                }
+            }
+
+            var units = sim.Units;
+            for (int u = 0; u < units.Count; u++)
+            {
+                var candidate = units[u];
+                if (!candidate.IsAlive || candidate.Kind != UnitKind.Hero || candidate.Team == target.Team) continue;
+                var abList = candidate.Abilities;
+                for (int i = 0; i < abList.Count; i++)
+                {
+                    if (abList[i] is ITargetPostureBarAbility p && p.TryGetTargetPostureBar(sim, candidate, target, out state))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        static void UpdatePostureBar(Bar bar, Simulation sim, Unit own, Unit target, float dt)
+        {
+            if (bar.PostureRow == null) return;
+            if (!TryQueryPostureBar(sim, own, target, out var state))
+            {
+                if (bar.PostureVisible) HidePostureBar(bar);
+                else SetDisplay(bar.PostureRow, DisplayStyle.None);
+                return;
+            }
+
+            float fill = state.Broken ? 1f : Mathf.Clamp01(state.Fill01);
+            if (!bar.PostureVisible)
+            {
+                bar.PostureVisible = true;
+                bar.PosturePulsePhase = 0f;
+                bar.ShownPosturePulseBucket = -1;
+            }
+            else if (dt > 0f && (state.Broken || fill >= 0.65f))
+            {
+                bar.PosturePulsePhase = Mathf.Repeat(bar.PosturePulsePhase + dt * (state.Broken ? 14f : 7f), Mathf.PI * 2f);
+            }
+
+            bool fillChanged = Mathf.Abs(fill - bar.ShownPostureFill) >= 0.005f || bar.ShownPostureBroken != state.Broken;
+            if (fillChanged)
+            {
+                bar.ShownPostureFill = fill;
+                bar.ShownPostureBroken = state.Broken;
+                bar.PostureFill.style.width = Length.Percent(fill * 100f);
+
+                Color fillCol = state.Broken
+                    ? new Color(1.00f, 0.14f, 0.16f, 1f)
+                    : fill < 0.55f
+                        ? Color.Lerp(new Color(0.95f, 0.78f, 0.24f, 1f), new Color(1.00f, 0.52f, 0.12f, 1f), fill / 0.55f)
+                        : Color.Lerp(new Color(1.00f, 0.52f, 0.12f, 1f), new Color(1.00f, 0.16f, 0.14f, 1f), (fill - 0.55f) / 0.45f);
+                bar.PostureFill.style.backgroundColor = fillCol;
+
+                if (bar.PostureBanner != null)
+                {
+                    if (state.Broken && !string.IsNullOrEmpty(state.BrokenLabel))
+                    {
+                        bar.PostureBanner.text = state.BrokenLabel;
+                        SetDisplay(bar.PostureBanner, DisplayStyle.Flex);
+                    }
+                    else
+                    {
+                        SetDisplay(bar.PostureBanner, DisplayStyle.None);
+                    }
+                }
+            }
+
+            if (state.Broken || fill >= 0.65f)
+            {
+                float pulse = 0.5f + 0.5f * Mathf.Sin(bar.PosturePulsePhase);
+                int bucket = Mathf.RoundToInt(pulse * 16f);
+                if (bucket != bar.ShownPosturePulseBucket || fillChanged)
+                {
+                    bar.ShownPosturePulseBucket = bucket;
+                    float t = bucket / 16f;
+                    Color rim = state.Broken
+                        ? Color.Lerp(new Color(0.95f, 0.12f, 0.16f, 1f), new Color(1.00f, 0.90f, 0.72f, 1f), t)
+                        : Color.Lerp(new Color(0.92f, 0.62f, 0.18f, 1f), new Color(1.00f, 0.34f, 0.14f, 1f), t);
+                    HudChrome.BorderColor(bar.PostureFrame, rim);
+                    if (state.Broken && bar.PostureBanner != null)
+                    {
+                        bar.PostureBanner.style.backgroundColor = Color.Lerp(
+                            new Color(0.72f, 0.04f, 0.08f, 0.96f),
+                            new Color(1.00f, 0.14f, 0.16f, 1.00f), t);
+                        HudChrome.BorderColor(bar.PostureBanner, Color.Lerp(
+                            new Color(1.00f, 0.42f, 0.30f, 1f),
+                            new Color(1.00f, 0.95f, 0.78f, 1f), t));
+                    }
+                }
+            }
+            else if (fillChanged)
+            {
+                HudChrome.BorderColor(bar.PostureFrame, new Color(0.86f, 0.68f, 0.24f, 0.95f));
+            }
+
+            SetDisplay(bar.PostureRow, DisplayStyle.Flex);
         }
 
         static bool TryQueryCasterConditionBar(Simulation sim, Unit own, Unit target, out TargetConditionBarState state)
@@ -228,6 +441,7 @@ namespace Fbt.View
 
         void UpdateConditionBar(Bar bar, Simulation sim, Unit own, Unit target, float dt)
         {
+            UpdatePostureBar(bar, sim, own, target, dt);
             if (bar.CondBarRow == null) return;
 
             if (!TryQueryCasterConditionBar(sim, own, target, out var state))

@@ -37,8 +37,14 @@ namespace Fbt.Tools
         public const float DefaultArenaSizeMeters = 48f;
         public const float DefaultGamePitchDeg = 56f;
         public const float DefaultGameFovDeg = 38f;
+        /// <summary>Exact live Fuyuki.unity / FollowCamera framing (offset (0, 14, -9), pitch 55°, FOV 60°).</summary>
+        public const float FuyukiGamePitchDeg = 55f;
+        public const float FuyukiGameFovDeg = 60f;
+        public static readonly Vector3 FuyukiBaseOffset = new Vector3(0f, 14f, -9f);
         public const int DefaultHdWidth = 768;
         public const int DefaultHdHeight = 512;
+        public const int DefaultRealHdWidth = 960;
+        public const int DefaultRealHdHeight = 540;
 
         static readonly int NightShareId = Shader.PropertyToID("_MapNightShare");
         static readonly int FowEnabledId = Shader.PropertyToID("_FbtFowEnabled");
@@ -69,7 +75,7 @@ namespace Fbt.Tools
 
         bool disposed;
 
-        VisualAuditArena(VisualArenaSurface surface, float nightShare, bool allowFallbackLight)
+        VisualAuditArena(VisualArenaSurface surface, float nightShare, bool allowFallbackLight, bool enablePostProcessing)
         {
             savedNightShare = Shader.GetGlobalFloat(NightShareId);
             savedFowEnabled = Shader.GetGlobalFloat(FowEnabledId);
@@ -100,9 +106,10 @@ namespace Fbt.Tools
             Camera.backgroundColor = nightShare > 0.5f
                 ? new Color(0.05f, 0.06f, 0.09f, 1f)
                 : new Color(0.16f, 0.18f, 0.22f, 1f);
-            Camera.fieldOfView = DefaultGameFovDeg;
+            Camera.fieldOfView = FuyukiGameFovDeg;
             Camera.nearClipPlane = 0.1f;
-            Camera.farClipPlane = 200f;
+            Camera.farClipPlane = 250f;
+            ConfigureRealPostProcessing(Camera, enablePostProcessing);
 
             // Reuse the scene's real directional light if present (Fuyuki lighting); create fallback only if none exists.
             bool hasDirLight = false;
@@ -148,14 +155,27 @@ namespace Fbt.Tools
             fmr.receiveShadows = true;
             fmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
-            FrameGameCam(Vector3.zero);
+            FrameFuyukiCam(Vector3.zero);
         }
 
         public static VisualAuditArena Create(
             VisualArenaSurface surface = VisualArenaSurface.SplitAsphaltAndTile,
             float nightShare = 0f,
-            bool allowFallbackLight = true) =>
-            new VisualAuditArena(surface, nightShare, allowFallbackLight);
+            bool allowFallbackLight = true,
+            bool enablePostProcessing = true) =>
+            new VisualAuditArena(surface, nightShare, allowFallbackLight, enablePostProcessing);
+
+        /// <summary>Enables real URP HDR + PostProcessing (Bloom &amp; Tonemapping) on any audit camera.</summary>
+        public static void ConfigureRealPostProcessing(Camera cam, bool enabled = true)
+        {
+            if (cam == null) return;
+            cam.allowHDR = enabled;
+            var urpType = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+            if (urpType == null) return;
+            var data = cam.GetComponent(urpType) ?? cam.gameObject.AddComponent(urpType);
+            if (data == null) return;
+            urpType.GetProperty("renderPostProcessing", BindingFlags.Instance | BindingFlags.Public)?.SetValue(data, enabled);
+        }
 
         public static void EnsureHeroDataLoaded()
         {
@@ -197,7 +217,25 @@ namespace Fbt.Tools
             return go;
         }
 
-        /// <summary>Positions the arena camera at the real 56-deg MOBA viewing angle around a local meter target.</summary>
+        /// <summary>
+        /// Positions the arena camera at the exact live <c>Fuyuki.unity</c> / <see cref="FollowCamera"/> view
+        /// (offset <c>(0, 14, -9) * zoom</c> ≈ 16.64 m at 100%, pitch 55°, FOV 60°).
+        /// Always use this for gameplay VFX readability checks instead of zoomed-in studio shots.
+        /// </summary>
+        public void FrameFuyukiCam(
+            Vector3 localFocus,
+            float zoom = 1f,
+            float yawDeg = 0f,
+            float focusHeight = 0f)
+        {
+            Camera.fieldOfView = FuyukiGameFovDeg;
+            Vector3 focus = WorldOrigin + localFocus + new Vector3(0f, focusHeight, 0f);
+            Vector3 offset = Quaternion.Euler(0f, yawDeg, 0f) * (FuyukiBaseOffset * Mathf.Max(0.15f, zoom));
+            Camera.transform.position = focus + offset;
+            Camera.transform.rotation = Quaternion.Euler(FuyukiGamePitchDeg, yawDeg, 0f);
+        }
+
+        /// <summary>Positions the arena camera at a zoomed 56-deg angle (for close character/pose checks).</summary>
         public void FrameGameCam(
             Vector3 localFocus,
             float distance = 9.5f,
@@ -257,6 +295,88 @@ namespace Fbt.Tools
                 Object.DestroyImmediate(rt);
                 Object.DestroyImmediate(tex);
             }
+        }
+
+        /// <summary>
+        /// Renders a multi-beat motion strip (e.g. startup / peak / follow-through / tail) into a single compact PNG.
+        /// <paramref name="setupFrame"/> receives the 0-based beat index and updates actors/VFX before each capture.
+        /// </summary>
+        public void CaptureStripPng(
+            string outputPath,
+            int frameCount,
+            Action<int> setupFrame,
+            int cellWidth = 480,
+            int cellHeight = 320,
+            int columns = 0)
+        {
+            if (frameCount <= 0) return;
+            string dir = Path.GetDirectoryName(outputPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            int cols = columns > 0 ? Math.Min(columns, frameCount) : Math.Min(frameCount, 4);
+            int rows = (frameCount + cols - 1) / cols;
+            const int gap = 2;
+            int totalW = cols * cellWidth + (cols - 1) * gap;
+            int totalH = rows * cellHeight + (rows - 1) * gap;
+
+            var rt = new RenderTexture(cellWidth, cellHeight, 24, RenderTextureFormat.ARGB32) { hideFlags = HideFlags.HideAndDontSave };
+            var cellTex = new Texture2D(cellWidth, cellHeight, TextureFormat.RGB24, false) { hideFlags = HideFlags.HideAndDontSave };
+            var sheet = new Texture2D(totalW, totalH, TextureFormat.RGB24, false) { hideFlags = HideFlags.HideAndDontSave };
+            var prevTarget = Camera.targetTexture;
+            var prevActive = RenderTexture.active;
+            try
+            {
+                var bg = new Color32[totalW * totalH];
+                var div = new Color32(18, 20, 24, 255);
+                for (int i = 0; i < bg.Length; i++) bg[i] = div;
+                sheet.SetPixels32(bg);
+
+                Camera.targetTexture = rt;
+                for (int i = 0; i < frameCount; i++)
+                {
+                    setupFrame?.Invoke(i);
+                    Camera.Render();
+                    RenderTexture.active = rt;
+                    cellTex.ReadPixels(new Rect(0, 0, cellWidth, cellHeight), 0, 0);
+                    cellTex.Apply(false);
+                    RenderTexture.active = null;
+
+                    int col = i % cols;
+                    int row = i / cols;
+                    int dstX = col * (cellWidth + gap);
+                    int dstY = (rows - 1 - row) * (cellHeight + gap);
+                    sheet.SetPixels(dstX, dstY, cellWidth, cellHeight, cellTex.GetPixels());
+                }
+                sheet.Apply(false);
+                File.WriteAllBytes(outputPath, sheet.EncodeToPNG());
+            }
+            finally
+            {
+                RenderTexture.active = prevActive;
+                Camera.targetTexture = prevTarget;
+                Object.DestroyImmediate(rt);
+                Object.DestroyImmediate(cellTex);
+                Object.DestroyImmediate(sheet);
+            }
+        }
+
+        /// <summary>
+        /// Renders a side-by-side A/B benchmark PNG ([Candidate | Reference]) at identical framing, lighting, and Bloom.
+        /// </summary>
+        public void CaptureComparisonPng(
+            string outputPath,
+            Action setupCandidate,
+            Action setupReference,
+            int cellWidth = 512,
+            int cellHeight = 340)
+        {
+            CaptureStripPng(
+                outputPath,
+                frameCount: 2,
+                setupFrame: i => { if (i == 0) setupCandidate?.Invoke(); else setupReference?.Invoke(); },
+                cellWidth: cellWidth,
+                cellHeight: cellHeight,
+                columns: 2);
         }
 
         /// <summary>Ensures an isolated temporary <see cref="VfxPlayer"/> exists and steps it for MDX/VPCF rendering.</summary>

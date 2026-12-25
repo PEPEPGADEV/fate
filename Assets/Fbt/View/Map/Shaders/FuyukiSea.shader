@@ -64,6 +64,14 @@ Shader "Fbt/Map/FuyukiSea"
                 float3 nWS = normalize(float3(nTS.x * 0.7, 1.0, -nTS.y * 0.7));
                 float depthT = clamp((_ShoreZ - p.y) / max(_DeepAfter, 0.001), 0.0, 1.0);
                 half3 albedo = lerp(_Shallow.rgb, _Deep.rgb, (half)depthT);
+                float winter = _FbtWinterAmount;
+                if (winter > 0.001)
+                {
+                    half3 winterSea = lerp(half3(0.14h, 0.27h, 0.39h), half3(0.035h, 0.095h, 0.19h), (half)depthT);
+                    float iceRim = (1.0 - smoothstep(0.0, 0.18, depthT)) * smoothstep(0.35, 0.75, FbtWinterFbm(i.positionWS.xz * 0.08));
+                    winterSea = lerp(winterSea, half3(0.58h, 0.70h, 0.82h), (half)(iceRim * 0.82));
+                    albedo = lerp(albedo, winterSea, (half)winter);
+                }
                 float mad = _FbtMadnessParams.x;
                 float eclipse = _FbtMadnessParams.z;
                 if (mad > 0.01 || eclipse > 0.01)

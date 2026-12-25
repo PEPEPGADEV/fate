@@ -264,7 +264,7 @@ namespace Fbt.View
                 : "";
             return desc
                 .Stat("Заряды", chargesVal)
-                .Stat("Отбитый объект", $"снаряд {DescriptionBlocks.Guard($"LVL {battedLvl}")} {DescriptionBlocks.Muted("при ударе Q / E / R · сохраняет урон (0.6–0.75 × СИЛ) и отбрасывание объекта")}{propStunExtra}")
+                .Stat("Отбитый объект", $"снаряд {DescriptionBlocks.Guard($"LVL {battedLvl}")} {DescriptionBlocks.Muted("при ударе Q / E / R · сохраняет урон (0.69–0.86 × СИЛ) и отбрасывание объекта")}{propStunExtra}")
                 .ToString();
         }
 

@@ -86,7 +86,7 @@ namespace Fbt.Core
         public float CollisionRadius { get; private set; } = 95f;
         public float RushBarrageDuration { get; private set; } = 0.72f;
         public int RushHitCount { get; private set; } = 10;
-        public float RushHitDamageMultiplier { get; private set; } = 0.16f;
+        public float RushHitDamageMultiplier { get; private set; } = 0.145f;
         public float RushFinisherWindup { get; private set; } = 0.18f;
         public float StandOffsetFromVictim { get; private set; } = 72f;
         public float LaunchDistance { get; private set; } = 950f;
@@ -96,9 +96,9 @@ namespace Fbt.Core
         public float DuoDuration { get; private set; } = 1.25f;
         public float TrioDuration { get; private set; } = 1.75f;
         public float OutroDuration { get; private set; } = 0.42f;
-        public float LaunchDamageMultiplier { get; private set; } = 1.00f;
-        public float KickDamageMultiplier { get; private set; } = 0.24f;
-        public float FinisherDamageMultiplier { get; private set; } = 2.88f;
+        public float LaunchDamageMultiplier { get; private set; } = 0.90f;
+        public float KickDamageMultiplier { get; private set; } = 0.215f;
+        public float FinisherDamageMultiplier { get; private set; } = 2.60f;
         public float PostStunDuration { get; private set; } = 0.40f;
 
         public BrunoComboStage Stage { get; private set; }
@@ -147,7 +147,7 @@ namespace Fbt.Core
                 CollisionRadius = Math.Clamp(F("collision_radius", 95f), 45f, 200f),
                 RushBarrageDuration = barrage,
                 RushHitCount = Math.Clamp((int)F("rush_hit_count", 10f), 2, 24),
-                RushHitDamageMultiplier = Math.Max(0f, F("rush_hit_damage_multiplier", 0.16f)),
+                RushHitDamageMultiplier = Math.Max(0f, F("rush_hit_damage_multiplier", 0.145f)),
                 RushFinisherWindup = windup,
                 StandOffsetFromVictim = Math.Clamp(F("stand_offset_from_victim", 72f), 45f, 130f),
                 LaunchDistance = Math.Max(300f, F("launch_distance", 950f)),
@@ -157,9 +157,9 @@ namespace Fbt.Core
                 DuoDuration = Math.Max(0.50f, F("duo_duration", 1.25f)),
                 TrioDuration = Math.Max(0.80f, F("trio_duration", 1.75f)),
                 OutroDuration = Math.Max(0.20f, F("outro_duration", 0.42f)),
-                LaunchDamageMultiplier = Math.Max(0f, F("launch_damage_multiplier", 1.00f)),
-                KickDamageMultiplier = Math.Max(0f, F("kick_damage_multiplier", 0.24f)),
-                FinisherDamageMultiplier = Math.Max(0f, F("finisher_damage_multiplier", 2.88f)),
+                LaunchDamageMultiplier = Math.Max(0f, F("launch_damage_multiplier", 0.90f)),
+                KickDamageMultiplier = Math.Max(0f, F("kick_damage_multiplier", 0.215f)),
+                FinisherDamageMultiplier = Math.Max(0f, F("finisher_damage_multiplier", 2.60f)),
                 PostStunDuration = Math.Max(0f, F("post_stun_duration", 0.40f)),
             };
         }

@@ -61,8 +61,8 @@ namespace Fbt.Core
         public float MarkDuration { get; set; } = 10f;
         public float MaxStackDecayDuration { get; set; } = 10f;
         public float BleedDuration { get; set; } = 9f;
-        public int BleedMaxStacks { get; set; } = 10;
-        public float BleedStrMultiplier { get; set; } = 0.15f;
+        public int BleedMaxStacks { get; set; } = 20;
+        public float BleedStrMultiplier { get; set; } = 0.09f;
         public int BleedStackDecay { get; set; } = 2;
         public float MarkedDamageBonusPct { get; set; } = 5f;
 
@@ -86,8 +86,8 @@ namespace Fbt.Core
                 MarkDuration = Math.Max(5f, Kv1.Float(v, "mark_duration", 10f)),
                 MaxStackDecayDuration = Math.Max(2f, Kv1.Float(v, "max_stack_decay", 10f)),
                 BleedDuration = Math.Max(2f, Kv1.Float(v, "bleed_duration", 9f)),
-                BleedMaxStacks = Math.Clamp((int)Kv1.Float(v, "bleed_max_stacks", 10f), 1, 30),
-                BleedStrMultiplier = Math.Max(0f, Kv1.Float(v, "bleed_str_multiplier", 0.15f)),
+                BleedMaxStacks = Math.Clamp((int)Kv1.Float(v, "bleed_max_stacks", 20f), 1, 30),
+                BleedStrMultiplier = Math.Max(0f, Kv1.Float(v, "bleed_str_multiplier", 0.09f)),
                 BleedStackDecay = Math.Clamp((int)Kv1.Float(v, "bleed_stack_decay", 2f), 1, 10),
                 MarkedDamageBonusPct = Math.Clamp(Kv1.Float(v, "marked_damage_bonus_pct", 5f), 0f, 100f),
             };

@@ -1121,5 +1121,119 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(srcDebuff.TotalDuration, dstDebuff.TotalDuration);
             Assert.AreEqual(srcDebuff.Remaining, dstDebuff.Remaining, 1e-4f);
         }
+
+        [Test]
+        public void CommandBookD_RoundStartRule_DoesNotTriggerUntilEnemySeenOnce_AndResetsNextRound()
+        {
+            const int w = 96, h = 32;
+            const float cell = 64f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[w * h];
+            Array.Fill(flags, MapNavGrid.NavWalkable);
+            Array.Fill(zones, MapNavGrid.ZoneArena);
+            var nav = MapNavGrid.Create(w, h, cell, -3072f, -1024f, w, h, cell, flags, zones, heights);
+
+            var sim = new Simulation { Nav = nav };
+            var rohan = SpawnRohan(sim, 0, new Vector2(-2400f, 0f));
+            var enemy = sim.Spawn(1, new Vector2(2400f, 0f), 2500f, 320f, Loadouts.Ikki);
+            var enemyAlly = sim.Spawn(1, new Vector2(2400f, 120f), 2500f, 320f, Loadouts.Vespa);
+            sim.StartMatch(new Vector2(-2400f, 0f), new Vector2(2400f, 0f), startRoundImmediately: true, buyTime: 0f);
+            enemy.Position = new Vector2(2400f, 0f);
+            enemyAlly.Position = new Vector2(2400f, 120f);
+            rohan.Position = new Vector2(-2400f, 0f);
+            sim.Step();
+
+            Assert.IsFalse(sim.IsVisibleTo(enemy, rohan), "Enemy at opposite spawn must start in fog of war");
+
+            var d = RohanStandController.Of(rohan);
+            int dIdx = AbilityIndexOf(rohan, d);
+            d.SetBookHandForTest(
+                RohanBookCondition.ApproachAlly, RohanBookCondition.UsePig, RohanBookCondition.UseCounter,
+                RohanBookEffect.Cursors, RohanBookEffect.Sounds, RohanBookEffect.Cooldowns,
+                RohanBookPower.Ink, RohanBookPower.Ink, RohanBookPower.Ink);
+
+            // Global top-bar inscription through fog during round start: ApproachAlly must NOT fire while unseen.
+            Assert.IsTrue(d.IsGlobalTopBarCastActive(sim, rohan));
+            Assert.IsTrue(sim.PrepareCommandBook(rohan, 0, 0, 0));
+            Assert.IsTrue(sim.Apply(rohan, Order.CastOn(dIdx, enemy.Id, enemy.Position)));
+            StepSeconds(sim, d.CastTime + RohanBookData.ArmGraceSeconds + 0.5f);
+
+            var approachRule = RohanWrittenRuleModifier.Of(enemy, rohan);
+            Assert.IsNotNull(approachRule, "ApproachAlly must remain dormant while enemy has never been seen");
+            Assert.IsFalse(approachRule.SeenByCaster);
+            Assert.IsNull(enemy.FindModifier<RohanCommandDebuffModifier>());
+
+            // Snapshot round-trip must preserve SeenByCaster == false.
+            byte[] snap;
+            using (var ms = new MemoryStream())
+            using (var bw = new BinaryWriter(ms))
+            {
+                sim.WriteState(bw);
+                snap = ms.ToArray();
+            }
+            var copy = new Simulation { Nav = nav };
+            using (var ms = new MemoryStream(snap))
+            using (var br = new BinaryReader(ms))
+                copy.ReadState(br);
+            var copyRule = RohanWrittenRuleModifier.Of(copy.GetUnit(enemy.Id), copy.GetUnit(rohan.Id));
+            Assert.IsNotNull(copyRule);
+            Assert.IsFalse(copyRule.SeenByCaster, "Unseen state must survive snapshot round-trip");
+
+            // Event-driven UsePig must ALSO stay blocked in fog before the enemy has been seen.
+            Assert.IsTrue(sim.TryAddItem(enemy, ItemId.PigBrickPoint));
+            int pigSlot = enemy.FindItemSlot(ItemId.PigBrickPoint);
+            Assert.IsTrue(sim.TryAddItem(enemy, ItemId.FatePig));
+            int fatePigSlot = enemy.FindItemSlot(ItemId.FatePig);
+            d.ClearTargetCooldowns();
+            Assert.IsTrue(sim.PrepareCommandBook(rohan, 1, 1, 1));
+            Assert.IsTrue(sim.Apply(rohan, Order.CastOn(dIdx, enemy.Id, enemy.Position)));
+            StepSeconds(sim, d.CastTime + RohanBookData.ArmGraceSeconds + 0.1f);
+            Assert.IsTrue(sim.Apply(enemy, Order.UseItem(pigSlot, enemy.Position + Vector2.UnitX * 200f)));
+            sim.Step();
+            Assert.IsNotNull(RohanWrittenRuleModifier.Of(enemy, rohan), "UsePig must not trigger before enemy enters Rohan's vision");
+            Assert.IsNull(enemy.FindModifier<RohanCommandDebuffModifier>());
+
+            // Once the enemy enters Rohan's vision at least once, the rule arms and triggers (even if they retreat into fog later).
+            enemy.Position = new Vector2(-1400f, 0f);
+            Assert.IsTrue(sim.IsVisibleTo(enemy, rohan), "Enemy within 1000 u on open nav must be visible to Rohan");
+            sim.Step();
+            var seenPigRule = RohanWrittenRuleModifier.Of(enemy, rohan);
+            Assert.IsNotNull(seenPigRule);
+            Assert.IsTrue(seenPigRule.SeenByCaster, "Seeing enemy once must unlock SeenByCaster");
+
+            // Enemy walks back into fog and uses another Pig -> triggers now that they were seen once this round.
+            enemy.Position = new Vector2(2400f, 0f);
+            Assert.IsFalse(sim.IsVisibleTo(enemy, rohan));
+            Assert.IsTrue(sim.Apply(enemy, Order.UseItem(fatePigSlot, enemy.Position + Vector2.UnitX * 200f)));
+            sim.Step();
+            Assert.IsNull(RohanWrittenRuleModifier.Of(enemy, rohan), "UsePig must trigger after enemy appeared in vision once");
+            Assert.IsNotNull(enemy.FindModifier<RohanCommandDebuffModifier>());
+
+            // Resetting the round clears seen-enemy memory so the next round starts gated again.
+            sim.StartRound();
+            enemy.Position = new Vector2(2400f, 0f);
+            enemyAlly.Position = new Vector2(2400f, 120f);
+            rohan.Position = new Vector2(-2400f, 0f);
+            sim.Step();
+
+            d.SetBookHandForTest(
+                RohanBookCondition.ApproachAlly, RohanBookCondition.UsePig, RohanBookCondition.UseCounter,
+                RohanBookEffect.Cursors, RohanBookEffect.Sounds, RohanBookEffect.Cooldowns,
+                RohanBookPower.Ink, RohanBookPower.Ink, RohanBookPower.Ink);
+            Assert.IsTrue(sim.PrepareCommandBook(rohan, 0, 0, 0));
+            Assert.IsTrue(sim.Apply(rohan, Order.CastOn(dIdx, enemy.Id, enemy.Position)));
+            StepSeconds(sim, d.CastTime + RohanBookData.ArmGraceSeconds + 0.5f);
+            var nextRoundRule = RohanWrittenRuleModifier.Of(enemy, rohan);
+            Assert.IsNotNull(nextRoundRule, "Next round must reset seen-enemy memory");
+            Assert.IsFalse(nextRoundRule.SeenByCaster);
+
+            // Bringing both enemies into vision unlocks and triggers ApproachAlly immediately.
+            enemy.Position = new Vector2(-1400f, 0f);
+            enemyAlly.Position = new Vector2(-1400f, 120f);
+            sim.Step();
+            Assert.IsNull(RohanWrittenRuleModifier.Of(enemy, rohan), "ApproachAlly must trigger once seen while near ally");
+            Assert.IsNotNull(enemy.FindModifier<RohanCommandDebuffModifier>());
+        }
     }
 }

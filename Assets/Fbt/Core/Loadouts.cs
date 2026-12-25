@@ -64,6 +64,9 @@ namespace Fbt.Core
         public const string Okada = "okada";
         public const string OkadaHero = "npc_dota_hero_okada_template";
 
+        /// <summary>Ryougi Shiki (Kara no Kyoukai): sandbox-only knife assassin (ricochets, knife-reset dash, backhop throw, falling knife, aerial vault).</summary>
+        public const string RyougiShiki = "ryougi_shiki";
+        public const string RyougiShikiHero = "npc_dota_hero_ryougi_shiki_template";
         /// <summary>Lancelot (Berserker, Fate/Zero): turns street props and the weapons of caught enemies into his own.</summary>
         public const string Lancelot = "lancelot";
         public const string LancelotHero = "npc_dota_hero_lancelot_template";
@@ -74,6 +77,7 @@ namespace Fbt.Core
         public const string Ilyasviel = "ilyasviel";
         public const string Len = "len";
         public const string Shiro = "shiro";
+        public const string DarkSakura = "dark_sakura";
         public const string HeraclesSummon = "heracles_summon";
         public const string HeroDecoy = "hero_decoy";
         public const string WardObserver = "ward_observer";
@@ -85,17 +89,16 @@ namespace Fbt.Core
         public const string Pepsiman = "pepsiman";
         public const string PepsiVending = "pepsi_vending";
         public const string ColaVending = "cola_vending";
-        public const string PepsimanTargetMachine = "pepsiman_target_machine";
         public const string BigPepsiCanVehicle = "big_pepsi_can_vehicle";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada, Lancelot };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada, RyougiShiki, Lancelot };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro, DarkSakura };
 
-        public static bool IsSandboxOnly(string loadout) => loadout == Okada || loadout == Lancelot;
+        public static bool IsSandboxOnly(string loadout) => loadout == RyougiShiki || loadout == Lancelot;
 
         public static bool IsMaster(string loadout) =>
-            loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len || loadout == Shiro;
+            loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len || loadout == Shiro || loadout == DarkSakura;
 
         public static bool IsKnownLoadout(string loadout) =>
             HeroKey(loadout) != null || IsMaster(loadout)
@@ -104,7 +107,7 @@ namespace Fbt.Core
             || loadout == WardObserver || loadout == WardSentry
             || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash || loadout == HitogamiRat
             || loadout == Pepsiman || loadout == PepsiVending || loadout == ColaVending
-            || loadout == PepsimanTargetMachine || loadout == BigPepsiCanVehicle;
+            || loadout == BigPepsiCanVehicle;
 
         internal const byte WireIdEmpty = 0;
         internal const byte WireIdCustomString = 255;
@@ -147,8 +150,9 @@ namespace Fbt.Core
                 KiraStand => 31,
                 SheerHeartAttack => 32,
                 Okada => 33,
-                // 34 is taken by a hero that is not merged yet.
-                Lancelot => 35,
+                DarkSakura => 34,
+                RyougiShiki => 35,
+                Lancelot => 36,
                 _ => WireIdCustomString,
             };
         }
@@ -189,7 +193,9 @@ namespace Fbt.Core
             31 => KiraStand,
             32 => SheerHeartAttack,
             33 => Okada,
-            35 => Lancelot,
+            34 => DarkSakura,
+            35 => RyougiShiki,
+            36 => Lancelot,
             _ => null,
         };
 
@@ -210,6 +216,7 @@ namespace Fbt.Core
             Valencina => ValencinaHero,
             Kira => KiraHero,
             Okada => OkadaHero,
+            RyougiShiki => RyougiShikiHero,
             Lancelot => LancelotHero,
             _ => null,
         };
@@ -235,12 +242,14 @@ namespace Fbt.Core
             KiraStand => 192f,
             SheerHeartAttack => 65f,
             Okada => 182f,
+            RyougiShiki => 184f,
             Lancelot => 190f,
             Kiritsugu => 180f,
             Rin => 179f,
             Ilyasviel => 153f,
             Len => 148f,
             Shiro => 168f,
+            DarkSakura => 173f,
             _ => 175f,
         };
 
@@ -398,12 +407,16 @@ namespace Fbt.Core
         static readonly int[] KiraSlots = { 1, 2, 3, 4, 5, 6, 7, 8 };
         // Q(0), W(1), E(2), D(3), F(4), R(7 = Shimatsuken Mimicry), T(5 = OkadaR Flurry), G(6).
         static readonly int[] OkadaSlots = { 0, 1, 2, 3, 4, 7, 5, 6 };
+        // Q(0), W(1), E(2), D(3), F(-1), R(4), T(5), G(-1).
+        static readonly int[] RyougiShikiSlots = { 0, 1, 2, 3, -1, 4, 5, -1 };
         // Q(0), W(1), E(2), D(3), F(46), R(4), T(39). Weapon forms cast through their slots: 5 club Q, 6 club E, 7+ trophy moves, 40+ guns; G(32), 33+ the buttons of its form.
         static readonly int[] LancelotSlots = { 0, 1, 2, 3, 46, 4, 39, 32 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
         static readonly int[] IlyasvielSlots = { 0, 1, 2, 3, 4, 8, 5, 6 };
+        // Q W E D F R(DarkSakuraCorruption) T(Provision) G(ManaRestore).
+        static readonly int[] DarkSakuraSlots = { 0, 1, 2, 3, 4, 8, 5, 6 };
         // Q W E D F R(LenSleepOrb / LenSnowstorm, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
         static readonly int[] LenSlots = { 0, 1, 2, 3, 4, 10, 5, 6 };
         // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
@@ -429,9 +442,11 @@ namespace Fbt.Core
             Rohan => RohanSlots,
             Kira => KiraSlots,
             Okada => OkadaSlots,
+            RyougiShiki => RyougiShikiSlots,
             Lancelot => LancelotSlots,
             TohnoShiki => TohnoShikiSlots,
             Kiritsugu or Rin => MasterSlots,
+            DarkSakura => DarkSakuraSlots,
             Ilyasviel => IlyasvielSlots,
             Len => LenSlots,
             Shiro => ShiroSlots,
@@ -765,6 +780,14 @@ namespace Fbt.Core
                     unit.AddAbility(OkadaCombo.FromData());
                     unit.AddAbility(OkadaShimatsuken.FromData());
                     return;
+                case RyougiShiki:
+                    unit.AddAbility(RyougiShikiQ.FromData());
+                    unit.AddAbility(RyougiShikiW.FromData());
+                    unit.AddAbility(RyougiShikiE.FromData());
+                    unit.AddAbility(RyougiShikiD.FromData());
+                    unit.AddAbility(RyougiShikiR.FromData());
+                    unit.AddAbility(RyougiShikiT.FromData());
+                    break;
                 case Lancelot:
                     var grab = unit.AddAbility(LancelotQ.FromData());
                     unit.AddAbility(LancelotW.FromData());
@@ -843,6 +866,7 @@ namespace Fbt.Core
                 case Ilyasviel:
                 case Len:
                 case Shiro:
+                case DarkSakura:
                     unit.AddAbility(SealDelayedTeleport.FromData());
                     unit.AddAbility(SealShortTeleport.FromData());
                     unit.AddAbility(SealRecoveryBurst.FromData());
@@ -853,6 +877,7 @@ namespace Fbt.Core
                         Rin => RinBoundedField.FromData(),
                         Ilyasviel => IlyasvielBlessing.FromData(),
                         Shiro => ShiroSwordBarrage.FromData(),
+                        DarkSakura => DarkSakuraShadowGiant.FromData(),
                         _ => LenDream.FromData(),
                     };
                     unit.AddAbility(masterF);
@@ -862,6 +887,10 @@ namespace Fbt.Core
                     if (unit.Loadout == Ilyasviel)
                     {
                         unit.AddAbility(HeraclesCharge.FromData());
+                    }
+                    else if (unit.Loadout == DarkSakura)
+                    {
+                        unit.AddAbility(DarkSakuraCorruption.FromData());
                     }
                     else if (unit.Loadout == Len)
                     {
@@ -889,7 +918,8 @@ namespace Fbt.Core
                         provision.ActiveProjection = unit.AddAbility(ShiroProjection.FromData());
                         provision.ActiveProjection.CastFrom = provision;
                     }
-                    unit.MasterMaxMana = MasterCore.MaxManaForRound(unit.Loadout, 1, masterUpgraded: false);
+                    unit.MasterUpgraded = MasterCore.IsUpgradedByDefault(unit.Loadout);
+                    unit.MasterMaxMana = MasterCore.MaxManaForRound(unit.Loadout, 1, masterUpgraded: unit.MasterUpgraded);
                     return;
                 case HeraclesSummon:
                     unit.AddAbility(new HeraclesDashAbility());
@@ -911,7 +941,6 @@ namespace Fbt.Core
                     unit.AddAbility(new HitogamiRatAbility());
                     return;
                 case Pepsiman:
-                case PepsimanTargetMachine:
                     return;
                 case BigPepsiCanVehicle:
                     unit.AddAbility(new BigPepsiCanDetonateAbility());

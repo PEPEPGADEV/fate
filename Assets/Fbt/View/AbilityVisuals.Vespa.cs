@@ -337,7 +337,7 @@ namespace Fbt.View
                     "yellow",
                     "AMPLITUDE ENTANGLEMENT · BEESTING + WASPSTING",
                     "Hud/vespa_tremor_entangled",
-                    $"Кровотечение ({DescriptionBlocks.Sec(d.BleedDuration, "0.#")}, до {d.BleedMaxStacks} стаков): накладывается вместе с Тремором; каждое применение способности целью наносит {bleedDmg} за стак и снимает {DescriptionBlocks.Val(d.BleedStackDecay.ToString())} стака. Tremor Burst добавляет половину взорванных стаков.",
+                    $"Кровотечение ({DescriptionBlocks.Sec(d.BleedDuration, "0.#")}, до {d.BleedMaxStacks} стаков): накладывается вместе с Тремором; каждое применение способности целью наносит {bleedDmg} за стак и снимает {DescriptionBlocks.Val(d.BleedStackDecay.ToString())} стака. Tremor Burst добавляет {DescriptionBlocks.Val($"{DescriptionBlocks.Num(d.BleedTremorBurstRatio * 100f, "0")}%")} от взорванных стаков.",
                     $"Резонанс: {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(d.WaspstingDamageAmpPerStack, "0.#")}%")} входящего урона цели за каждый стак Тремора; Tremor Burst снижает все атрибуты цели на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.WaspstingStatReductionPerStack, "0.#")}")} за стак на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.WaspstingStatDebuffDuration, "0.#"))} {DescriptionBlocks.Muted("(не складывается; обновляется до наибольшего значения)")}.");
             }
             else if (hasBeesting)
@@ -347,7 +347,7 @@ namespace Fbt.View
                     "BEESTING · TREMOR - HEMORRHAGE",
                     "Hud/vespa_tremor_hemorrhage",
                     $"Вместе с Тремором накладывает Кровотечение на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.BleedDuration, "0.#"))} {DescriptionBlocks.Muted($"(до {d.BleedMaxStacks} стаков)")}: каждое применение способности целью наносит {bleedDmg} за стак и снимает {DescriptionBlocks.Val(d.BleedStackDecay.ToString())} стака.",
-                    "Tremor Burst дополнительно накладывает Кровотечение в размере половины взорванных стаков Тремора.");
+                    $"Tremor Burst дополнительно накладывает Кровотечение в размере {DescriptionBlocks.Val($"{DescriptionBlocks.Num(d.BleedTremorBurstRatio * 100f, "0")}%")} от взорванных стаков Тремора.");
             }
             else if (hasWaspsting)
             {

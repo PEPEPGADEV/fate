@@ -61,36 +61,6 @@ namespace Fbt.Tools
             public float SpineFrontY;
         }
 
-        struct BoneCurves
-        {
-            public AnimationCurve Px, Py, Pz;
-            public AnimationCurve Rx, Ry, Rz, Rw;
-            public AnimationCurve Sx, Sy, Sz;
-            public Vector3 DefPos;
-            public Quaternion DefRot;
-            public Vector3 DefScale;
-
-            public void Eval(float t, out Vector3 pos, out Quaternion rot, out Vector3 scale)
-            {
-                pos = (Px != null && Py != null && Pz != null)
-                    ? new Vector3(Px.Evaluate(t), Py.Evaluate(t), Pz.Evaluate(t))
-                    : DefPos;
-                if (Rx != null && Ry != null && Rz != null && Rw != null)
-                {
-                    var q = new Quaternion(Rx.Evaluate(t), Ry.Evaluate(t), Rz.Evaluate(t), Rw.Evaluate(t));
-                    float magSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
-                    rot = magSq > 1e-8f ? Quaternion.Normalize(q) : DefRot;
-                }
-                else
-                {
-                    rot = DefRot;
-                }
-                scale = (Sx != null && Sy != null && Sz != null)
-                    ? new Vector3(Sx.Evaluate(t), Sy.Evaluate(t), Sz.Evaluate(t))
-                    : DefScale;
-            }
-        }
-
         static RigCache cachedRig;
 
         public static bool DrapeStaticNecktieClip(GameObject root, AnimationClip clip)
@@ -103,7 +73,7 @@ namespace Fbt.Tools
                 return false;
 
             var chainCurves = BindChainCurves(clip, rig);
-            var tie1PosCurves = BindBoneCurves(clip, rig.Tie1Path, rig.Tie1);
+            var tie1PosCurves = HeroAnimCurveUtils.BindBoneCurves(clip, rig.Tie1Path, rig.Tie1);
 
             float dur = clip.length;
             float fps = clip.frameRate > 1f ? clip.frameRate : 30f;
@@ -173,14 +143,14 @@ namespace Fbt.Tools
 
             if (loop && outKeys >= 3)
             {
-                CloseLoopSeam(outTimes, q1Out, dur);
-                CloseLoopSeam(outTimes, q2Out, dur);
-                CloseLoopSeam(outTimes, q3Out, dur);
+                HeroAnimCurveUtils.CloseLoopSeam(outTimes, q1Out, dur);
+                HeroAnimCurveUtils.CloseLoopSeam(outTimes, q2Out, dur);
+                HeroAnimCurveUtils.CloseLoopSeam(outTimes, q3Out, dur);
             }
 
-            WriteRotationCurves(clip, rig.Tie1Path, outTimes, q1Out, loop);
-            WriteRotationCurves(clip, rig.Tie2Path, outTimes, q2Out, loop);
-            WriteRotationCurves(clip, rig.Tie3Path, outTimes, q3Out, loop);
+            HeroAnimCurveUtils.WriteRotationCurves(clip, rig.Tie1Path, outTimes, q1Out, loop);
+            HeroAnimCurveUtils.WriteRotationCurves(clip, rig.Tie2Path, outTimes, q2Out, loop);
+            HeroAnimCurveUtils.WriteRotationCurves(clip, rig.Tie3Path, outTimes, q3Out, loop);
             return true;
         }
 
@@ -404,9 +374,9 @@ namespace Fbt.Tools
 
         static bool IsTieStaticAtRest(AnimationClip clip, RigCache rig)
         {
-            var c1 = BindBoneCurves(clip, rig.Tie1Path, rig.Tie1);
-            var c2 = BindBoneCurves(clip, rig.Tie2Path, rig.Tie2);
-            var c3 = BindBoneCurves(clip, rig.Tie3Path, rig.Tie3);
+            var c1 = HeroAnimCurveUtils.BindBoneCurves(clip, rig.Tie1Path, rig.Tie1);
+            var c2 = HeroAnimCurveUtils.BindBoneCurves(clip, rig.Tie2Path, rig.Tie2);
+            var c3 = HeroAnimCurveUtils.BindBoneCurves(clip, rig.Tie3Path, rig.Tie3);
             Quaternion r1 = rig.RestQ1;
             Quaternion r2 = rig.RestQ2;
             Quaternion r3 = rig.RestQ3;
@@ -426,41 +396,19 @@ namespace Fbt.Tools
             return true;
         }
 
-        static BoneCurves[] BindChainCurves(AnimationClip clip, RigCache rig)
+        static HeroAnimCurveUtils.BoneCurves[] BindChainCurves(AnimationClip clip, RigCache rig)
         {
-            var res = new BoneCurves[rig.Spine2Chain.Length];
+            var res = new HeroAnimCurveUtils.BoneCurves[rig.Spine2Chain.Length];
             for (int i = 0; i < res.Length; i++)
-                res[i] = BindBoneCurves(clip, rig.Spine2ChainPaths[i], rig.Spine2Chain[i]);
+                res[i] = HeroAnimCurveUtils.BindBoneCurves(clip, rig.Spine2ChainPaths[i], rig.Spine2Chain[i]);
             return res;
-        }
-
-        static BoneCurves BindBoneCurves(AnimationClip clip, string path, Transform tr)
-        {
-            AnimationCurve Get(string prop) =>
-                AnimationUtility.GetEditorCurve(clip, EditorCurveBinding.FloatCurve(path, typeof(Transform), prop));
-            return new BoneCurves
-            {
-                Px = Get("m_LocalPosition.x"),
-                Py = Get("m_LocalPosition.y"),
-                Pz = Get("m_LocalPosition.z"),
-                Rx = Get("m_LocalRotation.x"),
-                Ry = Get("m_LocalRotation.y"),
-                Rz = Get("m_LocalRotation.z"),
-                Rw = Get("m_LocalRotation.w"),
-                Sx = Get("m_LocalScale.x"),
-                Sy = Get("m_LocalScale.y"),
-                Sz = Get("m_LocalScale.z"),
-                DefPos = tr.localPosition,
-                DefRot = tr.localRotation,
-                DefScale = tr.localScale,
-            };
         }
 
         static void EvalTorsoFrame(
             float t,
             RigCache rig,
-            BoneCurves[] chainCurves,
-            in BoneCurves tie1Curves,
+            HeroAnimCurveUtils.BoneCurves[] chainCurves,
+            in HeroAnimCurveUtils.BoneCurves tie1Curves,
             out Matrix4x4 mS2,
             out Matrix4x4 mS1,
             out Matrix4x4 mSp,
@@ -686,125 +634,5 @@ namespace Fbt.Tools
             return Quaternion.LookRotation(forward, perpUp.normalized);
         }
 
-        static void CloseLoopSeam(float[] times, Quaternion[] rots, float dur)
-        {
-            int n = rots.Length;
-            Quaternion q0 = rots[0];
-            Quaternion qEnd = rots[n - 1];
-            Quaternion qTarget = Quaternion.Dot(q0, qEnd) < 0f
-                ? new Quaternion(-q0.x, -q0.y, -q0.z, -q0.w)
-                : q0;
-            Quaternion qErr = qTarget * Quaternion.Inverse(qEnd);
-            float blendDur = Mathf.Min(dur * 0.18f, 0.14f);
-            float blendStart = dur - blendDur;
-            for (int i = 0; i < n; i++)
-            {
-                if (times[i] < blendStart) continue;
-                float u = Mathf.Clamp01((times[i] - blendStart) / Mathf.Max(1e-4f, blendDur));
-                float s = u * u * (3f - 2f * u);
-                rots[i] = Quaternion.Normalize(Quaternion.Slerp(Quaternion.identity, qErr, s) * rots[i]);
-            }
-            rots[n - 1] = qTarget;
-        }
-
-        static void WriteRotationCurves(AnimationClip clip, string path, float[] times, Quaternion[] rots, bool loop)
-        {
-            int n = times.Length;
-            var kx = new Keyframe[n];
-            var ky = new Keyframe[n];
-            var kz = new Keyframe[n];
-            var kw = new Keyframe[n];
-
-            Quaternion prev = Quaternion.identity;
-            for (int i = 0; i < n; i++)
-            {
-                Quaternion q = Quaternion.Normalize(rots[i]);
-                if (i > 0 && Quaternion.Dot(prev, q) < 0f)
-                    q = new Quaternion(-q.x, -q.y, -q.z, -q.w);
-                prev = q;
-                float t = times[i];
-                kx[i] = new Keyframe(t, q.x);
-                ky[i] = new Keyframe(t, q.y);
-                kz[i] = new Keyframe(t, q.z);
-                kw[i] = new Keyframe(t, q.w);
-            }
-
-            ApplyTangents(kx, loop);
-            ApplyTangents(ky, loop);
-            ApplyTangents(kz, loop);
-            ApplyTangents(kw, loop);
-
-            var bindings = new[]
-            {
-                EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalRotation.x"),
-                EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalRotation.y"),
-                EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalRotation.z"),
-                EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalRotation.w"),
-            };
-            var curves = new[]
-            {
-                new AnimationCurve(kx),
-                new AnimationCurve(ky),
-                new AnimationCurve(kz),
-                new AnimationCurve(kw),
-            };
-            AnimationUtility.SetEditorCurves(clip, bindings, curves);
-        }
-
-        static void ApplyTangents(Keyframe[] keys, bool loop)
-        {
-            int n = keys.Length;
-            if (n < 2) return;
-            if (n == 2)
-            {
-                float dt = keys[1].time - keys[0].time;
-                float s = dt > 1e-6f ? (keys[1].value - keys[0].value) / dt : 0f;
-                keys[0].inTangent = keys[0].outTangent = s;
-                keys[1].inTangent = keys[1].outTangent = s;
-                keys[0].weightedMode = keys[1].weightedMode = WeightedMode.None;
-                return;
-            }
-
-            var h = new float[n - 1];
-            var d = new float[n - 1];
-            for (int i = 0; i < n - 1; i++)
-            {
-                h[i] = keys[i + 1].time - keys[i].time;
-                d[i] = h[i] > 1e-6f ? (keys[i + 1].value - keys[i].value) / h[i] : 0f;
-            }
-
-            for (int i = 1; i < n - 1; i++)
-            {
-                float slope = (d[i - 1] * d[i] <= 0f)
-                    ? 0f
-                    : (2f * h[i] + h[i - 1] + h[i] + 2f * h[i - 1])
-                      / ((2f * h[i] + h[i - 1]) / d[i - 1] + (h[i] + 2f * h[i - 1]) / d[i]);
-                keys[i].inTangent = keys[i].outTangent = slope;
-                keys[i].weightedMode = WeightedMode.None;
-            }
-
-            if (loop)
-            {
-                float sign = Mathf.Abs(keys[0].value) > 0.05f
-                    && Mathf.Abs(keys[n - 1].value + keys[0].value) < Mathf.Abs(keys[n - 1].value - keys[0].value)
-                    ? -1f : 1f;
-                float dEndAligned = d[n - 2] * sign;
-                float seamSlope = (dEndAligned * d[0] <= 0f)
-                    ? 0f
-                    : (2f * h[0] + h[n - 2] + h[0] + 2f * h[n - 2])
-                      / ((2f * h[0] + h[n - 2]) / dEndAligned + (h[0] + 2f * h[n - 2]) / d[0]);
-                keys[0].inTangent = keys[0].outTangent = seamSlope;
-                keys[0].weightedMode = WeightedMode.None;
-                keys[n - 1].inTangent = keys[n - 1].outTangent = seamSlope * sign;
-                keys[n - 1].weightedMode = WeightedMode.None;
-            }
-            else
-            {
-                keys[0].inTangent = keys[0].outTangent = d[0];
-                keys[0].weightedMode = WeightedMode.None;
-                keys[n - 1].inTangent = keys[n - 1].outTangent = d[n - 2];
-                keys[n - 1].weightedMode = WeightedMode.None;
-            }
-        }
     }
 }

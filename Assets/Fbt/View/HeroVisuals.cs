@@ -239,6 +239,15 @@ namespace Fbt.View
                 AbilityVisual.ShiroCaliburnCracksEffect,
                 AbilityVisual.ShiroNineLivesFinisherCrackEffect),
         };
+        static readonly HeroVisual DarkSakura = new HeroVisual
+        {
+            Name = "ТЁМНАЯ САКУРА",
+            ShortName = "САКУРА",
+            RoleSubtitle = "Сосуд Грааля · Теневой Гигант и контроль зоны (LVL 3)",
+            AccentColor = new Color(0.76f, 0.14f, 0.28f, 1f),
+            Portrait = "Hud/dark_sakura_portrait",
+            Effects = MasterEffects(),
+        };
         static readonly HeroVisual Vespa = new HeroVisual
         {
             Name = "ВЕСПА КРАБРО",
@@ -721,10 +730,32 @@ namespace Fbt.View
         {
             Name = "ОКАДА ИДЗО",
             ShortName = "ОКАДА",
-            RoleSubtitle = "Хитокири Тосы · Клоны Убийцы людей, дуэльная метка и серия Симацукэна",
+            RoleSubtitle = "Хитокири Тосы · Парирование и кража приёмов, иайдо-клоны и дуэль Симацукэна",
             AccentColor = new Color(0.86f, 0.24f, 0.28f, 1f),
             Portrait = "Hud/okada_portrait",
             TopBanner = "Hud/okada_top",
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+            },
+        };
+        static readonly HeroVisual OkadaSteelRhythm = new HeroVisual
+        {
+            Name = Okada.Name,
+            ShortName = Okada.ShortName,
+            RoleSubtitle = Okada.RoleSubtitle,
+            AccentColor = Okada.AccentColor,
+            Portrait = Okada.Portrait,
+            TopBanner = "Hud/okada_top_parry",
+            Effects = Okada.Effects,
+        };
+        static readonly HeroVisual RyougiShiki = new HeroVisual
+        {
+            Name = "РЁГИ ШИКИ",
+            ShortName = "РЁГИ",
+            RoleSubtitle = "Полигон · Рикошетные броски, рывки к клинкам и воздушный отскок",
+            AccentColor = new Color(0.28f, 0.78f, 0.94f, 1f),
             Effects = new[]
             {
                 AbilityVisual.ParryEffect,
@@ -756,6 +787,8 @@ namespace Fbt.View
                 if (TohnoShikiD.IsPureNanaya(unit)) return NanayaShiki;
                 if (TohnoShikiD.IsSchizoRoute(unit) && isOwnerViewer) return TohnoShikiSchizo;
             }
+            if (unit.Loadout == Loadouts.Okada && unit.HasTalent(OkadaTalents.SteelRhythm))
+                return OkadaSteelRhythm;
             return For(unit.Loadout);
         }
 
@@ -780,12 +813,14 @@ namespace Fbt.View
             Loadouts.KiraStand => KiraStand,
             Loadouts.SheerHeartAttack => SheerHeartAttack,
             Loadouts.Okada => Okada,
+            Loadouts.RyougiShiki => RyougiShiki,
             Loadouts.Lancelot => Lancelot,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,
             Loadouts.Len => Len,
             Loadouts.Shiro => Shiro,
+            Loadouts.DarkSakura => DarkSakura,
             _ => Unknown,
         };
     }

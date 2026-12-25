@@ -194,7 +194,7 @@ namespace Fbt.View
                 }
                 b.Stat("Проверка условия", beneficial
                         ? $"сразу после записи (для «Плечом к плечу» — через {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.BeneficialArtRegroupGrace, "0.#"))})"
-                        : $"через {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanBookData.ArmGraceSeconds))} после записи");
+                        : $"через {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanBookData.ArmGraceSeconds))} после записи (не срабатывает в начале раунда, пока враг хотя бы раз не окажется в поле зрения)");
                 if (!beneficial)
                     b.Stat("Урон страницы", RohanRipDamage(Core.RohanE.Of(u) ?? Core.RohanE.FromData(), u));
                 b.Stat(beneficial ? "Длительность благословения" : "Длительность эффекта",

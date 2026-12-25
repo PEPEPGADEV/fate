@@ -154,6 +154,8 @@ namespace Fbt.Core
     {
         float CaptureClockResource();
         void RestoreClockResource(float saved);
+        float CaptureClockResource(Simulation sim, Unit owner) => CaptureClockResource();
+        void RestoreClockResource(Simulation sim, Unit owner, float saved) => RestoreClockResource(saved);
     }
 
     internal interface ISameTickStunGuardAbility
@@ -197,12 +199,25 @@ namespace Fbt.Core
         bool OpensAllyDuelistMaster(Simulation sim, Unit owner);
     }
 
+    /// <summary>Which user input toggle controls RMB vs Attack-Move interaction on a ground zone.</summary>
+    public enum GroundZoneInteractPreference : byte
+    {
+        None = 0,
+        /// <summary>Standard ground/wall portals and interactive zones (follows <c>GroundZoneInteractByAttackClick</c>).</summary>
+        Portal = 1,
+        /// <summary>Ground ride/glide tracks (follows <c>GroundTrackInteractByAttackClick</c>).</summary>
+        Track = 2,
+    }
+
     /// <summary>Role interface for abilities that spawn a clickable ground/surface zone the owner can interact with.</summary>
     public interface IGroundZoneInteractAbility
     {
         bool UsesAttackMoveInteract(Unit owner) => false;
         /// <summary>When true, input follows the user's ground-zone interaction setting (RMB by default, or Attack-Move when enabled).</summary>
         bool UsesUserInteractSetting(Unit owner) => false;
+        /// <summary>Which user interaction toggle governs this zone when <see cref="UsesUserInteractSetting"/> is true.</summary>
+        GroundZoneInteractPreference UserInteractPreference(Unit owner) =>
+            UsesUserInteractSetting(owner) ? GroundZoneInteractPreference.Portal : GroundZoneInteractPreference.None;
         bool TryGetInteractiveZone(Unit owner, out Vector2 center, out float radius, out float maxClickRange);
         bool MatchesInteractiveZone(Unit owner, Vector2 point)
         {
@@ -353,6 +368,12 @@ namespace Fbt.Core
         bool TryChooseParryRedirectTarget(Simulation sim, Unit defender, Unit attacker, Vector2 attackPosition, out Unit redirectTarget);
     }
 
+    /// <summary>Role interface for defense abilities that modify or empower a projectile upon reflecting it.</summary>
+    internal interface IParryProjectileHook
+    {
+        void OnDefenseParriedProjectile(Simulation sim, Unit parrier, Projectile projectile);
+    }
+
     /// <summary>Role interface for abilities that replace melee basic attacks with ranged projectile attacks.</summary>
     public interface IRangedBasicAttackAbility
     {
@@ -434,6 +455,12 @@ namespace Fbt.Core
     internal interface IAllyDamageListener
     {
         void OnAllyHeroDamaged(Simulation sim, Unit owner, Unit allyVictim, Unit attacker, float damage);
+    }
+
+    /// <summary>Role interface for hero abilities that react whenever their owner deals damage to a hostile hero.</summary>
+    internal interface IOwnerHeroDamageListener
+    {
+        void OnOwnerDealtHeroDamage(Simulation sim, Unit owner, Unit victimHero, float dealtDamage);
     }
 
     /// <summary>Role interface for abilities that intercept or partially redirect incoming damage aimed at an allied hero before HP/barrier loss.</summary>
@@ -571,6 +598,27 @@ namespace Fbt.Core
     public interface ITargetConditionBarAbility
     {
         bool TryGetTargetConditionBar(Simulation sim, Unit owner, Unit target, out TargetConditionBarState state);
+    }
+
+    /// <summary>Snapshot of a center-outward posture/stagger bar shown above a unit's overhead health bar.</summary>
+    public readonly struct TargetPostureBarState
+    {
+        public readonly float Fill01;
+        public readonly bool Broken;
+        public readonly string BrokenLabel;
+
+        public TargetPostureBarState(float fill01, bool broken, string brokenLabel = null)
+        {
+            Fill01 = fill01;
+            Broken = broken;
+            BrokenLabel = brokenLabel;
+        }
+    }
+
+    /// <summary>Role interface for abilities that render a Sekiro-style center-outward posture gauge above a target unit's HP bar.</summary>
+    public interface ITargetPostureBarAbility
+    {
+        bool TryGetTargetPostureBar(Simulation sim, Unit owner, Unit target, out TargetPostureBarState state);
     }
 
     /// <summary>Extra circular sight spot contributed to team vision by an ability (e.g. planted scouting daggers).</summary>
@@ -1080,6 +1128,90 @@ namespace Fbt.Core
         bool IsQteTrialActive(Unit caster);
         bool TryGetQteTrialState(Unit caster, out QteTrialHudState state);
         bool TryHandleQteInput(Simulation sim, Unit caster, QteKey key);
+    }
+
+    /// <summary>Active phase of an interactive reaction-duel standoff between a caster and a captured opponent.</summary>
+    public enum StandoffDuelPhase : byte
+    {
+        None = 0,
+        Waiting = 1,
+        Flash = 2,
+        Resolved = 3,
+    }
+
+    /// <summary>Resolved outcome of an interactive reaction-duel standoff.</summary>
+    public enum StandoffDuelOutcome : byte
+    {
+        None = 0,
+        VictimFalseStart = 1,
+        CasterWon = 2,
+        Clash = 3,
+        VictimWon = 4,
+    }
+
+    /// <summary>Hero-agnostic HUD &amp; input snapshot of an active interactive reaction standoff duel.</summary>
+    public readonly struct StandoffDuelState
+    {
+        public readonly bool IsActive;
+        public readonly bool IsCaster;
+        public readonly StandoffDuelPhase Phase;
+        public readonly StandoffDuelOutcome Outcome;
+        public readonly float PhaseElapsed;
+        public readonly float PhaseDuration;
+        public readonly float InputGraceRemaining;
+        public readonly int BluffsRemaining;
+        public readonly int BluffsMax;
+        public readonly int BluffSeq;
+        public readonly bool CasterReacted;
+        public readonly bool VictimReacted;
+        public readonly bool CasterEarlyFlinch;
+        public readonly int CasterUnitId;
+        public readonly int VictimUnitId;
+
+        public StandoffDuelState(
+            bool isActive,
+            bool isCaster,
+            StandoffDuelPhase phase,
+            StandoffDuelOutcome outcome,
+            float phaseElapsed,
+            float phaseDuration,
+            float inputGraceRemaining,
+            int bluffsRemaining,
+            int bluffsMax,
+            int bluffSeq,
+            bool casterReacted,
+            bool victimReacted,
+            bool casterEarlyFlinch,
+            int casterUnitId,
+            int victimUnitId)
+        {
+            IsActive = isActive;
+            IsCaster = isCaster;
+            Phase = phase;
+            Outcome = outcome;
+            PhaseElapsed = phaseElapsed;
+            PhaseDuration = phaseDuration;
+            InputGraceRemaining = inputGraceRemaining;
+            BluffsRemaining = bluffsRemaining;
+            BluffsMax = bluffsMax;
+            BluffSeq = bluffSeq;
+            CasterReacted = casterReacted;
+            VictimReacted = victimReacted;
+            CasterEarlyFlinch = casterEarlyFlinch;
+            CasterUnitId = casterUnitId;
+            VictimUnitId = victimUnitId;
+        }
+    }
+
+    /// <summary>
+    /// Role interface for abilities (caster side) and hold modifiers (victim side) participating in an interactive
+    /// two-player reaction standoff duel routed through <see cref="OrderKind.QteInput"/>.
+    /// </summary>
+    public interface IStandoffDuelProvider
+    {
+        bool IsStandoffDuelActive(Simulation sim, Unit unit);
+        bool TryGetStandoffDuelState(Simulation sim, Unit unit, out StandoffDuelState state);
+        bool TryHandleStandoffInput(Simulation sim, Unit unit, QteKey key);
     }
 
     /// <summary>Semantic hint code for local-only hallucination / perception-distortion overlays (text resolved in View).</summary>
@@ -2048,7 +2180,7 @@ namespace Fbt.Core
         void GetMansionFinaleDurations(out float defeatDuration, out float victoryDuration) { defeatDuration = 9.85f; victoryDuration = 12.05f; }
         void PrepareForForcedMansionEvent(Simulation sim, Unit caster) { }
         void OnMansionEventStarted(Simulation sim, Unit caster, bool isTriggerUnit) { }
-        void OnMansionEventEnded(Simulation sim, Unit caster, int mansionOutcome, bool isTriggerUnit, bool restarted = false) { }
+        void OnMansionEventEnded(Simulation sim, Unit caster, int mansionOutcome, bool isTriggerUnit, bool restarted = false, bool immediateAwakening = false) { }
     }
 
     /// <summary>
@@ -2119,10 +2251,18 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Role interface for abilities that reveal private sliced-building rifts to their owner.</summary>
+    /// <summary>Role interface for abilities that reveal and contribute to the shared sliced-building rift pool (Satsujinki Mystic Eyes &amp; Nanatsuyoru).</summary>
     public interface IBuildingRiftAbility
     {
+        bool CanPerceiveBuildingRifts(Unit owner);
         bool AreBuildingRiftsVisibleToOwner(Unit owner);
         int CopyBuildingRifts(Unit owner, Span<BuildingRiftViewEntry> buffer);
+        int CopyActiveBuildingRifts(Span<BuildingRiftViewEntry> buffer);
+    }
+
+    /// <summary>Role interface for hero or Master abilities that maintain an active player-controllable companion unit.</summary>
+    public interface IControllableCompanionAbility
+    {
+        Unit GetControlledCompanion(Simulation sim, Unit owner);
     }
 }

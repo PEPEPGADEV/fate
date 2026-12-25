@@ -19,7 +19,7 @@ namespace Fbt.Core
     /// escalating 3D explosion that PHYSICALLY LAUNCHES the enemy in the aimed direction (280 / 350 / 460 u)
     /// and chains cleanly into pre-laid mines on impact.
     /// Strict invariants:
-    /// 1) ZERO automatic detonation — if the 5.0 s execution window expires, remaining charges end silently.
+    /// 1) ZERO automatic detonation — if the 3.0 s execution window expires, remaining charges end silently.
     /// 2) Every blast physically knocks back the victim with real parabolic flight &amp; pinball mine collision.
     /// 3) Applies <see cref="KiraHeatMarkModifier"/> (never <see cref="BurnModifier"/>).
     /// 4) Regular non-combo skill (<see cref="IsCombo"/> == false): respects all combo, stun-immunity, charm, shield, and higher-LVL guards.
@@ -33,10 +33,10 @@ namespace Fbt.Core
         public float DashSpeed { get; private set; } = 1750f;
         public float GrabRadius { get; private set; } = 96f;
         public int JuggleBlasts { get; private set; } = 3;
-        public float WindowDuration { get; private set; } = 5.0f;
-        public float WindowRefreshDuration { get; private set; } = 3.5f;
+        public float WindowDuration { get; private set; } = 3.0f;
+        public float WindowRefreshDuration { get; private set; } = 2.5f;
         public float InitialArmDelay { get; private set; } = 0.20f;
-        public float MinBlastInterval { get; private set; } = 0.50f;
+        public float MinBlastInterval { get; private set; } = 0.0f;
         public float ThumbClickWindup { get; private set; } = 0.10f;
         public float MaxDetonateRange { get; private set; } = 1350f;
         public float GrabStunDuration { get; private set; } = 0.48f;
@@ -100,10 +100,10 @@ namespace Fbt.Core
                 DashSpeed = Math.Clamp(F("dash_speed", 1750f), 400f, 4000f),
                 GrabRadius = Math.Clamp(F("grab_radius", 96f), 40f, 240f),
                 JuggleBlasts = Math.Clamp((int)MathF.Round(F("juggle_blasts", 3f)), 1, 6),
-                WindowDuration = Math.Clamp(F("window_duration", 5.0f), 1.5f, 15.0f),
-                WindowRefreshDuration = Math.Clamp(F("window_refresh_duration", 3.5f), 1.0f, 10.0f),
+                WindowDuration = Math.Clamp(F("window_duration", 3.0f), 1.0f, 15.0f),
+                WindowRefreshDuration = Math.Clamp(F("window_refresh_duration", 2.5f), 0.5f, 10.0f),
                 InitialArmDelay = Math.Clamp(F("initial_arm_delay", 0.20f), 0.05f, 1.0f),
-                MinBlastInterval = Math.Clamp(F("min_blast_interval", 0.50f), 0.15f, 2.0f),
+                MinBlastInterval = Math.Clamp(F("min_blast_interval", 0.0f), 0.0f, 2.0f),
                 ThumbClickWindup = Math.Clamp(F("thumb_click_windup", 0.10f), 0.02f, 0.40f),
                 MaxDetonateRange = Math.Clamp(F("max_detonate_range", 1350f), 400f, 5000f),
                 GrabStunDuration = Math.Clamp(F("grab_stun_duration", 0.48f), 0.15f, 2.5f),
@@ -195,6 +195,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DashSlash;
         public override float RangeHint => DashDistance;
         public override float RangeHintFor(Unit caster) => EffectiveDashDistance(caster);
 
@@ -310,6 +311,12 @@ namespace Fbt.Core
             if (Simulation.IsFinite(aimPoint))
                 UpdateAimTowardPoint(sim, caster, aimPoint);
 
+            if (Phase == KiraSuperPhase.Clicking)
+            {
+                if (PhaseTimer <= ThumbClickWindup * 0.5f)
+                    ManualTriggerBuffered = true;
+                return true;
+            }
             if (Phase != KiraSuperPhase.Armed)
                 return true;
 
@@ -674,15 +681,26 @@ namespace Fbt.Core
                                 && !victim.IsComboAnchored
                                 && !sim.IsKnockbackBlocked(victim, caster))
                             {
+                                float prevAirHeight = sim.UnitHeight(victim);
+                                float launchDist = ResolveBlastLaunchDistance(blastNum);
+                                float launchDur = ResolveBlastLaunchDuration(blastNum);
+                                float launchHeight = ResolveBlastLaunchHeight(blastNum);
+                                if (prevAirHeight > 10f)
+                                {
+                                    // Mid-air juggle escalation: launch continuously from current altitude and boost arc + hang-time.
+                                    launchHeight += MathF.Min(prevAirHeight * 0.40f, 140f);
+                                    launchDur += Math.Clamp(prevAirHeight / 700f, 0.05f, 0.30f);
+                                }
                                 sim.ApplyKnockback(
                                     victim,
                                     caster,
                                     launchDir,
-                                    ResolveBlastLaunchDistance(blastNum),
-                                    ResolveBlastLaunchDuration(blastNum),
-                                    ResolveBlastLaunchHeight(blastNum),
+                                    launchDist,
+                                    launchDur,
+                                    launchHeight,
                                     isDirect: true,
-                                    source: this);
+                                    source: this,
+                                    startHeight: prevAirHeight);
                                 if (victim.Knockback != null)
                                 {
                                     kiraD?.RegisterExternalPinballFlight(victim.Id, launchDir);
@@ -733,6 +751,7 @@ namespace Fbt.Core
             else
                 EmitCue(sim, caster, PackJuggleBlastCue(blastNum, launchDir), blastPos);
 
+            bool bufferedNext = ManualTriggerBuffered;
             BlastsDone = blastNum;
             StageElapsed = 0f;
             ManualTriggerBuffered = false;
@@ -745,6 +764,7 @@ namespace Fbt.Core
 
             Phase = KiraSuperPhase.Armed;
             PhaseTimer = MinBlastInterval;
+            ManualTriggerBuffered = bufferedNext;
             WindowRemaining = MathF.Max(WindowRemaining, WindowRefreshDuration);
         }
 

@@ -111,7 +111,8 @@ namespace Fbt.View
             HudChrome.SetClass(masterCard, "master-active", inMaster);
             bool duelPreFight = world != null && world.Rounds.Duel.IsPreFight;
             bool mansionMasterLocked = world != null && world.Rounds.TohnoMansionEvent.Active;
-            bool masterBlocked = duelPreFight || mansionMasterLocked;
+            bool triadMasterLockedForRole = triadArenaActive && !isInspecting && triadHudRole != TriadRole.Hands;
+            bool masterBlocked = duelPreFight || mansionMasterLocked || triadMasterLockedForRole;
             bool duelOwnMaster = world != null && world.IsDuelistOwnMasterInDuel(master);
             bool downed = master.MasterState == MasterState.Downed || masterBlocked || (inMaster && !ownHero.IsAlive);
             HudChrome.SetClass(masterCard, "downed", downed);
@@ -144,10 +145,11 @@ namespace Fbt.View
                 masterCardName.text = (look.ShortName ?? look.Name ?? "МАСТЕР").ToUpperInvariant();
             }
 
-            bool benchSupport = inMaster && world != null && world.IsBenchedInDuel(ownHero);
+            bool benchSupport = inMaster && world != null && !world.Rounds.Duel.IsTriad && world.IsBenchedInDuel(ownHero);
             string st = inMaster
-                ? (benchSupport ? "ПОМОЩЬ" : !ownHero.IsAlive ? "ПОГИБ" : ownHero.IsStunned ? "СТАН" : "СЛУГА")
-                : (masterBlocked ? "БЛОК"
+                ? (triadArenaActive ? "ГОЛОВА" : benchSupport ? "ПОМОЩЬ" : !ownHero.IsAlive ? "ПОГИБ" : ownHero.IsStunned ? "СТАН" : "СЛУГА")
+                : (triadMasterLockedForRole ? "РУКИ"
+                    : masterBlocked ? "БЛОК"
                     : duelOwnMaster ? "F / R"
                     : master.MasterState == MasterState.Downed ? (MasterCore.IsPermanentlyDead(master) ? "МЁРТВ" : "ПАЛ")
                     : master.MasterState == MasterState.LenLastStand ? "СОН"
@@ -216,6 +218,7 @@ namespace Fbt.View
             sig = unchecked(sig * 31 + (fpHero ? 1 : 0));
             sig = unchecked(sig * 31 + cardUnit.TalentMask);
             sig = unchecked(sig * 31 + (cardUnit.MasterUpgraded ? 1 : 0));
+            sig = unchecked(sig * 31 + cardUnit.MasterMaxMana);
             if (cardUnit.Loadout != masterSlotsLoadout || sig != masterSlotsSig)
             {
                 masterSlotsLoadout = cardUnit.Loadout;
@@ -255,11 +258,35 @@ namespace Fbt.View
 
                     slotRoot.RegisterCallback<PointerDownEvent>(e =>
                     {
+                        if (HudChatAnnouncer.IsAltClick(e))
+                        {
+                            e.StopPropagation();
+                            var targetUnit = masterCardUnit;
+                            if (targetUnit != null && this.world != null && ms.AbilityIndex < targetUnit.Abilities.Count)
+                            {
+                                bool isEnemy = isInspecting && this.ownHero != null && targetUnit.IsHostile(this.ownHero);
+                                bool canPrev = net != null && net.CanPreview;
+                                bool hideEnemy = (isEnemy && !canPrev) || masterCardSkillsFogged;
+                                bool hideCd = masterCardSkillsFogged || (isEnemy && !canPrev && !(this.ownHero != null && this.ownHero.CanInspectEnemies));
+                                HudChatAnnouncer.AnnounceAbility(
+                                    net, this.world, this.ownHero, targetUnit, ms.AbilityIndex, ms.Keycap?.text ?? "",
+                                    isEnemy, masterCardSkillsFogged, hideCd, hideEnemy, canPrev);
+                            }
+                            return;
+                        }
                         if (e.button == 1)
                         {
                             var targetUnit = masterCardUnit;
                             if (targetUnit != null && this.world != null && ms.AbilityIndex < targetUnit.Abilities.Count)
                             {
+                                if (triadArenaActive && !isInspecting
+                                    && ((targetUnit.Kind == UnitKind.Master && triadHudRole != TriadRole.Hands)
+                                        || (targetUnit.Kind != UnitKind.Master && triadHudRole != TriadRole.Head)))
+                                {
+                                    e.StopPropagation();
+                                    NotifySlotRejected(-1, targetUnit.Kind == UnitKind.Master ? "МАСТЕР У РУК" : "СПОСОБНОСТИ У ГОЛОВЫ");
+                                    return;
+                                }
                                 if (targetUnit.Kind == UnitKind.Master && this.world.Rounds.TohnoMansionEvent.Active)
                                 {
                                     e.StopPropagation();
@@ -283,6 +310,11 @@ namespace Fbt.View
                         }
                         if (e.button != 0) return;
                         e.StopPropagation();
+                        if (triadArenaActive && !isInspecting && triadHudRole != TriadRole.Hands)
+                        {
+                            NotifySlotRejected(-1, "МАСТЕР У РУК");
+                            return;
+                        }
                         var cardHero = isCommandingInspected ? (economyHero ?? ownHero) : ownHero;
                         if (masterCardUnit != null && masterCardUnit.Kind == UnitKind.Hero)
                         {
@@ -471,6 +503,25 @@ namespace Fbt.View
                 HudChrome.SetClass(iv.Keycap, "scrambled", keySlot != i);
             }
             UpdateMasterCardKeyLabel(lastCardInMaster);
+            UpdateShopKeyLabels();
+        }
+
+        void UpdateShopKeyLabels()
+        {
+            string shopKey = GameSettings.Current.GetActionBind(ActionBinding.Shop).FormatShort();
+            bool hasKey = !string.IsNullOrEmpty(shopKey);
+            if (shopBarKeyLabel != null)
+            {
+                shopBarKeyLabel.text = hasKey ? shopKey : "";
+                SetDisplay(shopBarKeyLabel, hasKey ? DisplayStyle.Flex : DisplayStyle.None);
+            }
+            if (shopHeaderKeyLabel != null)
+            {
+                shopHeaderKeyLabel.text = hasKey ? shopKey : "";
+                SetDisplay(shopHeaderKeyLabel, hasKey ? DisplayStyle.Flex : DisplayStyle.None);
+            }
+            if (shopToggleBtn != null)
+                shopToggleBtn.tooltip = hasKey ? $"Открыть лавку ({shopKey})" : "Открыть лавку";
         }
 
         void UpdateMasterCardKeyLabel(bool inMaster)
@@ -567,7 +618,7 @@ namespace Fbt.View
             SetLabelText(tooltipTitle, look?.Title ?? "Способность");
             bool passive = ability.IsPassiveFor(fogged ? null : targetUnit);
             SetLabelText(tooltipKey, passive ? "ПАССИВ" : (foreign && !isCommandingInspected) ? "ОСМОТР" : keyText);
-            ApplyLvlBadge(fogged ? ability.BaseCombatLevel : ability.EffectiveCombatLevel(targetUnit),
+            ApplyLvlBadge(fogged ? ability.BaseCombatLevel : Simulation.ClampUnitLevelCap(targetUnit, ability.EffectiveCombatLevel(targetUnit)),
                 fogged ? ability.HasCombatLevel : ability.HasCombatLevelFor(targetUnit));
 
             var dmg = fogged ? ability.DamageKind : ability.DamageKindFor(targetUnit);
@@ -783,11 +834,22 @@ namespace Fbt.View
         {
             var hero = economyHero ?? ownHero;
             if (hero == null) return;
+            var master = world?.GetMaster(hero);
+            bool devours = master != null && MasterCore.DevoursOwnGrailShards(master.Loadout);
+            bool defaultUpg = devours && boon == RoundState.BoonMasterUpgrade && master.MasterUpgraded;
             SetLabelText(tooltipTitle, ItemVisual.GrailBoonTitle(boon));
-            SetLabelText(tooltipKey, hero.HasGrailBoon(boon) ? "ВЗЯТО" : "1 ОСКОЛОК");
+            SetLabelText(tooltipKey, defaultUpg ? "ПО УМОЛЧАНИЮ" : devours ? "ПОГЛОЩАЕТСЯ" : hero.HasGrailBoon(boon) ? "ВЗЯТО" : "1 ОСКОЛОК");
             ApplyLvlBadge(0);
             SetDisplay(tooltipMeta, DisplayStyle.None);
-            SetTooltipBody(ItemVisual.GrailBoonDescription(boon));
+            string body = ItemVisual.GrailBoonDescription(boon);
+            if (devours)
+            {
+                string extra = defaultUpg
+                    ? "Тёмная Сакура улучшена по умолчанию — осколок Грааля для улучшения не требуется."
+                    : "Тёмная Сакура автоматически пожирает все осколки Грааля своего игрока: дары Грааля недоступны, вместо этого каждый осколок навсегда даёт +1 к макс. печатям.";
+                body = string.IsNullOrEmpty(body) ? extra : $"{body}\n{DescriptionBlocks.Create().Note(extra)}";
+            }
+            SetTooltipBody(body);
         }
 
         void OpenRelicOfferTooltip(VisualElement anchor)

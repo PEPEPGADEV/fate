@@ -29,6 +29,7 @@ namespace Fbt.View
             [Loadouts.Ricardo] = new[] { "Ricardo/Voice/vo_yell_euaaa_power", "Ricardo/Voice/vo_charge_strain", "Ricardo/Voice/vo_coupons_setup" },
             [Loadouts.Bruno] = new[] { "Bruno/Voice/Combat/S_PL_atkGL_01", "Bruno/Voice/Combat/S_PL_ghha_04", "Bruno/Voice/Combat/S_PL_skill_12" },
             [Loadouts.Rohan] = new[] { "Rohan/Voice/Combat/daga_kotowaru", "Rohan/Voice/Combat/S_PL_original_01", "Rohan/Voice/Combat/S_PL_original_02", "Rohan/Voice/Combat/S_PL_skill_02" },
+            [Loadouts.Okada] = new[] { "Okada/okada_combo_activate", "Okada/okada_ult_cast", "Okada/okada_d" },
         };
 
         readonly List<string> combos = new List<string>();

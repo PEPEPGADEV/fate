@@ -390,7 +390,7 @@ namespace Fbt.Core
             var start = origin ?? source.Position;
             if (!IsFinite(start)) start = source.Position;
             p.Radius = float.IsFinite(p.Radius) ? Math.Max(0f, p.Radius) : 0f;
-            p.Level = Math.Clamp(p.Level, 0, 6);
+            p.Level = ClampUnitLevelCap(source, Math.Clamp(p.Level, 0, 6));
             if (p.HitUnits && p.Level == 0 && !p.CollideWithAttacks && source != null)
             {
                 int bonus = sourceItem != ItemId.None ? source.ItemCombatLevelBonus : source.CombatLevelBonus;
@@ -577,9 +577,10 @@ namespace Fbt.Core
                 if (p.TargetUnitId >= 0)
                 {
                     var target = GetUnit(p.TargetUnitId);
-                    bool isPepsimanCan = p.SourceItem == ItemId.PepsiCan || p.SourceItem == ItemId.ColaCan;
+                    bool isPepsiAnomalyCan = p.SourceItem == ItemId.PepsiCan;
+                    bool isColaCan = p.SourceItem == ItemId.ColaCan;
                     var attacker = EffectiveProjectileAttacker(p, GetUnit(p.SourceId));
-                    if (!isPepsimanCan && target != null && attacker != null && IsHarmPrevented(attacker, target))
+                    if (!isPepsiAnomalyCan && target != null && attacker != null && IsHarmPrevented(attacker, target))
                     {
                         // Harm-prevented tracking projectiles detach and fly straight past harmlessly.
                         p.TargetUnitId = -1;
@@ -587,7 +588,7 @@ namespace Fbt.Core
                     else
                     {
                         bool validTarget = target != null && target.IsAlive
-                            && (isPepsimanCan || target.IsTargetable || (p.Params.CanHitWards && target.Kind == UnitKind.Ward));
+                            && (isPepsiAnomalyCan || target.IsTargetable || (p.Params.CanHitWards && target.Kind == UnitKind.Ward));
                         if (!validTarget)
                         {
                             p.PendingEnd = ProjectileEnd.TargetLost;
@@ -597,7 +598,7 @@ namespace Fbt.Core
                         float dist = to.Length();
                         if (dist > 0.001f) p.Direction = to / dist;
                         step = Math.Min(step, dist);
-                        if (isPepsimanCan)
+                        if (isPepsiAnomalyCan)
                         {
                             if (dist - step <= p.Params.Radius + target.HullRadius)
                             {
@@ -615,6 +616,13 @@ namespace Fbt.Core
                             p.Position += p.Direction * step;
                             p.Traveled += step;
                             p.PendingEnd = ProjectileEnd.Blocked;
+                            continue;
+                        }
+                        else if (isColaCan && dist - step <= p.Params.Radius + target.HullRadius)
+                        {
+                            p.Position = target.Position;
+                            p.Traveled += step;
+                            p.PendingEnd = ProjectileEnd.Hit;
                             continue;
                         }
                     }
@@ -1132,7 +1140,14 @@ namespace Fbt.Core
                         && resolvedDefense.SourceAbility < target.abilities.Count
                         && target.abilities[resolvedDefense.SourceAbility] is IParryRedirectAbility redirector)
                         redirector.TryChooseParryRedirectTarget(this, target, EffectiveProjectileAttacker(p, source), contact, out redirectTarget);
-                    if (ParryProjectile(p, target.Team, normal, target, redirectTarget)) break;
+                    if (ParryProjectile(p, target.Team, normal, target, redirectTarget))
+                    {
+                        if (resolvedDefense != null && resolvedDefense.SourceAbility >= 0
+                            && resolvedDefense.SourceAbility < target.abilities.Count
+                            && target.abilities[resolvedDefense.SourceAbility] is IParryProjectileHook projHook)
+                            projHook.OnDefenseParriedProjectile(this, target, p);
+                        break;
+                    }
                     result = DefenseResult.Blocked;
                 }
                 if (result == DefenseResult.Blocked)

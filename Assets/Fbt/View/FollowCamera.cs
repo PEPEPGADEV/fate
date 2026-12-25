@@ -70,7 +70,11 @@ namespace Fbt.View
         byte lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
         int lastOwnSnowSlot = -1;
         int lastOwnUnitId = -1;
+        bool wasOwnDead;
+        int spectateUnitId = -1;
+        float spectateEdgePanUnlockTime;
         Fbt.Core.DuelPhase lastDuelPhase = Fbt.Core.DuelPhase.Inactive;
+        bool lastMansionEventActive;
         bool lastOwnIntruding;
         internal const int MinDistancePercent = GameSettings.MinCameraDistance;
         internal const int MaxDistancePercent = GameSettings.MaxCameraDistance;
@@ -78,10 +82,34 @@ namespace Fbt.View
         /// <summary>Snaps the camera focus (including free camera) to a world position.</summary>
         public void CenterOn(Vector3 worldPos)
         {
+            spectateUnitId = -1;
+            CenterOnCore(worldPos);
+        }
+
+        internal void SpectateUnit(int unitId, Vector3 worldPos)
+        {
+            spectateUnitId = unitId;
+            spectateEdgePanUnlockTime = Time.unscaledTime + 0.30f;
+            CenterOnCore(worldPos);
+        }
+
+        internal void ClearSpectateUnit() => spectateUnitId = -1;
+
+        void CenterOnCore(Vector3 worldPos)
+        {
+            string prevZone = MapWorld.Current != null ? MapWorld.Current.ShownZone : null;
+            int prevSnowSlot = MapWorld.Current != null ? MapWorld.Current.ShownSnowSlot : 0;
             focusPosition = worldPos;
             hasInitializedFocus = true;
             if (MapWorld.Current != null)
+            {
                 MapWorld.Current.ShowZoneForWorld(worldPos);
+                if (MapWorld.Current.ShownZone != prevZone || MapWorld.Current.ShownSnowSlot != prevSnowSlot)
+                {
+                    hasSmoothedFocus = false;
+                    velocity = Vector3.zero;
+                }
+            }
         }
 
         internal int DistancePercent
@@ -176,15 +204,17 @@ namespace Fbt.View
         {
             bool wasBlack = BlackBackdropActive;
             SetSideBlackBackdrop(false);
-            if (!sideBackdropActive) return;
-            sideBackdropActive = false;
-            if (cam != null)
+            if (sideBackdropActive)
             {
-                cam.nearClipPlane = normalNearClip;
-                cam.farClipPlane = normalFarClip;
-                cam.clearFlags = normalClearFlags;
-                cam.backgroundColor = normalBgColor;
-                cam.useOcclusionCulling = normalOcclusionCulling;
+                sideBackdropActive = false;
+                if (cam != null)
+                {
+                    cam.nearClipPlane = normalNearClip;
+                    cam.farClipPlane = normalFarClip;
+                    cam.clearFlags = normalClearFlags;
+                    cam.backgroundColor = normalBgColor;
+                    cam.useOcclusionCulling = normalOcclusionCulling;
+                }
             }
             if (wasBlack)
                 MapSky.Current?.ReapplyBackdropToCamera();
@@ -234,6 +264,8 @@ namespace Fbt.View
                 lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
                 lastOwnSnowSlot = -1;
                 lastOwnUnitId = -1;
+                wasOwnDead = false;
+                spectateUnitId = -1;
                 lastDuelPhase = Fbt.Core.DuelPhase.Inactive;
                 velocity = Vector3.zero;
                 zoomVelocity = 0f;
@@ -263,10 +295,36 @@ namespace Fbt.View
             var combo = units.OwnCombo;
             bool uiBlocking = hud != null && (hud.LobbyBlocking || hud.SuppressCombatInput);
 
+            var curWorld = units.ActiveWorld;
+            var ownCoreUnit = units.ActiveOwnUnit;
             var own = units.Own;
+            bool ownDead = ownCoreUnit != null && !ownCoreUnit.IsAlive;
             bool forcedHeroLock = own != null && units.OwnLocksCameraOnHero;
+            Transform spectateTarget = null;
+            if (spectateUnitId >= 0)
+            {
+                if (!ownDead || curWorld == null || forcedHeroLock)
+                {
+                    spectateUnitId = -1;
+                }
+                else
+                {
+                    var specUnit = curWorld.GetUnit(spectateUnitId);
+                    bool validSpec = specUnit != null
+                        && specUnit.Kind == Fbt.Core.UnitKind.Hero
+                        && specUnit.Id != ownCoreUnit.Id
+                        && specUnit.IsAlive
+                        && curWorld.AreAllies(specUnit, ownCoreUnit)
+                        && !specUnit.IsHiddenFromMap
+                        && (!curWorld.HidesOutOfSightAllies(ownCoreUnit) || curWorld.IsVisibleTo(specUnit, ownCoreUnit));
+                    if (validSpec)
+                        spectateTarget = units.Drawn(spectateUnitId, out _);
+                    else
+                        spectateUnitId = -1;
+                }
+            }
             var duelistFocus = forcedHeroLock ? null : units.DuelistFocusTransform;
-            var focusTarget = duelistFocus ?? own;
+            var focusTarget = spectateTarget ?? duelistFocus ?? own;
             bool hasWorld = units.HasWorld;
             if (own == null && !hasWorld)
             {
@@ -275,6 +333,8 @@ namespace Fbt.View
                 lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
                 lastOwnSnowSlot = -1;
                 lastOwnUnitId = -1;
+                wasOwnDead = false;
+                spectateUnitId = -1;
                 lastDuelPhase = Fbt.Core.DuelPhase.Inactive;
             }
 
@@ -446,9 +506,37 @@ namespace Fbt.View
                     DistancePercent = Mathf.RoundToInt(DistancePercent * Mathf.Pow(1f - ZoomPerNotch, Mathf.Sign(scroll)));
             }
 
-            bool follow = focusTarget != null && (settings.CameraLock || forcedHeroLock || centerHeld || combo?.Active == true || units.ActiveSideCamera.Active || units.RouteCamera.HasValue);
+            if (spectateTarget != null && !uiBlocking && !settings.CameraLock)
+            {
+                bool manualDrag = mouse != null && !IsMiddleMouseBound(settings)
+                    && mouse.middleButton.wasPressedThisFrame
+                    && (hud == null || !hud.BlocksWorldInput(mouse.position.ReadValue()));
+                bool arrowPan = kb != null
+                    && (kb.leftArrowKey.isPressed || kb.rightArrowKey.isPressed || kb.upArrowKey.isPressed || kb.downArrowKey.isPressed);
+                bool edgePan = settings.EdgePan && Application.isFocused && mouse != null
+                    && Time.unscaledTime >= spectateEdgePanUnlockTime
+                    && (hud == null || (!hud.IsPointerCaptured && !hud.BlocksWorldInput(mouse.position.ReadValue())))
+                    && ComputeEdgePan(mouse.position.ReadValue(), Screen.width, Screen.height, settings.EdgePanWidth).sqrMagnitude > 0f;
+                if (manualDrag || arrowPan || edgePan)
+                {
+                    spectateUnitId = -1;
+                    spectateTarget = null;
+                    focusTarget = duelistFocus ?? own;
+                }
+            }
+
+            bool spectateFollow = spectateTarget != null;
+            bool follow = focusTarget != null && (spectateFollow || (settings.CameraLock && !ownDead) || forcedHeroLock || centerHeld || combo?.Active == true || units.ActiveSideCamera.Active || units.RouteCamera.HasValue);
 
             bool snapInitial = false;
+            if (wasOwnDead && !ownDead && own != null)
+            {
+                MapWorld.Current?.ShowZoneForWorld(own.position);
+                focusPosition = focusTarget != null ? focusTarget.position : own.position;
+                hasInitializedFocus = true;
+                snapInitial = true;
+            }
+            wasOwnDead = ownDead;
             if (forcedHeroLock && !wasForcedHeroLock)
             {
                 focusPosition = own.position;
@@ -462,14 +550,12 @@ namespace Fbt.View
                 hasInitializedFocus = true;
                 snapInitial = true;
             }
-            var curWorld = units.ActiveWorld;
-            var ownCoreUnit = units.ActiveOwnUnit;
             var curDuelPhase = curWorld != null && curWorld.Rounds.Enabled
                 ? curWorld.Rounds.Duel.Phase
                 : Fbt.Core.DuelPhase.Inactive;
             MapWorld.DuelArenaOnlyCamera = curWorld != null && curWorld.Rounds.Enabled
                 && (curDuelPhase == Fbt.Core.DuelPhase.Intro || curDuelPhase == Fbt.Core.DuelPhase.Fighting)
-                && ownCoreUnit != null && curWorld.Rounds.Duel.IsDuelist(ownCoreUnit);
+                && ownCoreUnit != null && (curWorld.Rounds.Duel.IsTriadArena || curWorld.Rounds.Duel.IsDuelist(ownCoreUnit));
             if (curDuelPhase != lastDuelPhase)
             {
                 var prevDuelPhase = lastDuelPhase;
@@ -495,9 +581,30 @@ namespace Fbt.View
                     hasInitializedFocus = true;
                     snapInitial = true;
                 }
-                else if (prevDuelPhase != Fbt.Core.DuelPhase.Inactive && own != null)
+                else if (prevDuelPhase != Fbt.Core.DuelPhase.Inactive)
                 {
-                    focusPosition = own.position;
+                    if (own != null)
+                    {
+                        focusPosition = own.position;
+                        snapInitial = true;
+                    }
+                    else if (MapWorld.Current != null)
+                    {
+                        MapWorld.Current.ShowZone(MapWorld.ArenaZone);
+                        focusPosition = Vector3.zero;
+                        snapInitial = true;
+                    }
+                }
+            }
+            bool curMansionEventActive = curWorld != null && curWorld.Rounds.Enabled && curWorld.Rounds.TohnoMansionEvent.Active;
+            if (curMansionEventActive != lastMansionEventActive)
+            {
+                lastMansionEventActive = curMansionEventActive;
+                if (!curMansionEventActive && own == null && MapWorld.Current != null
+                    && string.Equals(MapWorld.Current.ShownZone, MapWorld.MansionZone, System.StringComparison.Ordinal))
+                {
+                    MapWorld.Current.ShowZone(MapWorld.ArenaZone);
+                    focusPosition = Vector3.zero;
                     snapInitial = true;
                 }
             }
@@ -707,7 +814,7 @@ namespace Fbt.View
                             cam.clearFlags = CameraClearFlags.SolidColor;
                             cam.backgroundColor = hasZoneBackdrop
                                 ? new Color(0.012f, 0.018f, 0.044f, 1f)
-                                : Color.black;
+                                : (sc.BackdropColor.a > 0.01f ? sc.BackdropColor : Color.black);
                             cam.useOcclusionCulling = hasZoneBackdrop ? false : normalOcclusionCulling;
                             SetSideBlackBackdrop(true, hideWorldBackdrop: !hasZoneBackdrop);
                             sideZoneBackdropActive = hasZoneBackdrop;
@@ -925,7 +1032,13 @@ namespace Fbt.View
             if (MapWorld.Current != null)
             {
                 if (!mansionFlash && (follow || snapInitial || justExitedSideReveal))
+                {
+                    string prevZone = MapWorld.Current.ShownZone;
+                    int prevSnowSlot = MapWorld.Current.ShownSnowSlot;
                     MapWorld.Current.ShowZoneForWorld(focusPosition);
+                    if (MapWorld.Current.ShownZone != prevZone || MapWorld.Current.ShownSnowSlot != prevSnowSlot)
+                        snapInitial = true;
+                }
                 focusPosition = MapWorld.Current.ClampFocus(focusPosition);
             }
             else if (curDuelPhase != Fbt.Core.DuelPhase.Inactive)
@@ -1007,7 +1120,7 @@ namespace Fbt.View
             bool allowShake = settings.CameraShake && shakeRemaining > 0f;
             transform.position = allowShake ? basePosition + shakeOffset : basePosition;
             if (MapWorld.Current != null && (!BlackBackdropActive || (units != null && units.VoidMansionModeActive)))
-                MapWorld.Current.UpdateView(transform.position, own != null && effectiveFollow && !mansionFlash ? own.position : renderFocus, own != null, camDt);
+                MapWorld.Current.UpdateView(transform.position, focusTarget != null && effectiveFollow && !mansionFlash ? focusTarget.position : renderFocus, own != null, camDt);
         }
 
         void UpdateDisorientYaw(float dt)

@@ -215,9 +215,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual((3, 3), kiraD.SlotCounter(kira), "D slot counter must display 3/3 charges");
             Assert.AreEqual((3, 3), kiraT.SlotCounter(kira), "T slot counter must display 3/3 charges");
             Assert.Greater(kiraD.ActiveWindowFraction(sim, kira, out float winRem), 0.90f);
-            Assert.Greater(winRem, 4.5f);
+            Assert.Greater(winRem, 2.5f);
+            Assert.LessOrEqual(winRem, 3.05f);
             Assert.IsTrue(kiraT.HasTargetMark(kira, victim.Id, out float markRem));
-            Assert.Greater(markRem, 4.5f);
+            Assert.Greater(markRem, 2.5f);
 
             int clickCount = 0;
             int blast12Count = 0;
@@ -355,9 +356,11 @@ namespace Fbt.Core.Tests
             float hpAfterGrab = victimIdle.Health;
             int evBeforeWait = simNoClick.Events.Count;
 
-            // Wait well past WindowDuration (5.0 s) without EVER pressing D or T!
-            SimTest.StepSeconds(simNoClick, 6.0f);
-            Assert.IsFalse(tIdle.IsExecutionActive, "Unused charges must expire cleanly after window_duration");
+            // Wait past WindowDuration (3.0 s) without EVER pressing D or T!
+            SimTest.StepSeconds(simNoClick, 2.4f);
+            Assert.IsTrue(tIdle.IsExecutionActive, "Execution charges must remain active within the 3.0 s window");
+            SimTest.StepSeconds(simNoClick, 0.8f);
+            Assert.IsFalse(tIdle.IsExecutionActive, "Unused charges must expire cleanly after 3.0 s window_duration");
             Assert.AreEqual(0, tIdle.BlastsDone, "ZERO automatic blasts may fire when player never presses D/T");
             Assert.AreEqual(hpAfterGrab, victimIdle.Health, 1e-3f, "Victim must take ZERO automatic blast damage");
             for (int e = evBeforeWait; e < simNoClick.Events.Count; e++)
@@ -370,6 +373,68 @@ namespace Fbt.Core.Tests
                     Assert.AreNotEqual(KiraCue.SuperVectorFinisher, cue, "No auto SuperVectorFinisher cue may emit");
                 }
             }
+
+            // ZERO cooldown between manual detonations + continuous escalating mid-air juggling!
+            var simJuggle = new Simulation();
+            var kiraJ = SpawnKira(simJuggle, 0, Vector2.Zero);
+            var victimJ = SpawnEnemy(simJuggle, 1, new Vector2(200f, 0f));
+            victimJ.MaxHealth = 4000f;
+            victimJ.Health = 4000f;
+            int dJ = SimTest.AbilityIndex<KiraD>(kiraJ);
+            int tJ = SimTest.AbilityIndex<KiraT>(kiraJ);
+            var kiraTJ = KiraT.Of(kiraJ);
+            Assert.IsTrue(simJuggle.Apply(kiraJ, Order.Cast(tJ, victimJ.Position)));
+            for (int i = 0; i < TestTime.Ticks(0.65f); i++)
+            {
+                simJuggle.Step();
+                if (kiraTJ.IsExecutionActive) break;
+            }
+            SimTest.StepSeconds(simJuggle, kiraTJ.InitialArmDelay + 0.02f);
+            Assert.IsTrue(kiraTJ.IsNextBlastArmed);
+
+            // Rapidly chain Blast 1 -> Blast 2 -> Blast 3 with zero cooldown between blasts!
+            Assert.IsTrue(simJuggle.Apply(kiraJ, Order.Cast(dJ, victimJ.Position + new Vector2(250f, 0f))));
+            SimTest.StepSeconds(simJuggle, kiraTJ.ThumbClickWindup + 0.02f);
+            Assert.AreEqual(1, kiraTJ.BlastsDone);
+            Assert.IsTrue(kiraTJ.IsNextBlastArmed, "Blast 2 must be armed immediately with zero cooldown after Blast 1");
+
+            // Let Blast 1 climb into mid-air, then immediately detonate Blast 2 -> must NOT snap to ground and must climb higher!
+            SimTest.StepSeconds(simJuggle, 0.14f);
+            float hBeforeB2 = simJuggle.UnitHeight(victimJ);
+            Assert.Greater(hBeforeB2, 90f, "Victim should be airborne during Blast 1");
+            Assert.IsTrue(simJuggle.Apply(kiraJ, Order.Cast(dJ, victimJ.Position + new Vector2(250f, 0f))));
+            SimTest.StepSeconds(simJuggle, kiraTJ.ThumbClickWindup + 0.02f);
+            Assert.AreEqual(2, kiraTJ.BlastsDone);
+            Assert.IsTrue(kiraTJ.IsNextBlastArmed, "Blast 3 must be armed immediately with zero cooldown after Blast 2");
+            Assert.IsNotNull(victimJ.Knockback);
+            Assert.Greater(victimJ.Knockback.StartHeight, 80f, "Mid-air Blast 2 must preserve continuous StartHeight");
+            Assert.Greater(simJuggle.UnitHeight(victimJ), 100f, "Mid-air Blast 2 must NOT snap victim back to ground");
+
+            // Snapshot round-trip must preserve StartHeight accurately.
+            var juggleMirror = SimTest.RoundTrip(simJuggle);
+            var mirrorVictimJ = juggleMirror.GetUnit(victimJ.Id);
+            Assert.IsNotNull(mirrorVictimJ.Knockback);
+            Assert.AreEqual(victimJ.Knockback.StartHeight, mirrorVictimJ.Knockback.StartHeight, 1e-2f);
+
+            float peakB2 = 0f;
+            for (int i = 0; i < TestTime.Ticks(0.18f); i++)
+            {
+                simJuggle.Step();
+                peakB2 = MathF.Max(peakB2, simJuggle.UnitHeight(victimJ));
+            }
+            Assert.Greater(peakB2, 230f, "Mid-air Blast 2 juggle must launch significantly higher than a ground Blast 1");
+
+            Assert.IsTrue(simJuggle.Apply(kiraJ, Order.Cast(dJ, victimJ.Position + new Vector2(250f, 0f))));
+            SimTest.StepSeconds(simJuggle, kiraTJ.ThumbClickWindup + 0.02f);
+            Assert.IsFalse(kiraTJ.IsExecutionActive, "Execution must complete after Blast 3");
+            Assert.IsNotNull(victimJ.Knockback, "Blast 3 must keep victim airborne in knockback");
+            float peakB3 = 0f;
+            for (int i = 0; i < TestTime.Ticks(0.35f); i++)
+            {
+                simJuggle.Step();
+                peakB3 = MathF.Max(peakB3, simJuggle.UnitHeight(victimJ));
+            }
+            Assert.Greater(peakB3, peakB2 + 60f, "Mid-air Blast 3 juggle must rocket even higher than Blast 2");
         }
 
         [Test]
@@ -457,11 +522,9 @@ namespace Fbt.Core.Tests
                 SimTest.StepSeconds(sim, 0.30f);
                 Assert.AreEqual(0, kiraT.BlastsDone, "No blast may detonate while Kira remains stunned");
 
-                // Blast 1 & 2 stuns leave a fair reaction/counter window before the next manual click can detonate.
-                Assert.Less(kiraT.Blast1StunDuration, kiraT.MinBlastInterval + kiraT.ThumbClickWindup,
-                    "Blast 1 stun must leave a reaction window before Blast 2");
-                Assert.Less(kiraT.Blast2StunDuration, kiraT.MinBlastInterval + kiraT.ThumbClickWindup,
-                    "Blast 2 stun must leave a reaction window before Blast 3");
+                // Zero cooldown between manual detonations inside the tighter 3.0 s window.
+                Assert.AreEqual(0f, kiraT.MinBlastInterval, 1e-4f, "KiraT must have zero cooldown between detonations");
+                Assert.AreEqual(3.0f, kiraT.WindowDuration, 1e-4f, "KiraT detonation window must be 3.0 s");
 
                 // Basic debuff dispel (e.g. W/E Master seals) clears KiraT First Bomb charges immediately!
                 sim.Dispel(victim, strong: false, buffs: false, debuffs: true);

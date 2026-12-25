@@ -155,6 +155,14 @@ namespace Fbt.View
                     }
                     e.StopPropagation();
                     SetHovered(viewIdx);
+                    if (HudChatAnnouncer.IsAltClick(e) && !IsPreviewMode && currentHero != null)
+                    {
+                        var def = nodeViews[viewIdx].Def;
+                        bool unlocked = currentHero.HasTalent(def.Index);
+                        bool avail = !unlocked && TalentCatalog.CanUnlock(currentWorld, currentHero, def.Index);
+                        HudChatAnnouncer.AnnounceTalent(net, currentHero, def, unlocked, avail);
+                        return;
+                    }
                     OnNodeClicked(nodeViews[viewIdx]);
                     return;
                 }
@@ -507,6 +515,14 @@ namespace Fbt.View
                     {
                         if (e.button != 0) return;
                         e.StopPropagation();
+                        if (HudChatAnnouncer.IsAltClick(e) && !IsPreviewMode && currentHero != null)
+                        {
+                            var def = nv.Def;
+                            bool unlocked = currentHero.HasTalent(def.Index);
+                            bool avail = !unlocked && TalentCatalog.CanUnlock(currentWorld, currentHero, def.Index);
+                            HudChatAnnouncer.AnnounceTalent(net, currentHero, def, unlocked, avail);
+                            return;
+                        }
                         OnNodeClicked(nv);
                     });
                 }

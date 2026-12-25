@@ -98,6 +98,7 @@ namespace Fbt.Core
                 : 0;
         public override float EffectiveCooldown(Unit caster) => (VespaTalents.HasGungnirMastery(caster) ? GungnirCooldown : Cooldown) * (caster?.CooldownMultiplier ?? 1f);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.WindBlade;
         public override float RangeHint => ProjectileRange;
         public override bool AimOnHudClick => true;
 

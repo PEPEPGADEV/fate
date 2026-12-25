@@ -72,6 +72,7 @@ namespace Fbt.View
         static readonly int IdGroundDecalAxes = Shader.PropertyToID("_GroundDecalAxes");
         static readonly int IdGroundDecalLength = Shader.PropertyToID("_GroundDecalLength");
         static readonly int IdGroundDecalTint = Shader.PropertyToID("_GroundDecalTint");
+        static readonly int IdHeroInkTexelSize = Shader.PropertyToID("_HeroInkTexelSize");
         static readonly Vector4 FullBlitScaleBias = new Vector4(1f, 1f, 0f, 0f);
 
         static Renderer[] targetRenderers;
@@ -107,6 +108,7 @@ namespace Fbt.View
         Material mangaDrawMaterial;
         Material mysticEyesMaterial;
         Material mansionEchoWaveMaterial;
+        Material chromaticSeverMaterial;
         Pass pass;
         TranslucentHeroPass translucentHeroPass;
         RendSpacePass rendSpacePass;
@@ -116,6 +118,7 @@ namespace Fbt.View
         MysticEyesPass mysticEyesPass;
         VoidMansionVeilPass voidMansionVeilPass;
         MansionHeartbeatEchoPass mansionHeartbeatEchoPass;
+        ChromaticSeverPass chromaticSeverPass;
 
         internal static void SetTarget(Renderer[] renderers, Renderer skip, Color color)
         {
@@ -192,6 +195,7 @@ namespace Fbt.View
 
         sealed class Pass : ScriptableRenderPass
         {
+            readonly ShaderTagId heroMaskTag = new ShaderTagId("FbtHeroMask");
             readonly List<Renderer> drawList = new List<Renderer>(8);
             readonly List<Material> matScratch = new List<Material>(8);
             readonly List<StatusDrawEntry> statusScratch = new List<StatusDrawEntry>(8);
@@ -199,6 +203,18 @@ namespace Fbt.View
             readonly List<MaterialPropertyBlock> decalBlocks = new List<MaterialPropertyBlock>(8);
             Texture lastFowTex;
             Material lastFowMat;
+
+            sealed class HeroInkMaskData
+            {
+                public RendererListHandle MaskList;
+            }
+
+            sealed class HeroInkData
+            {
+                public TextureHandle Mask;
+                public Material Material;
+                public Vector4 TexelSize;
+            }
 
             sealed class GroundDecalsData
             {
@@ -246,6 +262,7 @@ namespace Fbt.View
 
             public Material Material;
             public float OutlineWidth = 3.0f;
+            public bool DrawHeroInk;
 
             static bool TryComputeScissorRect(Camera cam, List<Renderer> renderers, int width, int height, int padPx, out Rect scissor)
             {
@@ -300,6 +317,9 @@ namespace Fbt.View
                 var resources = frameData.Get<UniversalResourceData>();
                 if (!resources.activeColorTexture.IsValid()) return;
 
+                if (DrawHeroInk && resources.cameraDepthTexture.IsValid() && resources.activeDepthTexture.IsValid())
+                    RecordHeroInkPass(renderGraph, frameData.Get<UniversalRenderingData>(), frameData.Get<UniversalCameraData>(), resources);
+
                 bool voidStencilOnly = SuppressesWorldOverlays && HasVoidMansionVeil;
                 if ((!SuppressesWorldOverlays || voidStencilOnly) && HasGroundDecals
                     && resources.cameraDepthTexture.IsValid() && resources.activeDepthTexture.IsValid())
@@ -313,6 +333,69 @@ namespace Fbt.View
 
                 if (!SuppressesWorldOverlays && hasTarget && targetRenderers != null)
                     RecordHoverPasses(renderGraph, frameData.Get<UniversalCameraData>(), resources);
+            }
+
+            void RecordHeroInkPass(
+                RenderGraph renderGraph,
+                UniversalRenderingData renderingData,
+                UniversalCameraData cameraData,
+                UniversalResourceData resources)
+            {
+                var camDesc = cameraData.cameraTargetDescriptor;
+                int w = Mathf.Max(1, camDesc.width);
+                int h = Mathf.Max(1, camDesc.height);
+
+                if (cachedHoverMaskR8 < 0)
+                    cachedHoverMaskR8 = SystemInfo.IsFormatSupported(GraphicsFormat.R8_UNorm, GraphicsFormatUsage.Render) ? 1 : 0;
+
+                var maskDesc = camDesc;
+                maskDesc.depthBufferBits = 0;
+                maskDesc.bindMS = false;
+                maskDesc.graphicsFormat = cachedHoverMaskR8 != 0
+                    ? GraphicsFormat.R8_UNorm
+                    : GraphicsFormat.R8G8B8A8_UNorm;
+                var heroMaskTex = UniversalRenderer.CreateRenderGraphTexture(
+                    renderGraph, maskDesc, "_FbtHeroInkMask", true, FilterMode.Bilinear);
+
+                var maskListDesc = new RendererListDesc(heroMaskTag, renderingData.cullResults, cameraData.camera)
+                {
+                    renderQueueRange = RenderQueueRange.opaque,
+                    sortingCriteria = SortingCriteria.CommonOpaque,
+                };
+                var maskList = renderGraph.CreateRendererList(maskListDesc);
+
+                using (var maskBuilder = renderGraph.AddRasterRenderPass<HeroInkMaskData>("Fbt Hero Ink Mask", out var md))
+                {
+                    md.MaskList = maskList;
+                    maskBuilder.UseRendererList(maskList);
+                    maskBuilder.SetRenderAttachment(heroMaskTex, 0, AccessFlags.Write);
+                    maskBuilder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.Read);
+                    maskBuilder.AllowPassCulling(false);
+                    maskBuilder.SetRenderFunc(static (HeroInkMaskData d, RasterGraphContext ctx) =>
+                    {
+                        ctx.cmd.ClearRenderTarget(false, true, Color.clear);
+                        ctx.cmd.DrawRendererList(d.MaskList);
+                    });
+                }
+
+                using (var builder = renderGraph.AddRasterRenderPass<HeroInkData>("Fbt Hero Character Ink", out var data))
+                {
+                    data.Mask = heroMaskTex;
+                    data.Material = Material;
+                    data.TexelSize = new Vector4(1f / w, 1f / h, w, h);
+                    builder.UseTexture(heroMaskTex, AccessFlags.Read);
+                    builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
+                    builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.Read);
+                    builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
+                    builder.AllowGlobalStateModification(true);
+                    builder.AllowPassCulling(false);
+                    builder.SetRenderFunc(static (HeroInkData d, RasterGraphContext ctx) =>
+                    {
+                        ctx.cmd.SetGlobalVector(IdHeroInkTexelSize, d.TexelSize);
+                        ctx.cmd.DrawProcedural(Matrix4x4.identity, d.Material, 10, MeshTopology.Triangles, 3, 1);
+                        Blitter.BlitTexture(ctx.cmd, d.Mask, FullBlitScaleBias, d.Material, 11);
+                    });
+                }
             }
 
             void RecordGroundDecalsPass(RenderGraph renderGraph, UniversalResourceData resources, bool stencilOnly = false)
@@ -859,12 +942,23 @@ namespace Fbt.View
                 renderPassEvent = RenderPassEvent.AfterRenderingTransparents + 3,
                 WaveMaterial = mansionEchoWaveMaterial,
             };
+            var chromaticShader = Resources.Load<Shader>("ChromaticSever") ?? Shader.Find("Fbt/ChromaticSever");
+            if (chromaticShader != null && chromaticSeverMaterial == null)
+                chromaticSeverMaterial = CoreUtils.CreateEngineMaterial(chromaticShader);
+            chromaticSeverPass = new ChromaticSeverPass
+            {
+                renderPassEvent = RenderPassEvent.AfterRenderingTransparents + 4,
+                requiresIntermediateTexture = true,
+                Material = chromaticSeverMaterial,
+            };
         }
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
             bool runVoidMansionVeil = HasVoidMansionVeil || HasMansionEventAtmosphere;
-            bool runOpaquePass = (!SuppressesWorldOverlays && ((HasFogOfWar && !SuppressesFogOfWar) || HasActiveTarget || HasGroundDecals))
+            bool runHeroInk = !HasSumiE && !HasAnyNoirPass && !HasMangaDraw;
+            bool runOpaquePass = runHeroInk
+                || (!SuppressesWorldOverlays && ((HasFogOfWar && !SuppressesFogOfWar) || HasActiveTarget || HasGroundDecals))
                 || (runVoidMansionVeil && HasGroundDecals)
                 || HasStatusEntries;
             bool runTranslucentHeroes = HasTranslucentEntries;
@@ -874,7 +968,8 @@ namespace Fbt.View
             bool runMangaDraw = HasMangaDraw;
             bool runMysticEyes = HasMysticEyes;
             bool runMansionEchoes = !SuppressesWorldOverlays && HasMansionHeartbeatEchoes;
-            if (!runOpaquePass && !runVoidMansionVeil && !runTranslucentHeroes && !runRendSpace && !runSumiE && !runNoirAim && !runMangaDraw && !runMysticEyes && !runMansionEchoes) return;
+            bool runChromaticSever = HasChromaticSever;
+            if (!runOpaquePass && !runVoidMansionVeil && !runTranslucentHeroes && !runRendSpace && !runSumiE && !runNoirAim && !runMangaDraw && !runMysticEyes && !runMansionEchoes && !runChromaticSever) return;
             if (renderingData.cameraData.cameraType != CameraType.Game) return;
             if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
             if (runOpaquePass || runRendSpace || runSumiE)
@@ -905,10 +1000,16 @@ namespace Fbt.View
                 var echoShader = Resources.Load<Shader>("MansionHeartbeatEcho") ?? Shader.Find("Fbt/MansionHeartbeatEcho");
                 if (echoShader != null) mansionEchoWaveMaterial = CoreUtils.CreateEngineMaterial(echoShader);
             }
+            if (runChromaticSever && chromaticSeverMaterial == null)
+            {
+                var chromaticShader = Resources.Load<Shader>("ChromaticSever") ?? Shader.Find("Fbt/ChromaticSever");
+                if (chromaticShader != null) chromaticSeverMaterial = CoreUtils.CreateEngineMaterial(chromaticShader);
+            }
             if (runOpaquePass && material != null)
             {
                 pass.Material = material;
                 pass.OutlineWidth = outlineWidth;
+                pass.DrawHeroInk = runHeroInk;
                 pass.ConfigureInput(ScriptableRenderPassInput.Depth);
                 renderer.EnqueuePass(pass);
             }
@@ -953,6 +1054,11 @@ namespace Fbt.View
                 mansionHeartbeatEchoPass.WaveMaterial = mansionEchoWaveMaterial;
                 renderer.EnqueuePass(mansionHeartbeatEchoPass);
             }
+            if (runChromaticSever && chromaticSeverMaterial != null)
+            {
+                chromaticSeverPass.Material = chromaticSeverMaterial;
+                renderer.EnqueuePass(chromaticSeverPass);
+            }
         }
 
         protected override void Dispose(bool disposing)
@@ -967,6 +1073,8 @@ namespace Fbt.View
             mysticEyesMaterial = null;
             CoreUtils.Destroy(mansionEchoWaveMaterial);
             mansionEchoWaveMaterial = null;
+            CoreUtils.Destroy(chromaticSeverMaterial);
+            chromaticSeverMaterial = null;
             DisposeMysticEyesResources();
         }
     }

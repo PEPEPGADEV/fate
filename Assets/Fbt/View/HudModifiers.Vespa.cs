@@ -169,7 +169,7 @@ namespace Fbt.View
                 : (sim != null && tremor.HemorrhageSourceId >= 0 ? sim.GetUnit(tremor.HemorrhageSourceId) : null)
                 ?? (sim != null && tremor.ReverbSourceId >= 0 ? sim.GetUnit(tremor.ReverbSourceId) : null);
             var passive = VespaD.Of(vespaSource);
-            float bleedRatio = passive != null ? passive.BleedTremorBurstRatio : 0.5f;
+            float bleedRatio = passive != null ? passive.BleedTremorBurstRatio : VespaD.DefaultBleedTremorBurstRatio;
             int bonusBleed = hemorrhage ? (int)System.MathF.Floor(capped * bleedRatio + 1e-4f) : 0;
             float ampPct = tremor.IncomingDamageAmpPercent;
             float statDrop = reverb ? capped * (passive != null ? passive.WaspstingStatReductionPerStack : VespaTalents.WaspstingStatReductionPerStack) : 0f;
@@ -224,7 +224,7 @@ namespace Fbt.View
                 else if (reverb)
                     desc = $"Стаки: {tremor.Stacks}/{tremor.MaxStacks}. Увеличивает получаемый целью урон на +{ampPct:0.#}%. При Tremor Burst оглушает цель на {burstStun:0.0} с{stunCapNote} и снижает все атрибуты (СИЛ/ЛОВ/ИНТ) на −{statDrop:0.#} на {statDur:0.#} с.";
                 else if (hemorrhage)
-                    desc = $"Стаки: {tremor.Stacks}/{tremor.MaxStacks}. При Tremor Burst поглощается, оглушает цель на {burstStun:0.0} с ({tremor.StunPerStack:0.##} с за стак){stunCapNote} и дополнительно накладывает +{bonusBleed} Кровотечения (половина взорванного Тремора).";
+                    desc = $"Стаки: {tremor.Stacks}/{tremor.MaxStacks}. При Tremor Burst поглощается, оглушает цель на {burstStun:0.0} с ({tremor.StunPerStack:0.##} с за стак){stunCapNote} и дополнительно накладывает +{bonusBleed} Кровотечения ({Mathf.RoundToInt(bleedRatio * 100f)}% взорванного Тремора).";
                 else
                     desc = $"Стаки: {tremor.Stacks}/{tremor.MaxStacks}. Сам по себе не действует; при Tremor Burst поглощается и оглушает цель на {burstStun:0.0} с ({tremor.StunPerStack:0.##} с за стак){stunCapNote}.";
             }
@@ -278,7 +278,7 @@ namespace Fbt.View
                 Fraction = bleed.TotalDuration > 0f ? Mathf.Clamp01(bleed.Remaining / bleed.TotalDuration) : -1f,
                 Title = "Кровотечение",
                 Description = !includeTooltipText ? null
-                    : $"Стаки: {bleed.Stacks}/{bleed.MaxStacks}. Каждый нажатый навык наносит {bleed.AgiMultiplier:0.##} × {statTag} × стаки ({procDmg} маг. урона до резиста) и снижает счётчик на {bleed.StackDecay}.",
+                    : $"Стаки: {bleed.Stacks}/{bleed.MaxStacks}. Каждый нажатый навык наносит {bleed.AgiMultiplier:0.###} × {statTag} × стаки ({procDmg} маг. урона до резиста) и снижает счётчик на {bleed.StackDecay}.",
             };
         }
     }

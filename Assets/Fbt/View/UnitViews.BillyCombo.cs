@@ -281,6 +281,7 @@ namespace Fbt.View
         {
             if (unit == null || !unit.IsAlive || !BillyTalents.HasFirstPerson(unit)) return false;
             var w = world ?? ActiveWorld;
+            if (w != null && w.Rounds.Duel.IsTriadArena) return false;
             if (w != null && w.IsBenchedInDuel(unit) && playerInput != null && playerInput.ControllingMaster)
                 return false;
             bool masterBlocks = playerInput != null
@@ -297,7 +298,7 @@ namespace Fbt.View
         {
             lenCat = null;
             catEntry = null;
-            if (world == null || ownHero == null || playerInput == null
+            if (world == null || world.Rounds.Duel.IsTriadArena || ownHero == null || playerInput == null
                 || !playerInput.ControllingMaster || playerInput.CanCommandInspected
                 || !GameSettings.Current.FirstPersonMaster)
                 return false;

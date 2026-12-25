@@ -8,19 +8,19 @@ namespace Fbt.Core
         // White talents (0..7, simple stat/skill upgrades, zero cooldown reductions)
         /// <summary>White 1 — Хладнокровие капо: passive +10 Agility (66 -&gt; 76).</summary>
         public const int CapoAgility = 0;
-        /// <summary>White 2 — Удлинённая молния: Q +200 cast range (950 -&gt; 1150), +400 projectile speed (2100 -&gt; 2500), +0.35× AGI hit damage.</summary>
+        /// <summary>White 2 — Удлинённая молния: Q +200 cast range (950 -&gt; 1150), +400 projectile speed (2100 -&gt; 2500), +0.30× AGI hit damage.</summary>
         public const int LongZipperArm = 1;
-        /// <summary>White 3 — Скольжение по шву: W +250 track length (1050 -&gt; 1300), +350 dash speed (2150 -&gt; 2500), +0.40× AGI kick damage.</summary>
+        /// <summary>White 3 — Скольжение по шву: W +250 track length (1050 -&gt; 1300), +350 dash speed (2150 -&gt; 2500), +0.35× AGI kick damage.</summary>
         public const int SwiftZipperGlide = 2;
-        /// <summary>White 4 — Чистый разрез: E +90 dash distance (600 -&gt; 690), +0.45× AGI E2 rip damage, +0.6 s E2 slow duration (1.6 -&gt; 2.2 s).</summary>
+        /// <summary>White 4 — Чистый разрез: E +90 dash distance (600 -&gt; 690), +0.42× AGI E2 rip damage, +0.6 s E2 slow duration (1.6 -&gt; 2.2 s).</summary>
         public const int CleanSplit = 3;
         /// <summary>White 5 — Воля лидера: passive +200 Max HP (2000 -&gt; 2200) and +25 Move Speed (330 -&gt; 355).</summary>
         public const int LeaderResolve = 4;
         /// <summary>White 6 — Несокрушимый барьер: D barrier +10% Max HP (25% -&gt; 35%), +3%/s barrier regen (6% -&gt; 9%/s).</summary>
         public const int SteadfastBarrier = 5;
-        /// <summary>White 7 — Глубокий карман: F +1 max portal &amp; +1 cast charge (3 -&gt; 4), +400 link range (2000 -&gt; 2400), +0.35× AGI F→W and F→E damage.</summary>
+        /// <summary>White 7 — Глубокий карман: F +1 max portal &amp; +1 cast charge (3 -&gt; 4), +400 link range (2000 -&gt; 2400), +0.30× AGI F→W and F→E damage.</summary>
         public const int DeepPocket = 6;
-        /// <summary>White 8 — Ари-Ари!: R +15% damage; T and Arrivederci +150 airborne search radius and +0.40× AGI slam/finisher damage.</summary>
+        /// <summary>White 8 — Ари-Ари!: R +15% damage; T and Arrivederci +150 airborne search radius and +0.35× AGI slam/finisher damage.</summary>
         public const int RelentlessAri = 7;
 
         // Yellow talents (8..11, all 4 learnable)
@@ -69,12 +69,12 @@ namespace Fbt.Core
         public const float CapoAgilityBonus = 10f;
         public const float LongZipperQRangeBonus = 200f;
         public const float LongZipperQSpeedBonus = 400f;
-        public const float LongZipperQHitAgiBonus = 0.35f;
+        public const float LongZipperQHitAgiBonus = 0.30f;
         public const float SwiftGlideWTrackLengthBonus = 250f;
         public const float SwiftGlideWDashSpeedBonus = 350f;
-        public const float SwiftGlideWKickAgiBonus = 0.40f;
+        public const float SwiftGlideWKickAgiBonus = 0.35f;
         public const float CleanSplitEDashDistanceBonus = 90f;
-        public const float CleanSplitE2RipAgiBonus = 0.45f;
+        public const float CleanSplitE2RipAgiBonus = 0.42f;
         public const float CleanSplitE2SlowDurationBonus = 0.60f;
         public const float LeaderResolveMaxHealthBonus = 200f;
         public const float LeaderResolveMoveSpeedBonus = 25f;
@@ -82,10 +82,10 @@ namespace Fbt.Core
         public const float SteadfastBarrierRegenPctBonus = 3.0f;
         public const int DeepPocketBonusPortals = 1;
         public const float DeepPocketLinkRangeBonus = 400f;
-        public const float DeepPocketExitDamageAgiBonus = 0.35f;
+        public const float DeepPocketExitDamageAgiBonus = 0.30f;
         public const float RelentlessAriRDamageMultiplier = 1.15f;
         public const float RelentlessAriTSearchRadiusBonus = 150f;
-        public const float RelentlessAriTDamageAgiBonus = 0.40f;
+        public const float RelentlessAriTDamageAgiBonus = 0.35f;
 
         // Red 1 (Old opezdal memories) tuning
         public const float OldOpezdalHiddenHealPercentPerSec = 0.015f;
@@ -103,8 +103,8 @@ namespace Fbt.Core
         // Yellow 1 (Are you prepared?) tuning
         public const float AreYouPreparedBeatdownDuration = 1.32f;
         public const int AreYouPreparedBeatdownHits = 8;
-        public const float AreYouPreparedHitAgiMult = 0.25f;
-        public const float AreYouPreparedFinisherAgiMult = 1.60f;
+        public const float AreYouPreparedHitAgiMult = 0.225f;
+        public const float AreYouPreparedFinisherAgiMult = 1.45f;
         public const float AreYouPreparedSpitKnockupHeight = 330f;
         public const float AreYouPreparedSpitKnockupDistance = 110f;
         public const float AreYouPreparedSpitKnockupDuration = 1.05f;
@@ -116,7 +116,7 @@ namespace Fbt.Core
         // Yellow 3 (Unzip your ass) tuning
         public const float UnzipMarkDetonateRange = 600f;
         public const float UnzipMarkDetonateGrace = 0.50f;
-        public const float UnzipMarkDamagePerStackAgiMult = 0.50f;
+        public const float UnzipMarkDamagePerStackAgiMult = 0.45f;
         public const float UnzipMarkDuration = 12.0f;
         public const int UnzipMarkMaxStacks = 20;
 
@@ -125,7 +125,7 @@ namespace Fbt.Core
         public const float ZipperMineClickRadius = 255f;
         public const float ZipperMineStunDuration = 1.50f;
         public const float ZipperMinePortalCooldown = 10.0f;
-        public const float ZipperMineDamageAgiMult = 1.60f;
+        public const float ZipperMineDamageAgiMult = 1.45f;
         public const int ZipperMineCombatLevel = 1;
         public const float ZipperMineEjectDistance = 95f;
         public const float ZipperMineEjectHeight = 140f;

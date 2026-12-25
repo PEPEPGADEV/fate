@@ -300,8 +300,17 @@ namespace Fbt.Core
         public const float HeroMoveSpeedBonus = 100f;
         public const float HeroMoveSpeedCap = 1000f;
         public const float DefaultVisionCap = 600f;
+        public const float VisionRecoveryPerSecond = 8.0f;
         public const float BeaconVisionCap = 1300f;
         public const float BeaconVisionBonus = 700f;
+
+        /// <summary>
+        /// Current personal vision cap for heroes under the Round 10 Mansion fog debuff:
+        /// starts at <see cref="DefaultVisionCap"/> (600 u) and gradually recovers at
+        /// +<see cref="VisionRecoveryPerSecond"/> u/s up to full <see cref="Simulation.HeroVisionRange"/> (1800 u).
+        /// </summary>
+        public static float ComputeCurrentVisionCap(float elapsed) =>
+            Math.Clamp(DefaultVisionCap + MathF.Max(0f, elapsed) * VisionRecoveryPerSecond, DefaultVisionCap, Simulation.HeroVisionRange);
         public const float BeaconBuffDuration = 10.0f;
         public const float BeaconHealFraction = 0.35f;
         public const float BeaconHealDuration = 7.0f;
@@ -311,7 +320,6 @@ namespace Fbt.Core
         public const float BeaconTriggerRadius = 155f;
         public const int BeaconCount = 3;
         public const float MansionEyesDecayPerSecond = 6.0f;
-        public const float KillSatsujinkiChancePercent = 5.0f;
 
         public const float MinFfaSpawnDistance = 2400f;
         public const float FireStartRadius = 5800f;
@@ -401,7 +409,7 @@ namespace Fbt.Core
         public sbyte TriggerTeam { get; internal set; } = -1;
         public float RolledChancePercent { get; internal set; }
         public float RollPercent { get; internal set; }
-        public int TriggerKills { get; internal set; }
+        public int WinnerUnitId { get; internal set; } = -1;
         public float Elapsed { get; internal set; }
 
         public bool FireActive { get; internal set; }
@@ -467,7 +475,7 @@ namespace Fbt.Core
             TriggerTeam = triggerTeam == 0 || triggerTeam == 1 ? (sbyte)triggerTeam : (sbyte)-1;
             RolledChancePercent = Math.Clamp(chancePercent, 0f, 100f);
             RollPercent = Math.Clamp(rollPercent, 0f, 100f);
-            TriggerKills = 0;
+            WinnerUnitId = -1;
             Elapsed = 0f;
             FireActive = false;
             FireElapsed = 0f;
@@ -509,7 +517,7 @@ namespace Fbt.Core
         internal void EndActive()
         {
             Active = false;
-            TriggerKills = 0;
+            WinnerUnitId = -1;
             FireActive = false;
             FinaleActive = false;
             FinaleIsVictory = false;
@@ -534,7 +542,7 @@ namespace Fbt.Core
             TriggerTeam = -1;
             RolledChancePercent = 0f;
             RollPercent = 0f;
-            TriggerKills = 0;
+            WinnerUnitId = -1;
             Elapsed = 0f;
             FireActive = false;
             FireElapsed = 0f;
@@ -853,7 +861,7 @@ namespace Fbt.Core
             if (!Active) return;
 
             w.Write(Elapsed);
-            w.Write((byte)Math.Clamp(TriggerKills, 0, 100));
+            w.Write(WinnerUnitId);
             w.Write(FireActive);
             w.Write(FireElapsed);
             w.Write(FinaleActive);
@@ -972,7 +980,7 @@ namespace Fbt.Core
                 FinaleEndReason = RoundEndReason.None;
                 FinaleElapsed = 0f;
                 FinaleDuration = 0f;
-                TriggerKills = 0;
+                WinnerUnitId = -1;
                 OpenDoorMask = 0u;
                 SavedHasCaptureZone = false;
                 SavedZoneActivationDuration = 0f;
@@ -983,7 +991,7 @@ namespace Fbt.Core
             }
 
             float elapsed = r.ReadSingle();
-            byte triggerKills = r.ReadByte();
+            int winnerUnitId = r.ReadInt32();
             bool fireActive = r.ReadBoolean();
             float fireElapsed = r.ReadSingle();
             bool finaleActive = r.ReadBoolean();
@@ -1025,14 +1033,14 @@ namespace Fbt.Core
                     throw new InvalidDataException("Bad TohnoMansionEventState saved zone.");
             }
             if (!float.IsFinite(elapsed) || elapsed < 0f || elapsed > 7200f
-                || triggerKills > 100
+                || winnerUnitId < -1 || winnerUnitId > 10000
                 || !float.IsFinite(fireElapsed) || fireElapsed < 0f || fireElapsed > 7200f
                 || !float.IsFinite(safeX) || !float.IsFinite(safeY)
                 || !float.IsFinite(safeR) || safeR < 0f || safeR > 20000f)
                 throw new InvalidDataException("Bad TohnoMansionEventState body.");
 
             Elapsed = elapsed;
-            TriggerKills = triggerKills;
+            WinnerUnitId = winnerUnitId;
             FireActive = fireActive;
             FireElapsed = fireElapsed;
             FinaleActive = finaleActive;

@@ -24,7 +24,7 @@ namespace Fbt.Core
         public const int StrayCatMath = 11;        // Flying E bubbles pass walls, steer toward cursor & home on Heat Mark (no stealth buff); Alt+E wraps Kira in 2.5 s LVL 2 Air Shield with counter-blast
 
         // Red nodes (12..13, mutually exclusive; neither modifies G)
-        public const int NoWeaknesses = 12;        // SHA has no weaknesses: no left-hand slow, +400 HP, +5 s dur, immune to dmg punt/flip, Heat Gauge (+55% dmg / +130 rad), chains mines, recast F command-pounce, 0.5x rearm on marked hit
+        public const int NoWeaknesses = 12;        // SHA has no weaknesses: no left-hand slow, +400 HP, +5 s dur, ignores small dmg punts/interrupts (flips at >=200 dmg within 2 s), Heat Gauge (+55% dmg / +130 rad), chains mines, recast F command-pounce, 0.5x rearm on marked hit
         public const int AlreadyTouched = 13;      // Killer Queen already touched it: +3 max mines, spacing 180->85, invisible mines (True Sight reveals), D chain cascade, Q ally/Master live bomb, pure-damage 3-stack / <15% HP vaporization execute
 
         // White tuning
@@ -111,6 +111,8 @@ namespace Fbt.Core
         public const float NoWeaknessesCommandPounceCooldown = 3.0f;
         public const float NoWeaknessesCommandMoveDuration = 3.0f;
         public const float NoWeaknessesMarkedRearmScale = 0.50f;
+        public const float NoWeaknessesBurstStaggerDamage = 200f;
+        public const float NoWeaknessesBurstStaggerWindow = 2.0f;
 
         // Red 13: Killer Queen Already Touched That
         public const int AlreadyTouchedExtraMaxMines = 3;

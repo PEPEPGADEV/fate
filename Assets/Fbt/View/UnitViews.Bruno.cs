@@ -1114,9 +1114,13 @@ namespace Fbt.View
             bool exitWindupActive = ownHeroUnit && (d.Phase == BrunoZipperPhase.UppercutWindup || d.Phase == BrunoZipperPhase.GrabWindup);
             bool showPortalReach = ownHeroUnit && d.PortalCount > 0
                 && (d.Phase == BrunoZipperPhase.None || d.Phase == BrunoZipperPhase.Approaching);
-            bool attackArmed = GameSettings.Current.GroundZoneInteractByAttackClick
+            bool portalAttackArmed = GameSettings.Current.GroundZoneInteractByAttackClick
                 && ownHeroUnit && !hiddenInside && !exitWindupActive
-                && (d.PortalCount > 0 || (w != null && w.CanInitiateRide(unit)))
+                && d.PortalCount > 0
+                && playerInput != null && playerInput.IsAttackArmed;
+            bool trackAttackArmed = GameSettings.Current.GroundTrackInteractByAttackClick
+                && ownHeroUnit && !hiddenInside && !exitWindupActive
+                && w != null && w.CanInitiateRide(unit)
                 && playerInput != null && playerInput.IsAttackArmed;
             bool showHiddenPlaceForming = BrunoLoadoutView.IsHiddenPlacementVisible(this, d, sameTeam);
             bool showAirborneLock = ownHeroUnit && !hiddenInside && !exitWindupActive && bv.HasBrunoTAirborneOverlay(drawnWorld, unit);
@@ -1124,7 +1128,7 @@ namespace Fbt.View
             bool allyHiddenOverlay = !ownHeroUnit && bv.HasLocalAllyHiddenInPortal(drawnWorld, unit, viewer);
             bool allyPortalHintOverlay = !ownHeroUnit && sameTeam && bv.HasLocalAllyPortalHints(this, unit, d, viewer);
 
-            if (!anyUnlinkedPortal && !hiddenInside && !exitWindupActive && !showPortalReach && !attackArmed && !showHiddenPlaceForming && !showAirborneLock && !showMineOverlay && !allyHiddenOverlay && !allyPortalHintOverlay)
+            if (!anyUnlinkedPortal && !hiddenInside && !exitWindupActive && !showPortalReach && !portalAttackArmed && !trackAttackArmed && !showHiddenPlaceForming && !showAirborneLock && !showMineOverlay && !allyHiddenOverlay && !allyPortalHintOverlay)
             {
                 bv.HideAllOverlays();
                 return;
@@ -1136,7 +1140,7 @@ namespace Fbt.View
             {
             if (showPortalReach)
                 bv.SyncBrunoQPortalOverlays(this, unit, d, ownHeroUnit);
-            if (attackArmed)
+            if (trackAttackArmed)
                 bv.SyncBrunoWOverlays(this, unit, ownHeroUnit);
             if (showAirborneLock)
                 bv.SyncBrunoTOverlays(this, drawnWorld, unit);
@@ -1237,7 +1241,7 @@ namespace Fbt.View
                 SetLineColor(bv.AimStrikeRing, mainCol, Color.white);
                 DrawBrunoCircle(bv.AimStrikeRing, strikeWorld, Vector3.up, hitR * WorldScale.MetersPerUnit, 32, bv.OverlayPhase * 4.5f);
             }
-            else if (attackArmed)
+            else if (portalAttackArmed)
             {
                 bool onEnterCd = d.EnterCharges <= 0;
                 for (int i = 0; i < d.PortalCount && i < bv.AttackHintRings.Length; i++)

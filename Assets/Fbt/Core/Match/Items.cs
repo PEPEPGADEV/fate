@@ -55,7 +55,7 @@ namespace Fbt.Core
         BigPepsiCan = 49,
         KiraRelic = 50,
         OkadaRelic = 51,
-        // 52 is taken by a relic that is not merged yet.
+        Nanatsuyoru = 52,
         LancelotRelic = 53,
     }
 
@@ -194,11 +194,16 @@ namespace Fbt.Core
             id == ItemId.DuelTagIn || id == ItemId.DuelSquashRain || id == ItemId.DuelSquashSquad
             || id == ItemId.DuelTomato || id == ItemId.DuelBigBob;
 
-        public const float MegaShadowGuardCooldown = 25f;
+        public const float MegaShadowGuardCooldown = 40f;
         public const float BigBobCooldown = 60f;
         public const float BigBobLifetime = 30f;
         public const float MegaShadowGuardDefenseDuration = 4f;
         public const float MegaStrashilkaSquashPopDuration = 0.30f;
+        public const float NanatsuyoruCooldown = 15f;
+        public const float NanatsuyoruCastRange = 360f;
+        public const float NanatsuyoruRiftDuration = BuildingRiftGeometry.DefaultRiftDuration;
+        public const float NanatsuyoruRiftHalfWidth = BuildingRiftGeometry.DefaultRiftHalfWidth;
+        public const int NanatsuyoruRiftMaxCount = 2;
 
         /// <summary>Emiya Shirou's item synthesis recipes (2 items → 1 mega-item).</summary>
         public static readonly ItemSynthesisRecipe[] SynthesisRecipes =
@@ -346,7 +351,7 @@ namespace Fbt.Core
             guardCharmLevel = (int)AbilityVal(GuardCharmKey, "defense_level", 1f);
             guardCharmDuration = AbilityVal(GuardCharmKey, "duration", 3f);
 
-            vanishStepCooldown = AbilityVal(VanishStepKey, "custom_cooldown", 30f);
+            vanishStepCooldown = AbilityVal(VanishStepKey, "custom_cooldown", 45f);
             vanishStepHideDelay = AbilityVal(VanishStepKey, "hide_delay", 1f);
             vanishStepHideDuration = AbilityVal(VanishStepKey, "hide_duration", 2f);
             vanishStepBlinkRange = AbilityVal(VanishStepKey, "blink_range", 500f);
@@ -593,6 +598,10 @@ namespace Fbt.Core
             sellable[(int)ItemId.BigPepsiCan] = false;
             droppable[(int)ItemId.BigPepsiCan] = true;
             shareable[(int)ItemId.BigPepsiCan] = true;
+            sellable[(int)ItemId.Nanatsuyoru] = false;
+            droppable[(int)ItemId.Nanatsuyoru] = false;
+            shareable[(int)ItemId.Nanatsuyoru] = false;
+            castRanges[(int)ItemId.Nanatsuyoru] = NanatsuyoruCastRange;
         }
 
         static void CacheItemFlags(ItemId id, string key, bool defaultDroppable, bool? defaultShareable = null)
@@ -641,8 +650,9 @@ namespace Fbt.Core
             ItemId.DuelTomato => ItemTargetKind.Point,
             ItemId.PigBrick => ItemTargetKind.UnitEnemy,
             ItemId.PepsiCan => ItemTargetKind.PepsimanTarget,
-            ItemId.ColaCan => ItemTargetKind.PepsimanTarget,
+            ItemId.ColaCan => ItemTargetKind.UnitEnemy,
             ItemId.HitogamiRat => ItemTargetKind.Building,
+            ItemId.Nanatsuyoru => ItemTargetKind.Building,
             _ => ItemTargetKind.None,
         };
 
@@ -678,7 +688,7 @@ namespace Fbt.Core
         /// <summary>Items forbidden from Emiya Shirou's Projection crafting.</summary>
         public static bool IsProjectionForbidden(ItemId id) =>
             id == ItemId.BlackMarketGuard || id == ItemId.CraftBeer || id == ItemId.Contract || IsDuelExclusiveItem(id)
-            || IsPepsimanEventCan(id) || id == ItemId.BigPepsiCan;
+            || IsPepsimanEventCan(id) || id == ItemId.BigPepsiCan || id == ItemId.Nanatsuyoru;
 
         /// <summary>True for items whose Shirou-projected copy is single-use and shatters with sound after one activation.</summary>
         public static bool BreaksAfterSingleUseWhenProjected(ItemId id) =>
@@ -1014,6 +1024,7 @@ namespace Fbt.Core
             ItemId.DuelTomato => DuelState.TomatoCooldown,
             ItemId.PepsiCan => PepsimanRaceState.CanThrowCooldown,
             ItemId.ColaCan => PepsimanRaceState.CanThrowCooldown,
+            ItemId.Nanatsuyoru => NanatsuyoruCooldown,
             _ => 0f,
         };
     }

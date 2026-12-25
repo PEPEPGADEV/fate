@@ -76,7 +76,7 @@ namespace Fbt.Core
         /// <summary>When true, reaching 50 Tohno / 50 Nanaya before Round 10 enters the 3rd (Schizophrenic) route in live matches as well as Solo Polygon.</summary>
         public const bool SchizoRouteAutoEntryEnabled = true;
         public const int SchizoRouteMinStacks = 50;
-        public const float DefaultSchizoPassiveBaseInterval = 60f;
+        public const float DefaultSchizoPassiveBaseInterval = 35f;
         public const float DefaultSchizoPassiveMaxBaseInterval = 90f;
         public const float DefaultSchizoPassiveMinInterval = 5f;
         public const float DefaultSchizoPassiveRoundReduction = 5f;
@@ -85,11 +85,10 @@ namespace Fbt.Core
         public const float DefaultSchizoPassiveDamageBase = 1100f;
         public const float DefaultSchizoPassiveDamagePerRound = 100f;
         public const float DefaultSchizoPassiveDamageBonusCd = 5f;
-        public const float BaseMansionChancePercent = 10.0f;
+        public const float BaseMansionChancePercent = 20.0f;
         public const int MaxRoundDiffBonusRounds = 6;
         public const float ChancePerRoundDiffPercent = 2.5f;
         public const float ChancePerSchizoRoundPercent = 3.5f;
-        public const float MansionKillChancePercent = TohnoMansionEventState.KillSatsujinkiChancePercent;
         public const int MaxMemoryShards = TohnoVoidTrial.MaxMemoryShards;
         public const float ChancePerShardPercent = 1.75f;
         public const float VoidEscapeChancePercent = 5.0f;
@@ -161,7 +160,7 @@ namespace Fbt.Core
         public bool SchizoRouteActive { get; internal set; }
         /// <summary>True once Tohno enters the Round 10 Mansion Event: disables his personal Schizophrenia visions, ambient madness, and personality stack ticks.</summary>
         public bool MansionEventReached { get; internal set; }
-        /// <summary>Match-persistent base cooldown (starts at 60 s, +5 s per kill or round damage threshold, max 90 s) for passive +1 Nanaya in Schizophrenia route.</summary>
+        /// <summary>Match-persistent base cooldown (starts at 35 s, +5 s per kill or round damage threshold, max 90 s) for passive +1 Nanaya in Schizophrenia route.</summary>
         public float SchizoPassiveBaseCooldown { get; internal set; }
         /// <summary>Accumulated effective seconds toward the next passive +1 Nanaya stack in Schizophrenia route (ticks while alive or dead outside Buy Phase, Duel pre-fight/intro, Void Trial, QTE, and Mansion Event; persists across rounds).</summary>
         public float SchizoPassiveNanayaElapsed { get; internal set; }
@@ -230,8 +229,9 @@ namespace Fbt.Core
 
         public static bool IsSchizoRoute(Unit caster) => Of(caster)?.SchizoRouteActive == true;
 
-        /// <summary>Schizophrenia route: in the Round 8/16 Duel the allied Duelist's own Master stays fully open as a replacement Master (seals usable once per duel).</summary>
-        public bool OpensAllyDuelistMaster(Simulation sim, Unit owner) => SchizoRouteActive;
+        /// <summary>Schizophrenia route &amp; Satsujinki (whose own Master is permanently dead): in the Round 8/16 Duel the allied Duelist's own Master stays fully open as a replacement Master (seals usable once per duel).</summary>
+        public bool OpensAllyDuelistMaster(Simulation sim, Unit owner) =>
+            SchizoRouteActive || Evolution == TohnoEvolution.Satsujinki;
 
         public bool IsSchizophreniaSuppressed(Simulation sim = null) =>
             MansionEventReached || (sim != null && sim.Rounds.TohnoMansionEvent.Active);
@@ -308,10 +308,10 @@ namespace Fbt.Core
             s.ChairMaxStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_chair_max_stacks", 5f)), 1, 50);
             s.ChairMaxDuration = Math.Clamp(Kv1.Float(values, "schizo_chair_max_duration", 10.0f), 3.0f, 60.0f);
             s.PhantomAloneRadius = Math.Max(150f, Kv1.Float(values, "schizo_phantom_alone_radius", 900f));
-            s.PhantomQteWindow = Math.Clamp(Kv1.Float(values, "schizo_phantom_qte_window", 1.25f), 0.5f, 4.0f);
+            s.PhantomQteWindow = Math.Clamp(Kv1.Float(values, "schizo_phantom_qte_window", 0.95f), 0.5f, 4.0f);
             s.PhantomDoubleMinNanayaStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_phantom_double_min_nanaya_stacks", 75f)), 1, maxStacks);
-            s.PhantomDoubleQteWindow = Math.Clamp(Kv1.Float(values, "schizo_phantom_double_qte_window", 1.60f), s.PhantomQteWindow, 4.5f);
-            s.PhantomWrongKeyGraceDuration = Math.Clamp(Kv1.Float(values, "schizo_phantom_wrong_key_grace", 0.50f), 0f, s.PhantomQteWindow);
+            s.PhantomDoubleQteWindow = Math.Clamp(Kv1.Float(values, "schizo_phantom_double_qte_window", 1.25f), s.PhantomQteWindow, 4.5f);
+            s.PhantomWrongKeyGraceDuration = Math.Clamp(Kv1.Float(values, "schizo_phantom_wrong_key_grace", 0.35f), 0f, s.PhantomQteWindow);
             s.PhantomPenaltyStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_phantom_penalty", 3f)), 0, 25);
             s.PhantomFailDamage = Math.Clamp(Kv1.Float(values, "schizo_phantom_fail_damage", 120f), 0f, 1000f);
             s.PhantomFailStunDuration = Math.Clamp(Kv1.Float(values, "schizo_phantom_fail_stun", 0.55f), 0f, 3.0f);
@@ -571,7 +571,7 @@ namespace Fbt.Core
             TohnoShikiCombo.Of(caster)?.LockMysticEyesForMansionEvent(sim, caster);
         }
 
-        void IVoidTrialAbility.OnMansionEventEnded(Simulation sim, Unit caster, int mansionOutcome, bool isTriggerUnit, bool restarted)
+        void IVoidTrialAbility.OnMansionEventEnded(Simulation sim, Unit caster, int mansionOutcome, bool isTriggerUnit, bool restarted, bool immediateAwakening)
         {
             if (sim == null || !sim.IsAuthority || caster == null) return;
             TohnoShikiCombo.Of(caster)?.UnlockMysticEyesAfterMansionEvent(sim, caster);
@@ -583,7 +583,9 @@ namespace Fbt.Core
                     Schizophrenia.AutoTriggersEnabled = SchizoRouteActive;
                 }
                 else if (mansionOutcome > 0)
-                    CompleteEvolution(sim, caster, TohnoEvolution.Satsujinki, deferAwakeningToNextRound: true);
+                    CompleteEvolution(sim, caster, TohnoEvolution.Satsujinki,
+                        playAwakening: immediateAwakening,
+                        deferAwakeningToNextRound: !immediateAwakening);
                 else if (mansionOutcome == 0)
                     CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya, playAwakening: false);
             }
@@ -1219,8 +1221,6 @@ namespace Fbt.Core
             public readonly float VoidEscapePct;
             public readonly float MadnessPct;
             public readonly float LowVisionPct;
-            public readonly int MansionKillsCount;
-            public readonly float MansionKillsPct;
             public readonly float TotalChancePct;
 
             public TohnoMansionChanceBreakdown(
@@ -1231,8 +1231,6 @@ namespace Fbt.Core
                 float voidEscapePct,
                 float madnessPct,
                 float lowVisionPct,
-                int mansionKillsCount,
-                float mansionKillsPct,
                 float totalChancePct)
             {
                 BaseChancePct = baseChancePct;
@@ -1242,8 +1240,6 @@ namespace Fbt.Core
                 VoidEscapePct = voidEscapePct;
                 MadnessPct = madnessPct;
                 LowVisionPct = lowVisionPct;
-                MansionKillsCount = mansionKillsCount;
-                MansionKillsPct = mansionKillsPct;
                 TotalChancePct = totalChancePct;
             }
         }
@@ -1282,16 +1278,10 @@ namespace Fbt.Core
             float vision = CurrentMysticEyesVisionRadius(caster);
             float lowVisionPct = vision < LowVisionThreshold ? LowVisionChancePercent : 0f;
 
-            int mansionKills = sim != null && sim.Rounds.TohnoMansionEvent.Active
-                && sim.Rounds.TohnoMansionEvent.TriggerUnitId == caster.Id
-                ? Math.Max(0, sim.Rounds.TohnoMansionEvent.TriggerKills)
-                : 0;
-            float mansionKillsPct = mansionKills * MansionKillChancePercent;
-
             float baseChancePct = BaseMansionChancePercent;
 
             float total = Math.Clamp(
-                baseChancePct + roundDiffPct + schizoRoundsPct + shardPct + voidEscapePct + madnessPct + lowVisionPct + mansionKillsPct,
+                baseChancePct + roundDiffPct + schizoRoundsPct + shardPct + voidEscapePct + madnessPct + lowVisionPct,
                 0f, 100f);
 
             return new TohnoMansionChanceBreakdown(
@@ -1302,8 +1292,6 @@ namespace Fbt.Core
                 voidEscapePct,
                 madnessPct,
                 lowVisionPct,
-                mansionKills,
-                mansionKillsPct,
                 total);
         }
 

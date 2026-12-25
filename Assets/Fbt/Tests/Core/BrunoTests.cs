@@ -249,8 +249,8 @@ namespace Fbt.Core.Tests
             var d = BrunoD.Of(bruno);
             Assert.AreEqual(3, d.MaxZippers, "Base Open Zipper F max portals must be 3");
             Assert.AreEqual(0.50f, d.EnterDuration, 1e-3f, "Portal enter duration must be 0.50 s");
-            Assert.AreEqual(260f, d.UppercutRadius, 1e-3f, "Exit W uppercut radius must be bumped (+75 -> 260)");
-            Assert.AreEqual(250f, d.GrabRadius, 1e-3f, "Exit E grab radius must be bumped (+75 -> 250)");
+            Assert.AreEqual(210f, d.UppercutRadius, 1e-3f, "Exit W uppercut radius must be 210");
+            Assert.AreEqual(200f, d.GrabRadius, 1e-3f, "Exit E grab radius must be 200");
             Assert.AreEqual((3, 3), d.SlotCounter(bruno));
 
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(240f, 0f))));
@@ -1067,11 +1067,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(6, qIdx);
             Assert.AreEqual(7, wIdx);
 
-            // Both W and D zippers default to RMB interact and respect the user's A-click setting toggle!
+            // W track and D portals use separate Settings toggles (Track vs Portal) so players can mix RMB and A-click independently!
             Assert.IsFalse(((IGroundZoneInteractAbility)w).UsesAttackMoveInteract(bruno));
             Assert.IsTrue(((IGroundZoneInteractAbility)w).UsesUserInteractSetting(bruno));
+            Assert.AreEqual(GroundZoneInteractPreference.Track, ((IGroundZoneInteractAbility)w).UserInteractPreference(bruno));
             Assert.IsFalse(((IGroundZoneInteractAbility)d).UsesAttackMoveInteract(bruno));
             Assert.IsTrue(((IGroundZoneInteractAbility)d).UsesUserInteractSetting(bruno));
+            Assert.AreEqual(GroundZoneInteractPreference.Portal, ((IGroundZoneInteractAbility)d).UserInteractPreference(bruno));
             Assert.IsFalse(w is IVectorBounceAbility, "W must use direct directional cast, not vector targeting");
 
             // 1. Plain directional cast W toward +X -> lays fixed-length 1050 u track from Bruno's current position and IMMEDIATELY latches & rides!
@@ -1116,6 +1118,7 @@ namespace Fbt.Core.Tests
             }
             var mw = BrunoW.Of(mirror.GetUnit(bruno.Id));
             Assert.IsTrue(mw.TrackActive);
+            Assert.AreEqual(1, mw.TrackRidesUsed);
             Assert.AreEqual(BrunoWPhase.Riding, mw.Phase);
             Assert.IsFalse(mw.RideForward);
             Assert.AreEqual(1, mw.ReversesUsed);
@@ -1129,25 +1132,26 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(BrunoWPhase.Kicking, w.Phase);
             for (int i = 0; i < TestTime.Ticks(0.30f) && enemy.Health >= 2000f; i++) sim.Step();
             Assert.Less(enemy.Health, 2000f, "Mid-dash Q kick must damage enemy");
-            Assert.IsTrue(enemy.IsStunned, "Kick hit must apply 0.20 s micro-stun immediately");
+            Assert.IsFalse(enemy.IsStunned, "Kick knockup must NOT stun enemy — only knockup + root");
             Assert.IsTrue(enemy.IsRooted, "Kick knockup must root enemy (blocks walking & dashes)");
             Assert.IsNotNull(enemy.Knockback, "Mid-dash Q kick must launch enemy into air");
             Assert.GreaterOrEqual(enemy.Knockback.Height, 250f, "Kick must knock enemy high into the air");
             Assert.IsTrue(BrunoT.IsAirborneTarget(sim, enemy), "W/WQ kick launch must make enemy a valid BrunoT airborne target");
             for (int i = 0; i < TestTime.Ticks(0.25f); i++) sim.Step();
             Assert.AreEqual(BrunoWPhase.None, w.Phase);
-            Assert.IsFalse(enemy.IsStunned, "0.20 s kick micro-stun must expire after 0.25 s");
-            Assert.IsTrue(enemy.IsRooted, "0.95 s kick root must remain active after micro-stun expires");
+            Assert.IsFalse(enemy.IsStunned, "Kick must never apply stun");
+            Assert.IsTrue(enemy.IsRooted, "0.95 s kick root must remain active during air knockup");
 
-            // 3. Reuse same track via Order.Interact (RMB by default, or A-click in Settings) after ride cooldown -> rides to far end and stops cleanly WITHOUT auto-kicking!
+            // 3. Reuse same track via Order.Interact (RMB by default, or A-click in Settings) after ride cooldown -> rides to far end, stops cleanly WITHOUT auto-kicking, and EXPIRES track (2-ride limit: cast + 1 ground ride)!
             for (int i = 0; i < TestTime.Ticks(1.05f); i++) sim.Step();
-            Assert.IsTrue(w.TrackActive, "Track must still be standing within its 10 s duration");
+            Assert.IsTrue(w.TrackActive, "Track must still be standing after initial cast ride within its 10 s duration");
+            Assert.AreEqual(1, w.TrackRidesUsed, "Initial cast ride must count as 1 ride");
             bruno.Position = w.TrackStart;
             enemy.modifiers.Clear();
             enemy.Knockback = null;
             enemy.Position = w.TrackEnd + new Vector2(120f, 0f);
             enemy.Health = 2000f;
-            Assert.IsTrue(sim.Apply(bruno, Order.Interact(w.TrackStart + new Vector2(100f, 0f))), "Clicking W track must start ride");
+            Assert.IsTrue(sim.Apply(bruno, Order.Interact(w.TrackStart + new Vector2(100f, 0f))), "Clicking W track must start 2nd ride");
             bool sawRide = false;
             bool sawKick = false;
             for (int i = 0; i < TestTime.Ticks(1.25f); i++)
@@ -1160,12 +1164,36 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sawRide, "Clicking W track must enter Riding phase");
             Assert.IsFalse(sawKick, "Reaching end of W track without pressing Q must NOT auto-kick");
             Assert.AreEqual(BrunoWPhase.None, w.Phase);
+            Assert.IsFalse(w.TrackActive, "Track must disappear once Bruno completes the 2nd ride (cast + 1 ground ride)");
+            Assert.AreEqual(0, w.TrackRidesUsed, "Expired track must reset TrackRidesUsed");
             Assert.Greater(w.RideCooldownRemaining, 0f, "Finishing W ride must start ride cooldown");
             Assert.AreEqual(2000f, enemy.Health, 1e-3f, "Passive ride end without Q must not damage enemy at far end");
             Assert.IsNull(enemy.Knockback, "Passive ride end without Q must not knock enemy back");
             Assert.IsFalse(enemy.IsStunned, "Passive ride end without Q must not stun enemy");
+            for (int i = 0; i < TestTime.Ticks(1.05f); i++) sim.Step();
+            Assert.IsFalse(sim.Apply(bruno, Order.Interact(w.TrackStart)), "Expired track must reject a 3rd ride");
 
-            // 4. Interrupt-safety: stunning Bruno mid-ride cancels ride WITHOUT kicking!
+            // 3b. Kicking off the 2nd ride immediately during Grabbing windup also consumes the 2nd ride and expires the track!
+            bruno.Position = Vector2.Zero;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, new Vector2(800f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(0.30f); i++) { sim.Step(); if (w.Phase == BrunoWPhase.Riding) break; }
+            for (int i = 0; i < TestTime.Ticks(1.0f); i++) { sim.Step(); if (w.Phase == BrunoWPhase.None) break; }
+            for (int i = 0; i < TestTime.Ticks(1.05f); i++) sim.Step();
+            Assert.IsTrue(w.TrackActive && w.TrackRidesUsed == 1);
+            bruno.Position = w.TrackStart;
+            Assert.IsTrue(sim.Apply(bruno, Order.Interact(w.TrackStart)));
+            Assert.AreEqual(BrunoWPhase.Grabbing, w.Phase);
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, w.TrackEnd)), "Pressing Q during Grabbing on 2nd ride must kick immediately");
+            Assert.AreEqual(BrunoWPhase.Kicking, w.Phase);
+            Assert.IsFalse(w.TrackActive, "Kicking off during 2nd-ride Grabbing must still expire the track");
+            for (int i = 0; i < TestTime.Ticks(0.50f); i++) { sim.Step(); if (w.Phase == BrunoWPhase.None) break; }
+
+            // 4. Interrupt-safety: stunning Bruno mid-ride cancels ride WITHOUT kicking, and if it was the 2nd ride, expires the track!
+            for (int i = 0; i < TestTime.Ticks(1.05f); i++) sim.Step();
+            bruno.Position = Vector2.Zero;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, new Vector2(800f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(0.30f); i++) { sim.Step(); if (w.Phase == BrunoWPhase.Riding) break; }
+            for (int i = 0; i < TestTime.Ticks(1.0f); i++) { sim.Step(); if (w.Phase == BrunoWPhase.None) break; }
             for (int i = 0; i < TestTime.Ticks(1.05f); i++) sim.Step();
             bruno.Position = w.TrackStart;
             Assert.IsTrue(sim.Apply(bruno, Order.Interact(w.TrackStart)));
@@ -1175,9 +1203,11 @@ namespace Fbt.Core.Tests
                 if (w.Phase == BrunoWPhase.Riding) break;
             }
             Assert.AreEqual(BrunoWPhase.Riding, w.Phase);
+            Assert.AreEqual(2, w.TrackRidesUsed);
             sim.ApplyModifier<StunModifier>(bruno, enemy, 0.8f);
             sim.Step();
             Assert.AreEqual(BrunoWPhase.None, w.Phase, "Stun mid-ride must cleanly cancel ride without kicking");
+            Assert.IsFalse(w.TrackActive, "Getting stunned mid-2nd-ride must still expire the track");
 
             // 5. Slot override check: hidden inside F zipper still swaps W slot (BrunoW) -> BrunoZipperExitW!
             for (int i = 0; i < TestTime.Ticks(1.0f); i++) sim.Step();
@@ -1188,7 +1218,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void ZipperGlideW_KickMicroStun_RespectsStunImmuneReactionCharmAndComboGuards()
+        public void ZipperGlideW_KickKnockup_RespectsStunImmuneReactionCharmAndComboGuards()
         {
             static int IndexOfAbility(Unit u, Ability a)
             {
@@ -1219,7 +1249,6 @@ namespace Fbt.Core.Tests
                 var liR = LiShuwenR.Of(li);
                 int liRIdx = IndexOfAbility(li, liR);
 
-                Assert.AreEqual(0.20f, w.KickMicroStunDuration, 1e-4f);
                 StartRidingW(sim, bruno, w, wIdx);
 
                 li.Position = new Vector2(bruno.Position.X + 120f, 0f);
@@ -1229,7 +1258,7 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, li.Position)));
                 for (int i = 0; i < TestTime.Ticks(0.10f); i++) sim.Step();
 
-                Assert.IsFalse(li.IsStunned, "W kick micro-stun must NOT stun a stun-immune cast");
+                Assert.IsFalse(li.IsStunned, "W kick must NOT stun");
                 Assert.IsFalse(li.IsRooted, "W kick must NOT root a stun-immune cast");
             }
 
@@ -1251,7 +1280,7 @@ namespace Fbt.Core.Tests
                 for (int i = 0; i < TestTime.Ticks(0.15f); i++) sim.Step();
 
                 Assert.Less(enemy.Health, 2000f, "Kick must still deal damage through Reaction Charm");
-                Assert.IsFalse(enemy.IsStunned, "W kick micro-stun must NOT bypass Reaction Charm stun guard");
+                Assert.IsFalse(enemy.IsStunned, "W kick must NOT stun");
                 Assert.IsFalse(enemy.IsRooted, "W kick root must NOT bypass Reaction Charm stun guard");
             }
 
@@ -1272,7 +1301,7 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, enemy.Position)));
                 for (int i = 0; i < TestTime.Ticks(0.15f); i++) sim.Step();
 
-                Assert.IsFalse(enemy.IsStunned, "W kick micro-stun must NOT stun a combo-protected target");
+                Assert.IsFalse(enemy.IsStunned, "W kick must NOT stun a combo-protected target");
                 Assert.IsFalse(enemy.IsRooted, "W kick must NOT root a combo-protected target");
                 Assert.IsNull(enemy.Knockback, "W kick must NOT knock back a combo-protected target");
             }
@@ -1373,7 +1402,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(w.RideForward, "Approaching clicks must not clobber previous RideForward");
             sim.Apply(bruno, Order.Move(new Vector2(580f, 280f)));
 
-            // Place Bruno mid-track (t = 0.55) and click AHEAD near TrackEnd (t = 0.90) -> must alternate back End->Start!
+            // Place Bruno mid-track (t = 0.55) and click AHEAD near TrackEnd (t = 0.90) -> must alternate back End->Start and expire track on 2nd-ride Grabbing->Q!
             bruno.Position = new Vector2(580f, 0f);
             Assert.IsTrue(sim.Apply(bruno, Order.Interact(new Vector2(950f, 0f))));
             Assert.AreEqual(BrunoWPhase.Grabbing, w.Phase);
@@ -1382,26 +1411,41 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, Vector2.Zero)));
             Assert.AreEqual(BrunoWPhase.Kicking, w.Phase);
             Assert.IsFalse(w.TrackIsOpen, "Grabbing->Q must keep TrackIsOpen synced");
+            Assert.IsFalse(w.TrackActive, "2nd ride (Grabbing->Q) must expire the W track");
             for (int i = 0; i < TestTime.Ticks(1.25f); i++) sim.Step();
 
-            // Mid-track click after reverse-side Grabbing->Q alternates forward Start->End.
+            // Fresh track: after mid-ride reverse + Q kick (Ride #1 ends RideForward == false), mid-track ground ride alternates forward Start->End.
+            bruno.Position = Vector2.Zero;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, new Vector2(1050f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(0.40f); i++) sim.Step();
+            Assert.AreEqual(BrunoWPhase.Riding, w.Phase);
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, bruno.Position)), "Mid-ride W must reverse");
+            Assert.IsFalse(w.RideForward);
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, Vector2.Zero)), "Mid-ride reverse WQ must kick");
+            for (int i = 0; i < TestTime.Ticks(1.25f); i++) sim.Step();
+            Assert.IsTrue(w.TrackActive);
             bruno.Position = new Vector2(520f, 0f);
             Assert.IsTrue(sim.Apply(bruno, Order.Interact(new Vector2(120f, 0f))));
             Assert.IsTrue(w.RideForward, "Next ride after reverse WQ must alternate forward Start->End");
             for (int i = 0; i < TestTime.Ticks(1.8f); i++) sim.Step();
+            Assert.IsFalse(w.TrackActive, "Track must expire after completing 2nd ride");
 
-            // Tip guard at t<=0.15 still rides forward (even on open track), and a mid-track WQ after it still alternates back End->Start!
+            // Fresh track: tip guard at t<=0.15 always rides forward toward TrackEnd even after forward Ride #1.
+            bruno.Position = Vector2.Zero;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, new Vector2(1050f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(1.9f); i++) sim.Step();
+            Assert.IsTrue(w.TrackActive);
             bruno.Position = new Vector2(50f, 0f);
             Assert.IsTrue(sim.Apply(bruno, Order.Interact(new Vector2(20f, 0f))));
             Assert.IsTrue(w.RideForward, "At track tip (t<=0.15) must auto-ride forward toward TrackEnd");
-            Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, new Vector2(400f, 0f))));
-            for (int i = 0; i < TestTime.Ticks(1.25f); i++) sim.Step();
-            bruno.Position = new Vector2(520f, 0f);
-            Assert.IsTrue(sim.Apply(bruno, Order.Interact(new Vector2(950f, 0f))));
-            Assert.IsFalse(w.RideForward, "Mid-track click after tip-guard WQ must still alternate back End->Start");
             for (int i = 0; i < TestTime.Ticks(1.8f); i++) sim.Step();
+            Assert.IsFalse(w.TrackActive, "Track must expire after completing 2nd ride");
 
-            // 5. Overlapping F portal at (500, 100) + W track along y=0: clicking closer to W picks W; closer to F picks F!
+            // 5. Overlapping F portal at (500, 100) + active W track along y=0: clicking closer to W picks W; closer to F picks F!
+            bruno.Position = Vector2.Zero;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, new Vector2(1050f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(1.9f); i++) sim.Step();
+            Assert.IsTrue(w.TrackActive);
             bruno.Position = new Vector2(500f, 260f);
             SummonStandViaD(sim, bruno, new Vector2(500f, 100f));
             Assert.AreEqual(1, d.PortalCount);
@@ -1418,6 +1462,31 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(bruno, Order.Interact(new Vector2(500f, 92f))));
             Assert.AreEqual(BrunoZipperPhase.Approaching, d.Phase, "Click closer to F portal must pick F over overlapping W track");
             Assert.AreEqual(BrunoWPhase.None, w.Phase, "Switching interact target to F must cancel W Approaching cleanly");
+
+            // 6. Explicit AbilityIndex on Order.Interact overrides overlap distance (when Portals and W Track use different RMB/A-click settings) and round-trips InputPacket!
+            int dIdx = AbilityIndex(bruno, d);
+            // Point (500, 92) is 8 u from F portal and 92 u from W track (inside both radii): explicit wIdx must pick W, not F!
+            Assert.IsTrue(sim.Apply(bruno, Order.Interact(new Vector2(500f, 92f), wIdx)));
+            Assert.AreEqual(BrunoWPhase.Approaching, w.Phase, "Explicit wIdx Interact must pick W track even when closer to overlapping F portal");
+            Assert.AreEqual(BrunoZipperPhase.None, d.Phase);
+            // Point (500, 10) is 10 u from W track and 90 u from F portal (inside both radii): explicit dIdx must pick F, not W!
+            Assert.IsTrue(sim.Apply(bruno, Order.Interact(new Vector2(500f, 10f), dIdx)));
+            Assert.AreEqual(BrunoZipperPhase.Approaching, d.Phase, "Explicit dIdx Interact must pick F portal even when closer to overlapping W track");
+            Assert.AreEqual(BrunoWPhase.None, w.Phase);
+
+            var pktFrames = new[]
+            {
+                new InputFrame(10u, Order.Interact(new Vector2(500f, 10f))),
+                new InputFrame(11u, Order.Interact(new Vector2(500f, 92f), wIdx)),
+                new InputFrame(12u, Order.Interact(new Vector2(500f, 100f), Order.InteractAllyAbilityIndex)),
+            };
+            var pktBytes = InputPacket.Write(pktFrames);
+            var decodedFrames = new System.Collections.Generic.List<InputFrame>();
+            Assert.IsTrue(InputPacket.TryRead(pktBytes, decodedFrames));
+            Assert.AreEqual(3, decodedFrames.Count);
+            Assert.AreEqual(-1, decodedFrames[0].Order.AbilityIndex);
+            Assert.AreEqual(wIdx, decodedFrames[1].Order.AbilityIndex);
+            Assert.AreEqual(Order.InteractAllyAbilityIndex, decodedFrames[2].Order.AbilityIndex);
         }
 
         sealed class TestAoEKnockbackWallAbility : Ability

@@ -28,6 +28,8 @@ namespace Fbt.View
         static readonly int IdEmissionColorProp = Shader.PropertyToID("_EmissionColor");
         static readonly int HeroStealthId = Shader.PropertyToID("_Stealth");
         static readonly int HeroChameleonId = Shader.PropertyToID("_Chameleon");
+        static readonly int HeroCorruptionId = Shader.PropertyToID("_Corruption");
+        static readonly int HeroChromaticSeverId = Shader.PropertyToID("_ChromaticSever");
 
         readonly List<HoverOutlineRenderFeature.StatusDrawEntry> statusDrawList =
             new List<HoverOutlineRenderFeature.StatusDrawEntry>(8);
@@ -37,6 +39,7 @@ namespace Fbt.View
         Shader heroTranslucentShader;
         Mesh selectionRingMesh;
         Material selectionRingMaterial;
+        Material contactShadowMaterial;
 
         Mesh GetSelectionRingMesh()
         {
@@ -62,6 +65,45 @@ namespace Fbt.View
             selectionRingMaterial = new Material(shader) { name = "SelectionRing" };
             VfxPlayer.EnqueueMaterialWarmup(selectionRingMaterial);
             return selectionRingMaterial;
+        }
+
+        Material GetContactShadowMaterial()
+        {
+            if (contactShadowMaterial != null) return contactShadowMaterial;
+            var shader = Resources.Load<Shader>("HeroContactShadow");
+            if (shader == null) shader = Shader.Find("Fbt/HeroContactShadow");
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
+            contactShadowMaterial = new Material(shader) { name = "HeroContactShadow" };
+            VfxPlayer.EnqueueMaterialWarmup(contactShadowMaterial);
+            return contactShadowMaterial;
+        }
+
+        void UpdateContactShadow(Entry e, Unit unit)
+        {
+            if (e.ContactShadow == null) return;
+            float heightMeters = e.Transform != null ? Mathf.Max(0f, e.Transform.position.y - e.LastRingY) : 0f;
+            float heightFade = Mathf.Exp(-heightMeters * 0.55f);
+            float baseDia = unit.Kind == UnitKind.Master
+                ? (unit.MasterIsLenCat ? 0.72f : 0.92f)
+                : unit.Loadout == Loadouts.Squash ? 0.90f
+                : unit.Loadout == Loadouts.BigPepsiCanVehicle
+                    ? (BigPepsiCanVehicleModifier.Of(unit)?.IsSmall == true ? 1.35f : 2.40f)
+                : unit.Kind == UnitKind.Summon ? 0.85f
+                : 1.06f;
+            float dia = baseDia * Mathf.Lerp(0.72f, 1.0f, heightFade);
+            var st = e.ContactShadow.transform;
+            st.SetPositionAndRotation(new Vector3(e.LastRingGroundPos.x, e.LastRingY - 0.020f, e.LastRingGroundPos.z), e.LastRingRotation);
+            st.localScale = new Vector3(dia, 1f, dia);
+
+            float targetAlpha = 0.44f * heightFade * Mathf.Clamp01(e.RenderedAlpha);
+            if (Mathf.Abs(e.ShownContactShadowAlpha - targetAlpha) > 0.015f)
+            {
+                e.ShownContactShadowAlpha = targetAlpha;
+                block ??= new MaterialPropertyBlock();
+                block.Clear();
+                block.SetColor(IdRingBaseColor, new Color(0.025f, 0.03f, 0.055f, targetAlpha));
+                e.ContactShadow.SetPropertyBlock(block);
+            }
         }
 
         internal static float EvaluateOrderFlash(float elapsed, float duration, out float scaleBoost)
@@ -96,6 +138,7 @@ namespace Fbt.View
         void DisposeSelectionRing()
         {
             if (selectionRingMaterial != null) { Destroy(selectionRingMaterial); selectionRingMaterial = null; }
+            if (contactShadowMaterial != null) { Destroy(contactShadowMaterial); contactShadowMaterial = null; }
             if (selectionRingMesh != null) { Destroy(selectionRingMesh); selectionRingMesh = null; }
         }
 
@@ -205,6 +248,20 @@ namespace Fbt.View
             else if (source.HasProperty("_MainTex")) m.SetTexture("_BaseMap", source.GetTexture("_MainTex"));
             if (source.HasProperty("_BaseColor")) m.SetColor("_BaseColor", source.GetColor("_BaseColor"));
             if (source.HasProperty("_Cull")) m.SetFloat("_Cull", source.GetFloat("_Cull"));
+            if (source.HasProperty("_Metallic")) m.SetFloat("_Metallic", source.GetFloat("_Metallic"));
+            if (source.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", source.GetFloat("_Smoothness"));
+            if (source.HasProperty("_SurfaceProfile")) m.SetFloat("_SurfaceProfile", source.GetFloat("_SurfaceProfile"));
+            if (source.HasProperty("_RimScale")) m.SetFloat("_RimScale", source.GetFloat("_RimScale"));
+            if (source.HasProperty("_ShadowWarmth")) m.SetFloat("_ShadowWarmth", source.GetFloat("_ShadowWarmth"));
+            if (source.IsKeywordEnabled("_HERO_MASKMAP") && source.HasProperty("_MaskMap"))
+            {
+                var maskTex = source.GetTexture("_MaskMap");
+                if (maskTex != null)
+                {
+                    m.SetTexture("_MaskMap", maskTex);
+                    m.EnableKeyword("_HERO_MASKMAP");
+                }
+            }
             bool alphaClip = source.IsKeywordEnabled("_ALPHATEST_ON")
                 || (source.HasProperty("_AlphaClip") && source.GetFloat("_AlphaClip") > 0.5f);
             if (alphaClip)
@@ -399,15 +456,20 @@ namespace Fbt.View
         /// <see cref="HoverOutlineRenderFeature"/>) only while <paramref name="alpha"/> &lt; 1, and
         /// restoring the original opaque URP Lit materials and shadow casting at full opacity.
         /// </summary>
-        internal void ApplyUnitAlpha(Entry e, float alpha, Color tint, bool stealth = false, bool chameleon = false)
+        internal void ApplyUnitAlpha(Entry e, float alpha, Color tint, bool stealth = false, bool chameleon = false, float corruption = 0f, Vector4 chromaticSever = default)
         {
             alpha = Mathf.Clamp01(alpha);
+            corruption = Mathf.Clamp01(corruption);
             if (Mathf.Approximately(alpha, e.RenderedAlpha) && tint == e.RenderedTint
-                && stealth == e.RenderedStealth && chameleon == e.RenderedChameleon) return;
+                && stealth == e.RenderedStealth && chameleon == e.RenderedChameleon
+                && Mathf.Approximately(corruption, e.RenderedCorruption)
+                && (chromaticSever - e.RenderedChromaticSever).sqrMagnitude < 1e-5f) return;
             e.RenderedAlpha = alpha;
             e.RenderedTint = tint;
             e.RenderedStealth = stealth;
             e.RenderedChameleon = chameleon;
+            e.RenderedCorruption = corruption;
+            e.RenderedChromaticSever = chromaticSever;
 
             var renderers = e.Renderers;
             if (renderers == null || renderers.Length == 0) return;
@@ -469,6 +531,8 @@ namespace Fbt.View
                         block.SetFloat(AfterimageAlphaId, alpha);
                         block.SetFloat(HeroStealthId, stealth ? 1f : 0f);
                         block.SetFloat(HeroChameleonId, chameleon ? 1f : 0f);
+                        block.SetFloat(HeroCorruptionId, corruption);
+                        block.SetVector(HeroChromaticSeverId, chromaticSever);
                         r.SetPropertyBlock(block);
                     }
                     return;
@@ -503,23 +567,34 @@ namespace Fbt.View
             }
 
             bool isWhite = tint == Color.white;
+            bool hasCorruption = corruption > 0.001f;
+            bool hasChromaticSever = chromaticSever.x > 0.001f || chromaticSever.w > 0.001f;
             bool isSilhouetteDark = !isWhite && tint.r < 0.25f && tint.g < 0.25f && tint.b < 0.25f;
-            if (!isWhite) block ??= new MaterialPropertyBlock();
+            if (!isWhite || hasCorruption || hasChromaticSever) block ??= new MaterialPropertyBlock();
             for (int i = 0; i < renderers.Length; i++)
             {
                 var r = renderers[i];
                 if (r == null || r == e.Ring) continue;
-                if (isWhite)
+                if (isWhite && !hasCorruption && !hasChromaticSever)
                 {
                     r.SetPropertyBlock(null);
                 }
                 else
                 {
                     r.GetPropertyBlock(block);
-                    block.SetColor(IdRingBaseColor, tint);
-                    block.SetColor(IdColorProp, tint);
-                    if (isSilhouetteDark)
-                        block.SetColor(IdEmissionColorProp, Color.black);
+                    if (!isWhite)
+                    {
+                        block.SetColor(IdRingBaseColor, tint);
+                        block.SetColor(IdColorProp, tint);
+                        if (isSilhouetteDark)
+                            block.SetColor(IdEmissionColorProp, Color.black);
+                    }
+                    else
+                    {
+                        block.Clear();
+                    }
+                    block.SetFloat(HeroCorruptionId, corruption);
+                    block.SetVector(HeroChromaticSeverId, chromaticSever);
                     r.SetPropertyBlock(block);
                 }
             }
@@ -701,6 +776,17 @@ namespace Fbt.View
             ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             ringRenderer.receiveShadows = false;
 
+            var shadowGo = new GameObject("ContactShadow");
+            shadowGo.transform.SetParent(go.transform, false);
+            shadowGo.transform.localPosition = new Vector3(0f, 0.025f, 0f);
+            shadowGo.transform.localScale = new Vector3(1.06f, 1f, 1.06f);
+            shadowGo.AddComponent<MeshFilter>().sharedMesh = GetSelectionRingMesh();
+            var shadowRenderer = shadowGo.AddComponent<MeshRenderer>();
+            shadowRenderer.sharedMaterial = GetContactShadowMaterial();
+            shadowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            shadowRenderer.receiveShadows = false;
+            shadowRenderer.enabled = false;
+
             var loadoutView = CreateLoadoutView(loadout);
             var entry = new Entry
             {
@@ -712,6 +798,7 @@ namespace Fbt.View
                 Bodygroups = bg,
                 Fades = go.GetComponent<ClipFades>(),
                 Ring = ringRenderer,
+                ContactShadow = shadowRenderer,
                 Renderers = renderers,
                 Resync = true,
             };
@@ -912,7 +999,7 @@ namespace Fbt.View
             {
                 "stand" => anim["idle"] != null ? "idle" : (anim["lancer2_idle_true"] != null ? "lancer2_idle_true" : "lancer2_idle"),
                 "walk" => "lancer2_walk",
-                "death" => "lancer2_death",
+                "death" => anim["die"] != null ? "die" : "lancer2_death",
                 "attack_1" => anim["attack"] != null ? "attack" : "lancer2_attack_poke",
                 "attack_2" => anim["attack"] != null ? "attack" : "lancer2_attack_thrash",
                 "spell_one" => "lancer2_rush_attack",

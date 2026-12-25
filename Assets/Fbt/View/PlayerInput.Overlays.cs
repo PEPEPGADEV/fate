@@ -194,12 +194,17 @@ namespace Fbt.View
                     float castRange = ItemCatalog.CastRange(aimId);
                     byte heroZone = world.Nav.ZoneId(commandHero.Position.X, commandHero.Position.Y);
                     bool wrongZone = heroZone != MapNavGrid.ZoneOutside && hb.Zone != heroZone;
-                    bool alreadyInfested = world.HasTeamInfestedBuilding(commandHero, hoveredBuildingId);
+                    bool invalidTarget = aimId == ItemId.Nanatsuyoru
+                        ? (!BuildingRiftGeometry.CanSliceBuildingDef(world, hb) || world.HasOwnBuildingRift(commandHero, hoveredBuildingId))
+                        : world.HasTeamInfestedBuilding(commandHero, hoveredBuildingId);
                     bool inRange = castRange <= 0f || hb.DistanceToEdgeSq(commandHero.Position, world.Nav.Cell * 0.5f, out _) <= castRange * castRange;
-                    Color bOutline = (wrongZone || alreadyInfested)
+                    Color readyCol = aimId == ItemId.Nanatsuyoru
+                        ? new Color(1.00f, 0.24f, 0.36f, 1f)
+                        : new Color(0.38f, 1.00f, 0.30f, 1f);
+                    Color bOutline = (wrongZone || invalidTarget)
                         ? new Color(0.98f, 0.28f, 0.22f, 1f)
                         : inRange
-                            ? new Color(0.38f, 1.00f, 0.30f, 1f)
+                            ? readyCol
                             : new Color(1.00f, 0.78f, 0.24f, 1f);
                     views?.SetHoveredRenderers(hoveredBuildingRenderers, bOutline);
                 }
@@ -1475,14 +1480,18 @@ namespace Fbt.View
             {
                 if (world.IsAbilityBlockedInDuel(caster, active))
                 {
-                    NotifyRejected(slot, world.Rounds.PepsimanRace.IsActive ? "КОМБО ЗАБЛОКИРОВАНО В ЗАБЕГЕ"
-                        : world.Rounds.TohnoMansionEvent.Active ? "КОМБО ЗАБЛОКИРОВАНО В ПОМЕСТЬЕ"
+                    NotifyRejected(slot, world.Rounds.TohnoMansionEvent.Active ? "КОМБО ЗАБЛОКИРОВАНО В ПОМЕСТЬЕ"
                         : "КОМБО ЗАБЛОКИРОВАНО В ДУЭЛИ");
                     return false;
                 }
             }
             if (caster.Kind == UnitKind.Master)
             {
+                if (world.Rounds.Duel.IsTriadArena && LocalTriadRole != TriadRole.Hands)
+                {
+                    NotifyRejected(slot, "МАСТЕР У РУК");
+                    return false;
+                }
                 if (world.IsMasterBlockedInMansionEvent(caster)) { NotifyRejected(slot, "МАСТЕРА ЗАБЛОКИРОВАНЫ"); return false; }
                 if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
                 if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(slot, "ФИНАЛ РАУНДА"); return false; }
@@ -1502,7 +1511,7 @@ namespace Fbt.View
                 if (caster.HasModifierActionBlocker) { NotifyRejected(slot, "КОНТРОЛЬ"); return false; }
                 if (active is MasterAbilityBase mb)
                 {
-                    if (world.Rounds.Duel.IsFighting && mb.AppliesDuelTeamLockout
+                    if (world.Rounds.Duel.IsClassicFighting && mb.AppliesDuelTeamLockout
                         && MasterCoreAbility.Of(caster) is MasterCoreAbility duelCore
                         && duelCore.DuelLockoutRemaining > Mathf.Max(1e-4f, abilityCdLead))
                     {
@@ -1571,6 +1580,7 @@ namespace Fbt.View
             }
             else
             {
+                if (world.Rounds.Duel.IsTriadArena && LocalTriadRole != TriadRole.Head) { NotifyRejected(slot, "СПОСОБНОСТИ У ГОЛОВЫ"); return false; }
                 if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
                 if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(slot, "ФИНАЛ РАУНДА"); return false; }
                 if (world.IsBenchedInDuel(caster)) { NotifyRejected(slot, "ДУЭЛЬ 1×1"); return false; }
@@ -1799,18 +1809,29 @@ namespace Fbt.View
             UpdateOverlays(world, commandHero, controlled, slots, GameSettings.Current, mousePos, overWorld, worldInput, point);
         }
 
+        static bool ResolveGroundZoneWantsAttackMove(IGroundZoneInteractAbility zone, Unit unit, GameSettings settings) =>
+            zone.UserInteractPreference(unit) switch
+            {
+                GroundZoneInteractPreference.Portal => settings.GroundZoneInteractByAttackClick,
+                GroundZoneInteractPreference.Track => settings.GroundTrackInteractByAttackClick,
+                _ => zone.UsesAttackMoveInteract(unit),
+            };
+
         bool TryInteractGroundZone(Simulation world, Unit unit, System.Numerics.Vector2 point, Vector2 mousePos, bool fromAttackMove, bool allowAllyAttackMoveFallback = false)
         {
             if (unit == null) return false;
             System.Span<System.Numerics.Vector4> zones = stackalloc System.Numerics.Vector4[8];
             Ray? camRay = cam != null ? cam.ScreenPointToRay(mousePos) : (Ray?)null;
-            bool useAttackClickSetting = GameSettings.Current.GroundZoneInteractByAttackClick;
+            var settings = GameSettings.Current;
+            bool useAttackClickSetting = settings.GroundZoneInteractByAttackClick;
 
             bool hit2D = false;
             float best2DDistSq = float.PositiveInfinity;
+            int best2DAbilityIndex = -1;
             bool hit3D = false;
             float best3DDist = float.MaxValue;
             System.Numerics.Vector2 best3DPoint = default;
+            int best3DAbilityIndex = -1;
 
             if (!allowAllyAttackMoveFallback)
             {
@@ -1818,9 +1839,7 @@ namespace Fbt.View
                 {
                     if (!(unit.Abilities[i] is IGroundZoneInteractAbility zone))
                         continue;
-                    bool wantsAttackMove = zone.UsesUserInteractSetting(unit)
-                        ? useAttackClickSetting
-                        : zone.UsesAttackMoveInteract(unit);
+                    bool wantsAttackMove = ResolveGroundZoneWantsAttackMove(zone, unit, settings);
                     if (wantsAttackMove != fromAttackMove)
                         continue;
                     if (zone.MatchesInteractiveZone(unit, point))
@@ -1830,6 +1849,7 @@ namespace Fbt.View
                         {
                             hit2D = true;
                             best2DDistSq = dSq;
+                            best2DAbilityIndex = i;
                         }
                         continue;
                     }
@@ -1846,6 +1866,7 @@ namespace Fbt.View
                             {
                                 best3DDist = d;
                                 best3DPoint = zSim;
+                                best3DAbilityIndex = i;
                                 hit3D = true;
                             }
                         }
@@ -1875,6 +1896,7 @@ namespace Fbt.View
                         {
                             hit2D = true;
                             best2DDistSq = dSq;
+                            best2DAbilityIndex = Order.InteractAllyAbilityIndex;
                             continue;
                         }
                         if (!hit2D && camRay.HasValue)
@@ -1890,6 +1912,7 @@ namespace Fbt.View
                                 {
                                     best3DDist = d;
                                     best3DPoint = zSim;
+                                    best3DAbilityIndex = Order.InteractAllyAbilityIndex;
                                     hit3D = true;
                                 }
                             }
@@ -1900,13 +1923,13 @@ namespace Fbt.View
 
             if (hit2D)
             {
-                QueueCommandOrder(Order.Interact(point));
+                QueueCommandOrder(Order.Interact(point, best2DAbilityIndex));
                 ShowPointerClick(mousePos, point, fromAttackMove ? GameHud.GroundClickKind.AttackMove : GameHud.GroundClickKind.Move, 0.9f);
                 return true;
             }
             if (hit3D)
             {
-                QueueCommandOrder(Order.Interact(best3DPoint));
+                QueueCommandOrder(Order.Interact(best3DPoint, best3DAbilityIndex));
                 ShowPointerClick(mousePos, best3DPoint, fromAttackMove ? GameHud.GroundClickKind.AttackMove : GameHud.GroundClickKind.Move, 0.9f);
                 return true;
             }

@@ -16,6 +16,7 @@ namespace Fbt.Core
     internal sealed class RohanBookCommand
     {
         const int MaxTrackedTargetCooldowns = 12;
+        const int MaxTrackedSeenEnemies = 16;
 
         struct RuleSlotData
         {
@@ -61,6 +62,7 @@ namespace Fbt.Core
         sbyte activeSlot;
 
         readonly List<TargetCooldownEntry> targetCooldowns = new List<TargetCooldownEntry>(8);
+        readonly List<int> seenEnemyIds = new List<int>(8);
 
         int lastInscribedTargetId = -1;
 
@@ -109,6 +111,7 @@ namespace Fbt.Core
             || usedCondMask != 0 || usedEffMask != 0 || usedPowMask != 0
             || HasAnyNonEmptySlot()
             || targetCooldowns.Count > 0
+            || seenEnemyIds.Count > 0
             || lastInscribedTargetId >= 0
             || triggerBannerRemaining > 0f
             || triggerSeq != 0;
@@ -215,6 +218,7 @@ namespace Fbt.Core
                     RemoveRuleModifiers(sim.Units[i], owner);
             }
             targetCooldowns.Clear();
+            seenEnemyIds.Clear();
             lastInscribedTargetId = -1;
             lastTrigTargetId = -1;
             lastTrigCond = lastTrigEff = lastTrigPow = 0;
@@ -345,6 +349,50 @@ namespace Fbt.Core
 
         public void ClearTargetCooldowns() => targetCooldowns.Clear();
 
+        static bool IsRoundCombatVisionActive(Simulation sim)
+        {
+            if (sim == null) return false;
+            if (!sim.Rounds.Enabled) return true;
+            if (!sim.Rounds.Active || sim.Rounds.InBuyPhase) return false;
+            if (sim.Rounds.Duel.IsActive && !sim.Rounds.Duel.IsFighting) return false;
+            return true;
+        }
+
+        static bool IsEnemyCurrentlyVisible(Simulation sim, Unit owner, Unit target)
+        {
+            if (sim == null || owner == null || !owner.IsAlive) return false;
+            if (target == null || !target.IsAlive || target.IsHiddenFromMap || target.Kind != UnitKind.Hero) return false;
+            if (!sim.AreHostile(owner, target)) return false;
+            if (!IsRoundCombatVisionActive(sim)) return false;
+            if (sim.IsBenchedInDuel(target) || !LenSnowstorm.AreInSameArena(sim, owner, target)) return false;
+            return sim.IsVisibleTo(target, owner) && !sim.IsCamouflagedFrom(target, owner);
+        }
+
+        bool HasSeenEnemyThisRound(int targetUnitId)
+        {
+            if (targetUnitId < 0) return false;
+            for (int i = 0; i < seenEnemyIds.Count; i++)
+                if (seenEnemyIds[i] == targetUnitId) return true;
+            return false;
+        }
+
+        void RecordSeenEnemy(int targetUnitId)
+        {
+            if (targetUnitId < 0 || HasSeenEnemyThisRound(targetUnitId)) return;
+            if (seenEnemyIds.Count >= MaxTrackedSeenEnemies)
+                seenEnemyIds.RemoveAt(0);
+            seenEnemyIds.Add(targetUnitId);
+        }
+
+        public bool RefreshEnemySeen(Simulation sim, Unit owner, Unit target)
+        {
+            if (target == null) return false;
+            if (HasSeenEnemyThisRound(target.Id)) return true;
+            if (!IsEnemyCurrentlyVisible(sim, owner, target)) return false;
+            RecordSeenEnemy(target.Id);
+            return true;
+        }
+
         void RecordTargetCast(int targetUnitId, int maxCasts, float duration)
         {
             if (targetUnitId < 0 || !(duration > 0f)) return;
@@ -382,6 +430,7 @@ namespace Fbt.Core
                     RemoveRuleModifiers(sim.Units[i], owner);
             }
             targetCooldowns.Clear();
+            seenEnemyIds.Clear();
             lastInscribedTargetId = -1;
             triggerBannerRemaining = 0f;
             roundCombatElapsed = 0f;
@@ -766,6 +815,7 @@ namespace Fbt.Core
                     Power = (RohanBookPower)pow,
                     RuleSlot = (byte)(slotIdx + 1),
                     ArmRemaining = RohanBookData.ArmGraceSeconds,
+                    SeenByCaster = RefreshEnemySeen(sim, owner, target),
                 });
             }
 
@@ -814,6 +864,7 @@ namespace Fbt.Core
                         Power = (RohanBookPower)pow,
                         RuleSlot = (byte)(slotIdx + 1),
                         ArmRemaining = RohanBookData.ArmGraceSeconds,
+                        SeenByCaster = RefreshEnemySeen(sim, owner, target),
                     });
                 }
             }
@@ -868,6 +919,20 @@ namespace Fbt.Core
             float dt = Simulation.TickDt * sim.GlobalTimeScale;
             if (sim.Rounds.Enabled && sim.Rounds.Active && !sim.Rounds.InBuyPhase)
                 roundCombatElapsed = Math.Min(3600f, roundCombatElapsed + dt);
+            if (sim.IsAuthority && owner.IsAlive && IsRoundCombatVisionActive(sim))
+            {
+                var units = sim.Units;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u.Kind != UnitKind.Hero || !u.IsAlive || !sim.AreHostile(owner, u)) continue;
+                    if (!IsEnemyCurrentlyVisible(sim, owner, u)) continue;
+                    RecordSeenEnemy(u.Id);
+                    for (int m = 0; m < u.modifiers.Count; m++)
+                        if (u.modifiers[m] is RohanWrittenRuleModifier rule && rule.Caster == owner && !rule.SeenByCaster)
+                            rule.SeenByCaster = true;
+                }
+            }
             if (triggerBannerRemaining > 0f)
                 triggerBannerRemaining = Math.Max(0f, triggerBannerRemaining - dt);
 
@@ -948,11 +1013,15 @@ namespace Fbt.Core
                 if (i >= target.modifiers.Count) continue;
                 if (target.modifiers[i] is RohanWrittenRuleModifier rule
                     && rule.Caster == owner
-                    && rule.Condition == condition
-                    && rule.ArmRemaining <= 0f)
+                    && rule.Condition == condition)
                 {
-                    TriggerRule(sim, owner, target, rule, ctrl);
-                    if (!owner.IsAlive || !target.IsAlive) break;
+                    if (!rule.SeenByCaster && RefreshEnemySeen(sim, owner, target))
+                        rule.SeenByCaster = true;
+                    if (rule.SeenByCaster && rule.ArmRemaining <= 0f)
+                    {
+                        TriggerRule(sim, owner, target, rule, ctrl);
+                        if (!owner.IsAlive || !target.IsAlive) break;
+                    }
                 }
             }
         }
@@ -961,7 +1030,7 @@ namespace Fbt.Core
         {
             // Consume before dealing damage. Reactions can synchronously cast, use items or kill the victim.
             if (sim == null || !sim.IsAuthority || owner == null || !owner.IsAlive || target == null || !target.IsAlive
-                || mod == null || mod.ArmRemaining > 0f || !target.modifiers.Remove(mod)) return;
+                || mod == null || !mod.SeenByCaster || mod.ArmRemaining > 0f || !target.modifiers.Remove(mod)) return;
 
             var cond = mod.Condition;
             var eff = mod.Effect;
@@ -1218,6 +1287,7 @@ namespace Fbt.Core
             if (triggerBannerRemaining > 0f || triggerSeq != 0) flags |= 1 << 4;
             if (isAllyHand) flags |= 1 << 5;
             if (roundCombatElapsed > 0f) flags |= 1 << 6;
+            if (seenEnemyIds.Count > 0) flags |= 1 << 7;
             w.Write(flags);
             w.Write(rngState);
 
@@ -1276,13 +1346,19 @@ namespace Fbt.Core
 
             if ((flags & (1 << 6)) != 0)
                 w.Write(roundCombatElapsed);
+
+            if ((flags & (1 << 7)) != 0)
+            {
+                int count = Math.Min(seenEnemyIds.Count, MaxTrackedSeenEnemies);
+                w.Write((byte)count);
+                for (int i = 0; i < count; i++)
+                    w.Write(seenEnemyIds[i]);
+            }
         }
 
         public void ReadState(BinaryReader r, Simulation sim)
         {
             byte flags = r.ReadByte();
-            if ((flags & ~0x7F) != 0)
-                throw new InvalidDataException("Bad RohanBookCommand flags.");
             uint rng = r.ReadUInt32();
 
             bool dealt = (flags & (1 << 0)) != 0;
@@ -1292,6 +1368,7 @@ namespace Fbt.Core
             bool hasTrig = (flags & (1 << 4)) != 0;
             bool allyHand = (flags & (1 << 5)) != 0;
             bool hasRoundElapsed = (flags & (1 << 6)) != 0;
+            bool hasSeenEnemies = (flags & (1 << 7)) != 0;
 
             byte c0 = 0, c1 = 0, c2 = 0, e0 = 0, e1 = 0, e2 = 0, p0 = 0, p1 = 0, p2 = 0;
             byte uc = 0, ue = 0, up = 0;
@@ -1405,12 +1482,30 @@ namespace Fbt.Core
                     throw new InvalidDataException("Bad RohanBookCommand roundCombatElapsed.");
             }
 
+            Span<int> readSeenIds = stackalloc int[MaxTrackedSeenEnemies];
+            int readSeenCount = 0;
+            if (hasSeenEnemies)
+            {
+                byte count = r.ReadByte();
+                if (count > MaxTrackedSeenEnemies)
+                    throw new InvalidDataException("Bad RohanBookCommand seenEnemyIds count.");
+                for (int i = 0; i < count; i++)
+                {
+                    int uid = r.ReadInt32();
+                    if (uid < 0 || uid >= sim.Units.Count)
+                        throw new InvalidDataException("Bad RohanBookCommand seenEnemyIds entry.");
+                    readSeenIds[readSeenCount++] = uid;
+                }
+            }
+
             handDealt = dealt;
             isAllyHand = allyHand;
             rngState = rng;
             condHeat = readCondHeat;
             effHeat = readEffHeat;
             roundCombatElapsed = readRoundElapsed;
+            seenEnemyIds.Clear();
+            for (int i = 0; i < readSeenCount; i++) seenEnemyIds.Add(readSeenIds[i]);
             cond0 = c0; cond1 = c1; cond2 = c2;
             eff0 = e0; eff1 = e1; eff2 = e2;
             pow0 = p0; pow1 = p1; pow2 = p2;
@@ -1439,6 +1534,7 @@ namespace Fbt.Core
             for (int i = 0; i < slots.Length; i++) slots[i].Clear();
             activeSlot = 0;
             targetCooldowns.Clear();
+            seenEnemyIds.Clear();
             lastInscribedTargetId = -1;
             lastTrigTargetId = -1;
             lastTrigCond = lastTrigEff = lastTrigPow = 0;

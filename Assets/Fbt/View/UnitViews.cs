@@ -61,7 +61,9 @@ namespace Fbt.View
             public Bodygroups Bodygroups;
             public ClipFades Fades;
             public Renderer Ring;
+            public Renderer ContactShadow;
             public Color32 ShownRingColor;
+            public float ShownContactShadowAlpha = -1f;
             public bool HasRingColor, OrderFlashEnemy;
             public float OrderFlashElapsed = -1f, LastRingDiameter, LastRingY;
             public Vector3 LastRingGroundPos = new Vector3(float.NaN, 0f, 0f);
@@ -72,6 +74,9 @@ namespace Fbt.View
             public SceneModelObject ParticleModel;
             public AudioSource Audio, VoiceAudio, ComboMusic, StrashilkaWaitAudio;
             public AudioLowPassFilter AudioLowPass;
+            public readonly AudioClip[] RecentClips = new AudioClip[8];
+            public readonly float[] RecentClipTimes = new float[8];
+            public int RecentClipCursor;
 
             public string Loadout, Clip, ScaledAnimClip;
             public IUnitLoadoutView LoadoutView;
@@ -92,6 +97,8 @@ namespace Fbt.View
             public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx, HitogamiRatFx, HitogamiPoisonFx, HitogamiInfestFx;
             public int SeenStrashilkaOpen, SeenStrashilkaSpawn, SeenStrashilkaStep, SeenStrashilkaThrow, HitogamiRatSeq = -1;
             public float RenderedAlpha = 1f;
+            public float RenderedCorruption;
+            public Vector4 RenderedChromaticSever;
             public Color RenderedTint = Color.white;
             public bool UsingTranslucentMaterials, RenderedStealth, RenderedChameleon;
             public Material[][] DefaultMaterials;
@@ -142,6 +149,7 @@ namespace Fbt.View
         [SerializeField] GameObject kiraStandModel;
         [SerializeField] GameObject sheerHeartAttackModel;
         [SerializeField] GameObject okadaModel;
+        [SerializeField] GameObject ryougiShikiModel;
         [SerializeField] GameObject lancelotModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
@@ -150,6 +158,8 @@ namespace Fbt.View
         [SerializeField] GameObject lenModel;
         [SerializeField] GameObject lenCatModel;
         [SerializeField] GameObject shiroModel;
+        [SerializeField] GameObject darkSakuraModel;
+        [SerializeField] GameObject shadowGiantModel;
         PlayerInput playerInput;
 
         internal readonly List<Entry> entries = new List<Entry>();
@@ -292,7 +302,8 @@ namespace Fbt.View
             }
             if (hoveredUnitId < 0 || hoveredUnitId >= entries.Count) { HoverOutlineRenderFeature.Clear(); return; }
             var e = entries[hoveredUnitId];
-            if (e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.UntargetableForHud || e.MeshHidden)
+            if (e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.UntargetableForHud || e.MeshHidden
+                || cinematicHiddenOutlineUnits.Contains(hoveredUnitId))
             {
                 HoverOutlineRenderFeature.Clear();
                 return;
@@ -391,14 +402,23 @@ namespace Fbt.View
             return found;
         }
 
-        /// <summary>During Round 8 Duel fight, returns the allied Duelist's drawn transform when the local player is benched in the waiting room.</summary>
+        /// <summary>
+        /// During Classic Round 8/16 Duel, returns the allied Duelist's drawn transform when benched;
+        /// during Round 16 Triad Duel, ALWAYS returns the allied Duelist's drawn transform for every teammate.
+        /// </summary>
         internal Transform DuelistFocusTransform
         {
             get
             {
                 var w = boundClient?.World;
                 var own = boundClient?.OwnUnit;
-                if (w == null || own == null || !(w.Rounds.Duel.IsIntro || w.Rounds.Duel.IsFighting) || !w.IsBenchedInDuel(own)) return null;
+                if (w == null || own == null || !(w.Rounds.Duel.IsIntro || w.Rounds.Duel.IsFighting)) return null;
+                if (w.Rounds.Duel.IsTriadArena)
+                {
+                    int triadId = w.Rounds.Duel.DuelistOf(own.Team);
+                    return triadId >= 0 ? Drawn(triadId, out _) : null;
+                }
+                if (!w.IsBenchedInDuel(own)) return null;
                 if (w.Rounds.Duel.IsFighting && w.GetMaster(own) != null && playerInput != null && !playerInput.ControllingMaster) return null;
                 int duelistId = w.Rounds.Duel.DuelistOf(own.Team);
                 return duelistId >= 0 ? Drawn(duelistId, out _) : null;
@@ -501,13 +521,18 @@ namespace Fbt.View
             if (world == null || boundClient.OwnUnitId < 0) return false;
             var viewer = world.GetUnit(boundClient.OwnUnitId);
             if (viewer == null || viewer.Id == caster.Id) return false;
-            if (!LenSnowstorm.AreInSameArena(world, viewer, caster)) return true;
+            int casterSnowSlot = LenSnowstorm.SnowstormSlotOfUnit(world, caster.Id);
+            int viewerSnowSlot = !viewer.IsAlive && MapWorld.Current != null
+                ? (MapWorld.Current.ShownZone == MapWorld.SnowZone ? MapWorld.Current.ShownSnowSlot : -1)
+                : LenSnowstorm.SnowstormSlotOfUnit(world, viewer.Id);
+            if (viewerSnowSlot != casterSnowSlot) return true;
             if (hidden && world.Rounds.TohnoMansionEvent.Active) return true;
             return hidden && viewer.IsHostile(caster) && world.HasLenStealth(caster);
         }
 
         static bool IsLocalOwned(Simulation world, Unit unit, int ownUnitId) =>
-            ownUnitId >= 0 && unit != null && (unit.Id == ownUnitId || world.GetHero(unit)?.Id == ownUnitId);
+            ownUnitId >= 0 && unit != null
+            && (unit.Id == ownUnitId || world.GetHero(unit)?.Id == ownUnitId || unit.CompanionControllerHeroId == ownUnitId);
 
         internal bool IsPointVisible(System.Numerics.Vector2 simPos)
         {
@@ -674,6 +699,15 @@ namespace Fbt.View
 #endif
                 return unitModel;
             }
+            if (loadout == Loadouts.RyougiShiki)
+            {
+                if (ryougiShikiModel != null) return ryougiShikiModel;
+#if UNITY_EDITOR
+                ryougiShikiModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/shiki_ryougi/shiki_ryougi.fbx");
+                if (ryougiShikiModel != null) return ryougiShikiModel;
+#endif
+                return unitModel;
+            }
             if (loadout == Loadouts.Lancelot)
             {
 #if UNITY_EDITOR
@@ -784,13 +818,14 @@ namespace Fbt.View
             if (variant != null) return variant;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.Valencina or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack or Loadouts.Okada or Loadouts.Lancelot => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.Valencina or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack or Loadouts.Okada or Loadouts.RyougiShiki or Loadouts.Lancelot => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
                 Loadouts.HeraclesSummon => berserkerCarModel != null ? berserkerCarModel : unitModel,
                 Loadouts.Len => unit.MasterIsLenCat && lenCatModel != null ? lenCatModel : (lenModel != null ? lenModel : unitModel),
                 Loadouts.Shiro => shiroModel != null ? shiroModel : unitModel,
+                Loadouts.DarkSakura => darkSakuraModel != null ? darkSakuraModel : unitModel,
                 Loadouts.HeroDecoy => ResolveHeroPrefab(world?.GetMasterTargetHero(unit)?.Loadout),
                 Loadouts.WardObserver or Loadouts.WardSentry => FindTableModel("models/props_gameplay/default_ward.vmdl"),
                 Loadouts.StrashilkaMine => FindTableModel("models/props_gameplay/neutral_stash.vmdl"),
@@ -798,7 +833,7 @@ namespace Fbt.View
                 Loadouts.Squash => ResolveSquashPrefab() ?? unitModel,
                 Loadouts.HitogamiRat => null,
                 Loadouts.Pepsiman => Resources.Load<GameObject>("Events/Pepsiman/pepsiman") ?? unitModel,
-                Loadouts.PepsiVending or Loadouts.PepsimanTargetMachine => Resources.Load<GameObject>("Events/Pepsiman/Vending/pepsi_vending") ?? unitModel,
+                Loadouts.PepsiVending => Resources.Load<GameObject>("Events/Pepsiman/Vending/pepsi_vending") ?? unitModel,
                 Loadouts.ColaVending => Resources.Load<GameObject>("Events/Pepsiman/Vending/cola_vending") ?? unitModel,
                 Loadouts.BigPepsiCanVehicle => BigPepsiCanView.LoadPrefab() ?? unitModel,
                 _ => unitModel,
@@ -893,7 +928,10 @@ namespace Fbt.View
             FogOfWarView.Clear();
             BaseZoneView.HideAll();
             DuelZoneView.HideAll();
+            TriadCursorView.HideAll();
             RinBoundedFieldView.HideAll();
+            DarkSakuraShadowGiantView.HideAll();
+            DarkSakuraCorruptionView.HideAll();
             LenSnowArenaView.HideAll();
             TohnoMansionEventView.HideAll();
             TohnoMansionIllusionView.HideAll();
@@ -912,8 +950,12 @@ namespace Fbt.View
             FogOfWarView.Dispose();
             BaseZoneView.Dispose();
             DuelZoneView.Dispose();
+            TriadCursorView.Dispose();
             RinBoundedFieldView.Dispose();
+            DarkSakuraShadowGiantView.Dispose();
+            DarkSakuraCorruptionView.Dispose();
             LenSnowArenaView.Dispose();
+            FuyukiWinterTheme.Dispose();
             TohnoMansionEventView.DisposeSharedAssets();
             TohnoMansionIllusionView.DisposeSharedAssets();
             DisposeIkkiAfterimages();
@@ -937,6 +979,7 @@ namespace Fbt.View
             KiraWorldVfx.DisposeSharedAssets();
             KiraBtdCinematicView.DisposeSharedAssets();
             OkadaVfxEngine.DisposeSharedAssets();
+            RyougiShikiVfxEngine.DisposeSharedAssets();
             LancelotFx.DisposeSharedAssets();
             LancelotTrophies.DisposeSharedAssets(); LancelotPaint.DisposeSharedAssets(); LancelotLine.DisposeSharedAssets(); LancelotMarks.DisposeSharedAssets();
             HoverOutlineRenderFeature.DisposeMysticEyesResources();
@@ -1011,6 +1054,7 @@ namespace Fbt.View
                 HoverOutlineRenderFeature.ClearStatusEntries(); ClearGroundDecals();
                 HoverOutlineRenderFeature.ClearTranslucentEntries(); HoverOutlineRenderFeature.ClearSumiE();
                 HoverOutlineRenderFeature.ClearNoirAim();
+                HoverOutlineRenderFeature.ClearChromaticSever();
                 VoidBlackBackdropActive = false;
             VoidMansionModeActive = false;
             MapWorld.Current?.SetMansionVoidMode(false);
@@ -1022,8 +1066,11 @@ namespace Fbt.View
                 FogOfWarView.Clear();
                 BaseZoneView.HideAll();
                 DuelZoneView.HideAll();
+                TriadCursorView.HideAll();
                 DuelIntroTheaterView.CleanupAll();
                 RinBoundedFieldView.HideAll();
+            DarkSakuraShadowGiantView.HideAll();
+                DarkSakuraCorruptionView.HideAll();
                 LenSnowArenaView.HideAll();
                 TohnoMansionEventView.HideAll();
                 TohnoMansionIllusionView.HideAll();
@@ -1083,6 +1130,22 @@ namespace Fbt.View
 
             bool podiumActive = net.CurrentLobbyPhase == LobbyPhase.InMatch
                 && ((world.Rounds.Enabled && world.Rounds.MatchEnded) || (net.CanPreview && net.PreviewPodium));
+
+            // Full-screen chromatic sever post-process for the affected victim player's own camera.
+            var chromaticHost = ownUnit;
+            if (chromaticHost != null && chromaticHost.Kind != UnitKind.Hero && world.GetHero(chromaticHost) is Unit hostHero)
+                chromaticHost = hostHero;
+            if (!podiumActive && chromaticHost != null
+                && chromaticHost.TryGetScreenChromaticDrain(out int scCuts, out int scMask, out float scFlash, out float scWeight))
+            {
+                HoverOutlineRenderFeature.SetChromaticSever(
+                    scCuts, scMask, scFlash, scCuts >= 10 ? 1f : 0f, scWeight, Time.unscaledTime);
+            }
+            else
+            {
+                HoverOutlineRenderFeature.ClearChromaticSever();
+            }
+
             BuildUnitEventIndex(world);
             Entry ownEntry = null;
             for (int i = 0; i < world.Units.Count; i++)
@@ -1287,7 +1350,7 @@ namespace Fbt.View
                         }
                     }
                 }
-                if (unit.Kind == UnitKind.Hero && unitSpeed > RunThreshold && unit.Casting == null && unit.Dash == null && unit.AttackSwingRemaining <= 0f && unit.LockRemaining <= 0f
+                if (unit.IsHeroCombatant && unitSpeed > RunThreshold && unit.Casting == null && unit.Dash == null && unit.AttackSwingRemaining <= 0f && unit.LockRemaining <= 0f
                     && (e.Clip == "attack_1" || e.Clip == "attack_2" || e.Clip == "attack_3" || e.Clip == "attack_heavy" || e.Clip == "attack" || e.Clip == "lancer2_attack_poke" || e.Clip == "lancer2_attack_thrash"))
                     e.ActionRemaining = 0f;
                 bool disguise = circles != null
@@ -1392,6 +1455,8 @@ namespace Fbt.View
                     OwnLocksCameraOnHero = true;
                     Own = e.Transform;
                 }
+                else if (localOwned && unit.IsCorruptedHero && !isDead && playerInput != null && playerInput.ControllingCompanion && !OwnLocksCameraOnHero)
+                    Own = e.Transform;
                 else if (localOwned && unit.Kind == UnitKind.Master && playerInput != null && playerInput.ControllingMaster
                     && unit.MasterState == MasterState.Active && unit.MasterIsLenCat && !OwnLocksCameraOnHero)
                     Own = e.Transform;
@@ -1407,7 +1472,9 @@ namespace Fbt.View
                 bool fullZenitsuDash = !isDead && ZenitsuChargedDash.IsFullDash(unit)
                     && e.LoadoutView is ZenitsuLoadoutView zkv && zkv.ZenitsuEffect != null;
                 bool firstPersonOwnHidden = unit.Id == FirstPersonHiddenUnitId;
-                bool meshHidden = hidden || firstPersonOwnHidden || heraclesHidden || kiritsuguDashHidden || IsUnitBisected(unit.Id) || IsUnitZipperShattered(unit.Id)
+                bool raisedDeadBodyHidden = isDead && unit.Kind == UnitKind.Hero
+                    && drawnWorld.GetControlledCompanion(unit) is Unit raisedBody && raisedBody.IsAlive && raisedBody.IsCorruptedHero;
+                bool meshHidden = hidden || firstPersonOwnHidden || heraclesHidden || kiritsuguDashHidden || raisedDeadBodyHidden || IsUnitBisected(unit.Id) || IsUnitZipperShattered(unit.Id)
                     || fullZenitsuDash
                     || (!isDead && unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
                     || (!isDead && e.HiddenInSky)
@@ -1445,6 +1512,16 @@ namespace Fbt.View
                 bool steadyRing = canShowRing && (GameSettings.Current.SelectionRings || isGroundedSquash);
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
                 e.Ring.enabled = steadyRing || flashingRing;
+                if (e.ContactShadow != null)
+                {
+                    bool showShadow = !hidden && !disguise && !firstPersonOwnHidden && !e.HiddenInSky && !meshHidden
+                        && unit.IsAlive && !downedMaster && !hideCamoChrome && !e.RenderedStealth
+                        && unit.Kind != UnitKind.Ward
+                        && loadout != Loadouts.HitogamiRat;
+                    e.ContactShadow.enabled = showShadow;
+                    if (showShadow)
+                        UpdateContactShadow(e, unit);
+                }
                 bool nonSpatialComboMusic = e.ComboMusic == null || e.ComboMusic.spatialBlend < 0.5f;
                 if (e.LoadoutView?.SuppressesDeathRecap == true) SuppressesDeathRecap = true;
                 bool unitComboMusic = (e.ComboMusic != null && e.ComboMusic.isPlaying && nonSpatialComboMusic)
@@ -1461,13 +1538,16 @@ namespace Fbt.View
                     HudChrome.ResolveTeamRelation(unit, ownUnit, out bool ringAlly, out bool ringTeamColor);
                     var ringColor = unit.Kind == UnitKind.Ward
                         ? (unit.Loadout == Loadouts.WardSentry ? new Color(0.28f, 0.78f, 1f, 0.90f) : new Color(0.96f, 0.80f, 0.28f, 0.90f))
+                        : unit.IsCorruptedHero
+                            ? (ringAlly || localOwned ? new Color(0.92f, 0.12f, 0.32f, 0.96f) : new Color(1.00f, 0.18f, 0.14f, 0.96f))
                         : localOwned ? OwnColor
                         : IsLocallyDisguisedAsHostile(ownUnit, unit) ? EnemyColor
                         : ringTeamColor ? (unit.Team == 0 ? AllyColor : EnemyColor)
                         : ringAlly ? (ownUnit == null ? OwnColor : AllyColor)
                         : EnemyColor;
-                    if (playerInput != null && playerInput.InspectedUnitId == unit.Id)
-                        ringColor = Color.Lerp(ringColor, Color.white, 0.45f);
+                    if (playerInput != null && (playerInput.InspectedUnitId == unit.Id
+                        || (playerInput.ControllingCompanion && unit.IsCorruptedHero && localOwned)))
+                        ringColor = Color.Lerp(ringColor, Color.white, 0.40f);
                     if (flashingRing)
                     {
                         var flashRgb = e.OrderFlashEnemy ? EnemyColor : OwnColor;
@@ -1558,7 +1638,7 @@ namespace Fbt.View
             CommitStatusFxFrame();
             FogOfWarView.Update(world, ownUnit, this, inMatchWorld);
             bool mansionAcoustic = !blackBackdrop && inMatchWorld && world != null
-                && world.Rounds.TohnoMansionEvent.Active && ownUnit != null && !ownVoidTrial;
+                && world.Rounds.TohnoMansionEvent.Active && ownUnit != null && ownUnit.IsAlive && !ownVoidTrial;
             ViewClock.MansionFoWAcousticActive = mansionAcoustic;
             ViewClock.MansionFoWOwnTeam = mansionAcoustic ? ownUnit.Team : -1;
             if (blackBackdrop)
@@ -1566,8 +1646,11 @@ namespace Fbt.View
                 EnemyVisionConeView.HideAll();
                 BaseZoneView.HideAll();
                 DuelZoneView.HideAll();
+                TriadCursorView.HideAll();
                 DuelIntroTheaterView.CleanupAll();
                 RinBoundedFieldView.HideAll();
+            DarkSakuraShadowGiantView.HideAll();
+                DarkSakuraCorruptionView.HideAll();
                 LenSnowArenaView.HideAll();
                 TohnoMansionEventView.HideAll();
                 TohnoMansionIllusionView.HideAll();
@@ -1578,7 +1661,10 @@ namespace Fbt.View
             {
                 BaseZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 DuelZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+                TriadCursorView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 RinBoundedFieldView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+                DarkSakuraShadowGiantView.Update(world, ownUnit, this, shadowGiantModel, inMatchWorld, frameDt);
+                DarkSakuraCorruptionView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 LenSnowArenaView.Update(world, ownUnit, inMatchWorld, frameDt);
                 TohnoMansionEventView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 TohnoMansionIllusionView.Update(world, ownUnit, this, inMatchWorld, frameDt);

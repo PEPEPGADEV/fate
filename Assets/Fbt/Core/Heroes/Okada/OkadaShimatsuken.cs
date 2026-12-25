@@ -34,8 +34,12 @@ namespace Fbt.Core
         PureEdge = 1 << 1,
         /// <summary>Parried LVL >= 2 attack — adds brief impact stun/knockback punch.</summary>
         HeavyImpact = 1 << 2,
-        /// <summary>Stolen while Manslayer or Sword Genius was active — empowered clone/damage boost.</summary>
+        /// <summary>Stolen while Manslayer or Genius Eye parry was active — empowered clone/damage boost.</summary>
         ManslayerEmpowered = 1 << 3,
+        /// <summary>Yellow 8 (GeniusEye): stolen via D parry — +20% damage bonus.</summary>
+        ParryMastered = 1 << 4,
+        /// <summary>Yellow 8 (GeniusEye): passively sight-copied without D parry (LVL 1, can sit in separate reserve behind a parried skill).</summary>
+        ObservedCopy = 1 << 5,
     }
 
     /// <summary>
@@ -44,11 +48,46 @@ namespace Fbt.Core
     /// dynamically classifies the enemy's real attack delivery (dash, projectile, targeted gap-close, melee/AoE,
     /// Pure/heavy flurry, or tactical control) into one of six swordsmanship forms with inherited LVL, reach,
     /// speed, and hybrid traits, while displaying the stolen ability's exact icon and name on the R HUD slot.
-    /// When no stolen skill is loaded, R performs a fast base hitokiri forward pierce.
+    /// With Yellow 8 (<see cref="OkadaTalents.GeniusEye"/>): passively sight-copies nearby enemy hero casts into an
+    /// empty R slot (LVL 1, 8 s internal CD), while D-parry steals are always Manslayer-empowered with +20% damage.
     /// </summary>
-    public sealed class OkadaShimatsuken : Ability, ISlotHighlightAbility, ISandboxPresetAbility
+    public sealed class OkadaShimatsuken : Ability, ISlotHighlightAbility, ISandboxPresetAbility, ICastAndItemObserver
     {
         public const string Name = "okada_shimatsuken";
+        public const string MimicryKvName = "okada_shimatsuken_mimicry";
+
+        static int cachedMimicryVersion = -1;
+        static readonly Dictionary<string, OkadaShimatsukenForm> cachedMimicryOverrides =
+            new Dictionary<string, OkadaShimatsukenForm>(StringComparer.Ordinal);
+
+        /// <summary>Looks up an explicit data-driven mimicry form override from <c>okada_abilities.kv.txt</c>.</summary>
+        public static bool TryGetMimicryOverride(string abilityTypeName, out OkadaShimatsukenForm form)
+        {
+            form = OkadaShimatsukenForm.None;
+            if (string.IsNullOrEmpty(abilityTypeName)) return false;
+            EnsureMimicryCache();
+            return cachedMimicryOverrides.TryGetValue(abilityTypeName, out form) && form != OkadaShimatsukenForm.None;
+        }
+
+        static void EnsureMimicryCache()
+        {
+            int ver = HeroData.Version;
+            if (cachedMimicryVersion == ver) return;
+            cachedMimicryVersion = ver;
+            cachedMimicryOverrides.Clear();
+            if (!HeroData.HasAbility(MimicryKvName)) return;
+            var block = HeroData.Ability(MimicryKvName);
+            if (!block.TryGetValue("AbilityValues", out var avObj) || !(avObj is Dictionary<string, object> av))
+                return;
+            foreach (var kv in av)
+            {
+                if (kv.Value is string s && Enum.TryParse<OkadaShimatsukenForm>(s.Trim(), ignoreCase: true, out var parsed)
+                    && parsed != OkadaShimatsukenForm.None)
+                {
+                    cachedMimicryOverrides[kv.Key] = parsed;
+                }
+            }
+        }
 
         // KV-backed base tuning
         const float DefaultRange = 450f;
@@ -98,8 +137,16 @@ namespace Fbt.Core
         public float DashCloneTimer { get; private set; }
         public int DashCloneLevel { get; private set; } = 1;
         public bool DashClonePure { get; private set; }
+        public float ObserveCooldownRemaining { get; private set; }
+        float castSheathMult = 1f;
+        bool castParryMastered;
 
-        // Dash execution transient state (synced with active dash)
+        const byte WindVarPure = 1 << 0;
+        const byte WindVarHeavy = 1 << 1;
+        const byte WindVarSide = 1 << 2;
+        const byte WindVarEmpowered = 1 << 3;
+
+        // Dash execution state (snapshot-synced with active dash)
         byte activeDashMode; // 0 = none, 1 = DashSlash, 2 = CrossCleaver AoE leap
         int dashLevel = 1;
         bool dashPure;
@@ -108,7 +155,19 @@ namespace Fbt.Core
         Vector2 leapDir = Vector2.UnitX;
         readonly HashSet<int> dashHitIds = new HashSet<int>();
 
+        // Serialized passive sight-copy reserve slot (Yellow 8 GeniusEye — sits behind a D-parried skill and promotes into R once the active skill is spent)
+        public OkadaShimatsukenForm ObservedForm { get; private set; }
+        public OkadaStolenTraits ObservedTraits { get; private set; }
+        public float ObservedRange { get; private set; } = 550f;
+        public float ObservedSpeed { get; private set; } = 1800f;
+        public float ObservedRemaining { get; private set; }
+        public int ObservedSourceUnitId { get; private set; } = -1;
+        public int ObservedSourceAbilityIndex { get; private set; } = -1;
+        public byte ObservedLoadoutWireId { get; private set; }
+
         public bool HasStolenMove => StolenForm != OkadaShimatsukenForm.None && StolenRemaining > 1e-4f;
+        public bool HasObservedReserve => ObservedForm != OkadaShimatsukenForm.None && ObservedRemaining > 1e-4f;
+        public bool IsActiveStolenObserved => HasStolenMove && (StolenTraits & OkadaStolenTraits.ObservedCopy) != 0;
         public bool CanDetonateDelayedCut => DelayedRecastRemaining > 1e-4f;
         public bool IsTempestActive => TempestTicksRemaining > 0;
 
@@ -139,15 +198,47 @@ namespace Fbt.Core
 
         public static OkadaShimatsuken Of(Unit u) => u?.FindAbility<OkadaShimatsuken>();
 
+        public Unit FindDeathblowTarget(Simulation sim, Unit caster, Vector2 aimPoint)
+        {
+            if (sim == null || caster == null || !caster.IsAlive || !OkadaTalents.HasSteelRhythm(caster))
+                return null;
+            float maxRangeSq = OkadaTalents.SteelRhythmDeathblowDashRange * OkadaTalents.SteelRhythmDeathblowDashRange;
+            Unit best = null;
+            float bestAimSq = float.MaxValue;
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (u.Kind != UnitKind.Hero || !sim.CanHitEnemy(caster, u, isDirect: true)) continue;
+                if (!sim.IsVisibleTo(u, caster)) continue;
+                var posture = OkadaPostureModifier.Of(u, caster);
+                if (posture == null || !posture.IsBroken) continue;
+                float reach = OkadaTalents.SteelRhythmDeathblowDashRange + u.HullRadius;
+                if (Vector2.DistanceSquared(caster.Position, u.Position) > reach * reach)
+                    continue;
+                float aimSq = Vector2.DistanceSquared(aimPoint, u.Position);
+                if (aimSq < bestAimSq)
+                {
+                    bestAimSq = aimSq;
+                    best = u;
+                }
+            }
+            return best;
+        }
+
+        public bool HasDeathblowTargetInRange(Unit caster) =>
+            !CanDetonateDelayedCut && FindDeathblowTarget(caster?.ownerSim, caster, caster?.Position ?? Vector2.Zero) != null;
+
         public override int EffectiveCombatLevel(Unit caster)
         {
-            if (CanDetonateDelayedCut) return Math.Clamp(StolenLevel > 0 ? StolenLevel : 2, 1, 3);
-            if (!HasStolenMove) return CombatLevel;
-            return Math.Clamp(StolenLevel, 1, 3);
+            if (HasDeathblowTargetInRange(caster)) return Simulation.BoostCombatLevel(caster, 3);
+            if (CanDetonateDelayedCut) return Simulation.BoostCombatLevel(caster, Math.Clamp(StolenLevel > 0 ? StolenLevel : 2, 1, 3));
+            if (!HasStolenMove) return Simulation.BoostCombatLevel(caster, CombatLevel);
+            return Simulation.BoostCombatLevel(caster, Math.Clamp(StolenLevel, 1, 3));
         }
 
         public override DamageKind DamageKindFor(Unit caster)
         {
+            if (HasDeathblowTargetInRange(caster)) return DamageKind.Pure;
             if (CanDetonateDelayedCut) return DamageKind.Pure;
             if (!HasStolenMove) return DamageKind.Magical;
             if (StolenForm == OkadaShimatsukenForm.FlurryCounter || (StolenTraits & OkadaStolenTraits.PureEdge) != 0)
@@ -155,17 +246,25 @@ namespace Fbt.Core
             return DamageKind.Magical;
         }
 
+        public float EffectiveStolenRange(Unit caster) =>
+            StolenRange * (OkadaTalents.HasBladeMirror(caster) ? (1f + OkadaTalents.BladeMirrorRangeBonus) : 1f);
+
+        public float EffectiveStolenDamageMultiplier(Unit caster) =>
+            OkadaTalents.HasBladeMirror(caster) ? (1f + OkadaTalents.BladeMirrorDamageBonus) : 1f;
+
         public override bool RequiresUnitTargetFor(Unit caster) =>
-            HasStolenMove && !CanDetonateDelayedCut && StolenForm == OkadaShimatsukenForm.ShadowAmbush;
+            !HasDeathblowTargetInRange(caster) && HasStolenMove && !CanDetonateDelayedCut && StolenForm == OkadaShimatsukenForm.ShadowAmbush;
 
         public override float UnitCastRangeFor(Unit caster) =>
-            RequiresUnitTargetFor(caster) ? Math.Clamp(StolenRange, 550f, 800f) : 0f;
+            RequiresUnitTargetFor(caster)
+                ? Math.Clamp(StolenRange, 550f, 800f) * (OkadaTalents.HasBladeMirror(caster) ? (1f + OkadaTalents.BladeMirrorRangeBonus) : 1f)
+                : 0f;
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target)
         {
             if (!RequiresUnitTargetFor(caster)) return true;
             var u = target.Unit;
-            if (u == null || !u.IsAlive || u.Team == caster.Team || u.Kind == UnitKind.Ward) return false;
+            if (u == null || !u.IsAlive || !caster.IsSkillOpponent(u) || u.Kind == UnitKind.Ward) return false;
             return sim.CanHitEnemy(caster, u, isDirect: true) && !u.IsComboProtected;
         }
 
@@ -180,6 +279,7 @@ namespace Fbt.Core
 
         public override float CastTimeFor(Unit caster)
         {
+            if (HasDeathblowTargetInRange(caster)) return 0.06f;
             if (CanDetonateDelayedCut) return 0.10f;
             if (!HasStolenMove) return 0.14f;
             return StolenForm switch
@@ -196,9 +296,10 @@ namespace Fbt.Core
 
         public override float RangeHintFor(Unit caster)
         {
+            if (HasDeathblowTargetInRange(caster)) return OkadaTalents.SteelRhythmDeathblowDashRange;
             if (CanDetonateDelayedCut) return 1500f;
             if (!HasStolenMove) return DefaultRange;
-            return StolenRange;
+            return EffectiveStolenRange(caster);
         }
 
         internal override float UnitHeight(Simulation sim, Unit owner, Unit unit)
@@ -211,15 +312,19 @@ namespace Fbt.Core
         }
 
         public override float EffectiveCooldown(Unit caster) =>
-            HasStolenMove || CanDetonateDelayedCut ? StolenCooldown : Cooldown;
+            HasDeathblowTargetInRange(caster) || HasStolenMove || CanDetonateDelayedCut ? StolenCooldown : Cooldown;
 
-        public bool IsSlotHighlighted(Simulation sim, Unit caster) => HasStolenMove || CanDetonateDelayedCut || IsTempestActive;
+        public bool IsSlotHighlighted(Simulation sim, Unit caster) =>
+            HasDeathblowTargetInRange(caster) || HasStolenMove || CanDetonateDelayedCut || IsTempestActive;
 
         public override (int current, int max) SlotCounter(Unit caster) =>
-            HasStolenMove ? (1, 1) : (0, 0);
+            HasStolenMove && HasObservedReserve ? (2, 2)
+            : HasStolenMove ? (1, 1)
+            : (0, 0);
 
         public override string SlotBadgeText(Unit caster)
         {
+            if (HasDeathblowTargetInRange(caster)) return "КАЗНЬ";
             if (CanDetonateDelayedCut) return "ВЗР!";
             if (!HasStolenMove) return null;
             return StolenForm switch
@@ -251,36 +356,136 @@ namespace Fbt.Core
         }
 
         /// <summary>Resolves the original stolen enemy ability in <paramref name="world"/> for HUD icon and title display.</summary>
-        public bool TryResolveStolenSource(Simulation world, out Unit sourceOwner, out Ability sourceAbility)
+        public bool TryResolveStolenSource(Simulation world, out Unit sourceOwner, out Ability sourceAbility) =>
+            TryResolveSourceById(world, StolenSourceUnitId, StolenSourceAbilityIndex, out sourceOwner, out sourceAbility);
+
+        /// <summary>Resolves the queued passive reserve enemy ability (Yellow 8 GeniusEye) in <paramref name="world"/>.</summary>
+        public bool TryResolveObservedReserveSource(Simulation world, out Unit sourceOwner, out Ability sourceAbility) =>
+            TryResolveSourceById(world, ObservedSourceUnitId, ObservedSourceAbilityIndex, out sourceOwner, out sourceAbility);
+
+        static bool TryResolveSourceById(Simulation world, int unitId, int abilityIndex, out Unit sourceOwner, out Ability sourceAbility)
         {
             sourceOwner = null;
             sourceAbility = null;
-            if (world == null || StolenSourceUnitId < 0 || StolenSourceAbilityIndex < 0) return false;
-            var u = world.GetUnit(StolenSourceUnitId);
-            if (u == null || StolenSourceAbilityIndex >= u.Abilities.Count) return false;
+            if (world == null || unitId < 0 || abilityIndex < 0) return false;
+            var u = world.GetUnit(unitId);
+            if (u == null || abilityIndex >= u.Abilities.Count) return false;
             sourceOwner = u;
-            sourceAbility = u.Abilities[StolenSourceAbilityIndex];
+            sourceAbility = u.Abilities[abilityIndex];
             return sourceAbility != null;
+        }
+
+        /// <summary>
+        /// Yellow 8 (<see cref="OkadaTalents.GeniusEye"/>): passively sight-copies an enemy hero ability cast
+        /// within 600 u of Okada (or 320 u of any active W decoy) at LVL 1 (8 s internal CD).
+        /// Loads into active R if empty, or caches into the separate passive reserve slot behind an active D-parried skill.
+        /// </summary>
+        void ICastAndItemObserver.OnAnyAbilityCastStarted(Simulation sim, Unit owner, Unit caster, Ability ability)
+        {
+            if (sim == null || !sim.IsAuthority || owner == null || caster == null || ability == null) return;
+            if (!owner.IsAlive || owner.ArePassivesDisabled || !OkadaTalents.HasGeniusEye(owner)) return;
+            if (caster.Kind != UnitKind.Hero || !sim.AreHostile(owner, caster) || !caster.IsAlive) return;
+            if (ability.IsPassiveFor(caster) || ability.IsComboFor(caster) || ability.IsHiddenSlot(caster)) return;
+            if (!sim.IsVisibleTo(caster, owner)) return;
+            if (ObserveCooldownRemaining > 1e-4f) return;
+            // Already holding a passively observed copy (either active in R or queued in reserve).
+            if (IsActiveStolenObserved || HasObservedReserve) return;
+
+            float obsSq = OkadaTalents.GeniusEyeObserveRadius * OkadaTalents.GeniusEyeObserveRadius;
+            bool inRange = Vector2.DistanceSquared(owner.Position, caster.Position) <= obsSq;
+            if (!inRange)
+            {
+                var okW = OkadaW.Of(owner);
+                if (okW != null && okW.DecoyCount > 0)
+                {
+                    float decSq = OkadaTalents.GeniusEyeDecoyObserveRadius * OkadaTalents.GeniusEyeDecoyObserveRadius;
+                    for (int i = 0; i < okW.DecoyCount; i++)
+                    {
+                        if (Vector2.DistanceSquared(okW.GetDecoy(i).Position, caster.Position) <= decSq)
+                        {
+                            inRange = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!inRange) return;
+
+            int abIdx = caster.abilities.IndexOf(ability);
+            StealFromObserve(sim, owner, caster, ability, abIdx);
+        }
+
+        void ICastAndItemObserver.OnAnyItemUsed(Simulation sim, Unit owner, Unit user, ItemId itemId) { }
+
+        void StealFromObserve(Simulation sim, Unit caster, Unit enemyHero, Ability enemyAbility, int enemyAbilityIndex)
+        {
+            bool intoReserve = HasStolenMove || CanDetonateDelayedCut;
+            ClassifyAndLoadStolen(sim, caster, enemyHero, enemyHero, enemyAbility, enemyAbilityIndex,
+                isProjectile: false, isDash: false, attackLevel: 1, fromParry: false, loadIntoReserve: intoReserve);
+            ObserveCooldownRemaining = OkadaTalents.GeniusEyeObserveCooldown;
         }
 
         /// <summary>
         /// Hybrid classification: inspects the parried enemy ability's real delivery, combat level, damage kind,
         /// range, and terrain behavior (100% hero-agnostic) and loads the matching Shimatsuken form into R.
+        /// Under Yellow 8 (<see cref="OkadaTalents.GeniusEye"/>), any passively observed move currently sitting in R
+        /// is preserved in the separate reserve slot so it drops back into R after the parried move is cast.
         /// </summary>
         internal void StealFromParry(
             Simulation sim, Unit caster, Unit attacker, Unit abilityOwner,
             Ability enemyAbility, int enemyAbilityIndex, bool isProjectile, bool isDash, int attackLevel)
         {
+            if (OkadaTalents.HasGeniusEye(caster) && IsActiveStolenObserved && !CanDetonateDelayedCut)
+                DemoteActiveObservedToReserve();
+
+            ClassifyAndLoadStolen(sim, caster, attacker, abilityOwner, enemyAbility, enemyAbilityIndex,
+                isProjectile, isDash, attackLevel, fromParry: true, loadIntoReserve: false);
+        }
+
+        void DemoteActiveObservedToReserve()
+        {
+            ObservedForm = StolenForm;
+            ObservedTraits = StolenTraits | OkadaStolenTraits.ObservedCopy;
+            ObservedRange = StolenRange;
+            ObservedSpeed = StolenSpeed;
+            ObservedRemaining = StolenRemaining;
+            ObservedSourceUnitId = StolenSourceUnitId;
+            ObservedSourceAbilityIndex = StolenSourceAbilityIndex;
+            ObservedLoadoutWireId = StolenLoadoutWireId;
+        }
+
+        void TryPromoteObservedReserve()
+        {
+            if (HasStolenMove || CanDetonateDelayedCut || !HasObservedReserve) return;
+            StolenForm = ObservedForm;
+            StolenTraits = ObservedTraits | OkadaStolenTraits.ObservedCopy;
+            StolenLevel = 1;
+            StolenRange = ObservedRange;
+            StolenSpeed = ObservedSpeed;
+            StolenRemaining = ObservedRemaining;
+            StolenSourceUnitId = ObservedSourceUnitId;
+            StolenSourceAbilityIndex = ObservedSourceAbilityIndex;
+            StolenLoadoutWireId = ObservedLoadoutWireId;
+            ClearObservedReserve();
+        }
+
+        void ClassifyAndLoadStolen(
+            Simulation sim, Unit caster, Unit attacker, Unit abilityOwner,
+            Ability enemyAbility, int enemyAbilityIndex, bool isProjectile, bool isDash, int attackLevel, bool fromParry, bool loadIntoReserve)
+        {
             if (sim == null || caster == null || enemyAbility == null) return;
 
             var dmgKind = enemyAbility.DamageKindFor(abilityOwner);
             float hintRange = enemyAbility.RangeHintFor(abilityOwner);
-            int baseLvl = Math.Max(1, attackLevel > 0 ? attackLevel : enemyAbility.EffectiveCombatLevel(abilityOwner));
+            int baseLvl = fromParry
+                ? Math.Max(1, attackLevel > 0 ? attackLevel : enemyAbility.EffectiveCombatLevel(abilityOwner))
+                : 1;
 
             OkadaShimatsukenForm form;
-            var explicitKind = enemyAbility.MimicKind;
-            if (explicitKind != AbilityMimicKind.Auto)
-                form = (OkadaShimatsukenForm)(byte)explicitKind;
+            if (TryGetMimicryOverride(enemyAbility.GetType().Name, out var kvForm))
+                form = kvForm;
+            else if (enemyAbility.MimicKind != AbilityMimicKind.Auto)
+                form = (OkadaShimatsukenForm)(byte)enemyAbility.MimicKind;
             else if (isProjectile)
                 form = OkadaShimatsukenForm.WindBlade;
             else if (dmgKind == DamageKind.None)
@@ -292,21 +497,25 @@ namespace Fbt.Core
             else
                 form = OkadaShimatsukenForm.CrossCleaver;
 
-            var traits = OkadaStolenTraits.None;
+            var traits = fromParry ? OkadaStolenTraits.None : OkadaStolenTraits.ObservedCopy;
             if (dmgKind == DamageKind.Pure) traits |= OkadaStolenTraits.PureEdge;
-            if (baseLvl >= 2) traits |= OkadaStolenTraits.HeavyImpact;
-            if (OkadaCommon.HasManslayer(caster) || OkadaTalents.HasSwordGenius(caster))
+            if (fromParry && baseLvl >= 2) traits |= OkadaStolenTraits.HeavyImpact;
+            if (OkadaCommon.HasManslayer(caster))
                 traits |= OkadaStolenTraits.ManslayerEmpowered;
+            if (fromParry && OkadaTalents.HasGeniusEye(caster))
+                traits |= OkadaStolenTraits.ManslayerEmpowered | OkadaStolenTraits.ParryMastered;
 
             // Inherit terrain piercing when parrying a wall-ignoring dash or high-mobility unit.
-            if (isDash && attacker?.Dash != null
+            if (fromParry && isDash && attacker?.Dash != null
                 && (attacker.Dash.Params.TerrainMode == DashTerrainMode.PassThrough
                     || attacker.Dash.Params.TerrainMode == DashTerrainMode.PassThroughAndSettle))
                 traits |= OkadaStolenTraits.PiercesTerrain;
-            else if (isProjectile && abilityOwner != null && abilityOwner.HasFreePathing)
+            else if (fromParry && isProjectile && abilityOwner != null && abilityOwner.HasFreePathing)
                 traits |= OkadaStolenTraits.PiercesTerrain;
 
-            int copiedLvl = Math.Clamp(baseLvl + (OkadaTalents.HasHitokiriOfTosa(caster) ? 1 : 0), 1, 3);
+            bool perfectUpgrade = fromParry && OkadaTalents.HasSteelRhythm(caster)
+                && (OkadaD.Of(caster)?.LastParryWasPerfect ?? false);
+            int copiedLvl = fromParry ? Math.Clamp(baseLvl + (perfectUpgrade ? 1 : 0), 1, 3) : 1;
 
             float copiedRange = form switch
             {
@@ -328,6 +537,20 @@ namespace Fbt.Core
                 _ => 1800f,
             };
 
+            if (loadIntoReserve)
+            {
+                ObservedForm = form;
+                ObservedTraits = traits | OkadaStolenTraits.ObservedCopy;
+                ObservedRange = copiedRange;
+                ObservedSpeed = copiedSpeed;
+                ObservedRemaining = StolenDuration;
+                ObservedSourceUnitId = abilityOwner != null ? abilityOwner.Id : -1;
+                ObservedSourceAbilityIndex = enemyAbilityIndex;
+                ObservedLoadoutWireId = abilityOwner != null ? Loadouts.WireIdOf(abilityOwner.Loadout) : (byte)0;
+                EmitCue(sim, caster, OkadaCues.ShimatsukenSteal, caster.Position);
+                return;
+            }
+
             StolenForm = form;
             StolenTraits = traits;
             StolenLevel = copiedLvl;
@@ -347,6 +570,8 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster)
         {
             if (CanDetonateDelayedCut) return true;
+            if (FindDeathblowTarget(sim, caster, caster.Position) != null)
+                return !caster.IsRooted && !caster.IsTeleportLocked;
             if (!HasStolenMove) return false;
             if ((StolenForm == OkadaShimatsukenForm.DashSlash || StolenForm == OkadaShimatsukenForm.CrossCleaver) && caster.IsRooted)
                 return false;
@@ -373,6 +598,14 @@ namespace Fbt.Core
                 ExecuteDelayedDetonate(sim, caster);
                 return;
             }
+
+            var deathblowVictim = FindDeathblowTarget(sim, caster, target.Point);
+            if (deathblowVictim != null)
+            {
+                ExecuteDeathblow(sim, caster, deathblowVictim);
+                return;
+            }
+
             if (!HasStolenMove) return;
 
             Vector2 origin = caster.Position;
@@ -381,23 +614,32 @@ namespace Fbt.Core
 
             var form = StolenForm;
             var traits = StolenTraits;
-            int lvl = EffectiveCombatLevel(caster);
-            float range = StolenRange;
+            int rawLvl = Math.Clamp(StolenLevel, 1, 3);
+            int lvl = Simulation.BoostCombatLevel(caster, rawLvl, out int clampDelta);
+            float range = EffectiveStolenRange(caster);
             float speed = StolenSpeed;
             bool pure = (traits & OkadaStolenTraits.PureEdge) != 0 || form == OkadaShimatsukenForm.FlurryCounter;
             bool heavy = (traits & OkadaStolenTraits.HeavyImpact) != 0;
             bool empowered = OkadaCommon.HasManslayer(caster)
-                || (traits & OkadaStolenTraits.ManslayerEmpowered) != 0
-                || OkadaTalents.HasSwordGenius(caster);
+                || (traits & OkadaStolenTraits.ManslayerEmpowered) != 0;
+            castSheathMult = OkadaCommon.ConsumeSheathDamageMultiplier(caster);
+            castParryMastered = (traits & OkadaStolenTraits.ParryMastered) != 0;
+
+            // White 6 (BladeMirror): casting a stolen technique grants or extends Manslayer by 2.0 s.
+            if (sim.IsAuthority && OkadaTalents.HasBladeMirror(caster))
+                OkadaD.Of(caster)?.ExtendManslayer(sim, caster, OkadaTalents.BladeMirrorManslayerDuration);
 
             // Consume the stolen charge (DelayedCut keeps icon/level until recast completes or expires).
             if (form != OkadaShimatsukenForm.DelayedCut)
+            {
                 ClearStolenMove();
+                TryPromoteObservedReserve();
+            }
 
             switch (form)
             {
                 case OkadaShimatsukenForm.DashSlash:
-                    ExecuteDashSlash(sim, caster, origin, target.Point, dir, range, speed, lvl, traits, pure, heavy, empowered);
+                    ExecuteDashSlash(sim, caster, origin, target.Point, dir, range, speed, lvl, clampDelta, traits, pure, heavy, empowered);
                     break;
                 case OkadaShimatsukenForm.WindBlade:
                     ExecuteWindBlade(sim, caster, origin, dir, range, speed, lvl, traits, pure, heavy, empowered);
@@ -406,7 +648,7 @@ namespace Fbt.Core
                     ExecuteShadowAmbush(sim, caster, target, lvl, pure, heavy, empowered);
                     break;
                 case OkadaShimatsukenForm.CrossCleaver:
-                    ExecuteCrossCleaverLeap(sim, caster, origin, target.Point, dir, range, lvl, pure, heavy, empowered);
+                    ExecuteCrossCleaverLeap(sim, caster, origin, target.Point, dir, range, lvl, clampDelta, pure, heavy, empowered);
                     break;
                 case OkadaShimatsukenForm.FlurryCounter:
                     ExecuteBladeTempest(sim, caster, lvl, empowered);
@@ -417,17 +659,51 @@ namespace Fbt.Core
             }
         }
 
-        float ComputeStolenRaw(Unit caster, float agiMult, bool empowered)
+        void ExecuteDeathblow(Simulation sim, Unit caster, Unit victim)
         {
-            float raw = caster.Agility * agiMult;
-            if (empowered && OkadaTalents.HasSwordGenius(caster))
-                raw *= 1f + OkadaTalents.SwordGeniusShimatsukenBonusFraction;
-            return raw;
+            if (victim == null || !victim.IsAlive || caster.IsRooted || caster.IsTeleportLocked) return;
+
+            Vector2 origin = caster.Position;
+            Vector2 victimPos = victim.Position;
+            Vector2 dir = OkadaCommon.SafeDir(victimPos - origin, caster.Facing);
+            Vector2 throughDesired = victimPos + dir * 135f;
+            Vector2 landed = sim.FindClearSpace(caster, sim.ClampBlink(origin, throughDesired));
+
+            LastBlinkOrigin = origin;
+            caster.SnapPosition(landed, sim.Tick);
+            Simulation.Face(caster, dir, instant: true);
+            sim.EmitEvent(caster.Id, SimEventKind.Blink, caster.abilities.IndexOf(this), position: landed);
+            EmitCue(sim, caster, OkadaCues.DDeathblow, victimPos);
+
+            if (!sim.IsAuthority) return;
+            if (!sim.CanHitEnemy(caster, victim, isDirect: true)) return;
+
+            int lvl = Simulation.BoostCombatLevel(caster, 3, out int clampDelta);
+            float missingHp = MathF.Max(0f, victim.MaxHealth - victim.Health);
+            float raw = caster.Agility * OkadaTalents.SteelRhythmDeathblowActiveAgiMult
+                + missingHp * OkadaTalents.SteelRhythmDeathblowActiveMissingHpFraction;
+            var def = sim.ResolveDefense(victim, lvl, dir, origin, canParry: false, out _, blockedDamage: raw, attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
+            if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
+
+            var posture = OkadaPostureModifier.Of(victim, caster);
+            if (posture != null) victim.modifiers.Remove(posture);
+
+            var okD = OkadaD.Of(caster);
+            if (okD != null) okD.SuppressDamagePosture = true;
+            try { sim.ApplyDamage(caster, victim, raw, isDirect: true); }
+            finally { if (okD != null) okD.SuppressDamagePosture = false; }
+            OkadaCommon.ResetDeathblowCooldowns(caster);
         }
+
+        float ComputeStolenRaw(Unit caster, float agiMult, bool empowered) =>
+            caster.Agility * agiMult
+            * EffectiveStolenDamageMultiplier(caster)
+            * (castSheathMult > 0.1f ? castSheathMult : 1f)
+            * (castParryMastered ? (1f + OkadaTalents.GeniusEyeParryDamageBonus) : 1f);
 
         void ExecuteDashSlash(
             Simulation sim, Unit caster, Vector2 origin, Vector2 targetPoint, Vector2 dir,
-            float maxRange, float speed, int lvl, OkadaStolenTraits traits, bool pure, bool heavy, bool empowered)
+            float maxRange, float speed, int lvl, int clampDelta, OkadaStolenTraits traits, bool pure, bool heavy, bool empowered)
         {
             if (caster.IsRooted) return;
             float dist = Math.Clamp(Vector2.Distance(origin, targetPoint), 220f, maxRange);
@@ -442,6 +718,7 @@ namespace Fbt.Core
 
             var dp = DashParams.Default(115f);
             dp.Level = lvl;
+            dp.LevelClampDelta = (sbyte)clampDelta;
             dp.CollisionRadius = 115f;
             dp.TerrainMode = (traits & OkadaStolenTraits.PiercesTerrain) != 0 ? DashTerrainMode.PassThroughAndSettle : DashTerrainMode.Stop;
             dp.Duration = dist / MathF.Max(1f, speed) + Simulation.TickDt;
@@ -459,13 +736,23 @@ namespace Fbt.Core
             }
         }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
+        {
+            if (sim == null || caster == null || target == null) return 0f;
+            if (activeDashMode == 1)
+                return sim.EstimateHitDamage(caster, target, ComputeStolenRaw(caster, DashAgiMult, dashEmpowered), magical: !dashPure);
+            if (activeDashMode == 2)
+                return sim.EstimateHitDamage(caster, target, ComputeStolenRaw(caster, CleaverAgiMult, dashEmpowered), magical: !dashPure);
+            return 0f;
+        }
+
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             if (activeDashMode != 1 || target == null || !sim.IsAuthority) return;
             if (!dashHitIds.Add(target.Id)) return;
             if (!sim.CanHitEnemy(caster, target, isDirect: false)) return;
 
-            float raw = OkadaCommon.ApplyPreyBonus(caster, target, ComputeStolenRaw(caster, DashAgiMult, dashEmpowered));
+            float raw = ComputeStolenRaw(caster, DashAgiMult, dashEmpowered);
             float dealt = dashPure
                 ? sim.ApplyDamage(caster, target, raw, isDirect: false)
                 : sim.ApplyMagicalDamage(caster, target, raw, isDirect: false);
@@ -474,6 +761,7 @@ namespace Fbt.Core
                 if (dashHeavy && !target.IsComboProtected)
                     sim.ApplyModifier<StunModifier>(target, caster, 0.45f, isDirect: false);
                 EmitCue(sim, caster, OkadaCues.ShimatsukenDashSlash, target.Position);
+                OkadaCommon.TryConsumeDeathblowProc(sim, caster, target, this);
             }
         }
 
@@ -507,13 +795,16 @@ namespace Fbt.Core
             pp.StopOnProps = false;
             float dur = range / MathF.Max(1f, speed) + 0.10f;
 
-            // Encode pure/heavy/empowered into projectile collision/meta via member fields for hit callback.
-            dashLevel = lvl;
-            dashPure = pure;
-            dashHeavy = heavy;
-            dashEmpowered = empowered;
+            byte mainVar = (byte)((pure ? WindVarPure : 0) | (heavy ? WindVarHeavy : 0) | (empowered ? WindVarEmpowered : 0));
+            float baseScale = (castSheathMult > 0.1f ? castSheathMult : 1f)
+                * (castParryMastered ? (1f + OkadaTalents.GeniusEyeParryDamageBonus) : 1f);
 
-            sim.LaunchProjectile(caster, this, dir, speed, range, dur, pp, origin: origin + dir * 40f);
+            var mainProj = sim.LaunchProjectile(caster, this, dir, speed, range, dur, pp, origin: origin + dir * 40f);
+            if (mainProj != null)
+            {
+                mainProj.Variant = mainVar;
+                mainProj.DamageScale = baseScale;
+            }
             if (empowered)
             {
                 // Side clone blades at +-16 deg for Manslayer / Sword Genius flair.
@@ -523,10 +814,22 @@ namespace Fbt.Core
                 var rightDir = new Vector2(dir.X * c + dir.Y * s, -dir.X * s + dir.Y * c);
                 var sideP = pp;
                 sideP.Radius = 170f;
-                sim.LaunchProjectile(caster, this, leftDir, speed * 0.95f, range * 0.88f, dur, sideP, origin: origin + leftDir * 40f);
-                sim.LaunchProjectile(caster, this, rightDir, speed * 0.95f, range * 0.88f, dur, sideP, origin: origin + rightDir * 40f);
+                byte sideVar = (byte)(mainVar | WindVarSide);
+                var lp = sim.LaunchProjectile(caster, this, leftDir, speed * 0.95f, range * 0.88f, dur, sideP, origin: origin + leftDir * 40f);
+                if (lp != null) { lp.Variant = sideVar; lp.DamageScale = baseScale * 0.35f; }
+                var rp = sim.LaunchProjectile(caster, this, rightDir, speed * 0.95f, range * 0.88f, dur, sideP, origin: origin + rightDir * 40f);
+                if (rp != null) { rp.Variant = sideVar; rp.DamageScale = baseScale * 0.35f; }
             }
             EmitCue(sim, caster, OkadaCues.ShimatsukenWindCast, origin);
+        }
+
+        protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
+        {
+            if (sim == null || source == null || projectile == null || target == null) return 0f;
+            bool pure = (projectile.Variant & WindVarPure) != 0;
+            float scale = projectile.DamageScale > 1e-4f ? projectile.DamageScale : 1f;
+            float raw = source.Agility * WindAgiMult * EffectiveStolenDamageMultiplier(source) * scale;
+            return sim.EstimateHitDamage(source, target, raw, magical: !pure);
         }
 
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
@@ -534,15 +837,17 @@ namespace Fbt.Core
             if (!sim.IsAuthority || source == null || target == null) return;
             if (!sim.CanHitEnemy(source, target, isDirect: false)) return;
 
-            bool isSide = projectile.Params.Radius < 185f;
-            float mult = isSide ? WindAgiMult * 0.50f : WindAgiMult;
-            float raw = OkadaCommon.ApplyPreyBonus(source, target, ComputeStolenRaw(source, mult, dashEmpowered));
-            float dealt = dashPure
+            bool isSide = (projectile.Variant & WindVarSide) != 0 || projectile.Params.Radius < 185f;
+            bool pure = (projectile.Variant & WindVarPure) != 0;
+            bool heavy = (projectile.Variant & WindVarHeavy) != 0;
+            float scale = projectile.DamageScale > 1e-4f ? projectile.DamageScale : (isSide ? 0.35f : 1f);
+            float raw = source.Agility * WindAgiMult * EffectiveStolenDamageMultiplier(source) * scale;
+            float dealt = pure
                 ? sim.ApplyDamage(source, target, raw, isDirect: false)
                 : sim.ApplyMagicalDamage(source, target, raw, isDirect: false);
             if (dealt > 0f)
             {
-                if (dashHeavy && !isSide && !target.IsComboProtected)
+                if (heavy && !isSide && !target.IsComboProtected)
                     sim.ApplyModifier<StunModifier>(target, source, 0.50f, isDirect: false);
                 // Heavy slashing knockback along the wave trajectory so the wave feels weighty!
                 if (!isSide && !target.IsComboProtected && !sim.IsKnockbackBlocked(target, source))
@@ -551,6 +856,7 @@ namespace Fbt.Core
                     sim.ApplyKnockback(target, source, pushDir, 210f, 0.20f, 0f, isDirect: false, source: this);
                 }
                 EmitCue(sim, source, OkadaCues.ShimatsukenWindHit, target.Position);
+                OkadaCommon.TryConsumeDeathblowProc(sim, source, target, this);
             }
         }
 
@@ -559,7 +865,7 @@ namespace Fbt.Core
             int lvl, bool pure, bool heavy, bool empowered)
         {
             var victim = target.Unit;
-            if (victim == null || !victim.IsAlive || victim.Team == caster.Team) return;
+            if (victim == null || !victim.IsAlive || !caster.IsSkillOpponent(victim)) return;
 
             Vector2 origin = caster.Position;
             Vector2 targetPos = victim.Position;
@@ -579,24 +885,26 @@ namespace Fbt.Core
             if (!sim.IsAuthority) return;
             if (!sim.CanHitEnemy(caster, victim, isDirect: true)) return;
 
-            float baseRaw = ComputeStolenRaw(caster, AmbushAgiMult, empowered);
-            float raw = OkadaCommon.ApplyPreyBonus(caster, victim, baseRaw);
+            float raw = ComputeStolenRaw(caster, AmbushAgiMult, empowered);
             var def = sim.ResolveDefense(victim, lvl, strikeDir, behindPos, canParry: false, out _, blockedDamage: raw, attackerAbility: this, attacker: caster);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
-            float dealt = (pure || empowered)
+            float dealt = pure
                 ? sim.ApplyDamage(caster, victim, raw, isDirect: true)
                 : sim.ApplyMagicalDamage(caster, victim, raw, isDirect: true);
             if (dealt > 0f && !victim.IsComboProtected)
                 sim.ApplyModifier<StunModifier>(victim, caster, heavy ? 0.85f : 0.65f, isDirect: true);
+            if (dealt > 0f)
+                OkadaCommon.TryConsumeDeathblowProc(sim, caster, victim, this);
         }
 
         void ExecuteCrossCleaverLeap(
             Simulation sim, Unit caster, Vector2 origin, Vector2 targetPoint, Vector2 dir,
-            float maxRange, int lvl, bool pure, bool heavy, bool empowered)
+            float maxRange, int lvl, int clampDelta, bool pure, bool heavy, bool empowered)
         {
             if (caster.IsRooted) return;
-            float dist = Math.Clamp(Vector2.Distance(origin, targetPoint), 180f, Math.Clamp(maxRange, 520f, 760f));
+            float maxCap = 760f * (OkadaTalents.HasBladeMirror(caster) ? (1f + OkadaTalents.BladeMirrorRangeBonus) : 1f);
+            float dist = Math.Clamp(Vector2.Distance(origin, targetPoint), 180f, Math.Clamp(maxRange, 520f, maxCap));
             Vector2 dest = origin + dir * dist;
 
             const float leapSpeed = 1480f;
@@ -613,6 +921,7 @@ namespace Fbt.Core
 
             var dp = DashParams.Default(90f);
             dp.Level = lvl;
+            dp.LevelClampDelta = (sbyte)clampDelta;
             dp.NoUnitHits = true;
             dp.TerrainMode = DashTerrainMode.PassThroughAndSettle;
             dp.Duration = leapDur;
@@ -655,7 +964,7 @@ namespace Fbt.Core
                 if (Vector2.DistanceSquared(center, enemy.Position) > reach * reach) continue;
 
                 Vector2 pushDir = OkadaCommon.SafeDir(enemy.Position - center, dir);
-                float raw = OkadaCommon.ApplyPreyBonus(caster, enemy, baseRaw);
+                float raw = baseRaw;
                 var def = sim.ResolveDefense(enemy, lvl, pushDir, center, canParry: false, out _, blockedDamage: raw, attackerAbility: this, attacker: caster);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
@@ -668,6 +977,7 @@ namespace Fbt.Core
                         sim.ApplyModifier<StunModifier>(enemy, caster, 0.50f, isDirect: false);
                     if (!enemy.IsComboProtected && !sim.IsKnockbackBlocked(enemy, caster))
                         sim.ApplyKnockback(enemy, caster, pushDir, heavy ? 380f : 290f, 0.26f, 65f, isDirect: false, source: this);
+                    OkadaCommon.TryConsumeDeathblowProc(sim, caster, enemy, this);
                 }
             }
         }
@@ -678,7 +988,7 @@ namespace Fbt.Core
             if (sim.IsAuthority)
             {
                 sim.Dispel(caster, strong: true, buffs: false, debuffs: true);
-                sim.ApplyDefense(caster, caster, Math.Clamp(lvl, 1, 3), 0.65f, angle: 360f, ParryKind.None, source: this);
+                sim.ApplyDefense(caster, caster, Simulation.BoostDefenseLevel(caster, Math.Clamp(lvl, 1, 3)), 0.65f, angle: 360f, ParryKind.None, source: this);
             }
 
             TempestLevel = lvl;
@@ -706,10 +1016,9 @@ namespace Fbt.Core
             EmitCue(sim, caster, isFinal ? OkadaCues.ShimatsukenFlurry2 : OkadaCues.ShimatsukenFlurry1, center);
             if (!sim.IsAuthority) return;
 
-            const float radius = 360f;
+            float radius = 360f * (OkadaTalents.HasBladeMirror(caster) ? (1f + OkadaTalents.BladeMirrorRangeBonus) : 1f);
             float agiMult = isFinal ? FlurryHit2AgiMult : FlurryHit1AgiMult * 0.55f;
             float baseRaw = ComputeStolenRaw(caster, agiMult, TempestEmpowered);
-            bool landedAny = false;
 
             for (int i = 0; i < sim.Units.Count; i++)
             {
@@ -719,14 +1028,14 @@ namespace Fbt.Core
                 if (Vector2.DistanceSquared(center, enemy.Position) > reach * reach) continue;
 
                 Vector2 outDir = OkadaCommon.SafeDir(enemy.Position - center, caster.Facing);
-                float raw = OkadaCommon.ApplyPreyBonus(caster, enemy, baseRaw);
+                float raw = baseRaw;
                 var def = sim.ResolveDefense(enemy, TempestLevel, outDir, center, canParry: false, out _, blockedDamage: raw, attackerAbility: this, attacker: caster);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                 float dealt = sim.ApplyDamage(caster, enemy, raw, isDirect: false);
                 if (dealt > 0f)
                 {
-                    landedAny = true;
+                    OkadaCommon.TryConsumeDeathblowProc(sim, caster, enemy, this);
                     if (!isFinal)
                     {
                         // Gentle vortex pull inward during the spinning slashes
@@ -740,9 +1049,6 @@ namespace Fbt.Core
                     }
                 }
             }
-
-            if (isFinal && landedAny)
-                sim.Dispel(caster, strong: true, buffs: false, debuffs: true);
         }
 
         void ExecuteDelayedMark(Simulation sim, Unit caster, Vector2 origin, Vector2 dir, float range, int lvl, bool empowered)
@@ -761,23 +1067,28 @@ namespace Fbt.Core
                     if (!sim.CanHitEnemy(caster, enemy, isDirect: false)) continue;
                     if (!OkadaCommon.IsPointInLine(enemy.Position, origin, end, 120f, enemy.HullRadius)) continue;
 
-                    float raw = OkadaCommon.ApplyPreyBonus(caster, enemy, markRaw);
+                    float raw = markRaw;
                     var def = sim.ResolveDefense(enemy, lvl, dir, origin, canParry: false, out _, blockedDamage: raw, attackerAbility: this, attacker: caster);
                     if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                     float dealt = sim.ApplyMagicalDamage(caster, enemy, raw, isDirect: false);
                     if (dealt > 0f)
                     {
-                        var scar = sim.ApplyModifier<OkadaDelayedCutModifier>(enemy, caster, DelayedRecastWindow, isDirect: false);
-                        if (scar != null)
+                        var markHost = OkadaCommon.ResolveHeroOrUnit(sim, enemy);
+                        if (markHost != null && markHost.IsAlive)
                         {
-                            scar.DetonateDamage = OkadaCommon.ApplyPreyBonus(caster, enemy, boomRaw);
-                            scar.StunDuration = 0.65f;
-                            scar.TotalDuration = DelayedRecastWindow;
-                            scar.AttackLevel = lvl;
-                            scar.PureDamage = true;
-                            markedAny = true;
+                            var scar = sim.ApplyModifier<OkadaDelayedCutModifier>(markHost, caster, DelayedRecastWindow, isDirect: false);
+                            if (scar != null)
+                            {
+                                scar.DetonateDamage = boomRaw;
+                                scar.StunDuration = 0.65f;
+                                scar.TotalDuration = DelayedRecastWindow;
+                                scar.AttackLevel = lvl;
+                                scar.PureDamage = true;
+                                markedAny = true;
+                            }
                         }
+                        OkadaCommon.TryConsumeDeathblowProc(sim, caster, enemy, this);
                     }
                 }
             }
@@ -792,6 +1103,7 @@ namespace Fbt.Core
             {
                 ClearStolenMove();
                 DelayedRecastRemaining = 0f;
+                TryPromoteObservedReserve();
             }
         }
 
@@ -799,6 +1111,7 @@ namespace Fbt.Core
         {
             DelayedRecastRemaining = 0f;
             ClearStolenMove();
+            TryPromoteObservedReserve();
             CooldownRemaining = sim.Wtf ? 0f : StolenCooldown;
             EmitCue(sim, caster, OkadaCues.ShimatsukenDelayedDetonate, caster.Position);
             if (!sim.IsAuthority) return;
@@ -807,7 +1120,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var enemy = sim.Units[i];
-                if (!enemy.IsAlive || enemy.Team == caster.Team) continue;
+                if (!enemy.IsAlive || !caster.IsSkillOpponent(enemy)) continue;
                 var scar = enemy.FindModifier<OkadaDelayedCutModifier>();
                 if (scar == null || scar.Caster == null || scar.Caster.Id != caster.Id) continue;
                 if (Vector2.DistanceSquared(caster.Position, enemy.Position) > maxRangeSq) continue;
@@ -826,14 +1139,34 @@ namespace Fbt.Core
                 float dealt = pure
                     ? sim.ApplyDamage(caster, enemy, dmg, isDirect: true)
                     : sim.ApplyMagicalDamage(caster, enemy, dmg, isDirect: true);
-                if (dealt > 0f && !enemy.IsComboProtected && stun > 0f)
-                    sim.ApplyModifier<StunModifier>(enemy, caster, stun, isDirect: true);
+                if (dealt > 0f)
+                {
+                    if (!enemy.IsComboProtected && stun > 0f)
+                        sim.ApplyModifier<StunModifier>(enemy, caster, stun, isDirect: true);
+                    OkadaCommon.TryConsumeDeathblowProc(sim, caster, enemy, this);
+                }
                 EmitCue(sim, caster, OkadaCues.ShimatsukenDelayedBoom, enemy.Position);
             }
         }
 
+        internal override void StepWhileDead(Simulation sim, Unit caster, float dt)
+        {
+            if (ObserveCooldownRemaining > 0f)
+                ObserveCooldownRemaining = MathF.Max(0f, ObserveCooldownRemaining - dt);
+        }
+
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
+            if (ObserveCooldownRemaining > 0f)
+                ObserveCooldownRemaining = MathF.Max(0f, ObserveCooldownRemaining - dt);
+
+            if (HasObservedReserve)
+            {
+                ObservedRemaining = MathF.Max(0f, ObservedRemaining - dt);
+                if (ObservedRemaining <= 1e-4f)
+                    ClearObservedReserve();
+            }
+
             if (DelayedRecastRemaining > 0f)
             {
                 DelayedRecastRemaining = MathF.Max(0f, DelayedRecastRemaining - dt);
@@ -841,6 +1174,7 @@ namespace Fbt.Core
                 {
                     DelayedRecastRemaining = 0f;
                     ClearStolenMove();
+                    TryPromoteObservedReserve();
                     if (CooldownRemaining <= 0f)
                         CooldownRemaining = sim.Wtf ? 0f : StolenCooldown;
                 }
@@ -850,7 +1184,10 @@ namespace Fbt.Core
             {
                 StolenRemaining = MathF.Max(0f, StolenRemaining - dt);
                 if (StolenRemaining <= 1e-4f)
+                {
                     ClearStolenMove();
+                    TryPromoteObservedReserve();
+                }
             }
 
             if (LeapActive && caster.Dash == null)
@@ -895,7 +1232,7 @@ namespace Fbt.Core
             EmitCue(sim, caster, OkadaCues.ShimatsukenCrossClone, CrossCloneOrigin);
             if (!sim.IsAuthority) return;
 
-            float baseRaw = ComputeStolenRaw(caster, CleaverAgiMult * 0.40f, CrossCloneEmpowered);
+            float baseRaw = ComputeStolenRaw(caster, CleaverAgiMult * 0.30f, CrossCloneEmpowered);
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var enemy = sim.Units[i];
@@ -903,12 +1240,15 @@ namespace Fbt.Core
                 float reach = 320f + enemy.HullRadius;
                 if (Vector2.DistanceSquared(CrossCloneOrigin, enemy.Position) > reach * reach) continue;
 
-                float raw = OkadaCommon.ApplyPreyBonus(caster, enemy, baseRaw);
+                float raw = baseRaw;
                 var def = sim.ResolveDefense(enemy, CrossCloneLevel, CrossCloneDir, CrossCloneOrigin, canParry: false, out _, blockedDamage: raw, attackerAbility: this, attacker: caster);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
-                if (CrossClonePure) sim.ApplyDamage(caster, enemy, raw, isDirect: false);
-                else sim.ApplyMagicalDamage(caster, enemy, raw, isDirect: false);
+                float dealt = CrossClonePure
+                    ? sim.ApplyDamage(caster, enemy, raw, isDirect: false)
+                    : sim.ApplyMagicalDamage(caster, enemy, raw, isDirect: false);
+                if (dealt > 0f)
+                    OkadaCommon.TryConsumeDeathblowProc(sim, caster, enemy, this);
             }
         }
 
@@ -918,19 +1258,22 @@ namespace Fbt.Core
             if (!sim.IsAuthority) return;
 
             Vector2 dir = OkadaCommon.SafeDir(DashCloneEnd - DashCloneStart, caster.Facing);
-            float baseRaw = caster.Agility * DashAgiMult * 0.45f;
+            float baseRaw = ComputeStolenRaw(caster, DashAgiMult * 0.30f, true);
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var enemy = sim.Units[i];
                 if (!sim.CanHitEnemy(caster, enemy, isDirect: false)) continue;
                 if (!OkadaCommon.IsPointInLine(enemy.Position, DashCloneStart, DashCloneEnd, 110f, enemy.HullRadius)) continue;
 
-                float raw = OkadaCommon.ApplyPreyBonus(caster, enemy, baseRaw);
+                float raw = baseRaw;
                 var def = sim.ResolveDefense(enemy, DashCloneLevel, dir, DashCloneStart, canParry: false, out _, blockedDamage: raw, attackerAbility: this, attacker: caster);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
-                if (DashClonePure) sim.ApplyDamage(caster, enemy, raw, isDirect: false);
-                else sim.ApplyMagicalDamage(caster, enemy, raw, isDirect: false);
+                float dealt = DashClonePure
+                    ? sim.ApplyDamage(caster, enemy, raw, isDirect: false)
+                    : sim.ApplyMagicalDamage(caster, enemy, raw, isDirect: false);
+                if (dealt > 0f)
+                    OkadaCommon.TryConsumeDeathblowProc(sim, caster, enemy, this);
             }
         }
 
@@ -945,6 +1288,18 @@ namespace Fbt.Core
             StolenSourceUnitId = -1;
             StolenSourceAbilityIndex = -1;
             StolenLoadoutWireId = 0;
+        }
+
+        void ClearObservedReserve()
+        {
+            ObservedForm = OkadaShimatsukenForm.None;
+            ObservedTraits = OkadaStolenTraits.None;
+            ObservedRange = DefaultRange;
+            ObservedSpeed = 1800f;
+            ObservedRemaining = 0f;
+            ObservedSourceUnitId = -1;
+            ObservedSourceAbilityIndex = -1;
+            ObservedLoadoutWireId = 0;
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
@@ -963,6 +1318,7 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster)
         {
             ClearStolenMove();
+            ClearObservedReserve();
             DelayedRecastRemaining = 0f;
             LeapActive = false;
             TempestTicksRemaining = 0;
@@ -1008,6 +1364,32 @@ namespace Fbt.Core
             w.Write(DashCloneTimer);
             w.Write((byte)Math.Clamp(DashCloneLevel, 1, 6));
             w.Write(DashClonePure);
+            w.Write(ObserveCooldownRemaining);
+            w.Write(castSheathMult);
+            w.Write(castParryMastered);
+            w.Write(activeDashMode);
+            if (activeDashMode != 0)
+            {
+                w.Write((byte)Math.Clamp(dashLevel, 1, 6));
+                w.Write(dashPure);
+                w.Write(dashHeavy);
+                w.Write(dashEmpowered);
+                w.Write(leapDir.X); w.Write(leapDir.Y);
+            }
+
+            bool hasObs = HasObservedReserve;
+            w.Write(hasObs);
+            if (hasObs)
+            {
+                w.Write((byte)ObservedForm);
+                w.Write((byte)ObservedTraits);
+                w.Write(ObservedRange);
+                w.Write(ObservedSpeed);
+                w.Write(ObservedRemaining);
+                w.Write(ObservedSourceUnitId);
+                w.Write(ObservedSourceAbilityIndex);
+                w.Write(ObservedLoadoutWireId);
+            }
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -1047,6 +1429,53 @@ namespace Fbt.Core
             DashCloneTimer = r.ReadSingle();
             DashCloneLevel = r.ReadByte();
             DashClonePure = r.ReadBoolean();
+            ObserveCooldownRemaining = r.ReadSingle();
+            castSheathMult = r.ReadSingle();
+            castParryMastered = r.ReadBoolean();
+            activeDashMode = r.ReadByte();
+            if (activeDashMode > 2) throw new InvalidDataException("Bad OkadaShimatsuken dash mode.");
+            if (activeDashMode != 0)
+            {
+                dashLevel = r.ReadByte();
+                dashPure = r.ReadBoolean();
+                dashHeavy = r.ReadBoolean();
+                dashEmpowered = r.ReadBoolean();
+                leapDir = OkadaCommon.ReadFiniteDir(r);
+                if (dashLevel < 1 || dashLevel > 6)
+                    throw new InvalidDataException("Bad OkadaShimatsuken dash level.");
+            }
+            else
+            {
+                dashLevel = 1;
+                dashPure = false;
+                dashHeavy = false;
+                dashEmpowered = false;
+                leapDir = Vector2.UnitX;
+            }
+
+            bool hasObs = r.ReadBoolean();
+            if (hasObs)
+            {
+                byte obsForm = r.ReadByte();
+                if (obsForm > (byte)OkadaShimatsukenForm.DelayedCut)
+                    throw new InvalidDataException("Bad OkadaShimatsuken observed form.");
+                ObservedForm = (OkadaShimatsukenForm)obsForm;
+                ObservedTraits = (OkadaStolenTraits)r.ReadByte();
+                ObservedRange = r.ReadSingle();
+                ObservedSpeed = r.ReadSingle();
+                ObservedRemaining = r.ReadSingle();
+                ObservedSourceUnitId = r.ReadInt32();
+                ObservedSourceAbilityIndex = r.ReadInt32();
+                ObservedLoadoutWireId = r.ReadByte();
+                if (!(ObservedRange >= 0f && ObservedRange <= 5000f)
+                    || !(ObservedSpeed >= 0f && ObservedSpeed <= 10000f)
+                    || !(ObservedRemaining >= 0f && ObservedRemaining <= 120f))
+                    throw new InvalidDataException("Bad OkadaShimatsuken observed state.");
+            }
+            else
+            {
+                ClearObservedReserve();
+            }
 
             if (StolenLevel < 1 || StolenLevel > 6
                 || !(StolenRange >= 0f && StolenRange <= 5000f)
@@ -1056,13 +1485,16 @@ namespace Fbt.Core
                 || TempestTicksRemaining > 8
                 || !(TempestTickTimer >= 0f && TempestTickTimer <= 10f)
                 || !(CrossCloneTimer >= 0f && CrossCloneTimer <= 10f)
-                || !(DashCloneTimer >= 0f && DashCloneTimer <= 10f))
+                || !(DashCloneTimer >= 0f && DashCloneTimer <= 10f)
+                || !(ObserveCooldownRemaining >= 0f && ObserveCooldownRemaining <= 30f)
+                || !(castSheathMult >= 0.1f && castSheathMult <= 5f))
                 throw new InvalidDataException("Bad OkadaShimatsuken state.");
         }
 
         internal override void ResetSnapshotState()
         {
             ClearStolenMove();
+            ClearObservedReserve();
             DelayedRecastRemaining = 0f;
             LastBlinkOrigin = Vector2.Zero;
             LeapActive = false;
@@ -1072,7 +1504,15 @@ namespace Fbt.Core
             CrossCloneTimer = 0f;
             DashCloneActive = false;
             DashCloneTimer = 0f;
+            ObserveCooldownRemaining = 0f;
+            castSheathMult = 1f;
+            castParryMastered = false;
             activeDashMode = 0;
+            dashLevel = 1;
+            dashPure = false;
+            dashHeavy = false;
+            dashEmpowered = false;
+            leapDir = Vector2.UnitX;
             dashHitIds.Clear();
         }
 
@@ -1122,6 +1562,7 @@ namespace Fbt.Core
             if (presetIndex <= 0)
             {
                 ClearStolenMove();
+                ClearObservedReserve();
                 DelayedRecastRemaining = 0f;
                 CooldownRemaining = 0f;
                 return;
@@ -1133,12 +1574,12 @@ namespace Fbt.Core
             var traits = OkadaStolenTraits.HeavyImpact;
             if (form == OkadaShimatsukenForm.WindBlade) traits |= OkadaStolenTraits.PiercesTerrain;
             if (form == OkadaShimatsukenForm.FlurryCounter) traits |= OkadaStolenTraits.PureEdge;
-            if (OkadaCommon.HasManslayer(caster) || OkadaTalents.HasSwordGenius(caster))
+            if (OkadaCommon.HasManslayer(caster))
                 traits |= OkadaStolenTraits.ManslayerEmpowered;
 
             StolenForm = form;
             StolenTraits = traits;
-            StolenLevel = Math.Clamp(2 + (OkadaTalents.HasHitokiriOfTosa(caster) ? 1 : 0), 1, 3);
+            StolenLevel = 2;
             StolenRange = form switch
             {
                 OkadaShimatsukenForm.DashSlash => 850f,

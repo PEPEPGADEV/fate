@@ -104,6 +104,8 @@ namespace Fbt.Core
         public virtual bool PrefersAllyTarget(Unit caster) => false;
         /// <summary>True when cursor unit picking may target the caster itself.</summary>
         public virtual bool AllowsSelfTarget(Unit caster) => false;
+        /// <summary>True when self-cast (Alt+Key) preserves the live ground cursor point in <see cref="Order.Point"/> instead of replacing it with the caster's position.</summary>
+        public virtual bool PreservesCursorPointOnSelfCast(Unit caster) => false;
         public virtual float UnitCastRange => 0f;
         public virtual float UnitCastRangeFor(Unit caster) => UnitCastRange;
         /// <summary>Per-target cast range override (0 = unlimited; defaults to <see cref="UnitCastRangeFor(Unit)"/>).</summary>

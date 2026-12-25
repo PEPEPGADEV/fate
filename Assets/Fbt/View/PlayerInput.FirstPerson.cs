@@ -204,6 +204,12 @@ namespace Fbt.View
         bool TryFindFirstPersonMode(Unit unit, out IFirstPersonModeAbility fpMode)
         {
             fpMode = null;
+            var curWorld = net != null ? net.Client?.World : null;
+            if (curWorld != null && curWorld.Rounds.Duel.IsTriadArena)
+            {
+                ClearFirstPersonLockedTarget();
+                return false;
+            }
             if (unit != null)
             {
                 for (int i = 0; i < unit.Abilities.Count; i++)

@@ -1,0 +1,63 @@
+"DOTAAbilities"
+{
+	"player_support_dark_sakura_master_ability"
+	{
+		"BaseClass"                                 "ability_lua"
+		"CombatLevel"                               "3"
+		"ScriptFile"                                "abilities/masters/dark_sakura/dark_sakura_f"
+		"AbilityTextureName"                        "custom/master/dark_sakura/dark_sakura_f"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastRange"                          "850"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "0"
+		"AbilityValues"
+		{
+			"custom_cast_time"                          "0.45"
+			"linger_duration"                           "0.4"
+			"custom_cooldown"                           "45"
+			"cast_range"                                "850"
+			"aoe_radius"                                "340"
+			"slam_delay"                                "1.25"
+			"linger_after_slam"                         "0.85"
+			"stat_multiplier"                           "3.5"
+			"stun_duration"                             "1.1"
+			"knockback_distance"                        "320"
+			"knockback_duration"                        "0.3"
+		}
+	}
+	"player_support_dark_sakura_corruption"
+	{
+		"BaseClass"                                 "ability_lua"
+		"CombatLevel"                               "0"
+		"ScriptFile"                                "abilities/masters/dark_sakura/dark_sakura_r"
+		"AbilityTextureName"                        "custom/master/dark_sakura/dark_sakura_r"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastRange"                          "750"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "0"
+		"AbilityValues"
+		{
+			"custom_cast_time"                          "1.2"
+			"linger_duration"                           "0.45"
+			"custom_cooldown"                           "15"
+			"ally_raise_cooldown"                       "150"
+			"ally_corpse_snap_radius"                   "180"
+			"cast_range"                                "750"
+			"hp_decay_pct_per_sec"                      "10"
+			"hp_decay_pct_per_sec_upgraded"             "7.5"
+		}
+	}
+	"player_support_dark_sakura_passive"
+	{
+		"BaseClass"                                 "ability_lua"
+		"ScriptFile"                                "abilities/masters/dark_sakura/dark_sakura_passive"
+		"AbilityTextureName"                        "custom/master/dark_sakura/dark_sakura_passive"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_PASSIVE | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+		"AbilityManaCost"                           "0"
+	}
+}

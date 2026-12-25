@@ -124,6 +124,7 @@ namespace Fbt.Core
             : IsQuickdrawStance(caster) ? Simulation.BoostWeakCombatLevel(caster, 0)
             : Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.WindBlade;
         public override float RangeHint => Range;
         public override float RangeHintFor(Unit caster) => EffectiveRange(caster);
         public override bool AimOnHudClick => true;

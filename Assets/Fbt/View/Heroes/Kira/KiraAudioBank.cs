@@ -145,7 +145,7 @@ namespace Fbt.View
         public const string VoiceGBtdImplant = "Kira/Voice/Combat/KWK_S_PL_ghha_04";   // 1.37s: "第三の爆弾!" (The Third Bomb!)
         public const string VoiceGBtdActivate = "Kira/Voice/Combat/KWK_S_PL_original_05"; // 3.06s: "バイツァ・ダスト、作動するんだ!"
         public const string VoiceGBtdName = "Kira/Voice/Combat/KWK_S_PL_ghha_01";      // 1.28s: "バイツァ・ダスト!"
-        public const string VoiceBtdCut = "Kira/Voice/Combat/BtdCutVoice";             // 2.95s: 1.0x synced ASBR cut-in voice (ZERO Hayato!)
+        public const string VoiceBtdCut = "Kira/Voice/Combat/BtdCutVoice";             // 2.55s: 1.0x synced Scene 1 -> Eye cut-in voice (ZERO Hayato!)
         public const string VoiceBtdMain = "Kira/Voice/Combat/BtdMainVoice";           // 15.64s: 1.0x synced ASBR atk+atk_e voice (ZERO Hayato!)
         public const string MusicKiraTheme = "Kira/kira_theme_asbr";
 

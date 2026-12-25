@@ -10,6 +10,12 @@ float _MapNightShare;
 float _FbtMapTime;
 float _FbtMapTimeActive;
 
+// Winter Fuyuki seasonal variant uniforms (zero in Classic Fuyuki -> zero cost).
+// _FbtWinterAmount: 0 = Classic spring Fuyuki, 1 = Winter snowy Fuyuki
+// _FbtWinterParams: x = windScroll, y = snowBrightnessScale, z = iceReflectScale, w = reserved
+float _FbtWinterAmount;
+float4 _FbtWinterParams;
+
 // Strictly local-only Fuyuki madness uniforms (all zero when inactive -> zero cost for all other heroes).
 // _FbtMadnessParams: x = derealization01, y = glassesOff01, z = bloodEclipse01, w = worldLinesPulse01
 // _FbtMadnessHeroPos: xyz = local hero world pos (m), w = streetBlackout01
@@ -80,6 +86,136 @@ void FbtDitherFadeClip(float2 positionCS, float fadeAlpha)
         15.0 / 16.0,  7.0 / 16.0, 13.0 / 16.0,  5.0 / 16.0
     };
     clip(fadeAlpha - (bayer[idx] + 0.03125));
+}
+
+float FbtWinterHash21(float2 p)
+{
+    p = frac(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return frac(p.x * p.y);
+}
+
+float FbtWinterValueNoise(float2 p)
+{
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = FbtWinterHash21(i);
+    float b = FbtWinterHash21(i + float2(1.0, 0.0));
+    float c = FbtWinterHash21(i + float2(0.0, 1.0));
+    float d = FbtWinterHash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float FbtWinterFbm(float2 p)
+{
+    float n = FbtWinterValueNoise(p) * 0.58;
+    n += FbtWinterValueNoise(p * 2.13 + float2(13.7, 29.1)) * 0.28;
+    n += FbtWinterValueNoise(p * 4.51 + float2(7.3, 19.9)) * 0.14;
+    return n;
+}
+
+// Applies sculpted winter snow accumulation, cold facade toning, and cozy night-window warmth
+// to building/prop/walkway materials operating in linear space.
+// snowScale: 0 = emissive/no-snow, ~0.48 = walkable stone/stairs/bridges, 1.0 = buildings/roofs/props, >=1.5 = turf/lawn/foliage.
+void FbtApplyWorldWinter(float3 posWS, float3 nWS, float snowScale, inout half3 albedo, inout half smoothness, inout half3 emission)
+{
+    float w = _FbtWinterAmount;
+    if (w <= 0.001) return;
+
+    float emMax = max(emission.r, max(emission.g, emission.b));
+    // Warm up cozy lit windows & lanterns slightly against snowy winter twilight/night.
+    if (emMax > 0.05)
+    {
+        half3 warmGlow = emission * half3(1.10h, 1.03h, 0.90h);
+        emission = lerp(emission, warmGlow, (half)(w * 0.65));
+    }
+
+    if (snowScale <= 0.001) return;
+
+    float2 wp = posWS.xz;
+    float broad = FbtWinterFbm(wp * 0.11);
+    float mid = FbtWinterFbm(wp * 0.42 + float2(4.1, 9.3));
+    float grain = FbtWinterValueNoise(wp * 3.1 + posWS.y * 0.7);
+    float drift = broad * 0.62 + mid * 0.38;
+
+    // Linear-space winter snow palette: sunlit crisp snow crest vs cool glacial-blue shadow hollow.
+    half3 snowHollow = half3(0.42h, 0.52h, 0.68h);
+    half3 snowCrest = half3(0.65h, 0.73h, 0.84h);
+    half3 snowCol = lerp(snowHollow, snowCrest, (half)saturate(broad * 0.55 + mid * 0.35 + grain * 0.16));
+
+    // Delicate view-dependent ice-crystal micro-sparkle on sunlit/lit snow (subtle, matte-safe).
+    float3 vDirW = normalize(_WorldSpaceCameraPos - posWS);
+    float sparkCell = FbtWinterHash21(floor(wp * 9.5) + floor(vDirW.xz * 7.0));
+    float sparkGlint = smoothstep(0.955, 0.995, sparkCell) * saturate(nWS.y) * (0.45 + 0.55 * (1.0 - _MapNightShare * 0.5));
+    snowCol += half3(0.14h, 0.17h, 0.22h) * (half)sparkGlint;
+
+    // Preserve iconic crimson Fuyuki arch bridge steel on vertical/angled faces while letting top girders collect snow.
+    float vividRed = saturate((albedo.r - max(albedo.g, albedo.b) * 1.45) * 4.0);
+    float emProtect = 1.0 - smoothstep(0.05, 0.22, emMax);
+
+    // 1. Turf, lawns, sand, flowers, ivy, outskirts fields (snowScale >= 1.45): full deep winter snow blanket.
+    if (snowScale >= 1.45)
+    {
+        float driftSculpt = smoothstep(0.18, 0.84, broad * 0.58 + mid * 0.30 + grain * 0.12);
+        half3 fieldSnow = lerp(half3(0.45h, 0.55h, 0.70h), half3(0.68h, 0.76h, 0.87h), (half)driftSculpt);
+        float cover = saturate(lerp(0.86, 0.98, smoothstep(0.16, 0.72, drift + nWS.y * 0.24))) * emProtect;
+        half3 frozenEarth = half3(0.24h, 0.28h, 0.34h);
+        albedo = lerp(albedo, lerp(frozenEarth, fieldSnow, (half)cover), (half)w);
+        smoothness = lerp(smoothness, (half)(0.14 + 0.08 * grain), (half)(w * cover));
+        return;
+    }
+
+    // 2. Subtle crisp winter cooling on exposed facades & stone + frosted evergreen shift on bright spring hedges.
+    half lum = dot(albedo, half3(0.299h, 0.587h, 0.114h));
+    float greenDom = saturate((albedo.g - max(albedo.r, albedo.b)) * 4.5);
+    half3 winterHedge = half3(0.055h, 0.115h, 0.130h) * (half)(0.65 + 0.85 * lum);
+    half3 cooled = lerp(albedo, lum * half3(0.86h, 0.92h, 1.04h), (half)(0.26 * (1.0 - vividRed * 0.88)));
+    cooled *= half3(0.94h, 0.97h, 1.02h);
+    cooled = lerp(cooled, winterHedge, (half)(greenDom * 0.82 * emProtect));
+    albedo = lerp(albedo, cooled, (half)(w * (1.0 - vividRed * 0.80)));
+
+    // 3. Upward-facing snow accumulation modulated by slope, height (thicker on rooftops), and organic drifts.
+    float up = saturate(nWS.y);
+    float snowAmt = 0.0;
+    if (snowScale < 0.72)
+    {
+        // Walkable stone, stairs, bridge deck, sidewalks: patchy wind-swept snowdrifts preserving clear footing & contrast.
+        float flatMask = smoothstep(0.42, 0.78, up);
+        float patchMask = smoothstep(0.46, 0.80, drift + (grain - 0.5) * 0.12);
+        // Slightly more snow along curbs/ledges and high parapets than center footpaths.
+        float ledgeBoost = smoothstep(2.6, 5.2, posWS.y) * 0.20;
+        snowAmt = flatMask * saturate(patchMask * snowScale * 1.06 + ledgeBoost) * emProtect;
+    }
+    else
+    {
+        // Buildings, rooftops, walls, cars, benches, monuments, railings: rich sculpted rooftop/ledge snowpack.
+        float highRoof = smoothstep(2.2, 5.2, posWS.y);
+        float flatRoof = smoothstep(0.76, 0.90, up) * highRoof;
+        float slopeStart = lerp(0.44, 0.28, highRoof);
+        float slopeEnd = lerp(0.76, 0.58, highRoof);
+        float topMask = smoothstep(slopeStart, slopeEnd, up + (drift - 0.5) * 0.14);
+        float thickness = lerp(0.74, 0.96, highRoof) * saturate(0.80 + 0.28 * drift);
+        thickness = max(thickness, flatRoof * 0.94);
+        // Red arch bridge: delicate snow trim on upper faces so iconic crimson steel stays vivid from gameplay & minimap.
+        float redGate = lerp(1.0, smoothstep(0.62, 0.86, up) * 0.36, vividRed);
+        snowAmt = topMask * saturate(thickness * snowScale) * redGate * emProtect;
+
+        // Subtle wind-blown frost dusting near ground base & high eaves on vertical walls.
+        if (up < 0.45 && emProtect > 0.5)
+        {
+            float baseFrost = (1.0 - smoothstep(0.0, 0.65, frac(posWS.y * 0.12) * 8.0)) * 0.12;
+            float frostPatch = smoothstep(0.64, 0.90, drift) * (0.10 + baseFrost) * (1.0 - vividRed * 0.8);
+            albedo = lerp(albedo, snowCol * 0.90h, (half)(w * frostPatch * 0.55));
+        }
+    }
+
+    if (snowAmt > 0.001)
+    {
+        float m = w * saturate(snowAmt);
+        albedo = lerp(albedo, snowCol, (half)m);
+        smoothness = lerp(smoothness, (half)(0.16 + 0.12 * grain), (half)m);
+    }
 }
 
 void FbtApplyBuildingMadnessWarp(inout float3 posWS)
