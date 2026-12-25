@@ -539,7 +539,10 @@ namespace Fbt.View
 
             // Build & bind the 3 batched Renderers (1 opaque palette mesh + 1 glowing bulbs/stars mesh + 1 additive halos mesh).
             var buildingShader = Shader.Find("Fbt/Map/FuyukiBuilding");
-            var glowShader = Shader.Find("Fbt/Map/FuyukiFestiveGlow");
+            var glowRefMat = Resources.Load<Material>("Vfx/FuyukiFestiveGlowRef");
+            var glowShader = (glowRefMat != null && glowRefMat.shader != null)
+                ? glowRefMat.shader
+                : Shader.Find("Fbt/Map/FuyukiFestiveGlow");
 
             if (buildingShader != null && opaque.Verts.Count > 0)
             {

@@ -95,7 +95,7 @@ Shader "Fbt/MansionHeartbeatEcho"
             #pragma target 3.5
             #pragma vertex VertDepth
             #pragma fragment FragDepth
-            #pragma shader_feature_local _ALPHATEST_ON
+            #pragma multi_compile_local _ _ALPHATEST_ON
 
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
@@ -170,7 +170,7 @@ Shader "Fbt/MansionHeartbeatEcho"
             #pragma target 3.5
             #pragma vertex VertColor
             #pragma fragment FragColor
-            #pragma shader_feature_local _ALPHATEST_ON
+            #pragma multi_compile_local _ _ALPHATEST_ON
 
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);

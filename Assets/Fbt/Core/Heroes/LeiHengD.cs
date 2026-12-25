@@ -700,12 +700,14 @@ namespace Fbt.Core
         {
             if (sim == null || !sim.IsAuthority || caster == null) return;
 
-            int syncKey = caster.TalentMask
-                | (Ammo > 0 ? (1 << 16) : 0)
-                | (RoundsSpentThisRound >= LeiHengTalents.ShinRequiredRoundsSpent ? (1 << 17) : 0)
-                | (caster.IsAlive ? (1 << 18) : 0)
-                | (caster.ArePassivesDisabled ? (1 << 19) : 0)
-                | (caster.Loadout == Loadouts.LeiHeng ? (1 << 20) : 0);
+            // Build syncKey in a typed int local instead of chaining `ushort | (cond ? (1 << 16+) : 0)`:
+            // Unity IL2CPP propagates uint16_t across ternary stack merges and silently truncates bits 16..19.
+            int syncKey = caster.TalentMask;
+            if (Ammo > 0) syncKey |= 1 << 16;
+            if (RoundsSpentThisRound >= LeiHengTalents.ShinRequiredRoundsSpent) syncKey |= 1 << 17;
+            if (caster.IsAlive) syncKey |= 1 << 18;
+            if (caster.ArePassivesDisabled) syncKey |= 1 << 19;
+            if (caster.Loadout == Loadouts.LeiHeng) syncKey |= 1 << 20;
             if (!force && syncKey == lastTalentSyncKey) return;
             lastTalentSyncKey = syncKey;
 

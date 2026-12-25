@@ -45,7 +45,7 @@ Shader "Fbt/HeroTranslucent"
             #pragma vertex VertDepth
             #pragma fragment FragDepth
             #pragma multi_compile_instancing
-            #pragma shader_feature_local _ALPHATEST_ON
+            #pragma multi_compile_local _ _ALPHATEST_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             TEXTURE2D(_BaseMap);
@@ -118,8 +118,8 @@ Shader "Fbt/HeroTranslucent"
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
-            #pragma shader_feature_local _ALPHATEST_ON
-            #pragma shader_feature_local_fragment _HERO_MASKMAP
+            #pragma multi_compile_local _ _ALPHATEST_ON
+            #pragma multi_compile_local_fragment _ _HERO_MASKMAP
             #include "FbtHeroLighting.hlsl"
 
             TEXTURE2D(_BaseMap);
@@ -385,7 +385,7 @@ Shader "Fbt/HeroTranslucent"
             #pragma fragment FragShadow
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             #pragma multi_compile_instancing
-            #pragma shader_feature_local _ALPHATEST_ON
+            #pragma multi_compile_local _ _ALPHATEST_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
 
