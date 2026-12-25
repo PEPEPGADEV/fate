@@ -1785,8 +1785,13 @@ namespace Fbt.View
                 }
                 else if (ev.SecondaryId == TohnoShikiCombo.CueBuildingRift)
                 {
-                    // Private visual/audio feedback: ONLY the local Tohno with Eyes open sees and hears his building rift cut.
-                    if (own)
+                    // Shared building-rift pool feedback: visible to Satsujinki with Eyes open AND any Nanatsuyoru holder.
+                    var localViewer = lastDrawnWorld != null && owner.LocalOwnUnitId >= 0 ? lastDrawnWorld.GetUnit(owner.LocalOwnUnitId) : null;
+                    bool viewerHasRiftPool = own || (BuildingRiftGeometry.CanAccessBuildingRifts(localViewer)
+                        && (ev.Position.LengthSquared() > 1e-4f
+                            ? (FogOfWarView.TrySampleSimPointVisible(ev.Position, out bool ptVis) ? ptVis : !hidden)
+                            : !hidden));
+                    if (viewerHasRiftPool)
                     {
                         Vector3 cutPos = ev.Position.LengthSquared() > 1e-4f
                             ? WorldScale.ToWorld(ev.Position) + Vector3.up * 1.65f
@@ -1795,12 +1800,19 @@ namespace Fbt.View
                         var cutFx = owner.SpawnTimed(cutMdx, unit, -1, null, 0.44f,
                             cutPos, fwd * Quaternion.Euler(0f, 0f, 90f), destroyImmediate: true);
                         if (cutFx != null) { cutFx.Scale = 3.20f; cutFx.BindClock(unit.Id, 1.15f); cutFx.TimeScale = 1.15f; }
-                        UnitViews.PlaySound(e, SfxDeathLineSlice, 1.00f);
-                        FollowCamera.Shake(1.65f, 0.14f);
-                        GameHud.TriggerScreenFlash(
-                            isSajuUnit ? new Color(0.92f, 0.08f, 0.16f, 0.24f) : new Color(0.18f, 0.78f, 1.00f, 0.22f),
-                            new Color(0f, 0f, 0f, 0f),
-                            0.16f);
+                        if (own)
+                        {
+                            UnitViews.PlaySound(e, SfxDeathLineSlice, 1.00f);
+                            FollowCamera.Shake(1.65f, 0.14f);
+                            GameHud.TriggerScreenFlash(
+                                isSajuUnit ? new Color(0.92f, 0.08f, 0.16f, 0.24f) : new Color(0.18f, 0.78f, 1.00f, 0.22f),
+                                new Color(0f, 0f, 0f, 0f),
+                                0.16f);
+                        }
+                        else
+                        {
+                            owner.PlayPositionalSound(SfxDeathLineSlice, cutPos, unit.TimeScale, unit.Id, volumeScale: 0.85f);
+                        }
                     }
                 }
             }

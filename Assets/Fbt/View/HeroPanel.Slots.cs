@@ -132,6 +132,9 @@ namespace Fbt.View
             slot.Progress.SetProgress(cdFraction, castFraction, activeWindow, chargeFraction, highlightPulse);
 
             bool duelMasterLocked = !inspectedSkillsFogged && !passive && unit.Kind == UnitKind.Master && world.IsMasterAbilityLockedInDuel(unit, ability);
+            bool triadRoleLocked = triadArenaActive && !isInspecting && !passive
+                && ((unit.Kind == UnitKind.Master && triadHudRole != TriadRole.Hands)
+                    || (unit.Kind != UnitKind.Master && triadHudRole != TriadRole.Head));
             bool passiveOff = !inspectedSkillsFogged && ability is MasterProvisionPassive rProv
                 && rProv.MasterType == Loadouts.Rin && unit.MasterUpgraded && rProv.DisableZelretchComboRefresh;
             string text = lockedByRelic ? "РЕЛ."
@@ -140,6 +143,7 @@ namespace Fbt.View
                 : casting ? FormatTenths(ability.CastDisplayValue(unit))
                 : remaining >= 1f ? FormatWholeInt(Mathf.CeilToInt(remaining))
                 : remaining > 0f ? FormatTenths(remaining)
+                : triadRoleLocked ? (unit.Kind == UnitKind.Master ? "РУКИ" : "ГОЛОВА")
                 : passiveOff ? "G✕" : "";
             if (text != slot.ShownCooldown) slot.Cooldown.text = slot.ShownCooldown = text;
 
@@ -156,7 +160,7 @@ namespace Fbt.View
             string badgeText = (hideEnemyDetails || cooldownsSpoofed) ? null : ability.SlotBadgeText(unit);
             var (curCount, maxCount) = (hideEnemyDetails || cooldownsSpoofed) ? (0, 0) : ability.SlotCounter(unit);
             bool duelFreeSeal = !inspectedSkillsFogged && !hideAbilityCooldowns && unit.Kind == UnitKind.Master
-                && world.Rounds.Duel.IsFighting && !world.IsMasterAbilityLockedInDuel(unit, ability)
+                && world.Rounds.Duel.IsClassicFighting && !world.IsMasterAbilityLockedInDuel(unit, ability)
                 && ability is MasterAbilityBase mbDuel && mbDuel.IsCommonSeal && !spent;
             int sealCost = !string.IsNullOrEmpty(badgeText) || maxCount != 0 ? 0
                 : duelFreeSeal ? -1
@@ -489,7 +493,7 @@ namespace Fbt.View
             int comboVal = 0;
             float comboFloat = 0f;
             if (inspectedSkillsFogged) comboKind = 0;
-            else if (blockedInDuel) comboKind = world.Rounds.TohnoMansionEvent.Active ? 12 : 9;
+            else if (blockedInDuel) comboKind = unit.BlocksComboAbilities ? 13 : world.Rounds.TohnoMansionEvent.Active ? 12 : 9;
             else if (lockedByRelic) comboKind = 1;
             else if (active)
             {
@@ -527,6 +531,7 @@ namespace Fbt.View
                     9 => "не в дуэли",
                     10 => "не открыто",
                     12 => "не в поместье",
+                    13 => "искажение",
                     _ => unavailText,
                 };
                 if (cText != shownComboStatus)
@@ -572,9 +577,10 @@ namespace Fbt.View
             if (loadout == Loadouts.WardObserver) heroName.text = "НАБЛЮДАТЕЛЬ";
             else if (loadout == Loadouts.WardSentry) heroName.text = "ЧАСОВОЙ";
             else if (loadout == Loadouts.BigPepsiCanVehicle) heroName.text = "БАНКА ПЕПСИ";
+            else if (unit != null && unit.IsCorruptedHero) heroName.text = $"ИСК. {(look.ShortName ?? look.Name ?? "").ToUpperInvariant()}";
             else heroName.text = look.ShortName ?? look.Name;
             var portraitUnit = (isInspecting && inspectedFogged) ? null
-                : (unit?.Kind == UnitKind.Decoy ? (world?.GetMasterTargetHero(unit) ?? unit) : unit);
+                : (unit?.Kind == UnitKind.Decoy && unit.Loadout == Loadouts.HeroDecoy ? (world?.GetMasterTargetHero(unit) ?? unit) : unit);
             shownHeroPortrait = null;
             hasShownHeroPortrait = false;
             ApplyHeroPortrait(ResolveDisplayedPortrait(loadout, portraitUnit));
@@ -730,7 +736,24 @@ namespace Fbt.View
 
                 slot.Root.RegisterCallback<PointerDownEvent>(e =>
                 {
+                    if (HudChatAnnouncer.IsAltClick(e))
+                    {
+                        e.StopPropagation();
+                        bool isEnemy = isInspecting && ownHero != null && unit != null && unit.IsHostile(ownHero);
+                        HudChatAnnouncer.AnnounceAbility(
+                            net, world, ownHero, unit, slot.AbilityIndex, slot.Key,
+                            isEnemy, inspectedSkillsFogged, hideAbilityCooldowns, hideEnemyDetails, net != null && net.CanPreview);
+                        return;
+                    }
                     if (IsReadOnlyInspect) return;
+                    if (triadArenaActive && unit != null
+                        && ((unit.Kind == UnitKind.Master && triadHudRole != TriadRole.Hands)
+                            || (unit.Kind != UnitKind.Master && triadHudRole != TriadRole.Head)))
+                    {
+                        e.StopPropagation();
+                        NotifySlotRejected(slot.SlotIndex, unit.Kind == UnitKind.Master ? "МАСТЕР У РУК" : "СПОСОБНОСТИ У ГОЛОВЫ");
+                        return;
+                    }
                     if (e.button == 1)
                     {
                         if (unit != null && world != null && slot.AbilityIndex < unit.Abilities.Count)
@@ -1113,6 +1136,13 @@ namespace Fbt.View
             view.Root.Add(view.Badge);
             view.Root.RegisterCallback<PointerEnterEvent>(_ => OpenBuffTooltip(view));
             view.Root.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredBuff == view) HideTooltip(); });
+            view.Root.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (!HudChatAnnouncer.IsAltClick(e)) return;
+                e.StopPropagation();
+                bool isEnemy = isInspecting && ownHero != null && unit != null && unit.IsHostile(ownHero);
+                HudChatAnnouncer.AnnounceBuff(net, world, ownHero, unit, view.Info, isEnemy, inspectedFogged);
+            });
             buffBar.Add(view.Root);
             return view;
         }

@@ -79,7 +79,7 @@ namespace Fbt.View
             Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack => "Kira",
             Loadouts.Okada => "Okada",
             Loadouts.TohnoShiki => "TohnoShiki",
-            Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => "Masters",
+            Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.DarkSakura or Loadouts.HeraclesSummon => "Masters",
             _ => null,
         };
 
@@ -478,6 +478,7 @@ namespace Fbt.View
                     or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand
                     or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack
                     or Loadouts.Okada
+                    or Loadouts.RyougiShiki
                     or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
                 Loadouts.Valencina => valencinaModel,
                 Loadouts.Kiritsugu => kiritsuguModel,
@@ -486,6 +487,7 @@ namespace Fbt.View
                 Loadouts.HeraclesSummon => berserkerCarModel,
                 Loadouts.Len => lenModel,
                 Loadouts.Shiro => shiroModel,
+                Loadouts.DarkSakura => darkSakuraModel,
                 _ => null,
             };
         }
@@ -502,6 +504,7 @@ namespace Fbt.View
 
             MeshBisector.PrewarmAssets();
             VfxPlayer.EnqueueMaterialWarmup(GetSelectionRingMaterial());
+            VfxPlayer.EnqueueMaterialWarmup(GetContactShadowMaterial());
             _ = Resources.Load<Shader>("VoidMirrorGlass");
 
             // Preload shared VfxModelTable ("vfx/models") and Squash prefab so first ward/mine/squash spawn never hits disk.
@@ -664,6 +667,17 @@ namespace Fbt.View
                     EnqueueMaterials(shiroPipeMat, shiroSwordMat, shiroHomingSwordMat, shiroTraceFxMat, shiroDarkFxMat);
                     break;
 
+                case Loadouts.DarkSakura:
+                    WarmPrefabGeometryAndMaterials(shadowGiantModel);
+                    LoadClip("Masters/sakura_f_voice", defaultIkkiFolder: false);
+                    LoadClip("Masters/sakura_f_summon", defaultIkkiFolder: false);
+                    LoadClip("Masters/sakura_f_slam", defaultIkkiFolder: false);
+                    LoadClip("Masters/sakura_r_capture", defaultIkkiFolder: false);
+                    LoadClip("Masters/sakura_r_voice", defaultIkkiFolder: false);
+                    LoadClip("Masters/sakura_r_summon", defaultIkkiFolder: false);
+                    LoadClip("Masters/sakura_r_death", defaultIkkiFolder: false);
+                    break;
+
                 case Loadouts.Kira:
                 case Loadouts.KiraStand:
                 case Loadouts.SheerHeartAttack:
@@ -673,6 +687,10 @@ namespace Fbt.View
 
                 case Loadouts.Okada:
                     OkadaVfxEngine.PrewarmAssets();
+                    break;
+
+                case Loadouts.RyougiShiki:
+                    RyougiShikiVfxEngine.PrewarmAssets();
                     break;
             }
         }

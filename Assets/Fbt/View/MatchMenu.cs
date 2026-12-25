@@ -71,7 +71,12 @@ namespace Fbt.View
 
         string selectedLobbyHero;
         string selectedLobbyMaster;
+        bool isFuyukiScene;
         string activeMapLabel = "Фуюки";
+        VisualElement lobbyMapCard, lobbyMapPreview, lobbyMapSeasonRow;
+        Label lobbyMapTitle;
+        Button lobbyMapClassicBtn, lobbyMapWinterBtn;
+        FuyukiMapTheme shownLobbyMapTheme = (FuyukiMapTheme)255;
         bool hostMode = true;
         int shownLobbyDisplay = -1;
         int shownMenuDisplay = -1;
@@ -81,6 +86,7 @@ namespace Fbt.View
 
         public bool IsOpen { get; private set; }
         public bool LobbyShown { get; private set; } = true;
+        internal bool InConnectedRoom => LobbyShown && wasShowingRoom;
         internal bool StageCameraActive => LobbyShown && activeSection == LobbySection.Play;
 
         internal VisualElement FocusedPanelElement =>
@@ -171,16 +177,36 @@ namespace Fbt.View
             brandWrap?.Add(new OrnamentDivider());
 
             var sceneName = SceneManager.GetActiveScene().name;
-            bool isFuyuki = string.Equals(sceneName, "Fuyuki", StringComparison.OrdinalIgnoreCase);
-            activeMapLabel = isFuyuki ? "Фуюки" : string.IsNullOrEmpty(sceneName) ? "Арена" : sceneName;
+            isFuyukiScene = string.Equals(sceneName, "Fuyuki", StringComparison.OrdinalIgnoreCase);
+            activeMapLabel = isFuyukiScene ? "Фуюки" : string.IsNullOrEmpty(sceneName) ? "Арена" : sceneName;
 
-            var mapTitle = root.Q<Label>("lobby-map-name");
+            lobbyMapCard = root.Q("lobby-map-card");
+            lobbyMapTitle = root.Q<Label>("lobby-map-name");
             var mapDesc = root.Q<Label>("lobby-map-desc");
-            var mapPreview = root.Q("lobby-map-preview");
-            if (mapTitle != null) mapTitle.text = activeMapLabel;
-            if (mapDesc != null) mapDesc.text = isFuyuki ? "Арена · UBW · AOTK" : "Тренировка";
-            if (mapPreview != null && Resources.Load<Texture2D>("Hud/minimap_arena") is Texture2D tex)
-                mapPreview.style.backgroundImage = new StyleBackground(tex);
+            lobbyMapPreview = root.Q("lobby-map-preview");
+            lobbyMapSeasonRow = root.Q("lobby-map-season-row");
+            lobbyMapClassicBtn = root.Q<Button>("lobby-map-classic");
+            lobbyMapWinterBtn = root.Q<Button>("lobby-map-winter");
+            if (lobbyMapTitle != null) lobbyMapTitle.text = activeMapLabel;
+            if (mapDesc != null) mapDesc.text = isFuyukiScene ? "Арена · UBW · AOTK" : "Тренировка";
+            if (lobbyMapSeasonRow != null)
+                lobbyMapSeasonRow.style.display = isFuyukiScene ? DisplayStyle.Flex : DisplayStyle.None;
+            if (lobbyMapClassicBtn != null)
+                lobbyMapClassicBtn.clicked += () => { GameAudioManager.PlayUiClick(); SetLobbyMapTheme(FuyukiMapTheme.Classic); };
+            if (lobbyMapWinterBtn != null)
+                lobbyMapWinterBtn.clicked += () => { GameAudioManager.PlayUiClick(); SetLobbyMapTheme(FuyukiMapTheme.Winter); };
+            if (isFuyukiScene && lobbyMapCard != null)
+            {
+                lobbyMapCard.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    if (e.button != 0) return;
+                    if (e.target is Button) return;
+                    GameAudioManager.PlayUiClick();
+                    var cur = net != null ? net.ActiveMapTheme : FuyukiMapTheme.Classic;
+                    SetLobbyMapTheme(cur == FuyukiMapTheme.Winter ? FuyukiMapTheme.Classic : FuyukiMapTheme.Winter);
+                });
+            }
+            SyncLobbyMapThemeUi(force: true);
 
             showcaseHeroName = root.Q<Label>("showcase-hero-name");
             showcaseHeroRole = root.Q<Label>("showcase-hero-role");
@@ -446,6 +472,35 @@ namespace Fbt.View
             card.tooltip = vis.Name;
             card.clicked += () => { GameAudioManager.PlayUiClick(); onPick?.Invoke(); };
             return card;
+        }
+
+        void SetLobbyMapTheme(FuyukiMapTheme theme)
+        {
+            if (net != null) net.RequestSetMapTheme(theme);
+            SyncLobbyMapThemeUi(force: true);
+        }
+
+        void SyncLobbyMapThemeUi(bool force = false)
+        {
+            var theme = net != null ? net.ActiveMapTheme : FuyukiMapTheme.Classic;
+            if (!force && theme == shownLobbyMapTheme) return;
+            shownLobbyMapTheme = theme;
+            bool isWinter = isFuyukiScene && theme == FuyukiMapTheme.Winter;
+            if (isFuyukiScene)
+                activeMapLabel = isWinter ? "Фуюки · Зима" : "Фуюки";
+            if (lobbyMapTitle != null) lobbyMapTitle.text = activeMapLabel;
+            lobbyMapCard?.EnableInClassList("winter-active", isWinter);
+            lobbyMapClassicBtn?.EnableInClassList("active", !isWinter);
+            lobbyMapWinterBtn?.EnableInClassList("active", isWinter);
+            if (lobbyMapPreview != null)
+            {
+                Texture2D tex = isWinter
+                    ? (HudAssets.LoadTexture("Hud/minimap_arena_winter") ?? HudAssets.LoadTexture("Hud/minimap_arena"))
+                    : HudAssets.LoadTexture("Hud/minimap_arena");
+                if (tex != null)
+                    lobbyMapPreview.style.backgroundImage = new StyleBackground(tex);
+            }
+            preMatchDirty = true;
         }
 
         void SetStartMode(bool isHost)
@@ -894,6 +949,7 @@ namespace Fbt.View
             {
                 lobbyCleanupPending = true;
                 if (IsOpen) Show(false);
+                SyncLobbyMapThemeUi();
                 if (lobbyBindingsDirty)
                     ApplyLobbyBindingsAndShowcase();
                 else if (showcaseSkillsRow != null && showcaseSkillsRow.childCount == 0 && !string.IsNullOrEmpty(selectedLobbyHero))

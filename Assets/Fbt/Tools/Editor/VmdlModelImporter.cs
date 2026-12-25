@@ -23,6 +23,7 @@ namespace Fbt.Tools
         const float SourceFps = 30f; // vmdl framerate -1 means the FBX take rate; all hero FBX are 30
         const string UnityManifestExt = ".fbtmodel.json";
         const string UrpLitShaderPath = "Packages/com.unity.render-pipelines.universal/Shaders/Lit.shader";
+        const string HeroLitShaderPath = "Assets/Fbt/View/Resources/HeroLit.shader";
         const string HeroLitTwoSidedShaderPath = "Assets/Fbt/View/Resources/HeroLitTwoSided.shader";
 
         [System.Serializable]
@@ -56,8 +57,12 @@ namespace Fbt.Tools
             public bool alphaClip;
             public string normalMap;
             public string metallicGlossMap;
+            public string maskMap;
+            public string surfaceProfile;
             public float metallic = -1f;
             public float smoothness = -1f;
+            public float rimScale = -1f;
+            public float shadowWarmth = 0f;
             public float[] baseColor;
         }
 
@@ -95,7 +100,7 @@ namespace Fbt.Tools
             public bool visible;
         }
 
-        public override uint GetVersion() => 3;
+        public override uint GetVersion() => 5;
 
         // After URP's own FBX material preprocessor, so ours wins.
         public override int GetPostprocessOrder() => 100;
@@ -152,8 +157,12 @@ namespace Fbt.Tools
                     bool hasTex = !string.IsNullOrWhiteSpace(mat.texture);
                     bool hasPbr = !string.IsNullOrWhiteSpace(mat.normalMap)
                         || !string.IsNullOrWhiteSpace(mat.metallicGlossMap)
+                        || !string.IsNullOrWhiteSpace(mat.maskMap)
+                        || !string.IsNullOrWhiteSpace(mat.surfaceProfile)
                         || mat.metallic >= 0f
                         || mat.smoothness >= 0f
+                        || mat.rimScale >= 0f
+                        || Mathf.Abs(mat.shadowWarmth) > 0.001f
                         || (mat.baseColor != null && mat.baseColor.Length >= 3);
                     if (!hasTex && !hasPbr) continue;
                     string key = mat.from.Trim().ToLowerInvariant();
@@ -166,8 +175,12 @@ namespace Fbt.Tools
                         {
                             NormalMap = string.IsNullOrWhiteSpace(mat.normalMap) ? null : mat.normalMap.Trim(),
                             MetallicGlossMap = string.IsNullOrWhiteSpace(mat.metallicGlossMap) ? null : mat.metallicGlossMap.Trim(),
+                            MaskMap = string.IsNullOrWhiteSpace(mat.maskMap) ? null : mat.maskMap.Trim(),
+                            SurfaceProfile = string.IsNullOrWhiteSpace(mat.surfaceProfile) ? null : mat.surfaceProfile.Trim(),
                             Metallic = mat.metallic,
                             Smoothness = mat.smoothness,
+                            RimScale = mat.rimScale,
+                            ShadowWarmth = mat.shadowWarmth,
                             BaseColor = mat.baseColor,
                         };
                     }
@@ -305,12 +318,32 @@ namespace Fbt.Tools
                 ti.textureCompression = TextureImporterCompression.Uncompressed;
                 return;
             }
-            if (assetPath.StartsWith("Assets/Art/Events/", System.StringComparison.OrdinalIgnoreCase))
+            if (assetPath.StartsWith("Assets/Art/Events/", System.StringComparison.OrdinalIgnoreCase)
+                || assetPath.StartsWith("Assets/Art/Heroes/", System.StringComparison.OrdinalIgnoreCase)
+                || assetPath.StartsWith("Assets/Art/Masters/", System.StringComparison.OrdinalIgnoreCase))
             {
                 if (assetPath.EndsWith("_Normal.png", System.StringComparison.OrdinalIgnoreCase))
+                {
                     ti.textureType = TextureImporterType.NormalMap;
-                else if (assetPath.EndsWith("_MetallicSmoothness.png", System.StringComparison.OrdinalIgnoreCase))
+                }
+                else if (assetPath.EndsWith("_MetallicSmoothness.png", System.StringComparison.OrdinalIgnoreCase)
+                    || assetPath.EndsWith("_Mask.png", System.StringComparison.OrdinalIgnoreCase)
+                    || assetPath.EndsWith("_HeroMask.png", System.StringComparison.OrdinalIgnoreCase))
+                {
                     ti.sRGBTexture = false;
+                }
+
+                bool isHeroOrMasterTex = (assetPath.StartsWith("Assets/Art/Heroes/", System.StringComparison.OrdinalIgnoreCase)
+                        || assetPath.StartsWith("Assets/Art/Masters/", System.StringComparison.OrdinalIgnoreCase))
+                    && assetPath.IndexOf("/Resources/BillyFps/", System.StringComparison.OrdinalIgnoreCase) < 0
+                    && assetPath.IndexOf("/vfx/", System.StringComparison.OrdinalIgnoreCase) < 0;
+                if (isHeroOrMasterTex)
+                {
+                    ti.anisoLevel = 4;
+                    ti.filterMode = FilterMode.Trilinear;
+                    ti.mipMapBias = -0.35f;
+                    ti.textureCompression = TextureImporterCompression.CompressedHQ;
+                }
             }
         }
 
@@ -1049,7 +1082,7 @@ namespace Fbt.Tools
                     Mesh mesh = r is SkinnedMeshRenderer smr ? smr.sharedMesh
                         : r.TryGetComponent<MeshFilter>(out var mf) ? mf.sharedMesh : null;
                     if (mesh != null && deduplicatedMeshes.Add(mesh))
-                        StripDuplicateOppositeWindingTriangles(mesh);
+                        StripDuplicateOppositeWindingTriangles(mesh, r.sharedMaterials);
                 }
             }
 
@@ -1089,7 +1122,7 @@ namespace Fbt.Tools
         /// the exact same 3D positions. Invisible under WC3's Unshaded lighting, they Z-fight with flipped normals
         /// under two-sided URP Lit. Keep the winding aligned with vertex normals and drop the inverted twin.
         /// </summary>
-        static void StripDuplicateOppositeWindingTriangles(Mesh mesh)
+        static void StripDuplicateOppositeWindingTriangles(Mesh mesh, Material[] materials)
         {
             var verts = mesh.vertices;
             var norms = mesh.normals;
@@ -1109,6 +1142,9 @@ namespace Fbt.Tools
             var seen = new Dictionary<TriPosKey, (int triIdx, Vector3 fn, float align)>();
             for (int s = 0; s < mesh.subMeshCount; s++)
             {
+                var mat = materials != null && s < materials.Length ? materials[s] : null;
+                if (mat == null || !mat.HasProperty("_Cull") || mat.GetFloat("_Cull") >= 0.5f)
+                    continue;
                 var tris = mesh.GetTriangles(s);
                 int triCount = tris.Length / 3;
                 if (triCount == 0) continue;
@@ -1231,6 +1267,86 @@ namespace Fbt.Tools
             return new string(chars);
         }
 
+        static bool IsHeroLitAsset(string fbxPath)
+        {
+            if (string.IsNullOrEmpty(fbxPath)) return false;
+            string p = fbxPath.Replace('\\', '/');
+            if (p.IndexOf("/Resources/BillyFps/", System.StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            if (p.IndexOf("/vfx/", System.StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            return p.StartsWith("Assets/Art/Heroes/", System.StringComparison.OrdinalIgnoreCase)
+                || p.StartsWith("Assets/Art/Masters/", System.StringComparison.OrdinalIgnoreCase)
+                || p.StartsWith("Assets/Art/Items/Strashilka/", System.StringComparison.OrdinalIgnoreCase)
+                || p.EndsWith("/pepsiman.fbx", System.StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static float ResolveSurfaceProfile(string explicitProfile, string matName, string texPath)
+        {
+            if (!string.IsNullOrWhiteSpace(explicitProfile))
+            {
+                switch (explicitProfile.Trim().ToLowerInvariant())
+                {
+                    case "skin":
+                    case "face": return 1f;
+                    case "hair": return 2f;
+                    case "leather":
+                    case "dark": return 3f;
+                    case "metal":
+                    case "weapon":
+                    case "armor":
+                    case "gold": return 4f;
+                    case "eye":
+                    case "iris":
+                    case "glow": return 5f;
+                    case "cloth":
+                    case "default": return 0f;
+                }
+            }
+
+            string matLower = (matName ?? string.Empty).ToLowerInvariant();
+            string texBase = string.IsNullOrEmpty(texPath) ? string.Empty : Path.GetFileNameWithoutExtension(texPath).ToLowerInvariant();
+            // Strip "metal_bat" hero name so Metal Bat's full-body atlas is never misclassified as chrome metal!
+            string cleanMat = matLower.Replace("metal_bat", string.Empty);
+            string cleanTex = texBase.Replace("metal_bat", string.Empty);
+
+            static bool HasAny(string s, params string[] tokens)
+            {
+                if (string.IsNullOrEmpty(s)) return false;
+                for (int i = 0; i < tokens.Length; i++)
+                    if (s.Contains(tokens[i])) return true;
+                return false;
+            }
+
+            // Texture name takes priority when it clearly identifies an anatomical layer (fixes FUC swapped slot names like Illya).
+            if (cleanTex == "eye00" || cleanTex == "eye" || cleanTex == "el"
+                || (!cleanTex.Contains("eyepatch") && !cleanTex.Contains("eyelash")
+                    && HasAny(cleanTex, "eye_left", "eye_right", "eye_glow", "iris", "eyeball", "pupil")))
+                return 5f;
+            if (cleanTex == "face_base" || cleanTex == "f" || HasAny(cleanTex, "face", "skin", "yitietoubu", "faceheng"))
+                return 1f;
+            if (cleanTex == "h" || HasAny(cleanTex, "hair", "bangs", "ponytail"))
+                return 2f;
+            if (cleanTex == "tex01" || cleanTex == "tex02" || cleanTex == "tex_01" || cleanTex == "tex_02")
+                return 0f;
+
+            string tag = cleanMat + " " + cleanTex;
+            if (string.IsNullOrWhiteSpace(tag)) return 0f;
+
+            if (!tag.Contains("eyepatch") && !tag.Contains("eyelash")
+                && HasAny(tag, "eye_left", "eye_right", "eye_glow", "mat_eye", "eye00", "iris", "eyeball", "pupil", "瞳", "目影"))
+                return 5f;
+            if (HasAny(tag, "weapon", "sword", "katana", "knife", "blade", "gun", "revolver", "metal", "armor", "badge",
+                "zippo", "flask", "harpoon", "buckle", "glasses", "sheer_heart_attack", "steel", "iron", "gold",
+                "caliburn", "azot", "buki", "金具", "金属"))
+                return 4f;
+            if (HasAny(tag, "face", "skin", "head", "neck", "yitietoubu", "faceheng", "顔", "手", "爪", "二重", "眉毛", "歯", "口内", "舌", "表情"))
+                return 1f;
+            if (HasAny(tag, "hair", "bangs", "ponytail", "髪"))
+                return 2f;
+            if (HasAny(tag, "leather", "coat", "jacket", "boots", "shoes", "gloves", "belt", "kasa", "vespa_body", "okada_bottom", "革", "ブーツ", "帽子"))
+                return 3f;
+            return 0f;
+        }
+
         void OnPreprocessMaterialDescription(MaterialDescription description, Material material, AnimationClip[] clips)
         {
             var model = Load(assetPath, context);
@@ -1267,8 +1383,14 @@ namespace Fbt.Tools
                 }
             }
 
+            bool useHeroLit = IsHeroLitAsset(assetPath);
             Shader shader;
-            if (twoSided)
+            if (useHeroLit)
+            {
+                shader = AssetDatabase.LoadAssetAtPath<Shader>(HeroLitShaderPath) ?? Shader.Find("Fbt/HeroLit");
+                if (shader == null) context.DependsOnArtifact(HeroLitShaderPath);
+            }
+            else if (twoSided)
             {
                 context.DependsOnArtifact(HeroLitTwoSidedShaderPath);
                 shader = AssetDatabase.LoadAssetAtPath<Shader>(HeroLitTwoSidedShaderPath) ?? Shader.Find("Fbt/HeroLitTwoSided");
@@ -1280,7 +1402,10 @@ namespace Fbt.Tools
             }
             if (shader == null) return;
             material.shader = shader;
-            if (twoSided) material.SetFloat("_Cull", 0f);
+            if (useHeroLit)
+                material.SetFloat("_Cull", (twoSided || alphaClip) ? 0f : 2f);
+            else if (twoSided)
+                material.SetFloat("_Cull", 0f);
             if (alphaClip)
             {
                 material.SetFloat("_AlphaClip", 1f);
@@ -1290,7 +1415,18 @@ namespace Fbt.Tools
                 material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
             }
             bool hasPbr = model.PbrMaterials.TryGetValue(matKey, out var pbr);
-            if (texPath == null && !hasPbr) return;
+            if (texPath == null && !hasPbr)
+            {
+                if (useHeroLit)
+                {
+                    material.SetFloat("_Metallic", -1f);
+                    material.SetFloat("_Smoothness", -1f);
+                    material.SetFloat("_SurfaceProfile", ResolveSurfaceProfile(null, description.materialName, null));
+                    material.SetFloat("_RimScale", 1f);
+                    material.SetFloat("_ShadowWarmth", 0f);
+                }
+                return;
+            }
 
             string dirPath = Path.GetDirectoryName(assetPath);
             if (texPath != null)
@@ -1308,12 +1444,23 @@ namespace Fbt.Tools
                 baseCol = new Color(pbr.BaseColor[0], pbr.BaseColor[1], pbr.BaseColor[2], a);
             }
             material.SetColor("_BaseColor", baseCol);
-            material.SetFloat("_Smoothness", hasPbr && pbr.Smoothness >= 0f ? pbr.Smoothness : 0f);
+            if (useHeroLit)
+            {
+                material.SetFloat("_Metallic", hasPbr && pbr.Metallic >= 0f ? pbr.Metallic : -1f);
+                material.SetFloat("_Smoothness", hasPbr && pbr.Smoothness >= 0f ? pbr.Smoothness : -1f);
+                material.SetFloat("_SurfaceProfile", ResolveSurfaceProfile(hasPbr ? pbr.SurfaceProfile : null, description.materialName, texPath));
+                material.SetFloat("_RimScale", hasPbr && pbr.RimScale >= 0f ? pbr.RimScale : 1f);
+                material.SetFloat("_ShadowWarmth", hasPbr ? pbr.ShadowWarmth : 0f);
+            }
+            else
+            {
+                material.SetFloat("_Smoothness", hasPbr && pbr.Smoothness >= 0f ? pbr.Smoothness : 0f);
+                if (hasPbr && pbr.Metallic >= 0f)
+                    material.SetFloat("_Metallic", pbr.Metallic);
+            }
 
             if (hasPbr)
             {
-                if (pbr.Metallic >= 0f)
-                    material.SetFloat("_Metallic", pbr.Metallic);
                 if (!string.IsNullOrEmpty(pbr.NormalMap))
                 {
                     string nrmPath = Path.Combine(dirPath, Path.GetFileName(pbr.NormalMap)).Replace('\\', '/');
@@ -1328,6 +1475,21 @@ namespace Fbt.Tools
                     else
                     {
                         Debug.LogWarning($"{assetPath}: missing normal map {nrmPath}");
+                    }
+                }
+                if (useHeroLit && !string.IsNullOrEmpty(pbr.MaskMap))
+                {
+                    string maskPath = Path.Combine(dirPath, Path.GetFileName(pbr.MaskMap)).Replace('\\', '/');
+                    context.DependsOnArtifact(maskPath);
+                    var maskTex = AssetDatabase.LoadAssetAtPath<Texture2D>(maskPath);
+                    if (maskTex != null)
+                    {
+                        material.SetTexture("_MaskMap", maskTex);
+                        material.EnableKeyword("_HERO_MASKMAP");
+                    }
+                    else
+                    {
+                        Debug.LogWarning($"{assetPath}: missing hero mask map {maskPath}");
                     }
                 }
                 if (!string.IsNullOrEmpty(pbr.MetallicGlossMap))

@@ -98,6 +98,7 @@ namespace Fbt.View
             drawStoryBind = LoadActionBind(KeyDrawStoryStr, null, Key.None, DefaultDrawStoryBind);
             removePortalBind = LoadActionBind(KeyRemovePortalStr, null, Key.None, DefaultRemovePortalBind);
             severedHandBind = LoadActionBind(KeySeveredHandStr, null, Key.None, DefaultSeveredHandBind);
+            shopBind = LoadActionBind(KeyShopStr, null, Key.None, DefaultShopBind);
             string rawSelfCast = getString(KeySelfCastStr, null);
             selfCastBind = rawSelfCast != null && InputBind.TryParseSelfCast(rawSelfCast, out var parsedSelfCast)
                 ? parsedSelfCast
@@ -283,6 +284,7 @@ namespace Fbt.View
                     WriteActionBind(ActionBinding.RemovePortal, DefaultRemovePortalBind);
                     WriteActionBind(ActionBinding.SeveredHand, DefaultSeveredHandBind);
                     WriteActionBind(ActionBinding.SelfCast, DefaultSelfCastBind);
+                    WriteActionBind(ActionBinding.Shop, DefaultShopBind);
                     SyncLegacyKeyFields();
                     break;
                 case "firstperson":

@@ -15,6 +15,8 @@ namespace Fbt.View
         public const string HitogamiRatMdx = "units/critters/rat/rat.mdx";
         public const string HitogamiRatBlastMdx = "abilities/spells/other/acidbomb/bottleimpact.mdx";
         public const string HitogamiRatPoisonMdx = "abilities/spells/undead/plaguecloud/plaguecloudcaster.mdx";
+        public const string NanatsuyoruCutMdx = "war3mapimported/re2.mdx";
+        public const string NanatsuyoruSliceSfx = "TohnoShiki/YY-GQG";
 
         public static readonly string[] Effects =
         {
@@ -42,6 +44,7 @@ namespace Fbt.View
             HitogamiRatMdx,
             HitogamiRatBlastMdx,
             HitogamiRatPoisonMdx,
+            NanatsuyoruCutMdx,
         };
 
         static readonly Dictionary<string, Texture2D> iconCache = new Dictionary<string, Texture2D>();
@@ -208,6 +211,7 @@ namespace Fbt.View
             ItemId.PepsiCan => LoadIcon("Hud/item_pepsi_can"),
             ItemId.ColaCan => LoadIcon("Hud/item_cola_can"),
             ItemId.BigPepsiCan => LoadIcon("Hud/item_big_pepsi_can"),
+            ItemId.Nanatsuyoru => LoadIcon("Hud/item_nanatsuyoru"),
             _ => null,
         };
 
@@ -262,6 +266,7 @@ namespace Fbt.View
             ItemId.PepsiCan => "Банка Пепси",
             ItemId.ColaCan => "Банка Колы",
             ItemId.BigPepsiCan => "Большая банка Пепси",
+            ItemId.Nanatsuyoru => "Нанацуёру",
             _ => "Предмет",
         };
 
@@ -616,6 +621,15 @@ namespace Fbt.View
                         .Stat("Переезд врага", $"{DescriptionBlocks.Damage(0, "скорость / 2", isPure: true)} чистого + отбрасывание · перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(BigPepsiCanVehicleModifier.RunOverPerUnitCooldown, "0"))} на цель")
                         .Stat("Взрыв (Q / гибель / таймер)", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(BigPepsiCanVehicleModifier.ExplodeRadius, "0"))} · {DescriptionBlocks.Damage(BigPepsiCanVehicleModifier.ExplodePureDamage, null, isPure: true)} всем вокруг, включая водителя")
                         .Note("Одноразовая награда лучшему игроку победившей команды в «Прорыве Пепсимена» · можно передать союзнику · пока герой внутри, он неуязвим и не может выйти без взрыва.")
+                        .ToString();
+                case ItemId.Nanatsuyoru:
+                    return DescriptionBlocks.Create()
+                        .Summary($"{DescriptionBlocks.Accent("Активно:")} при применении на здание в Фуюки рассекает его скрытой щелью — можно свободно проходить и совершать рывки сквозь разрез.")
+                        .Summary($"{DescriptionBlocks.Guard("Пассивно:")} общий пул разрезов с Сацудзинки в Мистических глазах — владелец ножа видит и использует разрезы Сацудзинки, а Сацудзинки в глазах видит и использует разрезы ножа.")
+                        .Stat("Длительность щели", DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.NanatsuyoruRiftDuration, "0.#")))
+                        .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.NanatsuyoruCastRange, "0")))
+                        .Stat("Перезарядка", DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.NanatsuyoruCooldown, "0.#")))
+                        .Note("Трофей за победу в «Поместье Тоно» · нельзя передать, продать или выбросить.")
                         .ToString();
                 default:
                     return "";

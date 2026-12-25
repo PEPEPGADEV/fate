@@ -206,6 +206,13 @@ namespace Fbt.Core
             for (int i = 0; i < killer.abilities.Count; i++)
                 if (killer.abilities[i] is IKillListener listener)
                     listener.OnOwnerKilledUnit(this, killer, victim, abilityIndex);
+            var master = GetMaster(killer);
+            if (master != null && !MasterCore.IsPermanentlyDead(master))
+            {
+                for (int i = 0; i < master.abilities.Count; i++)
+                    if (master.abilities[i] is IKillListener masterListener)
+                        masterListener.OnOwnerKilledUnit(this, killer, victim, abilityIndex);
+            }
         }
 
         // ---- Unbreakable attacks ----

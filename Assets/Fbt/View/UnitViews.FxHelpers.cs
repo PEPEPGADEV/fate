@@ -85,6 +85,7 @@ namespace Fbt.View
             ClearGroundDecals();
             HoverOutlineRenderFeature.ClearRendSpace();
             HoverOutlineRenderFeature.ClearNoirAim();
+            HoverOutlineRenderFeature.ClearChromaticSever();
             ActiveFirstPersonCamera = default;
             FirstPersonHiddenUnitId = -1;
             FirstPersonHitmarkerAlpha = 0f;
@@ -320,8 +321,9 @@ namespace Fbt.View
             Loadouts.KiraStand => new KiraLoadoutView(KiraViewRole.Stand),
             Loadouts.SheerHeartAttack => new KiraLoadoutView(KiraViewRole.SheerHeartAttack),
             Loadouts.Okada => new OkadaLoadoutView(),
+            Loadouts.RyougiShiki => new RyougiShikiLoadoutView(),
             Loadouts.TohnoShiki => new TohnoShikiLoadoutView(),
-            Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
+            Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.DarkSakura or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             Loadouts.Pepsiman => new PepsimanUnitView(),
             Loadouts.PepsiVending or Loadouts.ColaVending => new PepsimanVendingView(),
             Loadouts.BigPepsiCanVehicle => new BigPepsiCanView(),
@@ -357,6 +359,7 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.KiraStand || KiraStandCore.Of(unit) != null) return new KiraLoadoutView(KiraViewRole.Stand);
             if (unit.Loadout == Loadouts.SheerHeartAttack) return new KiraLoadoutView(KiraViewRole.SheerHeartAttack);
             if (unit.Loadout == Loadouts.Okada || OkadaD.Of(unit) != null) return new OkadaLoadoutView();
+            if (unit.Loadout == Loadouts.RyougiShiki || RyougiShikiD.Of(unit) != null) return new RyougiShikiLoadoutView();
             if (unit.Loadout == Loadouts.TohnoShiki) return new TohnoShikiLoadoutView();
             if (unit.Loadout == Loadouts.Valencina || ValencinaD.Of(unit) != null) return new ValencinaLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
@@ -371,12 +374,13 @@ namespace Fbt.View
 
         internal GameObject GetPreviewPrefab(string loadout) => loadout switch
         {
-            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.Rohan or Loadouts.TohnoShiki or Loadouts.Valencina or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack or Loadouts.Okada => ResolveHeroPrefab(loadout),
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.Rohan or Loadouts.TohnoShiki or Loadouts.Valencina or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack or Loadouts.Okada or Loadouts.RyougiShiki => ResolveHeroPrefab(loadout),
             Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
             Loadouts.Rin => rinModel != null ? rinModel : unitModel,
             Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
             Loadouts.Len => lenModel != null ? lenModel : unitModel,
             Loadouts.Shiro => shiroModel != null ? shiroModel : unitModel,
+            Loadouts.DarkSakura => darkSakuraModel != null ? darkSakuraModel : unitModel,
             _ => unitModel,
         };
 

@@ -67,7 +67,7 @@ namespace Fbt.View
         UnityEngine.TextCore.Text.FontAsset cjkFallbackFontAsset;
         UnitViews views;
         PlayerInput playerInput;
-        VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldStaticOverlay, worldOverlay, screenFlash, memeFlashOverlay, roundZoneBar, bottomDock, spectatorColorBar, storyDrawBanner;
+        VisualElement root, hudRootEl, duelHeader, clockBox, sessionBar, controlsPanel, worldStaticOverlay, worldOverlay, screenFlash, memeFlashOverlay, roundZoneBar, bottomDock, spectatorColorBar, storyDrawBanner;
         Label storyDrawLabel;
         string shownStoryDrawText;
         int shownStoryDrawBrush = int.MinValue;
@@ -76,15 +76,17 @@ namespace Fbt.View
         Button specTeamAllBtn, specTeamBlueBtn, specTeamRedBtn;
         int shownSpectatorTeam = int.MinValue;
         Label clock, roundLabel, phaseLabel, goalLabel, zonePending, zoneAlly, zoneDivider, zoneEnemy, roundCountdown;
-        Label connection, speedBadge, perfStats, controlsAbilities, controlsAttack, controlsSwitch;
+        Label connection, speedBadge, perfStats, controlsAbilities, controlsAttack, controlsSwitch, controlsShop;
         DuelTopBar topBar;
         HudMinimap minimap;
         MapPingController pingController;
+        GameChatPanel chatPanel;
         MatchMenu menu;
         SettingsMenu settingsMenu;
         HeroPanel hero;
         BlackMarketPanel blackMarket;
         DuelMerchantPanel duelMerchant;
+        TriadRolePanel triadRolePanel;
         DuelVoidMirrorHud duelVoidMirror;
         EventBriefingPanel eventBriefing;
         EventEncyclopediaPanel eventEncyclopedia;
@@ -129,6 +131,7 @@ namespace Fbt.View
         byte seenDuelResultSeq;
         float duelResultBannerUntil;
         string duelResultBannerText;
+        bool lastActiveDuelWasTriad;
         bool shownNoTimeLimit, shownOvertimeActive, shownClockGlitch, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud, shownCinematicHideHud, shownFpModeHud;
         int shownMansionFireMeters = -1, shownGoalKind = -1, shownGoalColorMode = -1;
         long shownMansionGoalSec = -1;
@@ -289,6 +292,12 @@ namespace Fbt.View
             activeHud = this;
 
             duelHeader = root.Q("duel-header");
+            clockBox = root.Q("clock-box");
+            if (clockBox != null)
+            {
+                clockBox.pickingMode = PickingMode.Position;
+                clockBox.RegisterCallback<PointerDownEvent>(OnClockBoxPointerDown);
+            }
             sessionBar = root.Q(className: "session");
             shownMinimalHud = false;
             shownCinematicHideHud = false;
@@ -310,6 +319,7 @@ namespace Fbt.View
             controlsAbilities = root.Q<Label>("controls-abilities");
             controlsAttack = root.Q<Label>("controls-attack");
             controlsSwitch = root.Q<Label>("controls-switch");
+            controlsShop = root.Q<Label>("controls-shop");
             bottomDock = root.Q("bottom-dock");
             if (bottomDock != null) bottomDock.style.translate = new Translate(0f, 0f);
             BuildSpectatorColorBar();
@@ -333,6 +343,7 @@ namespace Fbt.View
             minimap = new HudMinimap(root, net, playerInput, simPos => ShowGroundClick(simPos, GroundClickKind.Move, 1f));
             pingController = new MapPingController(root, net);
             minimap?.SetPingController(pingController);
+            chatPanel = new GameChatPanel(root, net);
             hudRootEl?.RegisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             bottomDock?.RegisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             minimap?.Root?.RegisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
@@ -389,6 +400,7 @@ namespace Fbt.View
             }
             blackMarket = new BlackMarketPanel(root, net, bmThemeSource, bmSfxSource);
             duelMerchant = new DuelMerchantPanel(root, net);
+            triadRolePanel = new TriadRolePanel(root, net, playerInput);
             duelVoidMirror = new DuelVoidMirrorHud(root, () => playerInput?.WalkToDuelVoidMirror());
             eventEncyclopedia = new EventEncyclopediaPanel(root, onBeforeOpen: () =>
             {
@@ -631,6 +643,8 @@ namespace Fbt.View
             hudRootEl?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             bottomDock?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             minimap?.Root?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
+            clockBox?.UnregisterCallback<PointerDownEvent>(OnClockBoxPointerDown);
+            clockBox = null;
             if (worldStaticOverlay != null) worldStaticOverlay.generateVisualContent -= DrawStaticWorldOverlay;
             if (worldOverlay != null) worldOverlay.generateVisualContent -= DrawWorldOverlay;
             if (glassShatterOverlay != null) glassShatterOverlay.generateVisualContent -= DrawGlassShatter;
@@ -646,6 +660,8 @@ namespace Fbt.View
             minimap = null;
             pingController?.Dispose();
             pingController = null;
+            chatPanel?.Dispose();
+            chatPanel = null;
             podiumOverlay?.Dispose(HudChrome.MainCamera);
             qteTrialOverlay?.Dispose();
             qteTrialOverlay = null;
@@ -678,6 +694,13 @@ namespace Fbt.View
             if (document != null) document.enabled = false;
         }
 
+        void OnClockBoxPointerDown(PointerDownEvent e)
+        {
+            if (!HudChatAnnouncer.IsAltClick(e)) return;
+            e.StopPropagation();
+            HudChatAnnouncer.AnnounceClock(net, net?.Client?.World);
+        }
+
         static void OnRootModifierPointerDown(PointerDownEvent e)
         {
             if (e.button == 0 && (e.altKey || e.ctrlKey || e.shiftKey))
@@ -705,6 +728,7 @@ namespace Fbt.View
         {
             minimap?.Dispose();
             pingController?.Dispose();
+            chatPanel?.Dispose();
             if (cjkFallbackFontAsset != null) Destroy(cjkFallbackFontAsset);
             if (cjkFallbackOsFont != null) Destroy(cjkFallbackOsFont);
             if (runtimeTextSettings != null) Destroy(runtimeTextSettings);
@@ -1002,7 +1026,7 @@ namespace Fbt.View
             dockLayoutDirty = true;
             hero?.RefreshKeyLabels();
             menu?.RefreshKeyLabels();
-            HudChrome.SetDisplay(controlsPanel, settings.ShowControlsHint);
+            HudChrome.SetDisplay(controlsPanel, settings.ShowControlsHint && !(hero != null && hero.IsShopOpen));
             if (controlsAbilities != null)
             {
                 var parts = new string[GameSettings.SlotCount];
@@ -1039,6 +1063,11 @@ namespace Fbt.View
                     controlsSwitch.text = $"{(string.IsNullOrEmpty(sw) ? "—" : sw)} — Герой / Мастер";
                 }
             }
+            if (controlsShop != null)
+            {
+                string shopKey = settings.GetActionBind(ActionBinding.Shop).FormatShort();
+                controlsShop.text = $"{(string.IsNullOrEmpty(shopKey) ? "—" : shopKey)} — Лавка";
+            }
             HudChrome.SetDisplay(perfStats, !shownMinimalHud && settings.ShowPerformanceStats);
         }
 
@@ -1072,7 +1101,7 @@ namespace Fbt.View
         // UI Toolkit's WASD/Tab navigation would steal focus during combat; menus keep it.
         void OnNavigationMove(NavigationMoveEvent e)
         {
-            if (settingsMenu.IsCapturingKey)
+            if (settingsMenu.IsCapturingKey || chatPanel?.IsInputOpen == true)
             {
                 root.focusController.IgnoreEvent(e);
                 e.StopPropagation();
@@ -1085,7 +1114,7 @@ namespace Fbt.View
 
         void OnNavigationSubmit(NavigationSubmitEvent e)
         {
-            if (settingsMenu.IsCapturingKey || (!menu.LobbyShown && !settingsMenu.IsOpen && menu.FocusedPanelElement == null))
+            if (settingsMenu.IsCapturingKey || chatPanel?.IsInputOpen == true || (!menu.LobbyShown && !settingsMenu.IsOpen && menu.FocusedPanelElement == null))
             {
                 root.focusController.IgnoreEvent(e);
                 e.StopPropagation();
@@ -1129,14 +1158,15 @@ namespace Fbt.View
 
         internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || eventBriefing?.IsOpen == true || AnyTransientModalOpen() || victoryShown;
         internal bool IsStageCameraActive => (menu != null && menu.StageCameraActive) || victoryShown;
-        internal bool EditingMenuText => menu?.EditingText == true || settingsMenu?.EditingText == true;
+        internal bool EditingMenuText => menu?.EditingText == true || settingsMenu?.EditingText == true || chatPanel?.IsInputOpen == true;
         internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || eventBriefing?.IsOpen == true || AnyTransientModalOpen() || EditingMenuText;
         internal bool HasOpenHudPopover =>
             (hero != null && hero.HasOpenPopover)
             || topBar?.HasOpenPopover == true
             || menu?.IsOpen == true
             || scoreboard?.IsOpen == true
-            || deathRecap?.IsOpen == true;
+            || deathRecap?.IsOpen == true
+            || chatPanel?.IsInputOpen == true;
         internal bool FreeCursorActive
         {
             get
@@ -1165,7 +1195,8 @@ namespace Fbt.View
             var settings = GameSettings.Current;
             if (kb != null && kb.escapeKey.wasPressedThisFrame && !StartupIntroVideo.IsPlaying)
             {
-                if (pingController?.CancelGesture() == true) { }
+                if (chatPanel?.HandledEscapeThisFrame == true || chatPanel?.TryCloseInput() == true) { }
+                else if (pingController?.CancelGesture() == true) { }
                 else if (TryCloseTopTransientModalOnEscape()) { }
                 else if (scoreboard?.Close() == true) { }
                 else if (deathRecap?.Close() == true) { }
@@ -1304,6 +1335,7 @@ namespace Fbt.View
 
             var drivenVehicle = own != null ? world?.GetDrivenVehicle(own) : null;
             var controlled = drivenVehicle != null ? drivenVehicle
+                : !minimalHud && playerInput != null && playerInput.ControllingCompanion && own != null ? world.GetControlledCompanion(own) ?? own
                 : !minimalHud && playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
             Unit inspected = null;
             Simulation inspectedSim = world;
@@ -1348,9 +1380,18 @@ namespace Fbt.View
             var commandSim = canCommandInspected ? inspectedSim : world;
             var hudClassTarget = hudRootEl ?? root;
             bool fpMasterAllowed = settings.FirstPersonMaster && playerInput != null && playerInput.ControllingMaster && !playerInput.CanCommandInspected;
-            bool fpModeHud = !lobbyOpen && !victoryShown && !hideHudChrome
+            bool triadArenaOwn = world != null && world.Rounds.Duel.IsTriadArena && own != null && (own.Team == 0 || own.Team == 1);
+            var triadActorHero = triadArenaOwn && playerInput != null && playerInput.LocalTriadActorHeroId >= 0
+                ? (world.GetUnit(playerInput.LocalTriadActorHeroId) ?? own)
+                : commandHero;
+            var triadRole = triadArenaOwn && playerInput != null ? playerInput.LocalTriadRole
+                : (triadArenaOwn ? world.GetTriadRole(triadActorHero ?? own) : TriadRole.None);
+            var triadDuelist = triadArenaOwn ? world.GetTriadControlledHero(triadActorHero ?? own) : null;
+            var triadMaster = triadArenaOwn ? world.GetTriadControlledMaster(triadActorHero ?? own) : null;
+
+            bool fpModeHud = !lobbyOpen && !victoryShown && !hideHudChrome && !triadArenaOwn
                 && own != null && Simulation.HasFirstPersonMode(own)
-                && (playerInput == null || !playerInput.CanCommandInspected)
+                && (playerInput == null || (!playerInput.CanCommandInspected && !playerInput.ControllingCompanion))
                 && (playerInput == null || !playerInput.ControllingMaster || settings.FirstPersonMaster);
             HudChrome.SetClass(hudClassTarget, "lobby-open", lobbyOpen);
             HudChrome.SetClass(hudClassTarget, "podium-open", victoryShown);
@@ -1403,11 +1444,39 @@ namespace Fbt.View
             bool illusionHideMinimap = views != null && views.IllusionCameraFocus.HideMinimap;
             bool mansionFinale = ownInMansionEvent && world.Rounds.TohnoMansionEvent.FinaleActive;
             minimap?.Update(world, remote, own, visible: !LobbyBlocking && !hideHudChrome && !ownInVoidTrial && !illusionHideMinimap && !mansionFinale);
-            hero.Update(inspecting ? inspectedSim : world, own, inspecting ? inspected : controlled,
-                suppressTooltip: LobbyBlocking || cinematicHideHud, inspecting: inspecting, inspectedVisible: inspectedVisible,
-                canCommandInspected: canCommandInspected);
+            if (!StartupIntroVideo.IsPlaying && !LobbyBlocking && !EditingMenuText
+                && !hideHudChrome && !cinematicHideHud && !realMatchEnded
+                && qteTrialOverlay?.IsActive != true && own != null)
+            {
+                var shopBind = settings.GetActionBind(ActionBinding.Shop);
+                if (settings.IsBindPressed(shopBind, kb, mouse))
+                {
+                    if (shopBind.UsesWheel) ConsumedWheelThisFrame = true;
+                    if (inspecting && !canCommandInspected && playerInput != null && playerInput.TryClearInspect())
+                        inspecting = false;
+                    hero?.ToggleShop();
+                }
+            }
+            bool inspectingEnemyInTriad = triadArenaOwn && inspecting && inspected != null && inspected.Team != own.Team;
+            if (triadArenaOwn && !inspectingEnemyInTriad && triadDuelist != null)
+            {
+                var triadDisplayed = triadRole == TriadRole.Hands && playerInput != null && playerInput.ControllingMaster && triadMaster != null
+                    ? triadMaster
+                    : triadDuelist;
+                hero.Update(world, triadDuelist, triadDisplayed,
+                    suppressTooltip: LobbyBlocking || cinematicHideHud, inspecting: false, inspectedVisible: true,
+                    canCommandInspected: false, triadArenaActive: true, triadRole: triadRole);
+            }
+            else
+            {
+                hero.Update(inspecting ? inspectedSim : world, own, inspecting ? inspected : controlled,
+                    suppressTooltip: LobbyBlocking || cinematicHideHud, inspecting: inspecting, inspectedVisible: inspectedVisible,
+                    canCommandInspected: canCommandInspected, triadArenaActive: triadArenaOwn, triadRole: triadRole);
+            }
+            HudChrome.SetDisplay(controlsPanel, settings.ShowControlsHint && !hero.IsShopOpen);
             blackMarket?.Update(commandSim, commandHero);
             duelMerchant?.Update(commandSim, commandHero);
+            triadRolePanel?.Update(world, own, triadActorHero ?? commandHero, suppress: LobbyBlocking || hideHudChrome || victoryShown);
             duelVoidMirror?.Update(
                 commandSim,
                 commandHero,
@@ -1446,6 +1515,32 @@ namespace Fbt.View
                 suppress: LobbyBlocking || victoryShown || hideHudChrome || scoreboard?.IsOpen == true || (views != null && views.SuppressesDeathRecap),
                 drawerOpen: menu?.IsOpen == true,
                 fpTopMinimap: fpModeHud && !settings.FirstPersonMinimapBottom);
+            bool inLobbyRoom = menu?.InConnectedRoom == true;
+            bool chatVisible = !settingsMenu.IsOpen
+                && !hideHudChrome
+                && qteTrialOverlay?.IsActive != true
+                && ((!lobbyOpen && net.Client != null) || inLobbyRoom);
+            bool canOpenChat = chatVisible
+                && !StartupIntroVideo.IsPlaying
+                && eventBriefing?.IsOpen != true
+                && !AnyTransientModalOpen()
+                && menu?.EditingText != true
+                && settingsMenu?.EditingText != true;
+            bool chatWheel = false;
+            if (chatPanel != null)
+            {
+                chatPanel.Update(
+                    world,
+                    own,
+                    kb,
+                    mouse,
+                    visible: chatVisible,
+                    canOpenInput: canOpenChat,
+                    drawerOpen: menu?.IsOpen == true,
+                    lobbyRoom: inLobbyRoom,
+                    out chatWheel);
+            }
+            if (chatWheel) ConsumedWheelThisFrame = true;
             AdjustBottomDockLayout();
         }
 
@@ -1652,6 +1747,9 @@ namespace Fbt.View
             bool mansionFire = mansionActive && mansion.FireActive && !rounds.InBuyPhase;
             int ownTeam = own != null ? own.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
 
+            if (duel.IsActive)
+                lastActiveDuelWasTriad = duel.IsTriad;
+
             if (duel.ResultSeq != seenDuelResultSeq)
             {
                 bool firstSeen = seenDuelResultSeq == 0 && rounds.RoundNumber == 0;
@@ -1661,19 +1759,22 @@ namespace Fbt.View
                     var winUnit = duel.LastWinnerDuelistId >= 0 ? world.GetUnit(duel.LastWinnerDuelistId) : null;
                     string winName = winUnit != null ? (HeroVisual.For(winUnit.Loadout).Name ?? winUnit.Loadout) : null;
                     duelResultBannerText = !string.IsNullOrEmpty(winName)
-                        ? $"ПОБЕДИТЕЛЬ ДУЭЛИ: {winName.ToUpperInvariant()} · +1 ЖЁЛТЫЙ ТАЛАНТ"
+                        ? (lastActiveDuelWasTriad
+                            ? $"ПОБЕДА ТРИУМВИРАТА: {winName.ToUpperInvariant()} · +1 ЖЁЛТЫЙ ТАЛАНТ ВСЕМ 3 ПИЛОТАМ"
+                            : $"ПОБЕДИТЕЛЬ ДУЭЛИ: {winName.ToUpperInvariant()} · +1 ЖЁЛТЫЙ ТАЛАНТ")
                         : "ДУЭЛЬ ЗАВЕРШИЛАСЬ ВНИЧЬЮ";
                     duelResultBannerUntil = Time.unscaledTime + 5.5f;
+                    lastActiveDuelWasTriad = false;
                 }
             }
 
             int phaseKind = world.IsEventBriefingPaused ? 9
                 : world.Paused ? 3
                 : rounds.MatchEnded ? 2
-                : duel.IsSelection ? 5
-                : duel.IsIntro ? 8
+                : duel.IsSelection ? (duel.IsTriad ? 13 : 5)
+                : duel.IsIntro ? (duel.IsTriad ? 14 : 8)
                 : duel.IsVoidEscapeHold ? 12
-                : duel.IsFighting ? (rounds.OvertimeActive ? 7 : 6)
+                : duel.IsFighting ? (rounds.OvertimeActive ? (duel.IsTriad ? 16 : 7) : (duel.IsTriad ? 15 : 6))
                 : rounds.InBuyPhase ? 1
                 : mansionActive ? (mansion.FireActive ? 11 : 10)
                 : rounds.OvertimeActive ? 4 : 0;
@@ -1688,6 +1789,10 @@ namespace Fbt.View
                     phaseLabel.text = phaseKind == 9 ? "ИВЕНТ · БРИФИНГ"
                         : phaseKind == 3 ? "ПАУЗА"
                         : phaseKind == 2 ? "КОНЕЦ МАТЧА"
+                        : phaseKind == 13 ? "ТРИУМВИРАТ · РОЛИ"
+                        : phaseKind == 14 ? "ТРИУМВИРАТ · СТАРТ"
+                        : phaseKind == 15 ? "ТРИУМВИРАТ 3 В 1"
+                        : phaseKind == 16 ? "ТРИУМВИРАТ · ОВЕРТАЙМ"
                         : phaseKind == 5 ? "ДУЭЛЬ · ВЫБОР"
                         : phaseKind == 8 ? "ДУЭЛЬ · СТАРТ"
                         : phaseKind == 12 ? "ДУЭЛЬ · ФИНАЛ"
@@ -2037,9 +2142,17 @@ namespace Fbt.View
             {
                 string c0 = DuelHeroLabel(world, duel.Candidate0Id) ?? "СЛУЧАЙНО";
                 string c1 = DuelHeroLabel(world, duel.Candidate1Id) ?? "СЛУЧАЙНО";
-                return $"ДУЭЛЬ {world.Rounds.RoundNumber} РАУНДА · СИНИЕ: {c0}  ·  КРАСНЫЕ: {c1}";
+                return duel.IsTriad
+                    ? $"ТРИУМВИРАТ {world.Rounds.RoundNumber} РАУНДА · СИНИЕ: {c0}  ·  КРАСНЫЕ: {c1}"
+                    : $"ДУЭЛЬ {world.Rounds.RoundNumber} РАУНДА · СИНИЕ: {c0}  ·  КРАСНЫЕ: {c1}";
             }
             string cand = DuelHeroLabel(world, duel.CandidateOf(own.Team));
+            if (duel.IsTriad)
+            {
+                return !string.IsNullOrEmpty(cand)
+                    ? $"ТРИУМВИРАТ · НА ПЕЧАТИ: {cand}"
+                    : "ТРИУМВИРАТ · ВЫБЕРИТЕ РОЛЬ И ВСТАНЬТЕ НА ПЕЧАТЬ ВХОДА";
+            }
             return !string.IsNullOrEmpty(cand)
                 ? $"НА ПЕЧАТИ: {cand}"
                 : "ВСТАНЬТЕ НА ПЕЧАТЬ ВХОДА (ИНАЧЕ СЛУЧАЙНЫЙ ВЫБОР)";
@@ -2068,10 +2181,16 @@ namespace Fbt.View
                 if (!menuStageActive) menu?.UpdateStage(mainCam);
                 if (menuStageActive) menu?.UpdateStage(mainCam);
                 if (victoryShown) podiumOverlay?.UpdateStage(mainCam, views, true);
+                if (mapSky == null) mapSky = FindFirstObjectByType<MapSky>();
+                bool winterMap = net != null && net.ActiveMapTheme == FuyukiMapTheme.Winter;
+                FuyukiWinterTheme.Sync(MapWorld.Current, mapSky, winterMap, Time.unscaledDeltaTime,
+                    allowSnowParticles: !StartupIntroVideo.SuppressBackgroundWork);
                 world = net != null ? net.Client?.World : null;
                 var remote = net != null ? net.Client?.RemoteWorld : null;
                 var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
-                var controlled = playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
+                var controlled = playerInput != null && playerInput.ControllingCompanion && own != null
+                    ? world.GetControlledCompanion(own) ?? own
+                    : (playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own);
                 var viewer = inLobby || victoryShown ? null : own;
                 phantomSounds.Update(gameObject, world, viewer);
                 bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: inLobby || victoryShown || shownCinematicHideHud);

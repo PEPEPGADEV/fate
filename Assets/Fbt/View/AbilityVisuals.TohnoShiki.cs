@@ -255,6 +255,7 @@ namespace Fbt.View
                         $"{DescriptionBlocks.Val("Тоно:")} Q становится LVL 3 в глазах · {DescriptionBlocks.Val("F")} — Разлом Смерти · {DescriptionBlocks.Val("G")} — Смертельный выпад (казнь ниже {execPct}%).",
                         $"{DescriptionBlocks.Val("Наная:")} {DescriptionBlocks.Val("F")} — усиленные Мистические глаза (перезарядка {DescriptionBlocks.Sec(eyesCd, "0.#")}, обзор сквозь здания) · {DescriptionBlocks.Val("G")} — контрстойка «Кёкся · Наная».",
                         $"{DescriptionBlocks.Val("Обе стойки:")} {DescriptionBlocks.Val("T")} — «Рассечение линий смерти».")
+                    .Note($"{DescriptionBlocks.Guard("Дуэль:")} Мастер союзного дуэлянта открыт полностью, как у запасного (печати Q/W/E/D — по 1 разу за дуэль).")
                     .ToString();
             }
 
@@ -288,12 +289,11 @@ namespace Fbt.View
             if (u != null && d.MansionEventReached)
             {
                 var mch = d.ComputeTohnoMansionEventChanceBreakdown(world, u);
-                string killPctStr = DescriptionBlocks.Num(Core.TohnoShikiD.MansionKillChancePercent, "0.##");
                 return DescriptionBlocks.Create()
                     .Summary($"{DescriptionBlocks.Accent("Активно:")} мгновенно переключает Q, W, E и R между стилями Тоно и Нанаи без прерывания действий.")
                     .Summary($"{DescriptionBlocks.Guard("Поместье Тоно:")} личная шизофрения и набор очков Нанаи отключены, а Мистические глаза закреплены открытыми на весь ивент.")
                     .Stat("Стойка", DescriptionBlocks.Val(d.NanayaStance ? "Наная" : "Тоно"))
-                    .Stat("Шанс Сацудзинки", $"{DescriptionBlocks.Guard($"{DescriptionBlocks.Num(mch.TotalChancePct, "0.##")}%")} {DescriptionBlocks.Muted($"(убийств Тоно: {mch.MansionKillsCount} · +{killPctStr}% за каждое)")}")
+                    .Stat("Шанс Сацудзинки", DescriptionBlocks.Guard($"{DescriptionBlocks.Num(mch.TotalChancePct, "0.##")}%"))
                     .Stat("Исход ивента", $"после битвы в поместье запускается финальная сцена, где по накопленному шансу решается превращение в {DescriptionBlocks.Guard("Сацудзинки")} или переход в {DescriptionBlocks.Ctrl("Чистого Нанаю")}")
                     .Stat("Ночной охотник", "убийство вражеского героя в стойке Нанаи сбрасывает перезарядку способностей Нанаи, кроме G")
                     .ToString();
@@ -362,8 +362,6 @@ namespace Fbt.View
                     ? $"Износ глаз: {FormatChanceDelta(ch.LowVisionPct)} {DescriptionBlocks.Muted($"(обзор {visInt} < {lowVisInt})")}"
                     : $"Износ глаз: {FormatChanceDelta(0f)} {DescriptionBlocks.Muted($"(обзор {visInt} · ниже {lowVisInt} → +{DescriptionBlocks.Num(Core.TohnoShikiD.LowVisionChancePercent, "0.##")}%)")}";
 
-                string mansionKillsBullet = $"Убийства в Поместье ({eventRound} раунд): {DescriptionBlocks.Muted($"+{DescriptionBlocks.Num(Core.TohnoShikiD.MansionKillChancePercent, "0.##")}% за каждого героя, убитого Тоно")}";
-
                 string stanceVal = d.NanayaStance
                     ? $"{DescriptionBlocks.Val("Наная")} {DescriptionBlocks.Muted("· ночью убийство сбрасывает умения (кроме G)")}"
                     : $"{DescriptionBlocks.Val("Тоно")} {DescriptionBlocks.Muted("· ночью в Нанае убийство сбрасывает умения (кроме G)")}";
@@ -388,8 +386,7 @@ namespace Fbt.View
                         deficitBullet,
                         voidBullet,
                         madnessBullet,
-                        visionBullet,
-                        mansionKillsBullet)
+                        visionBullet)
                     .Note($"{DescriptionBlocks.Guard("Поместье Тоно:")} на {eventRound}-м раунде запускается всегда, если Тоно в 3-м пути; после битвы в финальной сцене по итоговому шансу решается превращение в {DescriptionBlocks.Guard("Сацудзинки")} или переход в {DescriptionBlocks.Ctrl("Чистого Нанаю")}.\n"
                         + $"{DescriptionBlocks.Ctrl("Потеря контроля:")} {d.MaxStacks} Нанаи мгновенно обрывает путь (даже в Пустоте) в Чистого Нанаю со сбросом износа глаз.")
                     .ToString();
@@ -834,7 +831,7 @@ namespace Fbt.View
             else if (Core.TohnoShikiD.IsSatsujinki(u))
             {
                 b.RecastPoints("УБИЙСТВО КОНЦЕПЦИЙ (САЦУДЗИНКИ)", "Hud/tohno_eyes",
-                    $"Разрез зданий: {DescriptionBlocks.Val("Q/W/E")} Тоно, {DescriptionBlocks.Val("Q2/E")} Нанаи и {DescriptionBlocks.Val("T")} рассекают здание щелью на {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.BuildingRiftDuration, "0.#"))} (перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.BuildingRiftCooldown, "0.#"))}, до {DescriptionBlocks.Val(g.BuildingRiftMaxCount.ToString())} зданий; видит и проходит только Сацудзинки в глазах).",
+                    $"Разрез зданий: {DescriptionBlocks.Val("Q/W/E")} Тоно, {DescriptionBlocks.Val("Q2/E")} Нанаи и {DescriptionBlocks.Val("T")} рассекают здание щелью на {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.BuildingRiftDuration, "0.#"))} (перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.BuildingRiftCooldown, "0.#"))}, до {DescriptionBlocks.Val(g.BuildingRiftMaxCount.ToString())} зданий; общий пул — видят и проходят Сацудзинки в глазах и владелец ножа «Нанацуёру»).",
                     $"Разрушение барьера: первый удар в глазах мгновенно уничтожает активный барьер цели любой прочности (перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.SatsujinkiBarrierKillCooldown, "0.#"))} на цель).",
                     "Смерть восстановления: лечение и регенерация врагов в радиусе открытых глаз переходят в отложенный урон Линий смерти.")
                  .Note("Переключаются на F в стойке Нанаи и остаются активными в стойке Тоно, раскрывая отложенный урон на каждом попадании.");

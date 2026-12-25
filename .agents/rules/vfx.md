@@ -4,6 +4,12 @@ trigger: manual
 # VFX rules
 
 - Ask the user before porting an ability's Dota effects or creating Unity particles.
+- **Hero/master skill VFX authoring**: load `.agents/skills/hero-vfx/SKILL.md` first. Prefer authored assets
+  (WC3 `.mdx` / Dota `.vpcf` via `VfxPlayer`, or `SkillFxLayer` + `BladePathSet` with studio textures)
+  over new procedural slash engines or Python-generated slash PNGs; reserve custom procedural shaders for
+  screen/depth post-processing (`MysticEyes.shader`), victim material shifts, and `MapNavGrid`-draped ground
+  zones. Build and verify **1 vertical-slice skill** first on `VisualAuditArena.FrameFuyukiCam` (16.6 m,
+  FOV 60°, HDR + Bloom) with an A/B benchmark and an independent critic subagent before scaling to a full kit.
 - `Fbt.Vfx` is pure C# (`noEngineReferences`, view-only, never touches Core) in Source space (game units,
   Z up, X forward, radians, Source UV with v = 0 at top); only `VfxPlayer` and shaders convert to Unity.
 - Port particle classes by ability need (`Assets/Art/Vfx/coverage.txt`), reading the full VRF file + base

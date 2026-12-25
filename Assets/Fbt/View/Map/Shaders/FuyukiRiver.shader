@@ -79,17 +79,35 @@ Shader "Fbt/Map/FuyukiRiver"
             {
                 float2 screenUV = GetNormalizedScreenSpaceUV(i.positionCS);
                 float rawDepth = SampleSceneDepth(screenUV);
-                float sceneEye = LinearEyeDepth(rawDepth, _ZBufferParams);
-                float surfEye = LinearEyeDepth(i.positionCS.z, _ZBufferParams);
+                float sceneEye, surfEye;
+                if (unity_OrthoParams.w > 0.5)
+                {
+                    #if UNITY_REVERSED_Z
+                    float dScene = 1.0 - rawDepth;
+                    float dSurf = 1.0 - i.positionCS.z;
+                    #else
+                    float dScene = rawDepth;
+                    float dSurf = i.positionCS.z;
+                    #endif
+                    sceneEye = lerp(_ProjectionParams.y, _ProjectionParams.z, dScene);
+                    surfEye = lerp(_ProjectionParams.y, _ProjectionParams.z, dSurf);
+                }
+                else
+                {
+                    sceneEye = LinearEyeDepth(rawDepth, _ZBufferParams);
+                    surfEye = LinearEyeDepth(i.positionCS.z, _ZBufferParams);
+                }
                 float thickness = max(0.0, sceneEye - surfEye) * UNITY_TO_FUYUKI;
 
                 float2 p = i.worldXZ;
                 float t = FbtMapTime();
                 float mad = _FbtMadnessParams.x;
                 float eclipse = _FbtMadnessParams.z;
+                float winter = _FbtWinterAmount;
                 float revBlend = smoothstep(0.18, 0.65, mad);
 
-                float2 driftDown = _Flow * t;
+                float2 flowRate = _Flow * lerp(1.0, 0.36, winter);
+                float2 driftDown = flowRate * t;
                 float broad = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, (p - driftDown * 0.5) / 34.0).r;
                 float fine = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, (p - driftDown) / 3.1).r;
                 float ripple = Threads(p - driftDown, 1.0 / 30.0, 0.007, float2(0.0, t * 0.006));
@@ -100,7 +118,7 @@ Shader "Fbt/Map/FuyukiRiver"
                 if (revBlend > 0.01)
                 {
                     // On 3rd route (55+), the Fuyuki river slows and flows BACKWARDS upstream.
-                    float2 driftUp = -_Flow * (t * 0.62);
+                    float2 driftUp = -flowRate * (t * 0.62);
                     float broadUp = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, (p - driftUp * 0.5) / 34.0).r;
                     float fineUp = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, (p - driftUp) / 3.1).r;
                     float rippleUp = Threads(p - driftUp, 1.0 / 28.0, 0.008, float2(0.0, -t * 0.007));
@@ -117,6 +135,26 @@ Shader "Fbt/Map/FuyukiRiver"
                 half3 foamCol = _FoamColor.rgb;
                 half3 waterEmission = half3(0.0h, 0.0h, 0.0h);
                 float rippleVis = ripple;
+                float winterIceMask = 0.0;
+                if (winter > 0.001)
+                {
+                    // Freezing winter river: silky deep cobalt-slate central channel, clean frosted ice shelves
+                    // clinging to both canal banks, and sparse large drifting ice plates (never noisy speckle).
+                    shallowCol = lerp(shallowCol, half3(0.15h, 0.31h, 0.46h), (half)winter);
+                    deepCol = lerp(deepCol, half3(0.048h, 0.135h, 0.255h), (half)winter);
+                    lineCol = lerp(lineCol, half3(0.46h, 0.64h, 0.82h), (half)winter);
+                    foamCol = lerp(foamCol, half3(0.66h, 0.77h, 0.89h), (half)winter);
+                    rippleVis *= lerp(1.0, 0.58, winter);
+
+                    // Continuous frosted shore-ice shelf along shallow canal walls.
+                    float bankNoise = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, p / 13.5).r;
+                    float shoreIce = 1.0 - smoothstep(0.12, 0.46, thickness + (bankNoise - 0.5) * 0.24 + (fine - 0.5) * 0.06);
+                    // Sparse, cohesive drifting ice plates (~20% central channel coverage).
+                    float floeField = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, (p - driftDown * 0.38) / 25.0 + float2(0.41, 0.19)).r;
+                    float floeDetail = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, (p - driftDown * 0.38) / 9.5 + float2(0.17, 0.63)).r;
+                    float floes = smoothstep(0.65, 0.74, floeField * 0.72 + floeDetail * 0.28);
+                    winterIceMask = saturate(max(shoreIce, floes * 0.90)) * winter;
+                }
                 if (mad > 0.01 || eclipse > 0.01)
                 {
                     // Pitch-dark nocturnal obsidian mirror river flowing backwards upstream with sparse, delicate ruby current veins
@@ -146,13 +184,22 @@ Shader "Fbt/Map/FuyukiRiver"
 
                 color = lerp(color, lineCol, (half)(rippleVis * 0.58));
                 color = lerp(color, foamCol, (half)foam);
-                half alpha = lerp(lerp(0.72h, (half)_Opacity, (half)depthShare), 1.0h, (half)foam);
+                if (winterIceMask > 0.001)
+                {
+                    // Frosted translucent ice crust with bright crystalline snow-rim edges.
+                    half3 iceCore = lerp(half3(0.42h, 0.58h, 0.74h), half3(0.64h, 0.74h, 0.85h), (half)(0.35 + 0.65 * fine));
+                    float rimFrost = smoothstep(0.25, 0.75, winterIceMask) * (1.0 - smoothstep(0.75, 0.98, winterIceMask));
+                    iceCore = lerp(iceCore, half3(0.76h, 0.84h, 0.92h), (half)(rimFrost * 0.55));
+                    color = lerp(color, iceCore, (half)(winterIceMask * 0.92));
+                }
+                half alpha = lerp(lerp(0.72h, (half)_Opacity, (half)depthShare), 1.0h, (half)saturate(foam + winterIceMask * 0.75));
 
                 float a = p.x * 2.3 + p.y * 0.7 + t * 1.1;
                 float b = p.y * 2.9 - p.x * 0.5 - t * 1.4;
-                float calm = 1.0 - smoothstep(0.6, 1.6, max(fwidth(a), fwidth(b)));
+                float calm = (1.0 - smoothstep(0.6, 1.6, max(fwidth(a), fwidth(b)))) * (1.0 - winterIceMask * 0.88) * lerp(1.0, 0.26, winter);
                 float3 waveWS = normalize(float3((cos(a) * 0.045 + (fine - 0.5) * 0.08) * calm, 1.0, -cos(b) * 0.045 * calm));
                 half smoothness = (half)(1.0 - lerp(0.16, 0.6, foam));
+                smoothness = lerp(smoothness, lerp(0.56h, 0.36h, (half)winterIceMask), (half)winter);
 
                 return FbtLitPBR(i.positionCS, i.positionWS, waveWS, color, 0.0h, smoothness, waterEmission, alpha, i.fogFactor);
             }

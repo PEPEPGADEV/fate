@@ -36,8 +36,10 @@ namespace Fbt.View
         bool attackArmed;
         bool attackReleaseArmed;
         bool suppressRmbMoveUntilRelease;
-        bool controllingMaster;
-        int inspectedUnitId = -1;
+        readonly PlayerControlSelector selector = new PlayerControlSelector();
+        bool controllingMaster { get => selector.ControllingMaster; set => selector.ControllingMaster = value; }
+        bool controllingCompanion { get => selector.ControllingCompanion; set => selector.ControllingCompanion = value; }
+        int inspectedUnitId { get => selector.InspectedUnitId; set => selector.InspectedUnitId = value; }
         float nextHeldMovePulseTime;
         float nextHeldMoveSendTime;
         System.Numerics.Vector2 lastHeldMovePoint;
@@ -56,11 +58,13 @@ namespace Fbt.View
         public int ArmedSlot => armedSlot >= 0 ? armedSlot : (releaseAimSlot >= 0 && releaseAimForMaster == IsCommandingMaster ? releaseAimSlot : -1);
         public int ArmedItemSlot => armedItemSlot >= 0 ? armedItemSlot : releaseAimItemSlot;
         public bool IsAttackArmed => attackArmed || attackReleaseArmed;
-        public bool ControllingMaster => controllingMaster;
-        public int InspectedUnitId => inspectedUnitId;
-        public bool CanCommandInspected { get; private set; }
-        public int CommandHeroId { get; private set; } = -1;
-        public bool IsCommandingMaster { get; private set; }
+        public bool ControllingMaster => selector.ControllingMaster;
+        public bool ControllingCompanion => selector.ControllingCompanion;
+        public int InspectedUnitId => selector.InspectedUnitId;
+        public bool CanCommandInspected { get => selector.CanCommandInspected; private set => selector.SetTriadState(value, selector.CommandHeroId, selector.IsCommandingMaster); }
+        public int CommandHeroId { get => selector.CommandHeroId; private set => selector.SetTriadState(selector.CanCommandInspected, value, selector.IsCommandingMaster); }
+        public bool IsCommandingMaster { get => selector.IsCommandingMaster; private set => selector.SetTriadState(selector.CanCommandInspected, selector.CommandHeroId, value); }
+        public bool IsCommandingCompanion => selector.IsCommandingCompanion;
         public int HoveredSlot { get; internal set; } = -1;
         public int HoveredItemSlot { get; internal set; } = -1;
         internal bool DraggingShareableItem { get; set; }
@@ -153,6 +157,8 @@ namespace Fbt.View
         {
             if (order.Kind != OrderKind.Aim)
                 ClearReadOnlyInspect();
+            if (IsCommandingCompanion && !order.ForMaster && order.Kind != OrderKind.UseItem && order.Kind != OrderKind.None)
+                order = order.WithCompanion(true);
             RecordRemoteCastGrace(order, continuous);
             if (GameSettings.Current.CancelActionOnlyWithStop)
                 order = order.WithNoCancel();
@@ -234,27 +240,10 @@ namespace Fbt.View
             Unit inspectedUnit = inspectedUnitId >= 0 && world != null ? world.GetUnit(inspectedUnitId) : null;
             bool canCommandForeign = net != null && net.CanCommandForeignUnits && inspectedUnit != null
                 && (inspectedUnit.Kind == UnitKind.Hero || inspectedUnit.Kind == UnitKind.Master);
-            commandHero = own;
-            controlled = controllingMaster && master != null ? master : own;
-            if (canCommandForeign)
-            {
-                if (inspectedUnit.Kind == UnitKind.Master)
-                {
-                    commandHero = world.GetHero(inspectedUnit) ?? own;
-                    controlled = inspectedUnit;
-                }
-                else
-                {
-                    commandHero = inspectedUnit;
-                    controlled = inspectedUnit;
-                }
-            }
-            if (world != null && commandHero != null && !(canCommandForeign && inspectedUnit.Kind == UnitKind.Master)
-                && world.GetDrivenVehicle(commandHero) is Unit drivenVehicle)
-                controlled = drivenVehicle;
-            CanCommandInspected = canCommandForeign;
-            CommandHeroId = commandHero?.Id ?? -1;
-            IsCommandingMaster = controlled != null && controlled.Kind == UnitKind.Master;
+            if (TrySyncTriadCommandSelection(world, own, inspectedUnit, canCommandForeign, out commandHero, out controlled))
+                return;
+
+            selector.Sync(world, own, master, canCommandForeign, inspectedUnit, out commandHero, out controlled);
             if (net != null) net.SelectedTestUnitId = canCommandForeign ? CommandHeroId : -1;
         }
 
@@ -279,8 +268,10 @@ namespace Fbt.View
             var world = net != null ? net.Client?.World : null;
             var own = net != null ? net.Client?.OwnUnit : null;
             var master = own != null && world != null ? world.GetMaster(own) : null;
+            var companion = own != null && world != null ? world.GetControlledCompanion(own) : null;
             if (own != null && unitId == own.Id) SetControllingMaster(false);
             else if (master != null && unitId == master.Id) SetControllingMaster(true);
+            else if (companion != null && unitId == companion.Id) SetControllingCompanion(true);
             else SetInspectedUnit(unitId);
             if (views != null && unitId >= 0)
             {
@@ -322,8 +313,7 @@ namespace Fbt.View
 
         public void OnControlledHeroSwitched()
         {
-            inspectedUnitId = -1;
-            controllingMaster = false;
+            selector.ResetAll();
             ClearAimAndHoverState();
             ResetFirstPersonMoveState();
             SyncCommandSelectionState();
@@ -333,31 +323,31 @@ namespace Fbt.View
 
         public void SetControllingMaster(bool value)
         {
-            bool clearedInspect = inspectedUnitId >= 0;
-            inspectedUnitId = -1;
-            if (controllingMaster == value && !clearedInspect) return;
-            bool preserveRelease = !clearedInspect && releaseAimSlot >= 0 && releaseAimForMaster != value;
-            controllingMaster = value;
+            if (!selector.TrySetMaster(value, out bool clearedInspect, out bool clearedCompanion)) return;
+            bool preserveRelease = !clearedInspect && !clearedCompanion && releaseAimSlot >= 0 && releaseAimForMaster != value;
             ClearAimAndHoverState(preserveReleaseAim: preserveRelease);
+            SyncCommandSelectionState();
+        }
+
+        public void SetControllingCompanion(bool value)
+        {
+            if (!selector.TrySetCompanion(value)) return;
+            ClearAimAndHoverState();
             SyncCommandSelectionState();
         }
 
         public void ToggleMasterControl()
         {
-            if (CanCommandInspected)
+            var world = net != null ? net.Client?.World : null;
+            if (selector.TryToggleControl(world, net?.Client?.OwnUnit, LocalTriadRole, out int newInspectId))
             {
-                var world = net != null ? net.Client?.World : null;
-                if (world != null)
-                {
-                    var sel = world.GetUnit(inspectedUnitId);
-                    if (sel?.Kind == UnitKind.Hero && world.GetMaster(sel) is Unit foreignMaster)
-                        SetInspectedUnit(foreignMaster.Id);
-                    else if (sel?.Kind == UnitKind.Master && world.GetHero(sel) is Unit foreignHero)
-                        SetInspectedUnit(foreignHero.Id);
-                }
-                return;
+                ClearAimAndHoverState();
+                SyncCommandSelectionState();
             }
-            SetControllingMaster(!controllingMaster);
+            else if (newInspectId >= 0)
+            {
+                SetInspectedUnit(newInspectId);
+            }
         }
 
         void Awake()
@@ -454,7 +444,15 @@ namespace Fbt.View
                 lastDuelPhase = curDuelPhase;
                 if ((curDuelPhase == DuelPhase.Intro || curDuelPhase == DuelPhase.Fighting) && own != null && world != null)
                 {
-                    if (world.Rounds.Duel.IsDuelist(own))
+                    if (world.Rounds.Duel.IsTriad)
+                    {
+                        var ownRole = world.GetTriadRole(own);
+                        var triadMaster = world.GetTriadControlledMaster(own);
+                        bool handsDefaultMaster = ownRole == TriadRole.Hands && triadMaster != null && !MasterCore.IsPermanentlyDead(triadMaster);
+                        if (!(prevDuelPhase == DuelPhase.Intro && curDuelPhase == DuelPhase.Fighting))
+                            SetControllingMaster(handsDefaultMaster);
+                    }
+                    else if (world.Rounds.Duel.IsDuelist(own))
                     {
                         if (!(prevDuelPhase == DuelPhase.Intro && curDuelPhase == DuelPhase.Fighting))
                             SetControllingMaster(false);
@@ -475,7 +473,7 @@ namespace Fbt.View
                 lastOwnDuelIntruding = curIntruding;
                 if (curIntruding)
                     SetControllingMaster(false);
-                else if (curDuelPhase == DuelPhase.Fighting && own != null && world != null && world.IsBenchedInDuel(own) && !world.IsInVoidTrial(own) && master != null && !MasterCore.IsPermanentlyDead(master))
+                else if (curDuelPhase == DuelPhase.Fighting && own != null && world != null && !world.Rounds.Duel.IsTriad && world.IsBenchedInDuel(own) && !world.IsInVoidTrial(own) && master != null && !MasterCore.IsPermanentlyDead(master))
                     SetControllingMaster(true);
             }
             bool ownInVoidTrialNow = own != null && world != null && world.IsInVoidTrial(own);
@@ -485,7 +483,8 @@ namespace Fbt.View
                 inspectedUnitId = -1;
                 ClearAimAndHoverState();
             }
-            if (controllingMaster && master != null && MasterCore.IsExecutionLocked(master))
+            bool inTriadArenaNow = SyncTriadArenaMasterState(world, own, ref master);
+            if (!inTriadArenaNow && controllingMaster && master != null && MasterCore.IsExecutionLocked(master))
                 SetControllingMaster(false);
             bool deferSwitchToHero = false;
             if (own != null && !ownInVoidTrialNow && !(hudAlive && hud.LobbyBlocking) && !(hudAlive && hud.SuppressCombatInput))
@@ -494,29 +493,46 @@ namespace Fbt.View
                 if (settings.IsBindPressed(selectHeroBind, keyboard, mouse))
                 {
                     if (selectHeroBind.UsesWheel) ConsumedWheelThisFrame = true;
-                    if (controllingMaster && inspectedUnitId < 0 && master != null
+                    if (inTriadArenaNow)
+                        HandleTriadSelectHeroBind(world, own);
+                    else if (controllingMaster && inspectedUnitId < 0 && master != null
                         && HasActiveMasterSlotPressedThisFrame(world, master, settings, keyboard, mouse))
                     {
                         deferSwitchToHero = true;
                     }
                     else
                     {
-                        if (controllingMaster || inspectedUnitId >= 0)
-                            SetControllingMaster(false);
-                        else if (views != null && followCam != null && views.Drawn(own.Id, out _) is Transform heroTr && heroTr != null)
-                            followCam.CenterOn(heroTr.position);
-                        if (views != null) views.FlashOrderRing(own.Id, isEnemy: false);
+                        var deadHeroComp = !own.IsAlive && world != null ? world.GetControlledCompanion(own) : null;
+                        if (deadHeroComp != null && deadHeroComp.IsAlive)
+                        {
+                            if (!controllingCompanion || inspectedUnitId >= 0)
+                                SetControllingCompanion(true);
+                            else if (views != null && followCam != null && views.Drawn(deadHeroComp.Id, out _) is Transform compTr && compTr != null)
+                                followCam.CenterOn(compTr.position);
+                            if (views != null) views.FlashOrderRing(deadHeroComp.Id, isEnemy: false);
+                        }
+                        else
+                        {
+                            if (controllingMaster || controllingCompanion || inspectedUnitId >= 0)
+                                SetControllingMaster(false);
+                            else if (views != null && followCam != null && views.Drawn(own.Id, out _) is Transform heroTr && heroTr != null)
+                                followCam.CenterOn(heroTr.position);
+                            if (views != null) views.FlashOrderRing(own.Id, isEnemy: false);
+                        }
                     }
                 }
 
-                if (master != null)
+                bool canSwitchToMaster = master != null && (!inTriadArenaNow || LocalTriadRole == TriadRole.Hands);
+                if (canSwitchToMaster)
                 {
                     var selectMasterBind = settings.GetActionBind(ActionBinding.SelectMaster);
                     if (settings.IsBindPressed(selectMasterBind, keyboard, mouse))
                     {
                         if (selectMasterBind.UsesWheel) ConsumedWheelThisFrame = true;
                         deferSwitchToHero = false;
-                        if (!controllingMaster || inspectedUnitId >= 0)
+                        if (inTriadArenaNow)
+                            HandleTriadSelectMasterBind(world, own, master);
+                        else if (!controllingMaster || controllingCompanion || inspectedUnitId >= 0)
                             SetControllingMaster(true);
                         else if (master.MasterState == MasterState.Active && views != null && followCam != null
                             && views.Drawn(master.Id, out _) is Transform masterTr && masterTr != null)
@@ -528,13 +544,13 @@ namespace Fbt.View
                         if (views != null && master.MasterState != MasterState.Parked) views.FlashOrderRing(master.Id, isEnemy: false);
                     }
                 }
-                if (master != null || CanCommandInspected)
+                if ((canSwitchToMaster || (!inTriadArenaNow && CanCommandInspected)))
                 {
                     var switchBind = settings.GetActionBind(ActionBinding.SwitchControl);
                     if (settings.IsBindPressed(switchBind, keyboard, mouse))
                     {
                         if (switchBind.UsesWheel) ConsumedWheelThisFrame = true;
-                        if (!CanCommandInspected && controllingMaster && inspectedUnitId < 0 && master != null
+                        if (!inTriadArenaNow && !CanCommandInspected && controllingMaster && inspectedUnitId < 0 && master != null
                             && HasActiveMasterSlotPressedThisFrame(world, master, settings, keyboard, mouse))
                         {
                             deferSwitchToHero = true;
@@ -571,10 +587,10 @@ namespace Fbt.View
             {
                 var relCaster = releaseAimForMaster
                     ? (world != null && commandHero != null ? world.GetMaster(commandHero) : master)
-                    : commandHero;
+                    : (controlled != null && controlled.Kind != UnitKind.Master ? controlled : commandHero);
                 var relAnchorHero = releaseAimForMaster && relCaster != null && world != null
                     ? (world.GetMasterTargetHero(relCaster) ?? commandHero)
-                    : commandHero;
+                    : (relCaster ?? commandHero);
                 if (relCaster == null || !relCaster.IsAlive || StunBreaksAim(world, relCaster)
                     || (world != null && (world.Rounds.Duel.IsPreFight || world.IsCombatFrozenByRoundEvent))
                     || (releaseAimForMaster && (relAnchorHero == null || !relAnchorHero.IsAlive || relCaster.MasterState == MasterState.Downed)))
@@ -853,6 +869,11 @@ namespace Fbt.View
 
             if (combatActive)
             {
+                bool triadArena = world.Rounds.Duel.IsTriadArena;
+                var triadRole = LocalTriadRole;
+                if (triadArena && triadRole == TriadRole.Hands && worldInput)
+                    StreamTriadHandsCursor(world, commandHero, point, mousePos, forMaster);
+
                 var stopBind = settings.GetActionBind(ActionBinding.Stop);
                 if (settings.IsBindPressed(stopBind, keyboard, mouse))
                 {
@@ -864,8 +885,11 @@ namespace Fbt.View
                     releaseW = false;
                     if (mouse != null && mouse.rightButton.isPressed)
                         suppressRmbMoveUntilRelease = true;
-                    QueueCommandOrder(Order.Stop().WithMaster(forMaster));
+                    if (IsTriadStopAllowed(world, forMaster))
+                        QueueCommandOrder(Order.Stop().WithMaster(forMaster));
                 }
+
+                bool triadAllowsAttackMove = IsTriadAttackMoveAllowed(world, controlled, forMaster);
 
                 if (attackReleaseArmed)
                 {
@@ -873,7 +897,8 @@ namespace Fbt.View
                     if (heldAtk.BaseWasReleasedThisFrame(keyboard, mouse))
                     {
                         attackReleaseArmed = false;
-                        ExecuteAttackMove(world, commandHero, castPoint, mousePos, forMaster);
+                        if (triadAllowsAttackMove)
+                            ExecuteAttackMove(world, commandHero, castPoint, mousePos, forMaster);
                     }
                     else if (!IsBaseBindHeld(heldAtk, keyboard, mouse))
                     {
@@ -892,33 +917,40 @@ namespace Fbt.View
                     releaseAimForMaster = false;
                     releaseAimItemSlot = -1;
                     releaseAimItemKeySlot = -1;
-                    var atkMode = settings.GetEffectiveAttackMoveCastMode();
-                    if (atkMode == CastMode.Normal)
+                    if (!triadAllowsAttackMove)
                     {
-                        ClearReadOnlyInspect();
-                        attackArmed = !attackArmed;
-                        attackReleaseArmed = false;
+                        NotifyRejected(-1, "АВТОАТАКИ У НОГ");
                     }
-                    else if (atkMode == CastMode.QuickRelease && !attackBind.UsesWheel)
+                    else
                     {
-                        if (attackBind.BaseWasReleasedThisFrame(keyboard, mouse) || !IsBaseBindHeld(attackBind, keyboard, mouse))
+                        var atkMode = settings.GetEffectiveAttackMoveCastMode();
+                        if (atkMode == CastMode.Normal)
+                        {
+                            ClearReadOnlyInspect();
+                            attackArmed = !attackArmed;
+                            attackReleaseArmed = false;
+                        }
+                        else if (atkMode == CastMode.QuickRelease && !attackBind.UsesWheel)
+                        {
+                            if (attackBind.BaseWasReleasedThisFrame(keyboard, mouse) || !IsBaseBindHeld(attackBind, keyboard, mouse))
+                            {
+                                attackArmed = false;
+                                attackReleaseArmed = false;
+                                ExecuteAttackMove(world, commandHero, castPoint, mousePos, forMaster);
+                            }
+                            else
+                            {
+                                ClearReadOnlyInspect();
+                                attackReleaseArmed = true;
+                                attackArmed = false;
+                            }
+                        }
+                        else
                         {
                             attackArmed = false;
                             attackReleaseArmed = false;
                             ExecuteAttackMove(world, commandHero, castPoint, mousePos, forMaster);
                         }
-                        else
-                        {
-                            ClearReadOnlyInspect();
-                            attackReleaseArmed = true;
-                            attackArmed = false;
-                        }
-                    }
-                    else
-                    {
-                        attackArmed = false;
-                        attackReleaseArmed = false;
-                        ExecuteAttackMove(world, commandHero, castPoint, mousePos, forMaster);
                     }
                 }
 
@@ -961,7 +993,7 @@ namespace Fbt.View
                         releaseAimForMaster = false;
                         var relCaster = relForMaster
                             ? (world != null && commandHero != null ? world.GetMaster(commandHero) : master)
-                            : commandHero;
+                            : (controlled != null && controlled.Kind != UnitKind.Master ? controlled : commandHero);
                         if (relCaster != null)
                         {
                             var relSlots = Loadouts.Slots(relCaster.Loadout);
@@ -970,7 +1002,7 @@ namespace Fbt.View
                             {
                                 var relAnchorHero = relForMaster && world != null
                                     ? (world.GetMasterTargetHero(relCaster) ?? commandHero)
-                                    : commandHero;
+                                    : relCaster;
                                 var relOrigin = relForMaster && relCaster.MasterState == MasterState.Active ? relCaster : relAnchorHero;
                                 relCastPoint = relOrigin != null ? relOrigin.Position + MasterCore.SafeForward(relOrigin) * 200f : default;
                             }
@@ -1027,21 +1059,29 @@ namespace Fbt.View
 
                     var active = world.ActiveForm(controlled, index);
                     if (active.IsPassiveFor(controlled)) continue;
+                    bool triadHeadHeroCast = triadArena && !forMaster && triadRole == TriadRole.Head;
+                    if (triadArena && ((forMaster && triadRole != TriadRole.Hands) || (!forMaster && triadRole != TriadRole.Head)))
+                    {
+                        NotifyRejected(i, forMaster ? "МАСТЕР У РУК" : "СПОСОБНОСТИ У ГОЛОВЫ");
+                        continue;
+                    }
                     if (TryOpenCommandBook(world, commandHero, controlled, active)) continue;
+                    var effectiveSlotPoint = triadHeadHeroCast ? world.Rounds.Duel.TriadCursorOf(commandHero.Team) : castPoint;
                     if (selfCast)
                     {
                         armedItemSlot = -1;
                         releaseAimItemSlot = -1;
                         releaseAimItemKeySlot = -1;
-                        TryCastSlot(world, commandHero, controlled, slots, i, castPoint, mousePos, comboFlight, forMaster, selfCast: true);
+                        TryCastSlot(world, commandHero, controlled, slots, i, effectiveSlotPoint, mousePos, comboFlight, forMaster, selfCast: true);
                         continue;
                     }
-                    bool needsAim = (active.AimOnHudClickFor(controlled) || active.RequiresUnitTargetFor(controlled))
+                    bool needsAim = !triadHeadHeroCast
+                        && (active.AimOnHudClickFor(controlled) || active.RequiresUnitTargetFor(controlled))
                         && controlled.Casting != active
                         && !(active is IGrappleAnchorAbility activeGrapple && activeGrapple.IsGrappleActive(controlled));
-                    var mode = settings.GetEffectiveSlotCastMode(i);
+                    var mode = triadHeadHeroCast ? CastMode.Quick : settings.GetEffectiveSlotCastMode(i);
 
-                    if (TryBeginVectorKeyHold(world, commandHero, controlled, slots, i, keySlot, index, active, bind, mode, comboFlight, forMaster, castPoint, mousePos, keyboard, mouse))
+                    if (!triadHeadHeroCast && TryBeginVectorKeyHold(world, commandHero, controlled, slots, i, keySlot, index, active, bind, mode, comboFlight, forMaster, castPoint, mousePos, keyboard, mouse))
                         continue;
 
                     bool useHoldCharge = settings.HoldChargeRelease && mode != CastMode.Normal && !bind.UsesWheel
@@ -1052,7 +1092,7 @@ namespace Fbt.View
                         releaseAimItemSlot = -1;
                         releaseAimItemKeySlot = -1;
                         ClearHoldChargeState();
-                        if (TryCastSlot(world, commandHero, controlled, slots, i, castPoint, mousePos, comboFlight, forMaster))
+                        if (TryCastSlot(world, commandHero, controlled, slots, i, effectiveSlotPoint, mousePos, comboFlight, forMaster))
                         {
                             holdChargeSlot = i;
                             holdChargeKeySlot = keySlot;
@@ -1097,7 +1137,7 @@ namespace Fbt.View
                                 armedItemSlot = -1;
                                 releaseAimItemSlot = -1;
                                 releaseAimItemKeySlot = -1;
-                                TryCastSlot(world, commandHero, controlled, slots, i, castPoint, mousePos, comboFlight, forMaster);
+                                TryCastSlot(world, commandHero, controlled, slots, i, effectiveSlotPoint, mousePos, comboFlight, forMaster);
                             }
                             else
                             {
@@ -1119,7 +1159,7 @@ namespace Fbt.View
                         armedItemSlot = -1;
                         releaseAimItemSlot = -1;
                         releaseAimItemKeySlot = -1;
-                        TryCastSlot(world, commandHero, controlled, slots, i, castPoint, mousePos, comboFlight, forMaster);
+                        TryCastSlot(world, commandHero, controlled, slots, i, effectiveSlotPoint, mousePos, comboFlight, forMaster);
                     }
                 }
 
@@ -1193,11 +1233,12 @@ namespace Fbt.View
             }
 
             bool steeringCast = combatActive && hasAimPoint
+                && !(world.Rounds.Duel.IsTriadArena && LocalTriadRole != TriadRole.Hands)
                 && ((controlled.Casting != null && controlled.Casting.CanSteerCast)
                     || steeringActive
                     || (inRemoteCastGrace && remoteCastGraceSteerable));
             if (steeringCast)
-                QueueCommandOrder(Order.Aim(point).WithMaster(forMaster), continuous: true);
+                QueueCommandOrder(Order.Aim(point, world.Rounds.Duel.IsTriadArena ? HoverUnitUnderCursor(world, commandHero, mousePos) : -1).WithMaster(forMaster), continuous: true);
 
             // Dedicated Ping keybind (works over world or minimap, even while dead or paused; suppressed during Round 10 Mansion Event).
             if (world != null && own != null && hudAlive && !hud.LobbyBlocking && !hud.SuppressCombatInput && !hud.IsPingGestureActive
@@ -1262,7 +1303,7 @@ namespace Fbt.View
                 if (world != null && !(hudAlive && (hud.LobbyBlocking || hud.SuppressCombatInput)))
                 {
                     var stallCam = HudChrome.MainCamera;
-                    if (hudAlive && world.Rounds.Duel.IsSelection && stallCam != null
+                    if (hudAlive && world.Rounds.Duel.IsSelection && !world.Rounds.Duel.IsTriad && stallCam != null
                         && DuelZoneView.TryHitMerchantStall(stallCam.ScreenPointToRay(mousePos), world, commandHero))
                     {
                         hud.OpenDuelMerchant();
@@ -1279,6 +1320,7 @@ namespace Fbt.View
                     else
                     {
                         int picked = SelectUnitUnderCursor(world, own, mousePos);
+                        var ownCompanion = own != null ? world.GetControlledCompanion(own) : null;
                         if (picked >= 0 && own != null && picked == own.Id)
                         {
                             SetControllingMaster(false);
@@ -1287,6 +1329,11 @@ namespace Fbt.View
                         else if (picked >= 0 && master != null && picked == master.Id)
                         {
                             SetControllingMaster(true);
+                            if (views != null) views.FlashOrderRing(picked, isEnemy: false);
+                        }
+                        else if (picked >= 0 && ownCompanion != null && picked == ownCompanion.Id)
+                        {
+                            SetControllingCompanion(true);
                             if (views != null) views.FlashOrderRing(picked, isEnemy: false);
                         }
                         else if (picked >= 0)
@@ -1328,12 +1375,18 @@ namespace Fbt.View
                     }
                     if (!suppressRmbMoveUntilRelease && (rmbDown || !IsVectorAiming))
                     {
-                        if (rmbDown && !forMaster && TryInteractGroundZone(world, commandHero, point, mousePos, fromAttackMove: false))
+                        if (IsTriadRmbBlocked(world, controlled, forMaster))
                         {
                             suppressRmbMoveUntilRelease = true;
                             return;
                         }
-                        int attackTargetId = rmbDown && !forMaster && (commandHero == null || !commandHero.IsDisarmed) ? EnemyAttackTargetUnderCursor(world, commandHero, mousePos) : -1;
+                        var rmbActor = IsCommandingCompanion && controlled != null ? controlled : commandHero;
+                        if (rmbDown && !forMaster && TryInteractGroundZone(world, rmbActor, point, mousePos, fromAttackMove: false))
+                        {
+                            suppressRmbMoveUntilRelease = true;
+                            return;
+                        }
+                        int attackTargetId = rmbDown && !forMaster && (rmbActor == null || !rmbActor.IsDisarmed) ? EnemyAttackTargetUnderCursor(world, rmbActor, mousePos) : -1;
                         if (attackTargetId >= 0)
                         {
                             QueueCommandOrder(Order.AttackUnit(attackTargetId, point));
@@ -1641,19 +1694,25 @@ namespace Fbt.View
         Unit ResolveCommandHero(Simulation world)
         {
             if (world == null || net?.Client == null) return null;
-            if (CanCommandInspected && CommandHeroId >= 0 && world.GetUnit(CommandHeroId) is Unit cmdHero)
-                return cmdHero;
-            return net.Client.OwnUnit;
+            Unit actorHero = CanCommandInspected && CommandHeroId >= 0 && world.GetUnit(CommandHeroId) is Unit cmdHero
+                ? cmdHero
+                : net.Client.OwnUnit;
+            if (world.Rounds.Duel.IsTriadArena && actorHero != null && (actorHero.Team == 0 || actorHero.Team == 1))
+                return world.GetTriadControlledHero(actorHero) ?? actorHero;
+            return actorHero;
         }
 
         Unit ResolveControlledUnit(Simulation world, Unit commandHero)
         {
             if (world == null || commandHero == null) return null;
-            if (CanCommandInspected && inspectedUnitId >= 0 && world.GetUnit(inspectedUnitId) is Unit insp)
-                return world.GetDrivenVehicle(insp) ?? insp;
-            var driven = world.GetDrivenVehicle(commandHero);
-            if (driven != null) return driven;
-            return controllingMaster ? world.GetMaster(commandHero) ?? commandHero : commandHero;
+            if (world.Rounds.Duel.IsTriadArena)
+            {
+                var triadMaster = world.GetMaster(commandHero);
+                return LocalTriadRole == TriadRole.Hands && controllingMaster && triadMaster != null
+                    ? triadMaster
+                    : commandHero;
+            }
+            return selector.ResolveControlled(world, commandHero);
         }
 
         static bool TryGetAbilityAttackMoveBlinkRange(Simulation world, Unit unit, out float range)
@@ -1671,11 +1730,14 @@ namespace Fbt.View
 
         void ExecuteAttackMove(Simulation world, Unit commandHero, System.Numerics.Vector2 point, Vector2 mousePos, bool forMaster)
         {
-            if (!forMaster && TryInteractGroundZone(world, commandHero, point, mousePos, fromAttackMove: true, allowAllyAttackMoveFallback: false))
+            var actor = !forMaster && IsCommandingCompanion && world != null && world.GetControlledCompanion(commandHero) is Unit comp && comp.IsAlive
+                ? comp
+                : commandHero;
+            if (!forMaster && TryInteractGroundZone(world, actor, point, mousePos, fromAttackMove: true, allowAllyAttackMoveFallback: false))
                 return;
-            bool boostBlinkReady = !forMaster && (TryGetAbilityAttackMoveBlinkRange(world, commandHero, out _)
-                || TryFindGroundAttackAbility(world, commandHero, out _));
-            int targetId = !forMaster && !boostBlinkReady ? EnemyAttackTargetUnderCursor(world, commandHero, mousePos) : -1;
+            bool boostBlinkReady = !forMaster && (TryGetAbilityAttackMoveBlinkRange(world, actor, out _)
+                || TryFindGroundAttackAbility(world, actor, out _));
+            int targetId = !forMaster && !boostBlinkReady ? EnemyAttackTargetUnderCursor(world, actor, mousePos) : -1;
             if (targetId >= 0)
             {
                 QueueCommandOrder(Order.AttackUnit(targetId, point, fromAttackCommand: true));
@@ -1685,7 +1747,7 @@ namespace Fbt.View
                 return;
             }
             if (!forMaster && !boostBlinkReady && !GameSettings.Current.GroundZoneInteractByAttackClick
-                && TryInteractGroundZone(world, commandHero, point, mousePos, fromAttackMove: true, allowAllyAttackMoveFallback: true))
+                && TryInteractGroundZone(world, actor, point, mousePos, fromAttackMove: true, allowAllyAttackMoveFallback: true))
                 return;
             QueueCommandOrder(Order.AttackMove(point).WithMaster(forMaster));
             ShowPointerClick(mousePos, point, GameHud.GroundClickKind.AttackMove, 1.05f);
@@ -1702,6 +1764,11 @@ namespace Fbt.View
             if (world == null || commandHero == null || slot < 0 || slot >= ItemCatalog.MainSlotCount) return;
             var item = commandHero.Inventory[slot];
             if (item.IsEmpty) return;
+            if (world.Rounds.Duel.IsTriadArena && LocalTriadRole != TriadRole.Hands)
+            {
+                NotifyRejected(-1, "ПРЕДМЕТЫ У РУК");
+                return;
+            }
             if (TryFindLocalIllusionState(world, commandHero, out var itemLockIll) && itemLockIll.ForbidSkillPressActive)
             {
                 TryCancelArmedOrder();
@@ -1829,6 +1896,11 @@ namespace Fbt.View
             if (world == null || commandHero == null || slot < 0 || slot >= ItemCatalog.MainSlotCount) return;
             var item = commandHero.Inventory[slot];
             if (item.IsEmpty) return;
+            if (world.Rounds.Duel.IsTriadArena && LocalTriadRole != TriadRole.Hands)
+            {
+                NotifyRejected(-1, "ПРЕДМЕТЫ У РУК");
+                return;
+            }
             if (TryFindLocalIllusionState(world, commandHero, out var itemLockIll) && itemLockIll.ForbidSkillPressActive)
             {
                 TryCancelArmedOrder();
@@ -1902,6 +1974,24 @@ namespace Fbt.View
                 if (heroZone != MapNavGrid.ZoneOutside && building.Zone != heroZone)
                 {
                     NotifyRejected(-1, "НУЖНО ЗДАНИЕ");
+                    return;
+                }
+                if (item.Id == ItemId.Nanatsuyoru)
+                {
+                    if (!BuildingRiftGeometry.CanSliceBuildingDef(world, building))
+                    {
+                        NotifyRejected(-1, "НЕЛЬЗЯ РАЗРЕЗАТЬ");
+                        return;
+                    }
+                    if (world.HasOwnBuildingRift(commandHero, buildingId))
+                    {
+                        NotifyRejected(-1, "УЖЕ РАЗРЕЗАНО");
+                        return;
+                    }
+                    var targetPoint = building.DistanceToEdgeSq(point, world.Nav.Cell * 0.5f, out var wallPt) <= 220f * 220f
+                        ? point
+                        : wallPt;
+                    QueueCommandOrder(Order.UseItem(slot, targetPoint));
                     return;
                 }
                 if (world.HasTeamInfestedBuilding(commandHero, buildingId))
@@ -1993,6 +2083,13 @@ namespace Fbt.View
 
             if (ValidateSlotBeforeAim(world, commandHero, controlled, index, active, slot))
             {
+                bool triadHeadClick = world.Rounds.Duel.IsTriadArena && !forMaster && LocalTriadRole == TriadRole.Head;
+                if (triadHeadClick)
+                {
+                    var handsPt = world.Rounds.Duel.TriadCursorOf(commandHero.Team);
+                    TryCastSlot(world, commandHero, controlled, slots, slot, handsPt, Vector2.zero, comboFlight: false, forMaster: false);
+                    return;
+                }
                 if ((active.AimOnHudClickFor(controlled) || active.RequiresUnitTargetFor(controlled)) && controlled.Casting != active)
                 {
                     ClearReadOnlyInspect();
@@ -2085,6 +2182,10 @@ namespace Fbt.View
                 return true;
             }
 
+            bool triadHeadAim = world.Rounds.Duel.IsTriadArena && !forMaster && LocalTriadRole == TriadRole.Head;
+            if (triadHeadAim && !selfCast)
+                point = world.Rounds.Duel.TriadCursorOf(commandHero.Team);
+
             Unit resolvedCommandBookTarget = null;
             if (active is ICommandBookAbility cmdBook && caster.Casting != active)
             {
@@ -2103,6 +2204,11 @@ namespace Fbt.View
                         NotifyRejected(slot, $"КД НА ЦЕЛЬ ({selfCd:0.0} с)");
                         return false;
                     }
+                }
+                else if (triadHeadAim)
+                {
+                    if (!TryResolveTriadCommandBookTarget(world, commandHero, caster, active, cmdBook, slot, point, out resolvedCommandBookTarget))
+                        return false;
                 }
                 else
                 {
@@ -2199,6 +2305,11 @@ namespace Fbt.View
                 {
                     unitTarget = resolvedCommandBookTarget;
                 }
+                else if (triadHeadAim)
+                {
+                    int target = world.ResolveTriadCastTargetId(caster, active, point, world.Rounds.Duel.TriadHoverTargetOf(commandHero.Team));
+                    unitTarget = target >= 0 ? world.GetUnit(target) : null;
+                }
                 else
                 {
                     int target = TargetUnderCursorForAbility(world, commandHero, caster, active, mousePos);
@@ -2277,7 +2388,7 @@ namespace Fbt.View
                     QueueCommandOrder(Order.Cast(index, point).WithMaster(forMaster));
                     return true;
                 }
-                NotifyRejected(slot, selfCast ? "НЕЛЬЗЯ НА СЕБЯ" : "НЕТ ЦЕЛИ");
+                NotifyRejected(slot, selfCast ? "НЕЛЬЗЯ НА СЕБЯ" : (triadHeadAim ? "НЕТ ЦЕЛИ У РУК" : "НЕТ ЦЕЛИ"));
                 return false;
             }
 
@@ -2299,6 +2410,11 @@ namespace Fbt.View
                         if (views != null) views.FlashOrderRing(unitTarget.Id, isEnemy: false);
                         return true;
                     }
+                }
+                else if (triadHeadAim)
+                {
+                    if (TryCastTriadOptionalUnitTarget(world, commandHero, caster, anchorHero, active, index, point, forMaster))
+                        return true;
                 }
                 else
                 {
@@ -2327,7 +2443,7 @@ namespace Fbt.View
                 }
             }
 
-            if (!selfCast)
+            if (!selfCast && !triadHeadAim)
             {
                 if (active is IBuildingTargetAbility buildingTarget)
                     return TryCastBuildingTargetAbility(world, caster, slot, index, buildingTarget, point, mousePos, forMaster);

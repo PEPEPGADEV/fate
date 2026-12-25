@@ -359,7 +359,7 @@ namespace Fbt.Core.Tests
 
             // Upgraded Ilyasviel no longer makes Vanish Step instant: still waits 1.0s fade delay.
             ilya.MasterUpgraded = true;
-            Run(30.5);
+            Run(ItemCatalog.VanishStepCooldown + 0.5f);
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(1000f, 0f))));
             Assert.IsFalse(ikki.IsHiddenByItem, "VanishStep must not be instant with Upgraded Ilyasviel");
             Run(0.5);
@@ -1085,14 +1085,14 @@ namespace Fbt.Core.Tests
 
             Assert.IsNotNull(sim.ApplyModifier<StunModifier>(ikki, enemy, 0.4f));
             Assert.IsNull(VanishStepModifier.Of(ikki), "Stun cancels VanishStep fade immediately");
-            Assert.Greater(ikki.Inventory[0].CooldownRemaining, 28f);
+            Assert.Greater(ikki.Inventory[0].CooldownRemaining, ItemCatalog.VanishStepCooldown - 2f);
 
             Run(0.6);
             Assert.IsFalse(ikki.IsHiddenByItem);
             Assert.AreEqual(0f, ikki.Position.X, 0.01f);
 
             // Protection blocks the stun so VanishStep finishes 1.0s fade normally.
-            Run(30.5);
+            Run(ItemCatalog.VanishStepCooldown + 0.5f);
             sim.ApplyModifier<ProtectionModifier>(ikki, ikki, 5f);
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(500f, 0f))));
             Assert.IsNull(sim.ApplyModifier<StunModifier>(ikki, enemy, 1f));

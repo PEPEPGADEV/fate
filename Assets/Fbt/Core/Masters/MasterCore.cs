@@ -30,6 +30,10 @@ namespace Fbt.Core
         public const float LenLastStandDuration = 1.5f;
         public const float LenLastStandRate = 0.6f;
 
+        public static bool IsUpgradedByDefault(string loadout) => loadout == Loadouts.DarkSakura;
+
+        public static bool DevoursOwnGrailShards(string loadout) => loadout == Loadouts.DarkSakura;
+
         public static int DefaultMaxMana(string loadout) => loadout switch
         {
             Loadouts.Rin => 7,
@@ -37,6 +41,7 @@ namespace Fbt.Core
             Loadouts.Ilyasviel => 10,
             Loadouts.Len => 5,
             Loadouts.Shiro => 3,
+            Loadouts.DarkSakura => 5,
             _ => 5,
         };
 
@@ -54,11 +59,12 @@ namespace Fbt.Core
             return Math.Min(cap, (int)MathF.Floor(baseMax + perRound * rounds + 1e-4f));
         }
 
-        public static int MaxManaForRound(string loadout, int roundNumber, bool masterUpgraded = false)
+        public static int MaxManaForRound(string loadout, int roundNumber, bool masterUpgraded = false, int bonusMaxMana = 0)
         {
             int raw = RawMaxManaForRound(loadout, roundNumber);
-            if (loadout != Loadouts.Shiro) return raw;
-            return Math.Max(1, raw - (masterUpgraded ? 0 : 1));
+            int bonus = Math.Max(0, bonusMaxMana);
+            if (loadout != Loadouts.Shiro) return Math.Max(1, raw + bonus);
+            return Math.Max(1, raw - (masterUpgraded ? 0 : 1) + bonus);
         }
 
         internal static void SpendMana(Unit master, int amount, bool wtf)
@@ -316,9 +322,9 @@ namespace Fbt.Core
         public int ManaCost(Unit master) =>
             IsCommonSeal && master != null && master.MasterEmpowered ? Math.Max(0, BaseManaCost - 1) : BaseManaCost;
 
-        /// <summary>Effective seal mana cost in the current match state (0 for Q/W/E/D during Round 8 Duel).</summary>
+        /// <summary>Effective seal mana cost in the current match state (0 for Q/W/E/D during Classic Round 8/16 Duel).</summary>
         public int EffectiveManaCost(Simulation sim, Unit master) =>
-            IsCommonSeal && sim != null && sim.Rounds.Duel.IsFighting ? 0 : ManaCost(master);
+            IsCommonSeal && sim != null && sim.Rounds.Duel.IsClassicFighting ? 0 : ManaCost(master);
 
         public override float EffectiveCooldown(Unit master)
         {
@@ -331,7 +337,7 @@ namespace Fbt.Core
             if (sim != null && caster != null && caster.Kind == UnitKind.Master)
             {
                 if (sim.IsMasterAbilityLockedInDuel(caster, this)) return false;
-                if (sim.Rounds.Duel.IsFighting && MasterCoreAbility.Of(caster) is MasterCoreAbility core)
+                if (sim.Rounds.Duel.IsClassicFighting && MasterCoreAbility.Of(caster) is MasterCoreAbility core)
                 {
                     if (AppliesDuelTeamLockout && core.DuelLockoutRemaining > Simulation.Epsilon) return false;
                     if (IsCommonSeal) return !core.IsDuelSealUsed(caster, this);
@@ -341,13 +347,13 @@ namespace Fbt.Core
         }
 
         public override bool IsExhausted(Simulation sim, Unit caster) =>
-            IsCommonSeal && sim != null && sim.Rounds.Duel.IsFighting
+            IsCommonSeal && sim != null && sim.Rounds.Duel.IsClassicFighting
             && MasterCoreAbility.Of(caster) is MasterCoreAbility core
             && core.IsDuelSealUsed(caster, this);
 
         public override void GetDisplayedCooldown(Simulation sim, Unit caster, out float remaining, out float total)
         {
-            if (sim != null && sim.Rounds.Duel.IsFighting && caster != null && caster.Kind == UnitKind.Master
+            if (sim != null && sim.Rounds.Duel.IsClassicFighting && caster != null && caster.Kind == UnitKind.Master
                 && MasterCoreAbility.Of(caster) is MasterCoreAbility core)
             {
                 if (IsCommonSeal)
@@ -379,7 +385,7 @@ namespace Fbt.Core
 
         internal void StartMasterCooldown(Simulation sim, Unit master, float elapsed = 0f)
         {
-            if (IsCommonSeal && sim != null && sim.Rounds.Duel.IsFighting)
+            if (IsCommonSeal && sim != null && sim.Rounds.Duel.IsClassicFighting)
             {
                 if (!sim.Wtf) MasterCoreAbility.Of(master)?.MarkDuelSealUsed(master, this);
                 return;
@@ -400,7 +406,7 @@ namespace Fbt.Core
             if (sim.IsMasterAbilityLockedInDuel(caster, this)) return false;
             if (caster.MasterState == MasterState.Downed || caster.IsSilenced) return false;
             if (!IsCommonSeal && caster.MasterState == MasterState.LenLastStand) return false;
-            if (sim.Rounds.Duel.IsFighting && MasterCoreAbility.Of(caster) is MasterCoreAbility duelCore)
+            if (sim.Rounds.Duel.IsClassicFighting && MasterCoreAbility.Of(caster) is MasterCoreAbility duelCore)
             {
                 if (AppliesDuelTeamLockout && duelCore.DuelLockoutRemaining > Simulation.Epsilon) return false;
                 if (IsCommonSeal && duelCore.IsDuelSealUsed(caster, this)) return false;
@@ -543,6 +549,8 @@ namespace Fbt.Core
         public bool PermanentlyDead { get; internal set; }
         /// <summary>True while this Master is locked and invulnerable inside a scripted execution sequence.</summary>
         public bool ExecutionLocked { get; internal set; }
+        /// <summary>Holy Grail shards devoured by this Master (e.g. Dark Sakura: +1 permanent max Seal per shard).</summary>
+        public int DevouredGrailShards { get; internal set; }
 
         internal override bool BlocksActions(Unit caster) => ExecutionLocked;
         internal override bool BlocksOrder(Unit caster, Order order) => ExecutionLocked && order.Kind != OrderKind.Aim;
@@ -676,7 +684,7 @@ namespace Fbt.Core
                 MasterCore.SnapUnit(sim, master, HoldingPosition);
                 return;
             }
-            int targetMax = MasterCore.MaxManaForRound(master.Loadout, sim.Rounds.RoundNumber, master.MasterUpgraded);
+            int targetMax = MasterCore.MaxManaForRound(master.Loadout, sim.Rounds.RoundNumber, master.MasterUpgraded, DevouredGrailShards);
             if (master.Loadout == Loadouts.Shiro)
             {
                 if (!sim.Rounds.UniversalShop)
@@ -707,7 +715,8 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState => HoldingPosition != default || HasReturnTimer || ReturnRemaining != 0f
             || LastStandRemaining != 0f || KeepsHealth || LastFallTick != -1 || TotalManaSpent != 0
-            || DuelSealUsedMask != 0 || DuelLockoutRemaining != 0f || PermanentlyDead || ExecutionLocked;
+            || DuelSealUsedMask != 0 || DuelLockoutRemaining != 0f || PermanentlyDead || ExecutionLocked
+            || DevouredGrailShards != 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -723,6 +732,7 @@ namespace Fbt.Core
             w.Write(DuelLockoutRemaining);
             w.Write(PermanentlyDead);
             w.Write(ExecutionLocked);
+            w.Write((ushort)Math.Clamp(DevouredGrailShards, 0, ushort.MaxValue));
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -738,13 +748,15 @@ namespace Fbt.Core
             DuelLockoutRemaining = r.ReadSingle();
             PermanentlyDead = r.ReadBoolean();
             ExecutionLocked = r.ReadBoolean();
+            DevouredGrailShards = r.ReadUInt16();
             if (!Simulation.IsFinite(HoldingPosition)
                 || !(ReturnRemaining >= 0f) || float.IsInfinity(ReturnRemaining)
                 || !(LastStandRemaining >= 0f && LastStandRemaining <= MasterCore.LenLastStandDuration + 0.1f)
                 || LastFallTick < -1 || LastFallTick > sim.Tick
                 || TotalManaSpent < 0 || TotalManaSpent > 100000
                 || (DuelSealUsedMask & ~0x0F) != 0
-                || !(DuelLockoutRemaining >= 0f && DuelLockoutRemaining <= 10f) || float.IsNaN(DuelLockoutRemaining))
+                || !(DuelLockoutRemaining >= 0f && DuelLockoutRemaining <= 10f) || float.IsNaN(DuelLockoutRemaining)
+                || DevouredGrailShards > 100)
                 throw new InvalidDataException("Bad master core state.");
         }
 
@@ -761,6 +773,7 @@ namespace Fbt.Core
             DuelLockoutRemaining = 0f;
             PermanentlyDead = false;
             ExecutionLocked = false;
+            DevouredGrailShards = 0;
         }
     }
 }

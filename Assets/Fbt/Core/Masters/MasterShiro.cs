@@ -642,7 +642,7 @@ namespace Fbt.Core
                 rejectReason = "МАСТЕР ПАЛ";
                 return false;
             }
-            if (sim.Rounds.Duel.IsFighting && MasterCoreAbility.Of(caster) is MasterCoreAbility duelCore
+            if (sim.Rounds.Duel.IsClassicFighting && MasterCoreAbility.Of(caster) is MasterCoreAbility duelCore
                 && duelCore.DuelLockoutRemaining > Simulation.Epsilon)
             {
                 rejectReason = "КД СОЮЗНИКА";

@@ -42,6 +42,7 @@ namespace Fbt.View
         RemovePortal,
         SeveredHand,
         SelfCast,
+        Shop,
     }
 
     public enum FirstPersonBinding

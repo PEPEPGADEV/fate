@@ -74,6 +74,7 @@ namespace Fbt.View
         int spectateUnitId = -1;
         float spectateEdgePanUnlockTime;
         Fbt.Core.DuelPhase lastDuelPhase = Fbt.Core.DuelPhase.Inactive;
+        bool lastMansionEventActive;
         bool lastOwnIntruding;
         internal const int MinDistancePercent = GameSettings.MinCameraDistance;
         internal const int MaxDistancePercent = GameSettings.MaxCameraDistance;
@@ -554,7 +555,7 @@ namespace Fbt.View
                 : Fbt.Core.DuelPhase.Inactive;
             MapWorld.DuelArenaOnlyCamera = curWorld != null && curWorld.Rounds.Enabled
                 && (curDuelPhase == Fbt.Core.DuelPhase.Intro || curDuelPhase == Fbt.Core.DuelPhase.Fighting)
-                && ownCoreUnit != null && curWorld.Rounds.Duel.IsDuelist(ownCoreUnit);
+                && ownCoreUnit != null && (curWorld.Rounds.Duel.IsTriadArena || curWorld.Rounds.Duel.IsDuelist(ownCoreUnit));
             if (curDuelPhase != lastDuelPhase)
             {
                 var prevDuelPhase = lastDuelPhase;
@@ -580,9 +581,30 @@ namespace Fbt.View
                     hasInitializedFocus = true;
                     snapInitial = true;
                 }
-                else if (prevDuelPhase != Fbt.Core.DuelPhase.Inactive && own != null)
+                else if (prevDuelPhase != Fbt.Core.DuelPhase.Inactive)
                 {
-                    focusPosition = own.position;
+                    if (own != null)
+                    {
+                        focusPosition = own.position;
+                        snapInitial = true;
+                    }
+                    else if (MapWorld.Current != null)
+                    {
+                        MapWorld.Current.ShowZone(MapWorld.ArenaZone);
+                        focusPosition = Vector3.zero;
+                        snapInitial = true;
+                    }
+                }
+            }
+            bool curMansionEventActive = curWorld != null && curWorld.Rounds.Enabled && curWorld.Rounds.TohnoMansionEvent.Active;
+            if (curMansionEventActive != lastMansionEventActive)
+            {
+                lastMansionEventActive = curMansionEventActive;
+                if (!curMansionEventActive && own == null && MapWorld.Current != null
+                    && string.Equals(MapWorld.Current.ShownZone, MapWorld.MansionZone, System.StringComparison.Ordinal))
+                {
+                    MapWorld.Current.ShowZone(MapWorld.ArenaZone);
+                    focusPosition = Vector3.zero;
                     snapInitial = true;
                 }
             }

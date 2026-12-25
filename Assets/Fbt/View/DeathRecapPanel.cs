@@ -234,7 +234,8 @@ namespace Fbt.View
                 wasAliveInSandbox = false;
             }
 
-            bool allowDisplay = !suppress && !staleAfterCombat && (!own.IsAlive || inBuyPhase || !roundMode);
+            bool controllingLiveCompanion = !own.IsAlive && world.GetControlledCompanion(own) is Unit liveComp && liveComp.IsAlive;
+            bool allowDisplay = !suppress && !controllingLiveCompanion && !staleAfterCombat && (!own.IsAlive || inBuyPhase || !roundMode);
             if (!allowDisplay)
             {
                 ApplyVisibility(false, false, false, drawerOpen, fpTopMinimap);

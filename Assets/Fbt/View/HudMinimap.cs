@@ -94,6 +94,7 @@ namespace Fbt.View
         int activeSnowSlot;
         string styledZone = "";
         string shownTexZone = "";
+        FuyukiMapTheme shownArenaTheme = FuyukiMapTheme.Classic;
         Rect bounds = new Rect(-FallbackArenaHalf, -FallbackArenaHalf, FallbackArenaHalf * 2f, FallbackArenaHalf * 2f);
         Num.Vector2 camSimPos;
         Vector2 camHalfExtents = new Vector2(1500f, 900f);
@@ -340,7 +341,7 @@ namespace Fbt.View
                     SimPos = u.Position,
                     IsSelf = isOwn,
                     ColorKind = colorKind,
-                    IsHero = u.Kind == UnitKind.Hero || (u.Kind == UnitKind.Decoy && u.Loadout == Loadouts.HeroDecoy),
+                    IsHero = u.Kind == UnitKind.Hero || (u.Kind == UnitKind.Decoy && (u.Loadout == Loadouts.HeroDecoy || u.IsCorruptedHero)),
                     IsMaster = u.Kind == UnitKind.Master,
                     IsObjective = isObjective,
                     ObjectiveStyle = objStyle,
@@ -694,24 +695,31 @@ namespace Fbt.View
             else
                 bounds = ComputeZoneRect(new Rect(-FallbackArenaHalf, -FallbackArenaHalf, FallbackArenaHalf * 2f, FallbackArenaHalf * 2f));
 
-            if (shownTexZone == activeZone || mapImage == null) return;
+            var curTheme = net != null ? net.ActiveMapTheme : FuyukiMapTheme.Classic;
+            bool themeChanged = activeZone == MapWorld.ArenaZone && curTheme != shownArenaTheme;
+            if (shownTexZone == activeZone && !themeChanged || mapImage == null) return;
             shownTexZone = activeZone;
-            var tex = ResolveZoneTexture(activeZone);
+            if (activeZone == MapWorld.ArenaZone) shownArenaTheme = curTheme;
+            var tex = ResolveZoneTexture(activeZone, curTheme);
             mapImage.style.backgroundImage = tex != null
                 ? new StyleBackground(tex)
                 : new StyleBackground(StyleKeyword.None);
         }
 
-        Texture2D ResolveZoneTexture(string zoneName)
+        Texture2D ResolveZoneTexture(string zoneName, FuyukiMapTheme theme = FuyukiMapTheme.Classic)
         {
-            if (textures.TryGetValue(zoneName, out var cached)) return cached;
+            bool winterArena = zoneName == MapWorld.ArenaZone && theme == FuyukiMapTheme.Winter;
+            string cacheKey = winterArena ? "arena_winter" : zoneName;
+            if (textures.TryGetValue(cacheKey, out var cached)) return cached;
 
             if (boundMap != null)
             {
-                var baked = HudAssets.LoadTexture($"Hud/minimap_{zoneName}");
+                Texture2D baked = winterArena
+                    ? (HudAssets.LoadTexture("Hud/minimap_arena_winter") ?? HudAssets.LoadTexture("Hud/minimap_arena"))
+                    : HudAssets.LoadTexture($"Hud/minimap_{zoneName}");
                 if (baked != null)
                 {
-                    textures[zoneName] = baked;
+                    textures[cacheKey] = baked;
                     return baked;
                 }
             }

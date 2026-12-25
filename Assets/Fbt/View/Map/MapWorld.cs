@@ -332,6 +332,16 @@ namespace Fbt.View
             }
         }
 
+        internal void ResetOccluderMaterialCache()
+        {
+            RestoreAllOccluders();
+            for (int i = 0; i < occluders.Count; i++)
+            {
+                occluders[i].OrigMaterials = null;
+                occluders[i].FadeMaterials = null;
+            }
+        }
+
         void RestoreAllOccluders()
         {
             for (int i = 0; i < occluders.Count; i++)

@@ -839,23 +839,41 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .item-cd { display: none; position: absolute; left: 0; right: 0; top: 0; bottom: 0; -unity-text-align: middle-center; font-size: 13px; -unity-font-style: bold; color: rgb(255, 246, 222); text-shadow: 0 1px 3px black; }
 
 .shop-bar-btn {
-    height: 29px; padding: 0 10px;
+    height: 29px; padding: 0 7px;
     background-color: rgba(42, 32, 11, 0.92); border-color: var(--border-gold); border-radius: var(--radius-btn);
     transition-property: background-color, border-color;
 }
 #hud-root.theme-nocturne .shop-bar-btn { background-color: var(--accent-warm-bg); }
-#hud-root.theme-chaldea .shop-bar-btn { background-color: rgba(28, 34, 46, 0.92); }
+#hud-root.theme-chaldea .shop-bar-btn { background-color: rgba(28, 34, 46, 0.92); border-color: rgba(245, 190, 88, 0.52); }
 .shop-bar-btn:hover { background-color: var(--accent-warm-hover); border-color: var(--border-bright); }
 .shop-bar-btn:active { scale: 1 1; }
+.shop-bar-btn.highlight {
+    background-color: rgba(78, 58, 18, 0.96); border-color: var(--border-bright);
+}
+#hud-root.theme-nocturne .shop-bar-btn.highlight { background-color: var(--accent-warm-hover); border-color: var(--border-bright); }
+#hud-root.theme-chaldea .shop-bar-btn.highlight { background-color: rgba(245, 190, 88, 0.24); border-color: rgb(245, 190, 88); }
 .shop-bar-btn.open { background-color: var(--accent-warm-hover); border-color: var(--border-bright); }
 .shop-bar-inner { width: 100%; flex-grow: 1; flex-direction: row; align-items: center; justify-content: space-between; }
-.shop-bar-left { flex-direction: row; align-items: center; }
-.shop-bar-right { flex-direction: row; align-items: center; }
-.shop-bar-title { padding: 0; margin: 0 5px 0 0; font-size: 10px; letter-spacing: 1.1px; -unity-font-style: bold; color: var(--text-main); }
-.shop-zone-label { padding: 0; margin: 0; font-size: 9px; -unity-font-style: bold; letter-spacing: 0.6px; color: rgb(114, 236, 134); }
+.shop-bar-left { flex-direction: row; align-items: center; flex-shrink: 1; min-width: 0; }
+.shop-bar-right { flex-direction: row; align-items: center; flex-shrink: 0; margin-left: 4px; }
+.shop-bar-icon {
+    width: 12px; height: 12px; margin-right: 4px; flex-shrink: 0;
+    background-size: contain; background-repeat: no-repeat; background-position: center;
+    -unity-background-image-tint-color: var(--text-accent-bright);
+}
+.shop-bar-title { padding: 0; margin: 0 4px 0 0; font-size: 9.5px; letter-spacing: 0.9px; -unity-font-style: bold; color: var(--text-main); }
+.shop-bar-key {
+    padding: 0 4px; margin: 0 4px 0 0; height: 15px;
+    background-color: var(--bg-input); border-width: 1px; border-color: var(--border-gold);
+    border-radius: 2px; font-size: 8.5px; -unity-font-style: bold;
+    color: var(--text-accent-bright); -unity-text-align: middle-center;
+}
+#hud-root.theme-nocturne .shop-bar-key { border-radius: 0px; }
+#hud-root.theme-chaldea .shop-bar-key { border-color: rgba(245, 190, 88, 0.72); }
+.shop-zone-label { padding: 0; margin: 0; font-size: 8.5px; -unity-font-style: bold; letter-spacing: 0.5px; color: rgb(114, 236, 134); }
 .shop-zone-label.enemy { color: rgb(255, 224, 126); }
 .shop-zone-label.remote { color: rgb(255, 168, 92); }
-.gold-label { padding: 0; margin: 0; font-size: 13px; -unity-font-style: bold; color: rgb(255, 224, 126); text-shadow: 0 1px 2px black; }
+.gold-label { padding: 0; margin: 0; font-size: 12.5px; -unity-font-style: bold; color: rgb(255, 224, 126); text-shadow: 0 1px 2px black; }
 
 /* Right-side Collapsible Stash Wing */
 .stash-dock {
@@ -947,17 +965,12 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 }
 .stash-transfer-btn:disabled { opacity: 0.56; }
 
-/* Economy Popovers (Holy Grail & Base/Relic Shop) */
+/* Economy Popovers (Holy Grail) & Right-Edge Arsenal Shop Drawer */
 .economy-popovers { position: absolute; right: 0; bottom: 100%; margin-bottom: 6px; align-items: flex-end; }
 .popover-panel { display: none; padding: 12px 14px; margin-bottom: 6px; flex-direction: column; }
-#relic-shop-panel { padding: 11px 14px 12px 14px; }
-#relic-shop-panel .popover-header { padding-bottom: 6px; margin-bottom: 8px; }
-#relic-shop-panel .popover-divider { margin-top: 6px; margin-bottom: 7px; }
 .popover-header { flex-direction: row; align-items: center; justify-content: space-between; padding-bottom: 8px; margin-bottom: 10px; border-bottom-width: 1px; border-bottom-color: var(--border-dim); }
 .popover-title { font-size: 16px; letter-spacing: 1.0px; color: var(--text-accent-bright); flex-grow: 1; }
 .popover-badge { padding: 2px 8px; margin-right: 8px; background-color: var(--accent-warm-bg); border-width: 1px; border-color: var(--border-gold); border-radius: 3px; font-size: 11px; -unity-font-style: bold; color: var(--text-accent-bright); }
-.popover-status-chip { padding: 2px 8px; margin-right: 8px; background-color: rgba(20, 48, 30, 0.85); border-width: 1px; border-color: rgb(88, 220, 108); border-radius: 3px; font-size: 10px; -unity-font-style: bold; color: rgb(168, 244, 180); }
-.popover-status-chip.away { background-color: rgba(58, 20, 24, 0.85); border-color: rgb(196, 68, 76); color: rgb(255, 182, 178); }
 .popover-close-btn { width: 26px; height: 26px; padding: 0; font-size: 13px; background-color: var(--bg-card); border-color: var(--border-mid); color: var(--text-accent); }
 .popover-divider { height: 1px; background-color: var(--border-dim); margin-top: 8px; margin-bottom: 8px; }
 
@@ -979,74 +992,319 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .grail-boon-state { font-size: 10px; -unity-font-style: bold; color: var(--text-accent); -unity-text-align: middle-center; }
 .grail-boon.used .grail-boon-state { color: rgb(190, 238, 196); }
 
-.shop-section-title { font-size: 10px; -unity-font-style: bold; letter-spacing: 0.9px; color: var(--text-accent); margin-bottom: 5px; }
-.base-shop-grid { flex-direction: row; flex-wrap: wrap; width: 626px; margin-bottom: 1px; }
-.shop-item-card {
-    width: 152px; height: 54px; margin-right: 5px; margin-bottom: 5px; padding: 4px 7px;
-    flex-direction: row; align-items: center;
-    background-color: var(--bg-card); border-width: 1px; border-color: var(--border-dim);
-    border-radius: var(--radius-card);
-    transition-property: background-color, border-color, translate; transition-duration: 0.12s;
+/* Right-Edge Arsenal Shop Drawer */
+.shop-anchor {
+    position: absolute; right: 14px; top: 44px; bottom: 184px;
+    flex-direction: column; justify-content: flex-end; align-items: flex-end;
 }
+#hud-root.fp-mode-hud .shop-anchor { right: 12px; top: 44px; bottom: 178px; }
+.shop-drawer {
+    display: none; width: 460px; max-height: 100%;
+    padding: 11px 12px 9px 14px;
+    flex-direction: column;
+}
+
+.shop-header {
+    flex-direction: row; align-items: center; justify-content: space-between;
+    flex-shrink: 0; margin-bottom: 2px;
+}
+.shop-header-left { flex-direction: row; align-items: center; flex-grow: 1; flex-shrink: 1; min-width: 0; }
+.shop-emblem-box {
+    width: 30px; height: 30px; margin-right: 9px; flex-shrink: 0;
+    align-items: center; justify-content: center;
+    background-color: var(--accent-warm-bg);
+    border-width: 1px; border-color: var(--border-gold); border-radius: var(--radius-slot);
+}
+#hud-root.theme-chaldea .shop-emblem-box { border-color: rgba(245, 190, 88, 0.72); }
+.shop-header-icon { width: 17px; height: 17px; -unity-background-image-tint-color: var(--text-accent-bright); }
+.shop-title-stack { flex-direction: column; flex-shrink: 1; min-width: 0; }
+.shop-title-row { flex-direction: row; align-items: center; }
+.shop-title { font-size: 15px; letter-spacing: 1.2px; padding: 0; margin: 0 7px 0 0; flex-grow: 0; }
+.shop-key-chip {
+    padding: 0 5px; height: 16px; margin: 0;
+    background-color: var(--bg-input); border-width: 1px; border-color: var(--border-gold);
+    border-radius: 2px; font-size: 9px; -unity-font-style: bold;
+    color: var(--text-accent-bright); -unity-text-align: middle-center;
+}
+#hud-root.theme-nocturne .shop-key-chip { border-radius: 0px; }
+#hud-root.theme-chaldea .shop-key-chip { border-color: rgba(245, 190, 88, 0.72); }
+
+.shop-zone-row { flex-direction: row; align-items: center; margin-top: 1px; }
+.shop-zone-dot {
+    width: 6px; height: 6px; margin-right: 5px; flex-shrink: 0;
+    border-radius: 3px; background-color: rgb(94, 232, 120);
+}
+.shop-zone-dot.enemy { background-color: rgb(255, 212, 92); }
+.shop-zone-dot.remote { background-color: rgb(255, 152, 74); }
+.shop-zone-dot.universal { background-color: rgb(118, 224, 255); }
+.shop-zone-text {
+    padding: 0; margin: 0; font-size: 9px; -unity-font-style: bold; letter-spacing: 0.6px;
+    color: rgb(148, 240, 166);
+}
+.shop-zone-text.enemy { color: rgb(255, 224, 128); }
+.shop-zone-text.remote { color: rgb(255, 178, 108); }
+.shop-zone-text.universal { color: rgb(162, 234, 255); }
+
+.shop-header-right { flex-direction: row; align-items: center; flex-shrink: 0; margin-left: 8px; }
+.shop-gold-pill {
+    flex-direction: row; align-items: center; height: 26px; padding: 0 9px 0 7px; margin-right: 7px;
+    background-color: var(--bg-input); border-width: 1px; border-color: var(--border-gold);
+    border-radius: var(--radius-btn);
+}
+#hud-root.theme-chaldea .shop-gold-pill { border-color: rgba(245, 190, 88, 0.72); }
+.shop-gold-icon {
+    width: 13px; height: 13px; margin-right: 5px; flex-shrink: 0;
+    background-size: contain; background-repeat: no-repeat; background-position: center;
+    -unity-background-image-tint-color: rgb(255, 218, 110);
+}
+.shop-gold-label {
+    padding: 0; margin: 0; font-size: 12.5px; -unity-font-style: bold;
+    color: rgb(255, 226, 126); -unity-font-definition: url("Fonts/FiraSansBoldSDF.asset");
+}
+.shop-close-btn { width: 26px; height: 26px; }
+
+.shop-header-rule { height: 10px; margin: 2px 0 5px 0; flex-shrink: 0; }
+.shop-body-scroll { flex-shrink: 1; flex-grow: 0; }
+.shop-body-scroll .unity-scroll-view__content-container { flex-direction: column; padding-right: 0; }
+.shop-body-scroll .unity-scroller--vertical { width: 7px; min-width: 7px; margin-left: 4px; }
+.shop-body-scroll .unity-scroller__low-button,
+.shop-body-scroll .unity-scroller__high-button { display: none; }
+.shop-body-scroll .unity-scroller__slider { min-width: 0; margin: 0; }
+.shop-body-scroll .unity-scroller__slider .unity-base-slider__tracker { width: 4px; background-color: var(--bg-deep); border-width: 0; }
+.shop-body-scroll .unity-scroller__slider .unity-base-slider__dragger { width: 5px; background-color: var(--border-gold); border-width: 0; border-radius: 3px; }
+
+.shop-catalog { flex-direction: column; }
+.shop-services-host { flex-direction: column; }
+.shop-section { width: 422px; flex-direction: column; margin-bottom: 7px; }
+.shop-relic-section { margin-bottom: 4px; }
+.shop-section-head {
+    flex-direction: row; align-items: center; justify-content: space-between;
+    margin-bottom: 4px;
+}
+.shop-section-title {
+    padding: 0; margin: 0; font-size: 9.5px; -unity-font-style: bold; letter-spacing: 1.0px;
+    color: var(--text-accent);
+}
+.shop-section-pill {
+    padding: 1px 6px; margin: 0;
+    background-color: var(--bg-card); border-width: 1px; border-color: var(--border-dim);
+    border-radius: 2px; font-size: 8px; -unity-font-style: bold; letter-spacing: 0.5px;
+    color: var(--text-muted);
+}
+.shop-section-pill.remote {
+    background-color: rgba(68, 42, 14, 0.85); border-color: rgba(255, 168, 84, 0.72);
+    color: rgb(255, 198, 128);
+}
+.shop-section-pill.locked {
+    background-color: rgba(34, 38, 52, 0.85); border-color: rgba(132, 144, 174, 0.45);
+    color: rgb(174, 184, 206);
+}
+.shop-section-pill.relic {
+    background-color: var(--accent-warm-bg); border-color: var(--border-gold);
+    color: var(--text-accent-bright);
+}
+#hud-root.theme-chaldea .shop-section-pill.relic { border-color: rgba(245, 190, 88, 0.65); }
+
+.shop-grid-3 { flex-direction: row; flex-wrap: wrap; width: 422px; }
+.shop-grid-2 { flex-direction: row; flex-wrap: wrap; width: 422px; }
+
+.shop-item-card {
+    position: relative;
+    flex-direction: row; align-items: center;
+    padding: 4px 6px; margin-right: 5px; margin-bottom: 5px;
+    background-color: var(--bg-card); border-width: 1px; border-color: var(--border-dim);
+    border-left-width: 2.5px; border-left-color: var(--border-dim);
+    border-radius: var(--radius-card);
+    transition-property: background-color, border-color, translate; transition-duration: 0.1s;
+}
+.shop-item-card.card-compact { width: 137px; height: 48px; }
+.shop-item-card.card-wide { width: 208px; height: 50px; }
+.shop-item-card.card-service { width: 208px; height: 46px; margin-bottom: 0; }
 .shop-item-card.row-end { margin-right: 0; }
-.shop-item-card.can-buy { border-color: var(--border-gold); background-color: var(--bg-elevated); }
-.shop-item-card.can-buy:hover { background-color: var(--bg-hover); border-color: var(--border-bright); translate: 0 -1px; }
-.shop-item-card.disabled { opacity: 0.52; }
+.shop-item-card.last-row { margin-bottom: 0; }
+
+.shop-item-card.can-buy {
+    background-color: var(--bg-elevated);
+    border-color: rgba(198, 157, 69, 0.62);
+    border-left-color: var(--border-gold);
+}
+#hud-root.theme-nocturne .shop-item-card.can-buy {
+    border-color: rgba(54, 214, 255, 0.46);
+    border-left-color: var(--border-gold);
+}
+#hud-root.theme-nocturne.blade-crimson .shop-item-card.can-buy {
+    border-color: rgba(255, 45, 75, 0.56);
+    border-left-color: var(--border-gold);
+}
+#hud-root.theme-nocturne.blade-sakura .shop-item-card.can-buy {
+    border-color: rgba(255, 102, 168, 0.56);
+    border-left-color: var(--border-gold);
+}
+#hud-root.theme-chaldea .shop-item-card.can-buy {
+    border-color: rgba(245, 190, 88, 0.46);
+    border-left-color: rgb(245, 190, 88);
+}
+.shop-item-card.can-buy:hover {
+    background-color: var(--bg-hover); border-color: var(--border-bright); border-left-color: var(--border-bright);
+    translate: 0 -1px;
+}
+.shop-item-card.unaffordable { opacity: 0.72; }
+.shop-item-card.locked-base { opacity: 0.50; }
+.shop-item-card.out-of-stock { opacity: 0.54; border-color: rgba(196, 68, 76, 0.45); }
+.shop-item-card.service-idle { opacity: 0.54; }
+.shop-item-card.no-room { opacity: 0.58; }
+
 .shop-item-icon {
     position: relative; width: 34px; height: 34px; flex-shrink: 0; margin-right: 7px;
-    border-width: 1px; border-color: var(--border-mid); border-radius: 2px;
-    background-color: rgb(10, 12, 18); -unity-background-scale-mode: scale-and-crop; overflow: visible;
+    border-width: 1px; border-color: var(--border-mid); border-radius: var(--radius-slot);
+    background-color: var(--bg-slot-empty); -unity-background-scale-mode: scale-and-crop; overflow: hidden;
 }
-.shop-item-stock {
-    display: none; position: absolute; right: -3px; bottom: -3px;
-    padding: 0 3px; height: 13px;
-    background-color: rgba(7, 9, 16, 0.94);
-    border-width: 1px; border-color: var(--border-gold); border-radius: 2px;
-    font-size: 8.5px; -unity-font-style: bold; color: var(--text-accent-bright);
-    -unity-text-align: middle-center;
-}
-.shop-item-stock.empty { border-color: rgb(214, 72, 78); color: rgb(255, 138, 134); }
+.shop-item-card.card-compact .shop-item-icon { margin-right: 5px; }
+.shop-item-card.card-wide .shop-item-icon { width: 36px; height: 36px; margin-right: 8px; }
+.shop-item-card.card-service .shop-item-icon { width: 32px; height: 32px; margin-right: 8px; }
+.shop-item-card.can-buy .shop-item-icon { border-color: var(--border-gold); }
+#hud-root.theme-chaldea .shop-item-card.can-buy .shop-item-icon { border-color: rgba(245, 190, 88, 0.75); }
+
 .shop-item-restock {
     display: none; position: absolute; left: 0; right: 0; top: 0; bottom: 0;
-    background-color: rgba(7, 9, 16, 0.66);
-    font-size: 9px; -unity-font-style: bold; color: rgb(255, 232, 178);
+    background-color: rgba(7, 9, 16, 0.72);
+    font-size: 9.5px; -unity-font-style: bold; color: rgb(255, 232, 178);
     -unity-text-align: middle-center; text-shadow: 0 1px 2px black;
 }
 .shop-item-restock.partial {
-    top: -3px; left: -3px; right: auto; bottom: auto;
+    top: 1px; left: 1px; right: auto; bottom: auto;
     padding: 0 3px; height: 12px;
     background-color: rgba(7, 9, 16, 0.92);
     border-width: 1px; border-color: var(--border-mid); border-radius: 2px;
     font-size: 8px;
 }
-.shop-item-texts { flex-grow: 1; flex-shrink: 1; min-width: 0; overflow: hidden; justify-content: center; }
-.shop-item-name { padding: 0; margin: 0 0 1px 0; font-size: 9.5px; -unity-font-style: bold; color: var(--text-main); white-space: normal; overflow: hidden; }
-.shop-item-cost { padding: 0; margin: 0; font-size: 10.5px; -unity-font-style: bold; color: rgb(255, 220, 122); white-space: nowrap; }
-.shop-item-cost.remote-price { color: rgb(255, 168, 92); }
-.shop-item-card.disabled .shop-item-cost { color: rgb(232, 102, 102); }
 
-.shop-footer-row { flex-direction: row; align-items: stretch; width: 623px; }
-.shop-master-section {
-    width: 318px; flex-shrink: 0; margin-right: 10px; padding-right: 10px;
-    border-right-width: 1px; border-right-color: var(--border-dim);
-    flex-direction: column;
+.shop-item-texts { flex-grow: 1; flex-shrink: 1; min-width: 0; overflow: hidden; justify-content: center; flex-direction: column; }
+.shop-item-top-row { flex-direction: row; align-items: center; justify-content: space-between; margin-bottom: 1px; }
+.shop-item-name {
+    padding: 0; margin: 0 2px 0 0; font-size: 9.5px; -unity-font-style: bold;
+    color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    flex-shrink: 1; min-width: 0;
 }
-.shop-master-row { flex-direction: row; flex-grow: 1; align-items: stretch; }
-.shop-master-row .shop-item-card { flex-grow: 1; flex-basis: 0; width: auto; height: 54px; margin-bottom: 0; }
-.shop-relic-section { flex-grow: 1; flex-shrink: 1; min-width: 0; flex-direction: column; }
+.shop-item-card.card-wide .shop-item-name { font-size: 10.5px; }
+.shop-item-card.card-service .shop-item-name { font-size: 10px; }
 
+.shop-item-tag {
+    padding: 0 3px; height: 13px; margin: 0; flex-shrink: 0;
+    background-color: var(--bg-input); border-width: 1px; border-color: var(--border-dim);
+    border-radius: 2px; font-size: 7.5px; -unity-font-style: bold; letter-spacing: 0.3px;
+    color: var(--text-muted); -unity-text-align: middle-center;
+}
+.shop-item-stock {
+    display: none; padding: 0 4px; height: 13px; margin: 0; flex-shrink: 0;
+    background-color: var(--bg-input); border-width: 1px; border-color: var(--border-gold);
+    border-radius: 2px; font-size: 8px; -unity-font-style: bold;
+    color: var(--text-accent-bright); -unity-text-align: middle-center;
+}
+.shop-item-stock.empty { border-color: rgb(214, 72, 78); color: rgb(255, 138, 134); }
+
+.shop-item-sub {
+    padding: 0; margin: 0 0 1px 0; font-size: 8.5px;
+    color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.shop-item-bottom-row { flex-direction: row; align-items: center; justify-content: space-between; }
+.shop-item-cost {
+    padding: 0; margin: 0; font-size: 10.5px; -unity-font-style: bold;
+    color: rgb(255, 222, 122); white-space: nowrap;
+    -unity-font-definition: url("Fonts/FiraSansBoldSDF.asset");
+}
+.shop-item-cost.remote-price { color: rgb(255, 174, 96); }
+.shop-item-card.unaffordable .shop-item-cost { color: rgb(238, 114, 110); }
+.shop-item-card.locked-base .shop-item-cost,
+.shop-item-card.service-idle .shop-item-cost,
+.shop-item-card.no-room .shop-item-cost { color: var(--text-muted); }
+.shop-item-card.out-of-stock .shop-item-cost { color: rgb(214, 112, 114); }
+.shop-item-service-status {
+    padding: 0; margin: 0 0 0 4px; font-size: 8px; -unity-font-style: bold;
+    color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.shop-item-card.can-buy .shop-item-service-status { color: rgb(146, 238, 166); }
+
+/* Hero Relic Prestige Banner */
 .relic-offer {
-    flex-direction: row; align-items: center; flex-grow: 1; min-height: 54px; padding: 4px 6px;
-    border-radius: var(--radius-card); background-color: rgba(255, 255, 255, 0.03);
+    flex-direction: row; align-items: center; min-height: 54px; padding: 6px 8px;
+    border-radius: var(--radius-card);
+    background-color: var(--bg-card);
     border-width: 1px; border-color: var(--border-dim);
+    border-left-width: 3px; border-left-color: var(--border-gold);
+    transition-property: background-color, border-color; transition-duration: 0.12s;
 }
-.relic-offer-icon { width: 40px; height: 40px; flex-shrink: 0; border-width: 1.5px; border-color: var(--border-bright); border-radius: var(--radius-slot); background-size: cover; background-position: center; margin-right: 8px; }
-.relic-offer-info { flex-grow: 1; flex-shrink: 1; min-width: 0; margin-right: 6px; }
-.relic-offer-title { font-size: 11.5px; -unity-font-style: bold; color: var(--text-accent-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.relic-offer-cost { font-size: 11px; -unity-font-style: bold; color: rgb(255, 220, 122); margin-top: 1px; }
-.relic-offer-status { font-size: 9.5px; color: var(--text-muted); white-space: normal; margin-top: 0; }
-.relic-offer-status.ready { color: rgb(98, 230, 118); }
-.relic-buy-btn { height: 30px; padding: 0 10px; flex-shrink: 0; font-size: 10px; }
+.relic-offer.can-buy {
+    background-color: var(--accent-warm-bg);
+    border-color: var(--border-bright); border-left-color: var(--border-bright);
+}
+#hud-root.theme-chaldea .relic-offer { border-left-color: rgb(245, 190, 88); }
+#hud-root.theme-chaldea .relic-offer.can-buy { background-color: rgba(245, 190, 88, 0.18); border-color: rgb(245, 190, 88); }
+.relic-offer.owned {
+    background-color: rgba(18, 44, 28, 0.72);
+    border-color: rgba(88, 220, 112, 0.56); border-left-color: rgb(96, 232, 122);
+}
+.relic-offer.locked-base { opacity: 0.78; }
+.relic-offer-icon {
+    position: relative; width: 40px; height: 40px; flex-shrink: 0; margin-right: 9px;
+    border-width: 1.5px; border-color: var(--border-bright); border-radius: var(--radius-slot);
+    background-color: var(--bg-slot-empty); background-size: cover; background-position: center; overflow: hidden;
+}
+.relic-offer-info { flex-grow: 1; flex-shrink: 1; min-width: 0; margin-right: 8px; flex-direction: column; }
+.relic-offer-top { flex-direction: row; align-items: center; justify-content: space-between; }
+.relic-offer-title {
+    padding: 0; margin: 0 6px 0 0; font-size: 11.5px; -unity-font-style: bold;
+    color: var(--text-accent-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    flex-shrink: 1; min-width: 0;
+}
+.relic-offer-cost {
+    padding: 0; margin: 0; font-size: 11px; -unity-font-style: bold;
+    color: rgb(255, 222, 122); flex-shrink: 0;
+    -unity-font-definition: url("Fonts/FiraSansBoldSDF.asset");
+}
+.relic-offer.owned .relic-offer-cost { display: none; }
+.relic-offer-status {
+    padding: 0; margin: 1px 0 3px 0; font-size: 9px;
+    color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.relic-offer-status.ready { color: rgb(124, 238, 144); -unity-font-style: bold; }
+.relic-offer.owned .relic-offer-status { color: rgb(162, 244, 176); margin-bottom: 0; }
+.relic-progress-track {
+    height: 3px; background-color: rgba(6, 8, 14, 0.85);
+    border-radius: 1px; overflow: hidden;
+}
+.relic-progress-fill {
+    height: 100%; width: 0%;
+    background-color: var(--border-gold);
+}
+#hud-root.theme-chaldea .relic-progress-fill { background-color: rgb(245, 190, 88); }
+.relic-offer.can-buy .relic-progress-fill { background-color: rgb(104, 234, 128); }
+.relic-buy-btn { height: 30px; min-width: 72px; padding: 0 11px; flex-shrink: 0; font-size: 10px; letter-spacing: 0.6px; }
+.relic-buy-btn:disabled {
+    background-color: var(--bg-elevated); border-color: var(--border-dim);
+    color: var(--text-muted); opacity: 0.72;
+}
+.relic-offer.owned .relic-buy-btn,
+.relic-offer.owned .relic-buy-btn:disabled {
+    background-color: rgba(24, 62, 38, 0.90); border-color: rgb(96, 224, 122);
+    color: rgb(186, 250, 196); opacity: 1;
+}
+
+.shop-footer-hint {
+    padding: 5px 4px 0 4px; margin: 3px 0 0 0; flex-shrink: 0;
+    border-top-width: 1px; border-top-color: var(--border-dim);
+    font-size: 8.5px; color: var(--text-muted); -unity-text-align: middle-center;
+    letter-spacing: 0.3px;
+}
+.shop-drawer.sell-drop-active .shop-footer-hint {
+    padding: 4px 8px; border-top-width: 0; border-radius: var(--radius-btn);
+    background-color: rgba(58, 44, 14, 0.90); border-width: 1px; border-color: var(--border-gold);
+    color: rgb(255, 232, 152); -unity-font-style: bold;
+}
+.shop-drawer.sell-drop-hot .shop-footer-hint {
+    background-color: rgba(24, 72, 42, 0.94); border-color: rgb(108, 238, 134);
+    color: rgb(214, 255, 222);
+}
 
 /* Right-Click Inventory Item Context Menu */
 .item-context-menu {
@@ -1549,11 +1807,25 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
     border-width: 1px; border-color: var(--border-gold);
     border-radius: var(--radius-slot); overflow: hidden; justify-content: flex-end;
 }
-.lobby-map-preview { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-size: cover; background-position: center; opacity: 0.56; }
-.lobby-map-scrim { position: absolute; left: 0; right: 0; bottom: 0; height: 42px; background-color: rgba(6, 9, 16, 0.82); }
-.lobby-map-texts { padding: 4px 7px; }
-.lobby-map-eyebrow { font-size: 8px; -unity-font-style: bold; letter-spacing: 1.2px; color: var(--text-accent); margin: 0; padding: 0; }
-.lobby-map-title { font-size: 12px; -unity-font-style: bold; color: var(--text-main); margin: 0; padding: 0; }
+.lobby-map-card.winter-active { border-color: rgb(138, 212, 255); }
+.lobby-map-preview { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-size: cover; background-position: center; opacity: 0.62; }
+.lobby-map-scrim { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; background-color: rgba(6, 9, 16, 0.84); }
+.lobby-map-season-row {
+    position: absolute; left: 3px; right: 3px; top: 3px;
+    flex-direction: row; align-items: center; justify-content: space-between;
+}
+.lobby-map-season-btn {
+    flex-basis: 0; flex-grow: 1; height: 17px; margin: 0 1px; padding: 0 2px;
+    font-size: 7.5px; -unity-font-style: bold; letter-spacing: 0.5px;
+    background-color: rgba(8, 12, 22, 0.80); border-width: 1px; border-color: rgba(190, 175, 145, 0.32);
+    color: rgba(215, 222, 236, 0.78); border-radius: 2px;
+}
+.lobby-map-season-btn:hover { background-color: rgba(24, 36, 56, 0.90); color: rgb(248, 248, 252); border-color: var(--border-gold); }
+.lobby-map-season-btn.active { background-color: var(--accent-warm-bg); border-color: var(--border-bright); color: var(--text-accent-bright); }
+#lobby-map-winter.active { background-color: rgba(34, 96, 152, 0.88); border-color: rgb(156, 220, 255); color: rgb(236, 248, 255); }
+.lobby-map-texts { padding: 3px 6px; }
+.lobby-map-eyebrow { font-size: 7.5px; -unity-font-style: bold; letter-spacing: 1.1px; color: var(--text-accent); margin: 0; padding: 0; }
+.lobby-map-title { font-size: 11px; -unity-font-style: bold; color: var(--text-main); margin: 0; padding: 0; }
 .lobby-map-desc { display: none; }
 
 .lobby-session-controls { flex-grow: 1; flex-direction: column; justify-content: space-between; }
@@ -2933,7 +3205,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 /* Bottom Dual Roster Pick Bar & Contract Lock-In Pod */
 .draft-roster-pod { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; max-width: 1180px; padding: 9px 12px 9px 12px; margin-right: 12px; }
 .draft-roster-block-heroes { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
-.draft-roster-block-masters { flex-shrink: 0; max-width: 365px; min-width: 0; }
+.draft-roster-block-masters { flex-shrink: 0; max-width: 430px; min-width: 0; }
 .draft-cards-grid { flex-wrap: wrap; margin-bottom: -5px; }
 .draft-cards-grid .lobby-pick-card { margin-bottom: 5px; }
 .primary-phase-group .lobby-pick-card { width: 64px; height: 62px; margin-right: 5px; }
@@ -3842,3 +4114,249 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .death-recap-row-right { flex-shrink: 0; flex-direction: column; align-items: flex-end; min-width: 44px; }
 .death-recap-row-dmg { font-size: 11px; -unity-font-style: bold; margin: 0; padding: 0; }
 .death-recap-row-pct { font-size: 9px; color: var(--text-muted); margin: 0; padding: 0; }
+
+/* =========================================================================
+   IN-GAME TEXT CHAT & MOBA ALT+LMB STATUS FEED
+   ========================================================================= */
+.chat-panel {
+    position: absolute;
+    left: 50%;
+    bottom: 226px;
+    width: 472px;
+    translate: -50% 0;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 0;
+    background-color: rgba(0, 0, 0, 0);
+    border-width: 0;
+    border-radius: var(--radius-panel);
+}
+.chat-panel.rhythm-shifted { bottom: 296px; }
+.chat-panel.lobby-room-chat { left: 18px; bottom: 82px; width: 392px; translate: 0 0; }
+#hud-root.fp-mode-hud .chat-panel { left: 202px; bottom: 16px; width: 388px; translate: 0 0; }
+#hud-root.fp-mode-hud .chat-panel.rhythm-shifted { bottom: 16px; }
+#hud-root.fp-mode-hud .chat-panel.drawer-shifted { left: 336px; }
+#hud-root.fp-mode-hud.fp-minimap-bottom .chat-panel { left: 266px; bottom: 16px; width: 388px; translate: 0 0; }
+#hud-root.fp-mode-hud.fp-minimap-bottom .chat-panel.rhythm-shifted { bottom: 16px; }
+#hud-root.fp-mode-hud.fp-minimap-bottom .chat-panel.drawer-shifted { left: 336px; }
+#hud-root.podium-open .chat-panel { left: 22px; bottom: 22px; width: 420px; translate: 0 0; }
+#hud-root.cinematic-hide-hud .chat-panel { display: none; }
+
+.chat-panel.open {
+    padding: 8px 10px 7px 10px;
+    background-color: rgba(8, 11, 20, 0.86);
+    border-width: 1px;
+    border-color: var(--border-gold);
+    border-top-width: 2px;
+    border-top-color: var(--border-bright);
+}
+#hud-root.theme-nocturne .chat-panel.open { background-color: rgba(6, 10, 18, 0.88); }
+#hud-root.theme-nocturne.blade-crimson .chat-panel.open { background-color: rgba(16, 6, 10, 0.88); }
+#hud-root.theme-nocturne.blade-sakura .chat-panel.open { background-color: rgba(13, 8, 22, 0.88); }
+#hud-root.theme-chaldea .chat-panel.open {
+    background-color: rgba(14, 19, 28, 0.88);
+    border-color: rgba(255, 255, 255, 0.16);
+    border-top-color: var(--border-gold);
+}
+
+.chat-log {
+    max-height: 176px;
+    flex-shrink: 1;
+}
+.chat-panel.open .chat-log {
+    min-height: 112px;
+    max-height: 214px;
+    margin-bottom: 6px;
+}
+.chat-log .unity-scroll-view__content-container {
+    flex-direction: column;
+    justify-content: flex-end;
+}
+.chat-log .unity-scroller--vertical { width: 6px; min-width: 6px; margin-left: 4px; }
+.chat-log .unity-scroller__low-button, .chat-log .unity-scroller__high-button { display: none; }
+.chat-log .unity-scroller__slider { min-width: 0; margin: 0; }
+.chat-log .unity-scroller__slider .unity-base-slider__tracker { width: 4px; background-color: var(--bg-deep); border-width: 0; }
+.chat-log .unity-scroller__slider .unity-base-slider__dragger { width: 5px; background-color: var(--border-gold); border-width: 0; border-radius: 3px; }
+
+.chat-row {
+    flex-direction: row;
+    align-items: flex-start;
+    margin-bottom: 2px;
+    padding: 2px 8px 2px 6px;
+    background-color: rgba(5, 8, 15, 0.34);
+    border-left-width: 2px;
+    border-left-color: var(--border-gold);
+    border-radius: 3px;
+}
+.chat-panel.open .chat-row {
+    margin-bottom: 3px;
+    padding: 3px 8px 3px 6px;
+    background-color: rgba(12, 16, 28, 0.48);
+}
+.chat-row.chat-row-ping { background-color: rgba(24, 20, 11, 0.56); }
+#hud-root.theme-nocturne .chat-row.chat-row-ping { background-color: rgba(10, 22, 34, 0.58); }
+#hud-root.theme-nocturne.blade-crimson .chat-row.chat-row-ping { background-color: rgba(34, 12, 16, 0.58); }
+#hud-root.theme-nocturne.blade-sakura .chat-row.chat-row-ping { background-color: rgba(28, 14, 42, 0.58); }
+.chat-panel.open .chat-row.chat-row-ping { background-color: rgba(30, 25, 14, 0.68); }
+#hud-root.theme-nocturne .chat-panel.open .chat-row.chat-row-ping { background-color: rgba(12, 28, 42, 0.70); }
+#hud-root.theme-nocturne.blade-crimson .chat-panel.open .chat-row.chat-row-ping { background-color: rgba(42, 14, 20, 0.70); }
+#hud-root.theme-nocturne.blade-sakura .chat-panel.open .chat-row.chat-row-ping { background-color: rgba(34, 16, 50, 0.70); }
+.chat-row.chat-row-all { background-color: rgba(20, 16, 10, 0.46); }
+
+.chat-hero-icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    margin-right: 5px;
+    margin-top: 1px;
+    border-width: 1px;
+    border-radius: 2px;
+    background-size: cover;
+    background-position: center;
+}
+
+.chat-tag {
+    flex-shrink: 0;
+    margin: 1px 4px 0 0;
+    padding: 0 4px;
+    border-radius: 2px;
+    font-size: 9px;
+    -unity-font-style: bold;
+    letter-spacing: 0.4px;
+}
+.chat-tag-all {
+    background-color: rgba(94, 68, 18, 0.88);
+    color: rgb(255, 226, 134);
+}
+.chat-tag-team {
+    background-color: rgba(22, 46, 72, 0.84);
+    color: rgb(156, 212, 255);
+}
+.chat-tag-spec {
+    background-color: rgba(54, 40, 82, 0.88);
+    color: rgb(224, 200, 255);
+}
+
+.chat-sender {
+    flex-shrink: 0;
+    max-width: 168px;
+    margin: 0 5px 0 0;
+    padding: 0;
+    font-size: 11.5px;
+    -unity-font-style: bold;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -unity-text-outline-width: 0.45px;
+    -unity-text-outline-color: rgba(4, 6, 12, 0.90);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.98);
+}
+
+.chat-body {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    font-size: 11.5px;
+    color: var(--text-main);
+    white-space: normal;
+    -unity-text-outline-width: 0.4px;
+    -unity-text-outline-color: rgba(4, 6, 12, 0.88);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.98);
+}
+.chat-body-ping {
+    color: var(--text-accent-bright);
+}
+
+.chat-input-row {
+    flex-direction: row;
+    align-items: center;
+    height: 32px;
+    padding-top: 5px;
+    border-top-width: 1px;
+    border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+.chat-channel-btn {
+    height: 26px;
+    min-width: 68px;
+    margin: 0 5px 0 0;
+    padding: 0 7px;
+    font-size: 9.5px;
+    -unity-font-style: bold;
+    letter-spacing: 0.6px;
+    border-width: 1px;
+    border-radius: var(--radius-slot);
+    flex-shrink: 0;
+}
+.chat-channel-btn.channel-team {
+    background-color: rgba(18, 38, 62, 0.94);
+    border-color: rgb(88, 164, 232);
+    color: rgb(178, 224, 255);
+}
+.chat-channel-btn.channel-team:hover {
+    background-color: rgba(26, 54, 86, 0.96);
+    border-color: rgb(146, 206, 255);
+}
+.chat-channel-btn.channel-all {
+    background-color: rgba(68, 48, 16, 0.94);
+    border-color: rgb(232, 184, 72);
+    color: rgb(255, 232, 154);
+}
+.chat-channel-btn.channel-all:hover {
+    background-color: rgba(94, 66, 22, 0.96);
+    border-color: rgb(255, 214, 118);
+}
+
+.chat-input-field {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    height: 26px;
+    margin: 0;
+}
+.chat-input-field .unity-text-field__input {
+    background-color: var(--bg-input);
+    color: var(--text-main);
+    border-width: 1px;
+    border-color: var(--border-mid);
+    border-radius: var(--radius-slot);
+    padding: 0 8px;
+    font-size: 12px;
+    -unity-text-align: middle-left;
+}
+.chat-input-field .unity-base-text-field__input--placeholder {
+    color: rgba(168, 176, 196, 0.56);
+}
+.chat-input-field:focus .unity-text-field__input {
+    border-color: var(--border-bright);
+}
+
+.chat-send-btn {
+    width: 28px;
+    height: 26px;
+    margin: 0 0 0 5px;
+    padding: 0;
+    font-size: 13px;
+    -unity-font-style: bold;
+    background-color: var(--accent-warm-bg);
+    border-width: 1px;
+    border-color: var(--border-gold);
+    border-radius: var(--radius-slot);
+    color: var(--text-accent-bright);
+    flex-shrink: 0;
+}
+.chat-send-btn:hover {
+    background-color: var(--accent-warm-hover);
+    border-color: var(--border-bright);
+}
+
+.chat-hint {
+    margin: 4px 0 0 0;
+    padding: 0;
+    font-size: 9px;
+    color: var(--text-muted);
+    letter-spacing: 0.2px;
+    -unity-text-align: middle-center;
+}

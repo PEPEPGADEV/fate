@@ -25,6 +25,8 @@ namespace Fbt.View
         readonly Label readyStatusLabel;
         readonly VisualElement chipsRow;
         readonly Button ackButton;
+        readonly Button skipButton;
+        readonly Label skipHintLabel;
 
         readonly VisualElement previewFooter;
 
@@ -32,8 +34,10 @@ namespace Fbt.View
         bool previewOpen;
         RoundEventId previewEventId;
         RoundEventId displayedEventId = RoundEventId.None;
+        RoundEventId lastFooterEventId = RoundEventId.None;
         ulong lastReqMask = ulong.MaxValue;
         ulong lastAckMask = ulong.MaxValue;
+        ulong lastSkipMask = ulong.MaxValue;
         int lastOpenSeq = -1;
         int lastUnitCount = -1;
         int lastOwnUnitId = int.MinValue;
@@ -167,19 +171,45 @@ namespace Fbt.View
 
             var btnRow = HudChrome.Row();
             btnRow.style.justifyContent = Justify.Center;
+            btnRow.style.alignItems = Align.Center;
+            btnRow.style.flexWrap = Wrap.Wrap;
 
             ackButton = new Button(OnAcknowledgeClicked) { text = "ПРОЧИТАЛ · ГОТОВ К ИВЕНТУ" };
-            ackButton.style.minWidth = 310;
+            ackButton.style.minWidth = 290;
             ackButton.style.height = 40;
-            HudChrome.Pad(ackButton, 0, 24);
+            ackButton.style.marginRight = 10;
+            ackButton.style.marginBottom = 4;
+            HudChrome.Pad(ackButton, 0, 22);
             ackButton.style.fontSize = 13f;
             ackButton.style.unityFontStyleAndWeight = FontStyle.Bold;
-            ackButton.style.letterSpacing = 0.9f;
+            ackButton.style.letterSpacing = 0.8f;
             ackButton.style.color = new Color(0.09f, 0.06f, 0.02f, 1f);
             ackButton.style.backgroundColor = HudTheme.Gold;
             HudChrome.Border(ackButton, 1, HudTheme.GoldBright, 7);
             btnRow.Add(ackButton);
+
+            skipButton = new Button(OnVoteSkipClicked) { text = "ПРОПУСТИТЬ ИВЕНТ" };
+            skipButton.style.minWidth = 240;
+            skipButton.style.height = 40;
+            skipButton.style.marginBottom = 4;
+            HudChrome.Pad(skipButton, 0, 18);
+            skipButton.style.fontSize = 12.5f;
+            skipButton.style.unityFontStyleAndWeight = FontStyle.Bold;
+            skipButton.style.letterSpacing = 0.7f;
+            skipButton.style.color = new Color(1f, 0.88f, 0.88f, 1f);
+            skipButton.style.backgroundColor = new Color(0.22f, 0.08f, 0.09f, 0.96f);
+            HudChrome.Border(skipButton, 1, new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.75f), 7);
+            btnRow.Add(skipButton);
             readyFooter.Add(btnRow);
+
+            skipHintLabel = HudChrome.AddLabel(
+                readyFooter,
+                "При пропуске большинством (>50%) ивент отменится и начнётся обычный раунд в Фуюки.",
+                10.5f,
+                HudTheme.Muted,
+                center: true);
+            skipHintLabel.style.marginTop = 4;
+            skipHintLabel.style.whiteSpace = WhiteSpace.Normal;
             modal.Add(readyFooter);
 
             // Preview footer (simple close button when opened from F10 without pausing).
@@ -251,6 +281,8 @@ namespace Fbt.View
             {
                 authoritativeOpen = false;
                 lastOpenSeq = -1;
+                lastSkipMask = ulong.MaxValue;
+                lastFooterEventId = RoundEventId.None;
                 if (!previewOpen)
                     HudChrome.SetDisplay(backdrop, false);
             }
@@ -286,6 +318,8 @@ namespace Fbt.View
             int unitCount = world.Units.Count;
             if (briefing.RequiredMask == lastReqMask
                 && briefing.AcknowledgedMask == lastAckMask
+                && briefing.SkipVoteMask == lastSkipMask
+                && briefing.EventId == lastFooterEventId
                 && briefing.OpenSeq == lastOpenSeq
                 && unitCount == lastUnitCount
                 && ownId == lastOwnUnitId)
@@ -293,17 +327,28 @@ namespace Fbt.View
 
             lastReqMask = briefing.RequiredMask;
             lastAckMask = briefing.AcknowledgedMask;
+            lastSkipMask = briefing.SkipVoteMask;
+            lastFooterEventId = briefing.EventId;
             lastOpenSeq = briefing.OpenSeq;
             lastUnitCount = unitCount;
             lastOwnUnitId = ownId;
 
             int req = briefing.RequiredCount;
-            int ack = briefing.AcknowledgedCount;
-            readyStatusLabel.text = req <= 0 || ack >= req
-                ? "ВСЕ ИГРОКИ ГОТОВЫ · ИВЕНТ НАЧИНАЕТСЯ..."
-                : $"ПАУЗА СНИМЕТСЯ, КОГДА ВСЕ ПРОЧТУТ · ГОТОВЫ: {ack} / {req}";
+            int decided = briefing.DecidedCount;
+            int skip = briefing.SkipVoteCount;
+            int need = briefing.SkipVoteThreshold;
+            if (req <= 0 || decided >= req)
+                readyStatusLabel.text = "ВСЕ ИГРОКИ ОТВЕТИЛИ · ЗАПУСК РАУНДА...";
+            else if (skip > 0)
+                readyStatusLabel.text = $"ОТВЕТИЛИ: {decided} / {req}  ·  ЗА ПРОПУСК: {skip} / {need} (НУЖНО БОЛЬШИНСТВО >50%)";
+            else
+                readyStatusLabel.text = $"ПАУЗА СНИМЕТСЯ ПОСЛЕ ОТВЕТА ВСЕХ ИГРОКОВ ({decided} / {req})  ·  ДЛЯ ПРОПУСКА НУЖНО {need} ИЗ {req}";
 
-            // Rebuild readiness hero chips.
+            skipHintLabel.text = briefing.EventId == RoundEventId.Round10TohnoMansion
+                ? "При пропуске большинством (>50%) раунд станет обычным боем в Фуюки, а Тоно сразу бросит накопленный шанс на Сацудзинки."
+                : "При пропуске большинством (>50%) ивент отменится и начнётся обычный раунд в Фуюки.";
+
+            // Rebuild readiness / vote hero chips.
             chipsRow.Clear();
             for (int i = 0; i < world.Units.Count; i++)
             {
@@ -312,6 +357,7 @@ namespace Fbt.View
                 if (!briefing.IsRequired(u.Id)) continue;
 
                 bool isReady = briefing.HasAcknowledged(u.Id);
+                bool isSkip = briefing.HasVotedSkip(u.Id);
                 bool isSelf = u.Id == ownId;
                 var hv = HeroVisual.For(u.Loadout);
 
@@ -320,12 +366,16 @@ namespace Fbt.View
                 chip.style.marginLeft = 4;
                 chip.style.marginRight = 4;
                 chip.style.marginBottom = 4;
-                var borderCol = isReady
-                    ? new Color(HudTheme.Health.r, HudTheme.Health.g, HudTheme.Health.b, 0.85f)
-                    : (isSelf ? HudTheme.Gold : HudTheme.LineStrong);
-                var bgCol = isReady
-                    ? new Color(0.08f, 0.20f, 0.13f, 0.96f)
-                    : HudTheme.PanelSoft;
+                var borderCol = isSkip
+                    ? new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.90f)
+                    : isReady
+                        ? new Color(HudTheme.Health.r, HudTheme.Health.g, HudTheme.Health.b, 0.85f)
+                        : (isSelf ? HudTheme.Gold : HudTheme.LineStrong);
+                var bgCol = isSkip
+                    ? new Color(0.24f, 0.08f, 0.09f, 0.96f)
+                    : isReady
+                        ? new Color(0.08f, 0.20f, 0.13f, 0.96f)
+                        : HudTheme.PanelSoft;
                 HudChrome.StyleBox(chip, 4, 9, bgCol, borderCol, 6);
 
                 var portraitTex = hv.PortraitTexture;
@@ -360,9 +410,9 @@ namespace Fbt.View
 
                 var stateLbl = HudChrome.AddLabel(
                     chip,
-                    isReady ? "  ✓ ГОТОВ" : "  · ЧИТАЕТ",
+                    isSkip ? "  ✕ ПРОПУСТИТЬ" : isReady ? "  ✓ ГОТОВ" : "  · ЧИТАЕТ",
                     10.5f,
-                    isReady ? HudTheme.Health : HudTheme.Gold,
+                    isSkip ? HudTheme.Crimson : isReady ? HudTheme.Health : HudTheme.Gold,
                     bold: true);
                 stateLbl.style.marginLeft = 2;
 
@@ -371,22 +421,49 @@ namespace Fbt.View
 
             bool localRequired = ownId >= 0 && briefing.IsRequired(ownId);
             bool localReady = ownId >= 0 && briefing.HasAcknowledged(ownId);
+            bool localSkipped = ownId >= 0 && briefing.HasVotedSkip(ownId);
 
             if (!localRequired)
             {
                 ackButton.SetEnabled(false);
-                ackButton.text = $"ОЖИДАНИЕ ГОТОВНОСТИ ИГРОКОВ ({ack}/{req})";
+                ackButton.text = $"ОЖИДАНИЕ ИГРОКОВ ({decided}/{req})";
                 ackButton.style.backgroundColor = HudTheme.PanelSoft;
                 HudChrome.BorderColor(ackButton, HudTheme.LineStrong);
                 ackButton.style.color = HudTheme.Muted;
+
+                skipButton.SetEnabled(false);
+                skipButton.text = $"ЗА ПРОПУСК ({skip}/{need})";
+                skipButton.style.backgroundColor = HudTheme.PanelSoft;
+                HudChrome.BorderColor(skipButton, HudTheme.LineStrong);
+                skipButton.style.color = HudTheme.Muted;
             }
             else if (localReady)
             {
                 ackButton.SetEnabled(false);
-                ackButton.text = $"✓ ВЫ ГОТОВЫ · ЖДЁМ ОСТАЛЬНЫХ ({ack}/{req})";
+                ackButton.text = $"✓ ВЫ ГОТОВЫ · ЖДЁМ ({decided}/{req})";
                 ackButton.style.backgroundColor = new Color(0.10f, 0.28f, 0.16f, 0.96f);
                 HudChrome.BorderColor(ackButton, HudTheme.Health);
                 ackButton.style.color = new Color(0.84f, 1f, 0.88f, 1f);
+
+                skipButton.SetEnabled(true);
+                skipButton.text = $"ПРОПУСТИТЬ ИВЕНТ ({skip}/{need})";
+                skipButton.style.backgroundColor = new Color(0.22f, 0.08f, 0.09f, 0.96f);
+                HudChrome.BorderColor(skipButton, new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.78f));
+                skipButton.style.color = new Color(1f, 0.88f, 0.88f, 1f);
+            }
+            else if (localSkipped)
+            {
+                ackButton.SetEnabled(true);
+                ackButton.text = "ИГРАТЬ ИВЕНТ";
+                ackButton.style.backgroundColor = HudTheme.Gold;
+                HudChrome.BorderColor(ackButton, HudTheme.GoldBright);
+                ackButton.style.color = new Color(0.09f, 0.06f, 0.02f, 1f);
+
+                skipButton.SetEnabled(false);
+                skipButton.text = $"✓ ГОЛОС ЗА ПРОПУСК ({skip}/{need})";
+                skipButton.style.backgroundColor = HudTheme.CrimsonDark;
+                HudChrome.BorderColor(skipButton, HudTheme.Crimson);
+                skipButton.style.color = new Color(1f, 0.90f, 0.90f, 1f);
             }
             else
             {
@@ -395,6 +472,12 @@ namespace Fbt.View
                 ackButton.style.backgroundColor = HudTheme.Gold;
                 HudChrome.BorderColor(ackButton, HudTheme.GoldBright);
                 ackButton.style.color = new Color(0.09f, 0.06f, 0.02f, 1f);
+
+                skipButton.SetEnabled(true);
+                skipButton.text = $"ПРОПУСТИТЬ ИВЕНТ ({skip}/{need})";
+                skipButton.style.backgroundColor = new Color(0.22f, 0.08f, 0.09f, 0.96f);
+                HudChrome.BorderColor(skipButton, new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.78f));
+                skipButton.style.color = new Color(1f, 0.88f, 0.88f, 1f);
             }
         }
 
@@ -420,6 +503,13 @@ namespace Fbt.View
             if (!authoritativeOpen) return;
             GameAudioManager.PlayUiClick();
             net?.RequestAcknowledgeEventBriefing();
+        }
+
+        void OnVoteSkipClicked()
+        {
+            if (!authoritativeOpen) return;
+            GameAudioManager.PlayUiClick();
+            net?.RequestVoteSkipEventBriefing();
         }
     }
 }

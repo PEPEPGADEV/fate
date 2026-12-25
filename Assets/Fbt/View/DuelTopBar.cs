@@ -694,6 +694,13 @@ namespace Fbt.View
             });
             root.RegisterCallback<PointerDownEvent>(e =>
             {
+                if (HudChatAnnouncer.IsAltClick(e))
+                {
+                    e.StopPropagation();
+                    if (!card.ShroudAlly && lastWorld != null && lastWorld.GetUnit(card.UnitId) is Unit cardUnit)
+                        HudChatAnnouncer.AnnounceHeroCard(net, lastWorld, lastSenderHero, cardUnit, visible: !card.LastFogged);
+                    return;
+                }
                 if (e.button == 1)
                 {
                     if (!card.ShroudAlly && lastWorld != null && lastSenderHero != null && card.UnitId != lastSenderHero.Id

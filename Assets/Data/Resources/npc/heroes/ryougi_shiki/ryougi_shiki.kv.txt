@@ -1,0 +1,24 @@
+"DOTAHeroes"
+{
+	//=================================================================================================================
+	// HERO: Ryougi Shiki (Kara no Kyoukai — полигон, пока без модели)
+	// Q = Рикошетный бросок, W = Рывок клинка, E = Отскок с броском,
+	// D = Клинки на земле (пассивная), T = Подброс клинка, R = Четыре шага к разрыву
+	//=================================================================================================================
+	"npc_dota_hero_ryougi_shiki_template"
+	{
+		"AttributePrimary"			"DOTA_ATTRIBUTE_AGILITY"
+		"AttributeBaseStrength"		"44"
+		"AttributeBaseAgility"		"74"
+		"AttributeBaseIntelligence"	"46"
+		"StatusHealth"				"1950"
+		"MagicalResistance"			"25"
+		"VisionNighttimeRange"		"1100"
+		"MovementSpeed"				"360"
+		"MovementTurnRate"			"1.1"
+		"HullRadius"				"34"
+		"AttackRange"				"155"
+		"AttackRate"				"1.5"
+		"AttackAnimationPoint"		"0.28"
+	}
+}

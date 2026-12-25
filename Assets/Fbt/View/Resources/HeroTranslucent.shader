@@ -1,5 +1,5 @@
-// Translucent hero shader using URP's exact UniversalFragmentPBR (matching URP/Lit Smoothness=0,
-// Metallic=0 1-to-1 across day/sunset/night/dawn with zero brightness or tint jump at alpha 1->0.99).
+// Translucent hero shader sharing FbtHeroLighting.hlsl with Fbt/HeroLit (matching opaque heroes
+// 1-to-1 across day/sunset/night/dawn with zero brightness or tint jump at alpha 1->0.99).
 // Rendered by HoverOutlineRenderFeature's TranslucentHeroPass right after RenderTransparents (water,
 // skybox, selection rings) and before VfxRenderFeature: Pass 0 (FbtHeroDepthPrepass) writes whole-unit
 // depth for all translucent geosets first, then Pass 1 (FbtHeroTranslucent) shades the outer silhouette
@@ -10,12 +10,20 @@ Shader "Fbt/HeroTranslucent"
     {
         _BaseMap ("Base Map", 2D) = "white" {}
         _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
+        _MaskMap ("Hero Mask", 2D) = "white" {}
+        _Metallic ("Metallic Override", Float) = -1.0
+        _Smoothness ("Smoothness Override", Float) = -1.0
+        _SurfaceProfile ("Surface Profile", Float) = 0.0
+        _RimScale ("Rim Scale", Range(0, 2)) = 1.0
+        _ShadowWarmth ("Shadow Warmth", Range(-1, 1)) = 0.0
         _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
         [Toggle(_ALPHATEST_ON)] _AlphaClip ("Alpha Clip", Float) = 0
         _Tint ("Tint", Color) = (1, 1, 1, 1)
         _Alpha ("Alpha", Range(0, 1)) = 1
         _Stealth ("Stealth", Range(0, 1)) = 0
         _Chameleon ("Chameleon", Range(0, 1)) = 0
+        _Corruption ("Corruption", Range(0, 1)) = 0
+        _ChromaticSever ("Chromatic Sever (x=Cuts y=HueMask z=Flash w=Void)", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Cull ("Cull", Float) = 2
     }
     SubShader
@@ -46,6 +54,11 @@ Shader "Fbt/HeroTranslucent"
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 half4 _BaseColor;
+                half _Metallic;
+                half _Smoothness;
+                half _SurfaceProfile;
+                half _RimScale;
+                half _ShadowWarmth;
                 half _Cutoff;
                 float _AlphaClip;
                 float _Cull;
@@ -106,11 +119,15 @@ Shader "Fbt/HeroTranslucent"
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #pragma shader_feature_local _ALPHATEST_ON
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #pragma shader_feature_local_fragment _HERO_MASKMAP
+            #include "FbtHeroLighting.hlsl"
 
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
+            #ifdef _HERO_MASKMAP
+                TEXTURE2D(_MaskMap);
+                SAMPLER(sampler_MaskMap);
+            #endif
             TEXTURE2D_X(_FbtChameleonBgTex);
             SAMPLER(sampler_FbtChameleonBgTex);
             float4 _FbtChameleonBgScale;
@@ -118,6 +135,11 @@ Shader "Fbt/HeroTranslucent"
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 half4 _BaseColor;
+                half _Metallic;
+                half _Smoothness;
+                half _SurfaceProfile;
+                half _RimScale;
+                half _ShadowWarmth;
                 half _Cutoff;
                 float _AlphaClip;
                 float _Cull;
@@ -128,6 +150,8 @@ Shader "Fbt/HeroTranslucent"
                 UNITY_DEFINE_INSTANCED_PROP(float, _Alpha)
                 UNITY_DEFINE_INSTANCED_PROP(float, _Stealth)
                 UNITY_DEFINE_INSTANCED_PROP(float, _Chameleon)
+                UNITY_DEFINE_INSTANCED_PROP(float, _Corruption)
+                UNITY_DEFINE_INSTANCED_PROP(float4, _ChromaticSever)
             UNITY_INSTANCING_BUFFER_END(Props)
 
             struct Attributes
@@ -135,6 +159,7 @@ Shader "Fbt/HeroTranslucent"
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
                 float2 uv : TEXCOORD0;
+                float2 uv2 : TEXCOORD1;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -145,6 +170,7 @@ Shader "Fbt/HeroTranslucent"
                 float3 positionWS : TEXCOORD1;
                 float2 uv : TEXCOORD2;
                 float fogFactor : TEXCOORD3;
+                float2 uv2 : TEXCOORD4;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -160,6 +186,7 @@ Shader "Fbt/HeroTranslucent"
                 output.positionWS = pos.positionWS;
                 output.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
+                output.uv2 = input.uv2;
                 output.fogFactor = ComputeFogFactor(pos.positionCS.z);
                 return output;
             }
@@ -178,6 +205,8 @@ Shader "Fbt/HeroTranslucent"
                 half alpha = (half)saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _Alpha));
                 half stealth = (half)saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _Stealth));
                 half chameleon = (half)saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _Chameleon));
+                half corruption = (half)saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _Corruption));
+                half4 chromaticSever = (half4)UNITY_ACCESS_INSTANCED_PROP(Props, _ChromaticSever);
                 float3 sidedNormal = IS_FRONT_VFACE(frontFace, input.normalWS, -input.normalWS);
 
                 half3 albedo = baseRgb * tint;
@@ -198,28 +227,35 @@ Shader "Fbt/HeroTranslucent"
                 }
                 else
                 {
-                    SurfaceData surfaceData = (SurfaceData)0;
-                    surfaceData.albedo = albedo;
-                    surfaceData.metallic = 0.0h;
-                    surfaceData.specular = half3(0.0h, 0.0h, 0.0h);
-                    surfaceData.smoothness = 0.0h;
-                    surfaceData.normalTS = half3(0.0h, 0.0h, 1.0h);
-                    surfaceData.emission = half3(0.0h, 0.0h, 0.0h);
-                    surfaceData.occlusion = 1.0h;
-                    surfaceData.alpha = alpha;
+                    half metallic = _Metallic;
+                    half smoothness = _Smoothness;
+                    half rimScale = _RimScale;
+                    half selfIllum = 0.0h;
+                    #ifdef _HERO_MASKMAP
+                        half4 maskSample = SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, input.uv);
+                        metallic = maskSample.r;
+                        smoothness = maskSample.g;
+                        rimScale *= maskSample.b;
+                        selfIllum = maskSample.a;
+                    #endif
 
-                    InputData inputData = (InputData)0;
-                    inputData.positionWS = input.positionWS;
-                    inputData.normalWS = normalWS;
-                    inputData.viewDirectionWS = viewDirectionWS;
-                    inputData.normalizedScreenSpaceUV = screenUV;
-                    inputData.shadowCoord = TransformWorldToShadowCoord(input.positionWS);
-                    inputData.fogCoord = InitializeInputDataFog(float4(input.positionWS, 1.0), input.fogFactor);
-                    inputData.bakedGI = bakedGI;
-                    inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
+                    FbtHeroSurfaceParams surf;
+                    surf.albedo = albedo;
+                    surf.emission = albedo * selfIllum;
+                    surf.metallic = metallic;
+                    surf.smoothness = smoothness;
+                    surf.rimScale = rimScale;
+                    surf.surfaceProfile = _SurfaceProfile;
+                    surf.shadowWarmth = _ShadowWarmth;
+                    surf.bakedOcclusion = (half)input.uv2.x;
+                    surf.bakedHeight = (half)input.uv2.y;
+                    surf.corruption = corruption;
+                    surf.chromaticSever = chromaticSever;
 
-                    baseLitRgb = UniversalFragmentPBR(inputData, surfaceData).rgb;
-                    fogCoord = inputData.fogCoord;
+                    float4 shadowCoord = TransformWorldToShadowCoord(input.positionWS);
+                    baseLitRgb = FbtEvaluateHeroLighting(
+                        input.positionWS, normalWS, viewDirectionWS, screenUV, shadowCoord, bakedGI, surf);
+                    fogCoord = InitializeInputDataFog(float4(input.positionWS, 1.0), input.fogFactor);
                 }
 
                 half3 outRgb = baseLitRgb;
@@ -362,6 +398,11 @@ Shader "Fbt/HeroTranslucent"
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 half4 _BaseColor;
+                half _Metallic;
+                half _Smoothness;
+                half _SurfaceProfile;
+                half _RimScale;
+                half _ShadowWarmth;
                 half _Cutoff;
                 float _AlphaClip;
                 float _Cull;

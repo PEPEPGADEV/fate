@@ -20,6 +20,8 @@ namespace Fbt.Tools
     sealed class HeroModelPostprocessor : AssetPostprocessor
     {
         const string HeroesFolder = "Assets/Art/Heroes/";
+        const string MastersFolder = "Assets/Art/Masters/";
+        const string StrashilkaFolder = "Assets/Art/Items/Strashilka/";
         const string LiShuwenPath = "Assets/Art/Heroes/li_shuwen/li_shuwen.fbx";
         const string TohnoShikiPath = "Assets/Art/Heroes/tohno_shiki/toono_shiki2.fbx";
         const string TohnoQiyePath = "Assets/Art/Heroes/tohno_shiki/qiye1.fbx";
@@ -36,7 +38,7 @@ namespace Fbt.Tools
         };
 
         public override int GetPostprocessOrder() => 110;
-        public override uint GetVersion() => 5;
+        public override uint GetVersion() => 6;
 
         string NormalizedPath => string.IsNullOrEmpty(assetPath) ? string.Empty : assetPath.Replace('\\', '/');
 
@@ -48,6 +50,15 @@ namespace Fbt.Tools
             NormalizedPath.StartsWith(HeroesFolder, StringComparison.OrdinalIgnoreCase)
             && NormalizedPath.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase)
             && !NormalizedPath.Contains("/Resources/BillyFps/");
+
+        bool IsCharacterAoFbx =>
+            NormalizedPath.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase)
+            && !NormalizedPath.Contains("/Resources/BillyFps/")
+            && !NormalizedPath.Contains("/vfx/")
+            && (NormalizedPath.StartsWith(HeroesFolder, StringComparison.OrdinalIgnoreCase)
+                || NormalizedPath.StartsWith(MastersFolder, StringComparison.OrdinalIgnoreCase)
+                || NormalizedPath.StartsWith(StrashilkaFolder, StringComparison.OrdinalIgnoreCase)
+                || NormalizedPath.EndsWith("/pepsiman.fbx", StringComparison.OrdinalIgnoreCase));
 
         void OnPreprocessModel()
         {
@@ -68,32 +79,29 @@ namespace Fbt.Tools
             if (IsKiraNecktieFbx)
             {
                 KiraNecktieDrape.ApplyDefaultRestDrape(root);
-                return;
             }
-
-            if (string.Equals(NormalizedPath, LiShuwenPath, StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(NormalizedPath, LiShuwenPath, StringComparison.OrdinalIgnoreCase))
             {
                 int remaining = HeroMeshSimplifier.MergeSkinnedMeshRenderers(
                     root, LiShuwenGlassesNames, out int merged, out int submeshes);
                 if (merged > 1)
                     Debug.Log($"HeroModelPostprocessor: Li Shuwen merged {merged} body SMRs into 1 ({submeshes} submeshes), total SMRs={remaining}.");
-                return;
             }
-
-            if (string.Equals(NormalizedPath, TohnoShikiPath, StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(NormalizedPath, TohnoShikiPath, StringComparison.OrdinalIgnoreCase))
             {
                 int flipped = HeroMeshSimplifier.RepairMixedWinding(root, "Geoset_1");
                 if (flipped > 0)
                     Debug.Log($"HeroModelPostprocessor: Tohno Shiki repaired {flipped} inverted triangles on Geoset_1.");
-                return;
             }
-
-            if (string.Equals(NormalizedPath, TohnoQiyePath, StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(NormalizedPath, TohnoQiyePath, StringComparison.OrdinalIgnoreCase))
             {
                 int flipped = HeroMeshSimplifier.RepairMixedWinding(root, "Geoset_2");
                 if (flipped > 0)
                     Debug.Log($"HeroModelPostprocessor: Qiye repaired {flipped} inverted triangles on Geoset_2.");
             }
+
+            if (IsCharacterAoFbx)
+                HeroMeshAoBaker.BakeRestPoseAoAndHeight(root);
         }
     }
 }

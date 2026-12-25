@@ -239,6 +239,15 @@ namespace Fbt.View
                 AbilityVisual.ShiroCaliburnCracksEffect,
                 AbilityVisual.ShiroNineLivesFinisherCrackEffect),
         };
+        static readonly HeroVisual DarkSakura = new HeroVisual
+        {
+            Name = "ТЁМНАЯ САКУРА",
+            ShortName = "САКУРА",
+            RoleSubtitle = "Сосуд Грааля · Теневой Гигант и контроль зоны (LVL 3)",
+            AccentColor = new Color(0.76f, 0.14f, 0.28f, 1f),
+            Portrait = "Hud/dark_sakura_portrait",
+            Effects = MasterEffects(),
+        };
         static readonly HeroVisual Vespa = new HeroVisual
         {
             Name = "ВЕСПА КРАБРО",
@@ -741,6 +750,18 @@ namespace Fbt.View
             TopBanner = "Hud/okada_top_parry",
             Effects = Okada.Effects,
         };
+        static readonly HeroVisual RyougiShiki = new HeroVisual
+        {
+            Name = "РЁГИ ШИКИ",
+            ShortName = "РЁГИ",
+            RoleSubtitle = "Полигон · Рикошетные броски, рывки к клинкам и воздушный отскок",
+            AccentColor = new Color(0.28f, 0.78f, 0.94f, 1f),
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+            },
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(Unit unit, bool isOwnerViewer = true)
@@ -778,11 +799,13 @@ namespace Fbt.View
             Loadouts.KiraStand => KiraStand,
             Loadouts.SheerHeartAttack => SheerHeartAttack,
             Loadouts.Okada => Okada,
+            Loadouts.RyougiShiki => RyougiShiki,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,
             Loadouts.Len => Len,
             Loadouts.Shiro => Shiro,
+            Loadouts.DarkSakura => DarkSakura,
             _ => Unknown,
         };
     }

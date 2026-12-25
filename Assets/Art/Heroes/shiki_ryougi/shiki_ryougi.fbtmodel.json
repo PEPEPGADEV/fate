@@ -46,11 +46,11 @@
     },
     {
       "name": "left_eye",
-      "parentBone": "head",
+      "parentBone": "eye_l",
       "origin": [
-        0.03,
-        0.03,
-        0.07
+        -0.001,
+        -0.009,
+        0.041
       ],
       "angles": [
         0,
@@ -60,11 +60,11 @@
     },
     {
       "name": "right_eye",
-      "parentBone": "head",
+      "parentBone": "eye_r",
       "origin": [
-        -0.03,
-        0.03,
-        0.07
+        -0.001,
+        0.013,
+        0.040
       ],
       "angles": [
         0,

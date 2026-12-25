@@ -13,6 +13,8 @@ namespace Fbt.View
             public int SeenKiritsuguDash, SeenKiritsuguShot, SeenKiritsuguHit;
             public float KiritsuguHideRemaining;
             public bool RinCastAnimActive;
+            public bool DarkSakuraCastAnimActive;
+            public string DarkSakuraCastClip;
             public bool LenOrbCastAnimActive;
             public long LastStormExitOwnTick = -1;
             public int SeenIlyaStart, SeenIlyaComplete;
@@ -32,7 +34,7 @@ namespace Fbt.View
                 SeenKiritsuguDash = ks?.DashEvent ?? 0;
                 SeenKiritsuguShot = ks?.ShotEvent ?? 0;
                 SeenKiritsuguHit = ks?.HitEvent ?? 0;
-                if (resetActive) { KiritsuguHideRemaining = 0f; RinCastAnimActive = false; LenOrbCastAnimActive = false; LastStormExitOwnTick = -1; }
+                if (resetActive) { KiritsuguHideRemaining = 0f; RinCastAnimActive = false; DarkSakuraCastAnimActive = false; DarkSakuraCastClip = null; LenOrbCastAnimActive = false; LastStormExitOwnTick = -1; }
 
                 var ib = IlyasvielBlessing.Of(unit);
                 SeenIlyaStart = ib?.CastStartEvent ?? 0;
@@ -73,8 +75,120 @@ namespace Fbt.View
                 HeraclesFollowupRingSpawned = false; HeraclesDragDustAccum = 0f;
                 KiritsuguHideRemaining = 0f;
                 RinCastAnimActive = false;
+                DarkSakuraCastAnimActive = false;
+                DarkSakuraCastClip = null;
                 LenOrbCastAnimActive = false;
                 CleanupShiro();
+            }
+
+            static void HandleDarkSakuraGiantCue(
+                UnitViews owner, Entry e, Unit unit,
+                DarkSakuraShadowGiant dsg, in SimEvent ev, bool own, bool hidden)
+            {
+                bool posVisible = own || ev.Position == default || owner.IsPointVisible(ev.Position);
+                var worldPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                var ownUnit = owner.boundClient?.World?.GetUnit(owner.boundClient.OwnUnitId);
+                int ownTeam = ownUnit != null ? ownUnit.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
+                bool friendly = own || (ownUnit != null ? ownUnit.IsAlly(unit) : unit.Team == ownTeam);
+
+                switch (ev.SecondaryId)
+                {
+                    case DarkSakuraShadowGiant.CueCastStart:
+                    {
+                        if (!hidden)
+                            PlaySound(e, "Masters/sakura_f_voice");
+                        break;
+                    }
+                    case DarkSakuraShadowGiant.CueGiantSummon:
+                    {
+                        if (posVisible)
+                            owner.PlayPositionalSound("Masters/sakura_f_summon", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.0f, minDist: 24f, maxDist: 115f);
+                        break;
+                    }
+                    case DarkSakuraShadowGiant.CueGiantSlam:
+                    {
+                        if (posVisible)
+                        {
+                            owner.PlayPositionalSound("Masters/sakura_f_slam", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.15f, minDist: 30f, maxDist: 130f);
+                            DarkSakuraShadowGiantView.SpawnSlamImpact(owner.boundClient?.World, ev.Position, dsg.AoeRadius, friendly);
+
+                            bool nearViewer = own || (ownUnit != null && ev.Position != default
+                                && System.Numerics.Vector2.DistanceSquared(ownUnit.Position, ev.Position) <= 1150f * 1150f);
+                            if (nearViewer)
+                                FollowCamera.Shake(16f, 0.42f);
+                        }
+                        break;
+                    }
+                }
+            }
+
+            static void HandleDarkSakuraCorruptionCue(
+                UnitViews owner, Entry e, Unit unit,
+                DarkSakuraCorruption dsc, in SimEvent ev, bool own, bool hidden)
+            {
+                var world = owner.boundClient?.World;
+                bool posVisible = own || ev.Position == default || owner.IsPointVisible(ev.Position);
+                var worldPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                var ownUnit = world?.GetUnit(owner.boundClient.OwnUnitId);
+                int ownTeam = ownUnit != null ? ownUnit.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
+                bool friendly = own || (ownUnit != null ? ownUnit.IsAlly(unit) : unit.Team == ownTeam);
+
+                switch (ev.SecondaryId)
+                {
+                    case DarkSakuraCorruption.CueSoulCaptured:
+                    {
+                        if (posVisible)
+                        {
+                            DarkSakuraCorruptionView.SpawnSoulCapture(world, ev.Position, friendly);
+                            owner.PlayPositionalSound("Masters/sakura_r_capture", worldPos, unit.TimeScale, unit.Id,
+                                volumeScale: own ? 1.0f : 0.78f, minDist: 28f, maxDist: 120f);
+                        }
+                        break;
+                    }
+                    case DarkSakuraCorruption.CueCastStart:
+                    {
+                        if (!hidden)
+                            PlaySound(e, "Masters/sakura_r_voice");
+                        if (posVisible)
+                            DarkSakuraCorruptionView.SpawnCastPool(world, unit.Id, ev.Position, Mathf.Max(0.25f, dsc.CastTimeFor(unit)), friendly);
+                        break;
+                    }
+                    case DarkSakuraCorruption.CueCorruptSummon:
+                    {
+                        if (posVisible)
+                        {
+                            DarkSakuraCorruptionView.SpawnSummonPortal(world, unit.Id, ev.Position, friendly);
+                            owner.PlayPositionalSound("Masters/sakura_r_summon", worldPos, unit.TimeScale, unit.Id,
+                                volumeScale: 1.0f, minDist: 26f, maxDist: 120f);
+
+                            bool nearViewer = own || (ownUnit != null && ev.Position != default
+                                && System.Numerics.Vector2.DistanceSquared(ownUnit.Position, ev.Position) <= 1000f * 1000f);
+                            if (nearViewer)
+                                FollowCamera.Shake(10f, 0.28f);
+                        }
+                        break;
+                    }
+                    case DarkSakuraCorruption.CueCorruptDied:
+                    {
+                        if (posVisible)
+                        {
+                            DarkSakuraCorruptionView.SpawnDeathDissolve(world, ev.Position, friendly);
+                            owner.PlayPositionalSound("Masters/sakura_r_death", worldPos, unit.TimeScale, unit.Id,
+                                volumeScale: 0.85f, minDist: 22f, maxDist: 95f);
+                        }
+                        break;
+                    }
+                    case DarkSakuraCorruption.CueGrailDevoured:
+                    {
+                        if (posVisible)
+                        {
+                            DarkSakuraCorruptionView.SpawnGrailDevour(world, ev.Position, friendly);
+                            owner.PlayPositionalSound("Masters/sakura_r_capture", worldPos, unit.TimeScale, unit.Id,
+                                volumeScale: own ? 1.0f : 0.75f, minDist: 26f, maxDist: 110f);
+                        }
+                        break;
+                    }
+                }
             }
 
             static void HandleRinFieldCue(
@@ -688,6 +802,55 @@ namespace Fbt.View
                     return true;
                 }
                 mv.RinCastAnimActive = false;
+            }
+
+            if (unit.Loadout == Loadouts.DarkSakura)
+            {
+                var dsg = DarkSakuraShadowGiant.Of(unit);
+                var dsc = DarkSakuraCorruption.Of(unit);
+                bool activeStanding = unit.MasterState == MasterState.Active && !unit.IsStunned;
+                Ability sakuraCast = activeStanding && (unit.Casting == dsg || unit.Casting == dsc) ? unit.Casting : null;
+                bool casting = sakuraCast != null;
+                bool lingering = activeStanding && mv.DarkSakuraCastAnimActive && MasterCoreAbility.Of(unit)?.HasReturnTimer == true;
+                if (casting || lingering)
+                {
+                    string desiredClip = casting
+                        ? (sakuraCast == dsc ? "spell_r" : "spell_f")
+                        : (!string.IsNullOrEmpty(mv.DarkSakuraCastClip) ? mv.DarkSakuraCastClip : "spell_f");
+                    bool isR = desiredClip == "spell_r";
+                    float clipLen = e.Animation != null && e.Animation[desiredClip] != null
+                        ? Mathf.Max(0.1f, e.Animation[desiredClip].length)
+                        : 0.483f;
+                    float rate;
+                    if (casting)
+                    {
+                        float castDur = Mathf.Max(0.05f, sakuraCast.CastTimeFor(unit));
+                        float peakFrac = isR ? 0.74f : 0.72f;
+                        rate = (clipLen * peakFrac / castDur) * unit.TimeScale;
+                    }
+                    else
+                    {
+                        float lingerDur = isR ? (dsc?.LingerDuration ?? 0.45f) : (dsg?.LingerDuration ?? 0.40f);
+                        float tailFrac = isR ? 0.28f : 0.30f;
+                        rate = (clipLen * tailFrac / Mathf.Max(0.1f, lingerDur)) * unit.TimeScale;
+                    }
+                    if (!mv.DarkSakuraCastAnimActive || mv.DarkSakuraCastClip != desiredClip || e.Clip != desiredClip)
+                    {
+                        mv.DarkSakuraCastAnimActive = true;
+                        mv.DarkSakuraCastClip = desiredClip;
+                        if (PlayFromStart(e, desiredClip, rate, unit.TimeScale, fadeOverride: 0f)
+                            && e.Animation != null && e.Animation[desiredClip] is AnimationState st)
+                            st.wrapMode = WrapMode.ClampForever;
+                    }
+                    else if (e.Animation != null && e.Animation[desiredClip] is AnimationState st)
+                    {
+                        st.wrapMode = WrapMode.ClampForever;
+                        st.speed = rate;
+                    }
+                    return true;
+                }
+                mv.DarkSakuraCastAnimActive = false;
+                mv.DarkSakuraCastClip = null;
             }
 
             if (IlyasvielBlessing.Of(unit) is IlyasvielBlessing ib)

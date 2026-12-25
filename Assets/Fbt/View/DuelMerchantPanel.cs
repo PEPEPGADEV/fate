@@ -943,7 +943,8 @@ namespace Fbt.View
             currentHero = hero;
 
             bool selectionActive = world != null && world.Rounds.Enabled && world.Rounds.Active
-                && !world.Rounds.MatchEnded && world.Rounds.Duel.IsSelection && !world.IsEventBriefingPaused;
+                && !world.Rounds.MatchEnded && world.Rounds.Duel.IsSelection && !world.Rounds.Duel.IsTriad
+                && !world.IsEventBriefingPaused;
 
             if (!selectionActive)
             {

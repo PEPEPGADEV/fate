@@ -22,14 +22,30 @@ namespace Fbt.Core
         /// </summary>
         public bool Apply(Unit unit, InputFrame frame)
         {
+            int pressLag = frame.ViewTick >= 0 ? (int)Math.Clamp(Tick - frame.ViewTick, 0, MaxPressLag) : 0;
             unit.ViewLag = 0f;
-            unit.PressLag = frame.ViewTick >= 0 ? (int)Math.Clamp(Tick - frame.ViewTick, 0, MaxPressLag) : 0;
-            if (unit.PressLag > 0 && IsPressBeforeItsTime(unit, frame.Order)) return false;
+            unit.PressLag = pressLag;
+            Unit timingUnit = unit;
+            if (Rounds.Duel.IsTriadFighting && unit.Kind == UnitKind.Hero
+                && Rounds.Duel.GetTriadRole(unit) == TriadRole.Head
+                && GetUnit(Rounds.Duel.DuelistOf(unit.Team)) is Unit triadDuelist)
+            {
+                triadDuelist.ViewLag = 0f;
+                triadDuelist.PressLag = pressLag;
+                timingUnit = triadDuelist;
+            }
+            if (pressLag > 0 && IsPressBeforeItsTime(timingUnit, frame.Order)) return false;
             if (GetMaster(unit) is Unit master)
             {
                 master.ViewLag = 0f;
                 for (int i = 0; i < units.Count; i++)
                     if (units[i].OwnerUnitId == master.Id) units[i].ViewLag = 0f;
+            }
+            if (Rounds.Duel.IsTriadFighting && GetTriadControlledMaster(unit) is Unit triadMaster)
+            {
+                triadMaster.ViewLag = 0f;
+                for (int i = 0; i < units.Count; i++)
+                    if (units[i].OwnerUnitId == triadMaster.Id) units[i].ViewLag = 0f;
             }
             try
             {

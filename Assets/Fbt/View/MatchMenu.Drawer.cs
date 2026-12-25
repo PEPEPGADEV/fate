@@ -36,9 +36,9 @@ namespace Fbt.View
         readonly Button[] drawerTabButtons = new Button[4];
         readonly VisualElement[] drawerPanes = new VisualElement[4];
         ScrollView drawerScroll;
-        Label diagnostics, speedLabel, activeTargetLabel, talentSummaryLabel, matchTargetLabel, eventDuelStatusLabel;
+        Label diagnostics, speedLabel, activeTargetLabel, talentSummaryLabel, matchTargetLabel, eventDuelStatusLabel, eventTriadStatusLabel;
         Button eventDuelSkipBtn;
-        Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit, previewPodium;
+        Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit, previewPodium, winterMapToggle;
         DropdownField testHero, testMaster;
         readonly List<Button> heroButtons = new List<Button>();
         readonly List<HeroButtonCache> heroButtonCaches = new List<HeroButtonCache>();
@@ -79,11 +79,11 @@ namespace Fbt.View
         int activeTab, dummyModeIndex, dummySectorIndex;
         int dummyLevelValue = 2;
 
-        int shownHostStarted = -1, shownCanPreview = -1, shownWtf = -1, shownNoTimeLimit = -1, shownPreviewPodium = -1;
+        int shownHostStarted = -1, shownCanPreview = -1, shownWtf = -1, shownNoTimeLimit = -1, shownPreviewPodium = -1, shownWinterMap = -1;
         int shownSpeedHundredths = int.MinValue;
 
         int shownSelectedHeroId = int.MinValue;
-        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText, shownEventDuelStatus, shownEventPepsiStatus, shownEventMansionStatus;
+        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText, shownEventDuelStatus, shownEventTriadStatus, shownEventPepsiStatus, shownEventMansionStatus;
         Label eventPepsiStatusLabel, eventMansionStatusLabel;
         Button eventPepsiSkipBtn, eventMansionSkipBtn;
         VisualElement eventMansionCard;
@@ -113,6 +113,7 @@ namespace Fbt.View
             talentSummaryLabel = root.Q<Label>("drawer-talent-summary");
             matchTargetLabel = root.Q<Label>("drawer-match-target");
             eventDuelStatusLabel = root.Q<Label>("event-duel-status");
+            eventTriadStatusLabel = root.Q<Label>("event-triad-status");
             eventDuelSkipBtn = root.Q<Button>("event-duel-skip-btn");
             eventPepsiStatusLabel = root.Q<Label>("event-pepsi-status");
             eventPepsiSkipBtn = root.Q<Button>("event-pepsi-skip-btn");
@@ -184,6 +185,16 @@ namespace Fbt.View
                 if (net != null) net.PreviewPodium = e.newValue;
                 if (e.newValue) Show(false);
             });
+            winterMapToggle = root.Q<Toggle>("winter-map");
+            if (winterMapToggle != null)
+            {
+                winterMapToggle.style.display = isFuyukiScene ? DisplayStyle.Flex : DisplayStyle.None;
+                winterMapToggle.RegisterValueChangedCallback(e =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    net?.RequestSetMapTheme(e.newValue ? FuyukiMapTheme.Winter : FuyukiMapTheme.Classic);
+                });
+            }
             BindClick(root, "round-end-btn", () => net?.RequestTestAction(TestActionKind.EndRound));
             BindClick(root, "round-restart-btn", () => net?.RequestTestAction(TestActionKind.RestartRound));
             BindClick(root, "event-duel-start-btn", () =>
@@ -196,6 +207,18 @@ namespace Fbt.View
             BindClick(root, "event-duel-gold-btn", () => net?.RequestTestAction(TestActionKind.DuelGold20kAll));
             BindClick(root, "event-duel-briefing-btn", () => { Show(false); previewEventBriefing?.Invoke(RoundEventId.Round8Duel); });
             BindClick(root, "event-duel-encyclopedia-btn", () => { Show(false); openEventEncyclopedia?.Invoke(RoundEventId.Round8Duel); });
+            BindClick(root, "event-triad-start-btn", () =>
+            {
+                Show(false);
+                net?.RequestTestAction(TestActionKind.StartTriadDuelBriefing);
+            });
+            BindClick(root, "event-triad-quick-btn", () =>
+            {
+                Show(false);
+                net?.RequestTestAction(TestActionKind.StartTriadDuelQuick);
+            });
+            BindClick(root, "event-triad-briefing-btn", () => { Show(false); previewEventBriefing?.Invoke(RoundEventId.Round16TriadDuel); });
+            BindClick(root, "event-triad-encyclopedia-btn", () => { Show(false); openEventEncyclopedia?.Invoke(RoundEventId.Round16TriadDuel); });
             BindClick(root, "event-pepsi-start-btn", () =>
             {
                 Show(false);
@@ -322,12 +345,13 @@ namespace Fbt.View
             }
             else if (tab == 2)
             {
-                shownNoTimeLimit = shownPreviewPodium = shownMatchTargetIsEnemy = -1;
+                shownNoTimeLimit = shownPreviewPodium = shownWinterMap = shownMatchTargetIsEnemy = -1;
                 shownMatchTargetText = null;
             }
             else if (tab == 3)
             {
                 shownEventDuelStatus = null;
+                shownEventTriadStatus = null;
                 shownEventDuelSkipEnabled = -1;
             }
         }
@@ -573,6 +597,7 @@ namespace Fbt.View
         {
             SyncToggle(noTimeLimit, net.TestNoTimeLimit, ref shownNoTimeLimit);
             SyncToggle(previewPodium, net.PreviewPodium, ref shownPreviewPodium);
+            SyncToggle(winterMapToggle, net.ActiveMapTheme == FuyukiMapTheme.Winter, ref shownWinterMap);
             if (net.Client == null || matchTargetLabel == null) return;
             var world = net.Client.World;
             int ownId = net.Client.OwnUnitId;
@@ -594,8 +619,11 @@ namespace Fbt.View
             var world = net.Client.World;
             var rounds = world.Rounds;
             var duel = rounds.Duel;
+            string briefingSummary = rounds.EventBriefing.SkipVoteCount > 0
+                ? $"БРИФИНГ {rounds.EventBriefing.DecidedCount}/{rounds.EventBriefing.RequiredCount} · ПРОПУСК {rounds.EventBriefing.SkipVoteCount}/{rounds.EventBriefing.SkipVoteThreshold}"
+                : $"БРИФИНГ {rounds.EventBriefing.DecidedCount}/{rounds.EventBriefing.RequiredCount}";
             string status = !rounds.Enabled ? "РАУНДЫ ВЫКЛ."
-                : rounds.EventBriefing.IsActive ? $"БРИФИНГ {rounds.EventBriefing.AcknowledgedCount}/{rounds.EventBriefing.RequiredCount}"
+                : rounds.EventBriefing.IsActive ? briefingSummary
                 : duel.IsSelection ? $"ВЫБОР · {Mathf.CeilToInt(Mathf.Max(0f, duel.SelectionRemaining))} С"
                 : duel.IsIntro ? $"СТАРТ · {Mathf.CeilToInt(Mathf.Max(0f, duel.IntroRemaining))} С"
                 : duel.IsVoidEscapeHold ? $"ПУСТОТА · {Mathf.CeilToInt(Mathf.Max(0f, duel.VoidHoldRemaining))} С"
@@ -605,6 +633,18 @@ namespace Fbt.View
             {
                 shownEventDuelStatus = status;
                 if (eventDuelStatusLabel != null) eventDuelStatusLabel.text = status;
+            }
+
+            string triadStatus = !rounds.Enabled ? "РАУНДЫ ВЫКЛ."
+                : !duel.IsTriad ? "НЕ АКТИВЕН"
+                : rounds.EventBriefing.IsActive ? briefingSummary
+                : duel.IsSelection ? $"РОЛИ · {Mathf.CeilToInt(Mathf.Max(0f, duel.SelectionRemaining))} С"
+                : duel.IsIntro ? $"СТАРТ · {Mathf.CeilToInt(Mathf.Max(0f, duel.IntroRemaining))} С"
+                : duel.IsFighting ? "БОЙ 3 В 1" : "НЕ АКТИВЕН";
+            if (triadStatus != shownEventTriadStatus)
+            {
+                shownEventTriadStatus = triadStatus;
+                if (eventTriadStatusLabel != null) eventTriadStatusLabel.text = triadStatus;
             }
 
             int canSkip = rounds.Enabled && rounds.Active && (rounds.EventBriefing.IsActive
@@ -649,7 +689,7 @@ namespace Fbt.View
             var mansion = rounds.TohnoMansionEvent;
             string mansionStatus = !rounds.Enabled ? "РАУНДЫ ВЫКЛ."
                 : !mansion.Active ? "НЕ АКТИВЕН"
-                : rounds.EventBriefing.IsActive ? $"БРИФИНГ {rounds.EventBriefing.AcknowledgedCount}/{rounds.EventBriefing.RequiredCount}"
+                : rounds.EventBriefing.IsActive ? briefingSummary
                 : mansion.FinaleActive ? (mansion.FinaleIsVictory ? "ФИНАЛ · САЦУ" : "ФИНАЛ · НАНАЯ")
                 : rounds.InBuyPhase ? $"ЗАКУПКА · {Mathf.CeilToInt(Mathf.Max(0f, rounds.BuyTimeRemaining))} С"
                 : mansion.FireActive ? $"ПОЖАР · {Mathf.CeilToInt(Mathf.Max(0f, mansion.SafeZoneRadius * 0.01f))} М"

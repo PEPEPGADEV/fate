@@ -76,11 +76,12 @@ namespace Fbt.View
             public bool SeenThisFrame;
         }
 
-        readonly Dictionary<int, RiftVisual> visualsByRiftId = new Dictionary<int, RiftVisual>(8);
-        readonly List<int> removeScratch = new List<int>(8);
+        readonly Dictionary<long, RiftVisual> visualsByRiftId = new Dictionary<long, RiftVisual>(8);
+        readonly List<long> removeScratch = new List<long>(8);
         readonly List<MeshBisector.BisectPart> leftScratch = new List<MeshBisector.BisectPart>(8);
         readonly List<MeshBisector.BisectPart> rightScratch = new List<MeshBisector.BisectPart>(8);
         readonly BuildingRiftViewEntry[] riftsScratch = new BuildingRiftViewEntry[MaxRiftsBuffer];
+        readonly long[] riftKeysScratch = new long[MaxRiftsBuffer];
 
         readonly struct SliceableBuildingMesh
         {
@@ -233,9 +234,38 @@ namespace Fbt.View
                 if (!inArena) return;
             }
 
-            IBuildingRiftAbility riftSource = FindBuildingRiftSource(ownUnit);
-            bool visible = riftSource != null && riftSource.AreBuildingRiftsVisibleToOwner(ownUnit);
-            int count = visible ? riftSource.CopyBuildingRifts(ownUnit, riftsScratch) : 0;
+            IBuildingRiftAbility ownRiftAbility = FindBuildingRiftSource(ownUnit);
+            bool canSeeSharedRifts = BuildingRiftGeometry.CanAccessBuildingRifts(ownUnit);
+            int count = 0;
+            if (canSeeSharedRifts)
+            {
+                var worldUnits = ownWorld.Units;
+                for (int uIdx = 0; uIdx < worldUnits.Count && count < riftsScratch.Length; uIdx++)
+                {
+                    var u = worldUnits[uIdx];
+                    if (u == null) continue;
+                    var abs = u.Abilities;
+                    for (int a = 0; a < abs.Count && count < riftsScratch.Length; a++)
+                    {
+                        if (abs[a] is IBuildingRiftAbility bra)
+                        {
+                            int added = bra.CopyActiveBuildingRifts(riftsScratch.AsSpan(count));
+                            for (int k = 0; k < added; k++)
+                                riftKeysScratch[count + k] = ((long)u.Id << 32) | (uint)riftsScratch[count + k].Id;
+                            count += added;
+                        }
+                    }
+                    if (count < riftsScratch.Length
+                        && BuildingRiftModifier.Of(u) is BuildingRiftModifier modRifts
+                        && modRifts.HasActiveRifts)
+                    {
+                        int added = modRifts.CopyRifts(riftsScratch.AsSpan(count));
+                        for (int k = 0; k < added; k++)
+                            riftKeysScratch[count + k] = ((long)u.Id << 32) | (uint)riftsScratch[count + k].Id;
+                        count += added;
+                    }
+                }
+            }
 
             foreach (var v in visualsByRiftId.Values)
             {
@@ -250,11 +280,12 @@ namespace Fbt.View
                 for (int i = 0; i < count; i++)
                 {
                     var entry = riftsScratch[i];
-                    if (!visualsByRiftId.TryGetValue(entry.Id, out var vis))
+                    long key = riftKeysScratch[i];
+                    if (!visualsByRiftId.TryGetValue(key, out var vis))
                     {
                         vis = CreateRiftVisual(map, entry);
                         if (vis == null) continue;
-                        visualsByRiftId[entry.Id] = vis;
+                        visualsByRiftId[key] = vis;
                     }
                     else
                     {
@@ -280,7 +311,7 @@ namespace Fbt.View
                 if (!v.SeenThisFrame)
                     v.RemainingSeconds = Mathf.Max(0f, v.RemainingSeconds - simDt);
 
-                bool keepCached = v.SeenThisFrame || (!visible && riftSource != null && v.RemainingSeconds > 0.05f);
+                bool keepCached = v.SeenThisFrame || (!canSeeSharedRifts && ownRiftAbility != null && v.RemainingSeconds > 0.05f);
 
                 // Beat 1 -> Beat 2 -> Beat 3 -> Beat 4 animation staging:
                 // Fresh cuts hold taut in a 0.075 s scalpel hit-stop while the vertical blade sheet flashes,
@@ -405,7 +436,7 @@ namespace Fbt.View
 
             for (int i = 0; i < removeScratch.Count; i++)
             {
-                int id = removeScratch[i];
+                long id = removeScratch[i];
                 if (visualsByRiftId.TryGetValue(id, out var v))
                 {
                     DestroyVisual(v);

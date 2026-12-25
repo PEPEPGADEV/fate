@@ -1578,8 +1578,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(TohnoMansionEventState.BeaconBuffDuration, beaconMod.Remaining, 0.25f);
             Assert.AreEqual(TohnoMansionEventState.BeaconHealDuration, healMod.Remaining, 0.25f);
             Assert.AreEqual(enemy.Id, beaconMod.NearestTargetId);
-            Assert.AreEqual(TohnoMansionEventState.BeaconVisionCap, sim.GetUnitVision(ally).MaxRadius, 1e-2f,
-                "Lit beacon buff must expand personal vision to 1300 u.");
+            float expectedBeaconVis = System.MathF.Min(Simulation.HeroVisionRange,
+                TohnoMansionEventState.ComputeCurrentVisionCap(ev.Elapsed) + TohnoMansionEventState.BeaconVisionBonus);
+            Assert.AreEqual(expectedBeaconVis, sim.GetUnitVision(ally).MaxRadius, 1e-2f,
+                "Lit beacon buff must expand personal vision by +700 u.");
             var beaconClone = new Simulation(nav: nav);
             RoundTrip(sim, beaconClone);
             Assert.IsNotNull(MansionBeaconVisionModifier.Of(beaconClone.GetUnit(ally.Id)),
@@ -1596,7 +1598,9 @@ namespace Fbt.Core.Tests
             sim.ApplyDamage(enemy, ally, 50f, bypassInvulnerability: true);
             Assert.IsNull(MansionBeaconHealModifier.Of(ally), "Taking damage must immediately cancel candelabra gradual heal.");
             Assert.IsNotNull(MansionBeaconVisionModifier.Of(ally), "Taking damage must preserve candelabra vision buff.");
-            Assert.AreEqual(TohnoMansionEventState.BeaconVisionCap, sim.GetUnitVision(ally).MaxRadius, 1e-2f);
+            float expectedBeaconVisAfter = System.MathF.Min(Simulation.HeroVisionRange,
+                TohnoMansionEventState.ComputeCurrentVisionCap(ev.Elapsed) + TohnoMansionEventState.BeaconVisionBonus);
+            Assert.AreEqual(expectedBeaconVisAfter, sim.GetUnitVision(ally).MaxRadius, 1e-2f);
             // Full uninterrupted heal on Beacon 1 restores exact 35% max HP over 7 s.
             enemy.Health = enemy.MaxHealth * 0.50f;
             float enemyHpStart = enemy.Health;
@@ -1642,10 +1646,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(ev.OpenDoorMask, cev.OpenDoorMask);
             Assert.IsTrue(cev.Beacons[0].Lit);
 
-            // 4. FFA Kills & Post-Battle Satsujinki Roll:
-            //    killing only Team 1 enemy adds +5% Satsujinki chance (TriggerKills == 1) without ending the battle;
-            //    killing former teammate too leaves only Tohno alive (TriggerKills == 2 -> +10%), rolling Satsujinki at 100% -> Victory Finale!
-            // Guarantee 100% chance after 2 Mansion kills (10 base + 10*3.5=35 + 15 diff + 17.5 shards + 5 escape + 10 madness + 10 kills >= 100%).
+            // 4. FFA Battle End & Post-Battle Satsujinki Roll:
+            //    killing only Team 1 enemy leaves former teammate alive so FFA continues;
+            //    killing former teammate too leaves only Tohno alive, rolling Satsujinki at 100% -> Victory Finale!
+            // Guarantee 100% chance (20 base + 10*3.5=35 + 15 diff + 17.5 shards + 5 escape + 10 madness >= 100%).
             sim.Rounds.Team0Score = 0;
             sim.Rounds.Team1Score = 6;
             d.SchizoRoundsCount = 10;
@@ -1657,16 +1661,10 @@ namespace Fbt.Core.Tests
             int enemyWhiteBefore = enemy.WhiteTalentCurrency;
             sim.ApplyDamage(shiki, enemy, 9999f, bypassInvulnerability: true);
             SimTest.StepSeconds(sim, 0.2f);
-            Assert.AreEqual(1, ev.TriggerKills, "Killing a hero in Mansion FFA must increment TriggerKills (+5% Satsujinki chance).");
             Assert.IsTrue(ev.Active && !ev.FinaleActive,
                 "In FFA Mansion, killing only Team 1 enemies must NOT end the battle while a former teammate is still alive.");
 
-            var killClone = new Simulation(nav: nav);
-            RoundTrip(sim, killClone);
-            Assert.AreEqual(1, killClone.Rounds.TohnoMansionEvent.TriggerKills, "TriggerKills must round-trip in snapshots.");
-
             sim.ApplyDamage(shiki, ally, 9999f, bypassInvulnerability: true);
-            Assert.AreEqual(2, ev.TriggerKills, "Killing a former teammate in Mansion FFA must also grant +5% Satsujinki chance.");
             SimTest.StepSeconds(sim, 0.1f);
             Assert.IsTrue(ev.Active && ev.FinaleActive && ev.FinaleIsVictory,
                 "100% Satsujinki chance after Round 10 Mansion FFA must start the Tohno Intercept finale movie.");
@@ -1773,15 +1771,15 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(evRoll.Active && !evRoll.FinaleActive,
                 "Mystic Eyes reaching minimum vision must NOT instantly end the Mansion Event.");
 
-            // Another hero killing shiki2 does NOT grant Tohno +5%, while Tohno killing enemy DOES grant +5%.
+            // Neither ally kills nor Tohno kills alter the Satsujinki chance (20% base + 5% low eyes vision = 25%, no Mansion kill bonus).
             float chanceBefore = d1.ComputeTohnoMansionEventChance(simRoll, shiki1);
+            Assert.AreEqual(25.0f, chanceBefore, 1e-4f);
             simRoll.ApplyDamage(ally, shiki2, 9999f, bypassInvulnerability: true);
-            Assert.AreEqual(0, evRoll.TriggerKills, "Kills by non-Tohno heroes must NOT add Satsujinki chance.");
             Assert.AreEqual(chanceBefore, d1.ComputeTohnoMansionEventChance(simRoll, shiki1), 1e-4f);
 
             simRoll.ApplyDamage(shiki1, enemy, 9999f, bypassInvulnerability: true);
-            Assert.AreEqual(1, evRoll.TriggerKills, "Kill by trigger Tohno must add +5% Satsujinki chance.");
-            Assert.AreEqual(chanceBefore + 5.0f, d1.ComputeTohnoMansionEventChance(simRoll, shiki1), 1e-4f);
+            Assert.AreEqual(chanceBefore, d1.ComputeTohnoMansionEventChance(simRoll, shiki1), 1e-4f,
+                "Mansion kills must no longer add bonus Satsujinki chance.");
 
             // Boost total chance to 100%, then kill Tohno while ally & enemy2 are BOTH still alive -> Mansion must NOT end early!
             simRoll.Rounds.Team0Score = 0;
@@ -2782,6 +2780,712 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim2.Rounds.HasCaptureZone, "Round 9 after Round 8 Duel + Void Trial MUST restore HasCaptureZone.");
             Assert.AreEqual(10f, sim2.Rounds.ZoneActivationDuration, 1e-3f);
             Assert.GreaterOrEqual(sim2.Rounds.ZoneColumn, 0);
+        }
+
+        [Test]
+        public void MansionWinner_ReceivesNonTransferableNanatsuyoru_WhichSlicesBuildingAndSyncsSnapshot()
+        {
+            var nav = cachedFuyukiNav;
+            Assert.IsTrue(nav != null && nav.IsLoaded, "fuyuki.nav must load.");
+
+            var sim = new Simulation(nav: nav);
+            var s0 = new Vector2(-1200f, 0f);
+            var s1 = new Vector2(1200f, 0f);
+            var shiki = sim.Spawn(0, s0, 2000f, 340f, Loadouts.TohnoShiki);
+            var ikki = sim.Spawn(0, s0 + new Vector2(120f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, s1, 2000f, 340f, Loadouts.Zenitsu);
+            sim.StartMatch(s0, s1, buyTime: 0f);
+
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            Assert.IsTrue(sim.SkipTohnoMansionTimer(), "Skip buy phase.");
+            Assert.IsTrue(sim.Rounds.TohnoMansionEvent.Active);
+
+            // Kill Shiki and Enemy so Ikki is the sole FFA survivor.
+            sim.ApplyDamage(ikki, shiki, shiki.MaxHealth * 10f, bypassInvulnerability: true);
+            sim.ApplyDamage(ikki, enemy, enemy.MaxHealth * 10f, bypassInvulnerability: true);
+            SimTest.StepSeconds(sim, 0.25f);
+            Assert.IsTrue(sim.Rounds.TohnoMansionEvent.FinaleActive, "Mansion finale must start with 1 survivor.");
+            Assert.AreEqual(ikki.Id, sim.Rounds.TohnoMansionEvent.WinnerUnitId);
+
+            // Snapshot during finale preserves WinnerUnitId.
+            var restored = new Simulation(nav: nav);
+            RoundTrip(sim, restored);
+            Assert.AreEqual(ikki.Id, restored.Rounds.TohnoMansionEvent.WinnerUnitId);
+
+            // Complete finale -> Ikki receives Nanatsuyoru.
+            Assert.IsTrue(restored.SkipTohnoMansionTimer());
+            SimTest.StepSeconds(restored, 0.25f);
+            var ikkiR = restored.GetUnit(ikki.Id);
+            int slot = ikkiR.FindItemSlot(ItemId.Nanatsuyoru);
+            Assert.GreaterOrEqual(slot, 0, "Mansion FFA winner must receive ItemId.Nanatsuyoru.");
+            Assert.IsFalse(ItemCatalog.IsShareable(ItemId.Nanatsuyoru));
+            Assert.IsFalse(ItemCatalog.IsDroppable(ItemId.Nanatsuyoru));
+            Assert.IsFalse(ItemCatalog.IsSellable(ItemId.Nanatsuyoru));
+
+            // Transferring to ally must fail with NotShareable.
+            var shikiR = restored.GetUnit(shiki.Id);
+            Assert.IsFalse(restored.CanTransferItem(ikkiR, slot, shikiR, out var transferReason));
+            Assert.AreEqual(ItemTransferFailReason.NotShareable, transferReason);
+
+            // Find any sliceable ZoneArena building with valid opposite-side street exits and slice it with Nanatsuyoru.
+            MapBuildingDef targetB = null;
+            Vector2 standPos = default;
+            for (int i = 0; i < nav.Buildings.Length; i++)
+            {
+                var b = nav.Buildings[i];
+                if (!BuildingRiftGeometry.CanSliceBuildingDef(restored, b)) continue;
+                if (b.TryFindNearestExit(b.Center + new Vector2(b.ApproxRadius + 120f, 0f), out var ex, out _)
+                    && Vector2.DistanceSquared(ex, b.Center) > 16f
+                    && BuildingRiftGeometry.TryComputeSlice(restored, b, b.Center, Vector2.Normalize(b.Center - ex),
+                        ItemCatalog.NanatsuyoruRiftHalfWidth, out _, out _, out _, out _, relaxProbeTolerance: true))
+                {
+                    targetB = b;
+                    standPos = ex;
+                    break;
+                }
+            }
+            Assert.IsNotNull(targetB, "Fuyuki must contain at least one sliceable ZoneArena building.");
+
+            // End Round 11 buy phase (and skip any deferred Satsujinki awakening freeze) and move Ikki next to the building.
+            restored.Rounds.BuyTimeRemaining = 0f;
+            if (TohnoShikiD.Of(shikiR) is TohnoShikiD sd && sd.IsSatsujinkiAwakening)
+                SimTest.StepSeconds(restored, 14.0f);
+            ikkiR.Position = standPos;
+            Assert.IsTrue(restored.UseItem(ikkiR, slot, targetB.Center), "Any hero with Nanatsuyoru must be able to slice a Fuyuki building.");
+            // Turn & execute if pending turn.
+            SimTest.StepSeconds(restored, 0.35f);
+
+            var riftMod = BuildingRiftModifier.Of(ikkiR);
+            Assert.IsNotNull(riftMod, "Nanatsuyoru cast must create a BuildingRiftModifier on the caster.");
+            Assert.IsTrue(riftMod.HasBuildingRift(targetB.Id));
+            Assert.Greater(ikkiR.Inventory[slot].CooldownRemaining, ItemCatalog.NanatsuyoruCooldown - 1f, "Nanatsuyoru must enter 15 s cooldown.");
+            Assert.IsTrue(restored.HasActiveTerrainBypass(ikkiR), "Caster must gain private terrain bypass through the sliced building.");
+            Assert.IsFalse(restored.HasActiveTerrainBypass(shikiR), "Other heroes must NOT gain terrain bypass from someone else's Nanatsuyoru rift.");
+
+            // Snapshot round-trip preserves BuildingRiftModifier cleanly.
+            var mirror = new Simulation(nav: nav);
+            RoundTrip(restored, mirror);
+            var mirrorMod = BuildingRiftModifier.Of(mirror.GetUnit(ikki.Id));
+            Assert.IsNotNull(mirrorMod);
+            Assert.IsTrue(mirrorMod.HasBuildingRift(targetB.Id));
+        }
+
+        [Test]
+        public void MansionFfa_DeadSpectatorSeesWholeMansion_AndLivingVisionRecoversOverTime()
+        {
+            var nav = cachedFuyukiNav;
+            Assert.IsTrue(nav != null && nav.IsLoaded);
+
+            var sim = new Simulation(nav: nav);
+            var s0 = new Vector2(-1200f, 0f);
+            var s1 = new Vector2(1200f, 0f);
+            var shiki = sim.Spawn(0, s0, 2000f, 340f, Loadouts.TohnoShiki);
+            var heroA = sim.Spawn(0, s0 + new Vector2(100f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var heroB = sim.Spawn(1, s1, 2000f, 340f, Loadouts.Zenitsu);
+            sim.StartMatch(s0, s1, buyTime: 0f);
+
+            sim.StartTohnoMansionEventRound(showBriefing: false);
+            Assert.IsTrue(sim.SkipTohnoMansionTimer(), "Skip buy phase.");
+
+            float visAtStart = sim.GetUnitVision(heroA).MaxRadius;
+            Assert.AreEqual(TohnoMansionEventState.DefaultVisionCap, visAtStart, 1e-2f);
+
+            // Advance 30 s -> vision cap debuff must gradually recover for living non-trigger heroes.
+            SimTest.StepSeconds(sim, 30f);
+            float visAfter30s = sim.GetUnitVision(heroA).MaxRadius;
+            Assert.Greater(visAfter30s, visAtStart + 150f, "Mansion FFA vision cap must gradually recover over time.");
+            Assert.LessOrEqual(visAfter30s, Simulation.HeroVisionRange + 1e-2f);
+
+            // Kill heroA -> dead spectator sees all living heroes across the entire mansion regardless of fog/walls.
+            sim.ApplyDamage(heroB, heroA, heroA.MaxHealth * 10f, bypassInvulnerability: true);
+            Assert.IsFalse(heroA.IsAlive);
+            Assert.IsTrue(sim.IsDeadMansionSpectator(heroA));
+            Assert.IsTrue(sim.HasSightFor(heroA, heroB.Position), "Dead Mansion FFA player must have sight of any point in the mansion.");
+            Assert.IsTrue(sim.IsVisibleTo(heroB, heroA), "Dead Mansion FFA player must see living fighters across the mansion.");
+            Assert.IsTrue(sim.IsVisibleTo(shiki, heroA), "Dead Mansion FFA player must see Tohno across the mansion.");
+        }
+
+        [Test]
+        public void SatsujinkiAlly_OpensDuelistOwnMasterInDuel()
+        {
+            var sim = new Simulation();
+            var s0 = new Vector2(-1200f, 0f);
+            var s1 = new Vector2(1200f, 0f);
+            var shiki = sim.Spawn(0, s0, 2000f, 340f, Loadouts.TohnoShiki);
+            var ally = sim.Spawn(0, s0 + new Vector2(120f, 0f), 2000f, 340f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, s1, 2000f, 340f, Loadouts.Zenitsu);
+            var allyMaster = sim.SpawnMaster(ally, Loadouts.Rin);
+            sim.SpawnMaster(shiki, Loadouts.Len);
+            sim.SpawnMaster(enemy, Loadouts.Rin);
+            sim.StartMatch(s0, s1, buyTime: 0f);
+
+            var d = TohnoShikiD.Of(shiki);
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.Satsujinki, playAwakening: false, deferAwakeningToNextRound: false);
+            Assert.IsTrue(TohnoShikiD.IsSatsujinki(shiki));
+            Assert.IsFalse(d.SchizoRouteActive);
+
+            // Enter Duel with ally as team 0 Duelist and Satsujinki on bench.
+            sim.StartDuelEventRound(showBriefing: false);
+            AdvanceToFight(sim, ally, enemy);
+            Assert.IsTrue(sim.Rounds.Duel.IsFighting);
+            Assert.AreEqual(ally.Id, sim.Rounds.Duel.DuelistOf(0));
+
+            Assert.IsFalse(sim.IsDuelistOwnMasterInDuel(allyMaster),
+                "When Satsujinki is on the team, the allied Duelist's own Master must remain open as a replacement Master.");
+        }
+
+        [Test]
+        public void SharedBuildingRiftPool_SatsujinkiEyesAndNanatsuyoruShareSightPassageAndEjection()
+        {
+            var nav = cachedFuyukiNav;
+            Assert.IsTrue(nav != null && nav.IsLoaded);
+
+            var sim = new Simulation(nav: nav);
+            var s0 = new Vector2(-1200f, 0f);
+            var s1 = new Vector2(1200f, 0f);
+            var shiki = sim.Spawn(0, s0, 2000f, 340f, Loadouts.TohnoShiki);
+            var trophyHolder = sim.Spawn(1, s1, 2000f, 340f, Loadouts.Ikki);
+            var bystander = sim.Spawn(1, s1 + new Vector2(120f, 0f), 2000f, 340f, Loadouts.Zenitsu);
+            sim.StartMatch(s0, s1, buyTime: 0f);
+
+            var d = TohnoShikiD.Of(shiki);
+            var eyes = TohnoShikiCombo.Of(shiki);
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.Satsujinki, playAwakening: false, deferAwakeningToNextRound: false);
+            Assert.IsTrue(sim.GiveNanatsuyoruForTesting(trophyHolder));
+            int knifeSlot = trophyHolder.FindItemSlot(ItemId.Nanatsuyoru);
+            Assert.GreaterOrEqual(knifeSlot, 0);
+
+            // Pick 2 distinct sliceable ZoneArena buildings with valid opposite-side street exits.
+            MapBuildingDef bKnife = null, bSaju = null;
+            Vector2 standKnife = default, standSaju = default;
+            for (int i = 0; i < nav.Buildings.Length && bSaju == null; i++)
+            {
+                var b = nav.Buildings[i];
+                if (!BuildingRiftGeometry.CanSliceBuildingDef(sim, b)) continue;
+                if (b.TryFindNearestExit(b.Center + new Vector2(b.ApproxRadius + 120f, 0f), out var ex, out _)
+                    && Vector2.DistanceSquared(ex, b.Center) > 16f
+                    && BuildingRiftGeometry.TryComputeSlice(sim, b, b.Center, Vector2.Normalize(b.Center - ex),
+                        ItemCatalog.NanatsuyoruRiftHalfWidth, out _, out _, out _, out _, relaxProbeTolerance: true))
+                {
+                    if (bKnife == null) { bKnife = b; standKnife = ex; }
+                    else { bSaju = b; standSaju = ex; }
+                }
+            }
+            Assert.IsNotNull(bKnife);
+            Assert.IsNotNull(bSaju);
+
+            // 1. Trophy holder slices bKnife -> trophy holder & Satsujinki (with Eyes ON) both access it;
+            //    Satsujinki with Eyes OFF and bystander do NOT.
+            trophyHolder.Position = standKnife;
+            Assert.IsTrue(sim.UseItem(trophyHolder, knifeSlot, bKnife.Center));
+            SimTest.StepSeconds(sim, 0.35f);
+            var knifeRiftMod = BuildingRiftModifier.Of(trophyHolder);
+            Assert.IsNotNull(knifeRiftMod);
+            Assert.AreEqual(1, knifeRiftMod.Rifts.Count);
+            var knifeCutPos = knifeRiftMod.Rifts[0].CutOrigin;
+
+            Assert.IsTrue(sim.HasSharedBuildingRift(bKnife.Id));
+            Assert.IsTrue(sim.IsPointInTerrainBypass(trophyHolder, knifeCutPos), "Trophy holder must traverse own Nanatsuyoru rift.");
+            Assert.IsFalse(sim.IsPointInTerrainBypass(bystander, knifeCutPos), "Bystander without Nanatsuyoru must NOT traverse building rifts.");
+            Assert.IsFalse(sim.IsPointInTerrainBypass(shiki, knifeCutPos), "Satsujinki with Eyes OFF must NOT access Nanatsuyoru rift.");
+
+            // Open Satsujinki's Mystic Eyes -> Satsujinki can now see & traverse trophy holder's Nanatsuyoru rift!
+            eyes.Execute(sim, shiki, default);
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+            Assert.IsTrue(BuildingRiftGeometry.CanAccessBuildingRifts(shiki));
+            Assert.IsTrue(sim.IsPointInTerrainBypass(shiki, knifeCutPos), "Satsujinki with Eyes ON must share Nanatsuyoru building rifts.");
+
+            // 2. Satsujinki slices bSaju -> BOTH Satsujinki (Eyes ON) and trophy holder traverse bSaju; bystander does NOT.
+            shiki.Position = standSaju;
+            var sajuDir = Vector2.Normalize(bSaju.Center - standSaju);
+            Assert.IsTrue(eyes.TrySliceBuilding(sim, shiki, bSaju.Center, sajuDir));
+            Assert.AreEqual(1, eyes.BuildingRifts.Count);
+            var sajuCutPos = eyes.BuildingRifts[0].CutOrigin;
+
+            Assert.IsTrue(sim.HasSharedBuildingRift(bSaju.Id));
+            Assert.IsTrue(sim.IsPointInTerrainBypass(shiki, sajuCutPos), "Satsujinki with Eyes ON must traverse own rift.");
+            Assert.IsTrue(sim.IsPointInTerrainBypass(trophyHolder, sajuCutPos), "Nanatsuyoru holder must see and traverse Satsujinki's building rift.");
+            Assert.IsFalse(sim.IsPointInTerrainBypass(bystander, sajuCutPos), "Bystander must NOT traverse Satsujinki's building rift.");
+
+            // Even after Satsujinki closes Eyes, Nanatsuyoru holder keeps access to Satsujinki's still-open rift.
+            eyes.PutGlassesOn(sim, shiki, startCooldown: false);
+            Assert.IsFalse(sim.IsPointInTerrainBypass(shiki, sajuCutPos), "Closing Eyes revokes Satsujinki's rift access.");
+            Assert.IsTrue(sim.IsPointInTerrainBypass(trophyHolder, sajuCutPos), "Nanatsuyoru holder keeps access to Satsujinki's open rift even if Satsujinki closes Eyes.");
+
+            // 3. Standing inside Satsujinki's rift as trophyHolder when it expires safely ejects trophyHolder onto walkable terrain.
+            trophyHolder.Position = sajuCutPos;
+            SimTest.StepSeconds(sim, eyes.BuildingRiftDuration + 0.25f);
+            Assert.AreEqual(0, eyes.BuildingRifts.Count);
+            Assert.IsTrue(nav.IsWalkablePoint(trophyHolder.Position.X, trophyHolder.Position.Y),
+                "Trophy holder inside Satsujinki's rift when it expires must be safely ejected onto walkable terrain.");
+
+            // 4. Movement & repeated right-click spam through a sliced building must NEVER U-turn mid-corridor or snag on exit.
+            var simMove = new Simulation(nav: nav);
+            var mover = simMove.Spawn(0, standKnife, 2000f, 420f, Loadouts.Ikki);
+            Assert.IsTrue(simMove.GiveNanatsuyoruForTesting(mover));
+            int mSlot = mover.FindItemSlot(ItemId.Nanatsuyoru);
+            Assert.IsTrue(simMove.UseItem(mover, mSlot, bKnife.Center));
+            SimTest.StepSeconds(simMove, 0.35f);
+            var mRift = BuildingRiftModifier.Of(mover).Rifts[0];
+
+            // Stand on EntryA side, click past ExitB (offset diagonally so straight line clips building wall).
+            var cutPerp = new Vector2(-mRift.CutDir.Y, mRift.CutDir.X);
+            var farGoal = mRift.ExitB + mRift.CutDir * 220f + cutPerp * 140f;
+            if (!nav.IsWalkablePoint(farGoal.X, farGoal.Y))
+                farGoal = nav.NearestFree(mRift.ExitB + mRift.CutDir * 140f, MapNavGrid.ZoneArena);
+            mover.Position = mRift.EntryA;
+
+            Assert.IsTrue(simMove.IssueMove(mover, farGoal));
+            // Walk ~65% through the building, then re-issue move to farGoal (simulating right-click spam mid-rift).
+            float chord = Vector2.Distance(mRift.EntryA, mRift.ExitB);
+            SimTest.StepSeconds(simMove, (chord * 0.65f) / 420f);
+            float distToExitMid = Vector2.Distance(mover.Position, mRift.ExitB);
+            Assert.IsTrue(simMove.IssueMove(mover, farGoal), "Re-clicking far side mid-rift must succeed.");
+            Assert.IsTrue(mover.MoveTarget.HasValue);
+            Assert.Less(Vector2.Distance(mover.MoveTarget.Value, mRift.ExitB), Vector2.Distance(mover.MoveTarget.Value, mRift.EntryA) + 1f,
+                "Re-clicking far side past midpoint must keep heading to ExitB, NEVER U-turn back to EntryA.");
+
+            // Continue stepping -> hero cleanly exits through ExitB and reaches farGoal.
+            SimTest.StepSeconds(simMove, 2.0f);
+            Assert.Less(Vector2.Distance(mover.Position, farGoal), 64f,
+                "Hero walking through a building rift with repeated clicks must cleanly reach the far side.");
+            Assert.Less(Vector2.Distance(mover.Position, mRift.ExitB), distToExitMid + 300f);
+        }
+
+        [Test]
+        public void Round16_TriadDuel_StartsOnlyOn3v3OrLarger_AndFallsBackToClassicOn1v1And2v2()
+        {
+            // 1v1 on Round 16 -> Classic Duel
+            var sim1 = CreateMatchSim(1, out var t0_1, out _, out _, out _, useNav: false);
+            sim1.StartTriadDuelEventRound(showBriefing: true);
+            Assert.AreEqual(DuelState.RepeatEventRound, sim1.Rounds.RoundNumber);
+            Assert.IsTrue(sim1.Rounds.Duel.IsSelection);
+            Assert.IsFalse(sim1.Rounds.Duel.IsTriad, "1v1 on Round 16 must fall back to Classic Duel.");
+            Assert.AreEqual(RoundEventId.Round8Duel, sim1.Rounds.EventBriefing.EventId);
+
+            // 2v2 on Round 16 -> Classic Duel
+            var sim2 = CreateMatchSim(2, out var t0_2, out _, out _, out _, useNav: false);
+            sim2.StartTriadDuelEventRound(showBriefing: true);
+            Assert.IsFalse(sim2.Rounds.Duel.IsTriad, "2v2 on Round 16 must fall back to Classic Duel.");
+            Assert.AreEqual(RoundEventId.Round8Duel, sim2.Rounds.EventBriefing.EventId);
+            t0_2[0].Gold = 20000;
+            Assert.IsTrue(sim2.AcknowledgeEventBriefing(t0_2[0]));
+            Assert.IsTrue(sim2.BuyDuelOffer(t0_2[0], DuelMerchantOffer.HorseMotivation), "Classic Round 16 keeps Pig Merchant.");
+
+            // 3v3 on Round 16 -> Triad Duel (clean: no Pig Merchant, no direct BM, Round16TriadDuel briefing)
+            var sim3 = CreateMatchSim(3, out var t0_3, out var t1_3, out _, out _, useNav: false);
+            sim3.StartTriadDuelEventRound(showBriefing: true);
+            Assert.AreEqual(DuelState.RepeatEventRound, sim3.Rounds.RoundNumber);
+            Assert.IsTrue(sim3.Rounds.Duel.IsTriadSelection, "3v3 on Round 16 must start Triad Duel.");
+            Assert.AreEqual(RoundEventId.Round16TriadDuel, sim3.Rounds.EventBriefing.EventId);
+            t0_3[0].Gold = 20000;
+            Assert.IsFalse(sim3.BuyDuelOffer(t0_3[0], DuelMerchantOffer.HorseMotivation), "Pig Merchant offers must be disabled in Triad Duel.");
+            Assert.IsFalse(sim3.PlaceDuelBet(t0_3[0], 0, 1000), "Pig Merchant bets must be disabled in Triad Duel.");
+            Assert.IsFalse(sim3.IsDuelDirectBlackMarketOpen(t0_3[2]), "Direct Black Market must be disabled in Triad Duel.");
+            Assert.IsTrue(sim3.IsInBaseShop(t0_3[0]), "Base Shop must remain open in Triad Selection waiting room.");
+        }
+
+        [Test]
+        public void Round16_TriadDuel_RoleSelection_PreventsSteal_Unclaims_AndAutoFillsOnIntro()
+        {
+            var sim = CreateMatchSim(4, out var t0, out var t1, out _, out _, useNav: false);
+            sim.StartTriadDuelEventRound(showBriefing: false);
+            Assert.IsTrue(sim.Rounds.Duel.IsTriadSelection);
+
+            // Claim Head, prevent steal by teammate, unclaim, then reclaim cleanly.
+            Assert.IsTrue(sim.SelectTriadRole(t0[0], TriadRole.Head));
+            Assert.AreEqual(t0[0].Id, sim.Rounds.Duel.TriadPilotOf(0, TriadRole.Head));
+            Assert.IsFalse(sim.SelectTriadRole(t0[1], TriadRole.Head), "Teammate must not steal an already-claimed role.");
+            Assert.IsTrue(sim.SelectTriadRole(t0[0], TriadRole.Head), "Clicking own claimed role unclaims it.");
+            Assert.AreEqual(-1, sim.Rounds.Duel.TriadPilotOf(0, TriadRole.Head));
+            Assert.IsTrue(sim.SelectTriadRole(t0[1], TriadRole.Head), "Unclaimed role can now be taken.");
+            Assert.IsTrue(sim.SelectTriadRole(t0[2], TriadRole.Hands));
+
+            // t0[0] stands on the Entry Seal without claiming a role -> guaranteed to get the remaining open Legs slot on Intro!
+            sim.Apply(t0[0], Order.Move(MapNavGrid.DuelLobby0SealCenter));
+            StepSeconds(sim, 3f);
+            Assert.AreEqual(t0[0].Id, sim.Rounds.Duel.Candidate0Id);
+
+            StepSeconds(sim, sim.Rounds.Duel.SelectionRemaining + 0.05f);
+            Assert.IsTrue(sim.Rounds.Duel.IsIntro);
+            Assert.AreEqual(t0[0].Id, sim.Rounds.Duel.Duelist0Id);
+            Assert.AreEqual(t0[1].Id, sim.Rounds.Duel.TriadPilotOf(0, TriadRole.Head));
+            Assert.AreEqual(t0[2].Id, sim.Rounds.Duel.TriadPilotOf(0, TriadRole.Hands));
+            Assert.AreEqual(t0[0].Id, sim.Rounds.Duel.TriadPilotOf(0, TriadRole.Legs), "Unclaimed role must prioritize the volunteered Duelist hero.");
+            Assert.AreEqual(TriadRole.None, sim.Rounds.Duel.GetTriadRole(t0[3]), "4th hero in 4v4 becomes Spectator.");
+
+            // Team 1 claimed nothing -> all 3 roles auto-filled with 3 distinct team-1 heroes.
+            int h1 = sim.Rounds.Duel.TriadPilotOf(1, TriadRole.Head);
+            int ha1 = sim.Rounds.Duel.TriadPilotOf(1, TriadRole.Hands);
+            int l1 = sim.Rounds.Duel.TriadPilotOf(1, TriadRole.Legs);
+            Assert.GreaterOrEqual(h1, 0);
+            Assert.GreaterOrEqual(ha1, 0);
+            Assert.GreaterOrEqual(l1, 0);
+            Assert.AreNotEqual(h1, ha1);
+            Assert.AreNotEqual(h1, l1);
+            Assert.AreNotEqual(ha1, l1);
+            Assert.IsTrue(sim.Rounds.Duel.HasTriadCursor0 && sim.Rounds.Duel.HasTriadCursor1);
+        }
+
+        [Test]
+        public void Round16_TriadDuel_SplitsControlAcrossHeadHandsLegs_AndBlocksSpectator()
+        {
+            var sim = CreateMatchSim(4, out var t0, out var t1, out var m0, out _, useNav: false);
+            sim.StartTriadDuelEventRound(showBriefing: false);
+
+            // Team 0: t0[0] (Ikki, Master Rin) enters as Duelist.
+            // Assign roles so Duelist owner != Head AND != Hands (strictly tests cross-player redirection!).
+            // t0[1] = Head, t0[2] = Hands, t0[0] = Legs, t0[3] = 4th Spectator.
+            Assert.IsTrue(sim.SelectTriadRole(t0[1], TriadRole.Head));
+            Assert.IsTrue(sim.SelectTriadRole(t0[2], TriadRole.Hands));
+            Assert.IsTrue(sim.SelectTriadRole(t0[0], TriadRole.Legs));
+            t0[0].Gold = 20000;
+            Assert.IsTrue(sim.BuyShopItem(t0[0], ItemId.GuardCharm), "Duelist buys an active item in lobby.");
+            int charmSlot = t0[0].FindItemSlot(ItemId.GuardCharm);
+            Assert.GreaterOrEqual(charmSlot, 0);
+
+            // Advance into Intro first: Hands may already stream cursor during Intro; others blocked.
+            sim.Apply(t0[0], Order.Move(MapNavGrid.DuelLobby0SealCenter));
+            sim.Apply(t1[0], Order.Move(MapNavGrid.DuelLobby1SealCenter));
+            StepSeconds(sim, sim.Rounds.Duel.SelectionRemaining + 0.05f);
+            Assert.IsTrue(sim.Rounds.Duel.IsIntro);
+
+            var introAim = t0[0].Position + new Vector2(0f, 500f);
+            Assert.IsTrue(sim.Apply(t0[2], Order.Aim(introAim, t1[0].Id)), "Hands can aim cursor during 5 s Intro.");
+            Assert.AreEqual(introAim.X, sim.Rounds.Duel.TriadCursor0.X, 0.01f);
+            Assert.IsFalse(sim.Apply(t0[1], Order.Cast(0, introAim)), "Head cannot cast during Intro.");
+            Assert.IsFalse(sim.Apply(t0[0], Order.Move(introAim)), "Legs cannot move during Intro.");
+
+            StepSeconds(sim, sim.Rounds.Duel.IntroRemaining + 0.05f);
+            Assert.IsTrue(sim.Rounds.Duel.IsTriadFighting);
+
+            var duelist = t0[0];
+            var enemy = t1[0];
+            var head = t0[1];
+            var hands = t0[2];
+            var legs = t0[0];
+            var spectator = t0[3];
+
+            // 1. 4th Spectator is completely blocked.
+            Assert.IsFalse(sim.Apply(spectator, Order.Move(duelist.Position + new Vector2(200f, 0f))));
+            Assert.IsFalse(sim.Apply(spectator, Order.Cast(0, enemy.Position)));
+            Assert.IsFalse(sim.Apply(spectator, Order.UseItem(charmSlot, duelist.Position)));
+            Assert.IsFalse(sim.Apply(spectator, Order.Aim(enemy.Position)));
+            Assert.IsFalse(sim.Apply(spectator, Order.Cast(0, duelist.Position).WithMaster()));
+
+            // 2. Role exclusions: Head cannot move/item/master; Hands cannot move hero/cast hero; Legs cannot cast/item/master.
+            Assert.IsFalse(sim.Apply(head, Order.Move(duelist.Position + new Vector2(200f, 0f))), "Head cannot move hero.");
+            Assert.IsFalse(sim.Apply(head, Order.UseItem(charmSlot, duelist.Position)), "Head cannot use items.");
+            Assert.IsFalse(sim.Apply(head, Order.Cast(0, duelist.Position).WithMaster()), "Head cannot control Master.");
+
+            Assert.IsFalse(sim.Apply(hands, Order.Move(duelist.Position + new Vector2(200f, 0f))), "Hands cannot move hero.");
+            Assert.IsFalse(sim.Apply(hands, Order.Cast(0, enemy.Position)), "Hands cannot cast hero skills.");
+
+            Assert.IsFalse(sim.Apply(legs, Order.Cast(0, enemy.Position)), "Legs cannot cast hero skills.");
+            Assert.IsFalse(sim.Apply(legs, Order.UseItem(charmSlot, duelist.Position)), "Legs cannot use items.");
+            Assert.IsFalse(sim.Apply(legs, Order.Cast(0, duelist.Position).WithMaster()), "Legs cannot control Master.");
+
+            // 3. Head toggles IkkiQ CursorAim via right-click toggle (routed onto Duelist!), Hands aims NORTH,
+            //    Head passes bogus SOUTH point -> spell STILL aims NORTH at Hands' authoritative cursor!
+            Assert.IsFalse(sim.ToggleAbilityMode(legs, 0), "Legs cannot toggle hero ability mode.");
+            Assert.IsFalse(sim.ToggleAbilityMode(hands, 0), "Hands cannot toggle hero ability mode.");
+            Assert.IsTrue(sim.ToggleAbilityMode(head, 0), "Head toggles Duelist's IkkiQ CursorAim mode.");
+            var handsAimNorth = duelist.Position + new Vector2(0f, 600f);
+            var bogusHeadSouth = duelist.Position + new Vector2(0f, -600f);
+            Assert.IsTrue(sim.Apply(hands, Order.Aim(handsAimNorth)));
+            Assert.IsTrue(sim.Apply(head, Order.Cast(0, bogusHeadSouth)), "Head casts Q on Duelist.");
+            Assert.IsNotNull(duelist.Casting, "Duelist must start casting Head's ability.");
+            Assert.AreEqual(handsAimNorth.X, duelist.CastTarget.Point.X, 0.01f, "CastTarget must use Hands' cursor X.");
+            Assert.AreEqual(handsAimNorth.Y, duelist.CastTarget.Point.Y, 0.01f, "CastTarget must use Hands' cursor Y.");
+            Assert.Greater(duelist.FacingGoal.Y, 0.8f, "Head's cast must aim toward Hands' NORTH cursor, ignoring Head's bogus SOUTH point.");
+
+            // 4. Legs pressing Stop or Move must NOT cancel Head's active cast; Head pressing Stop cancels cast while keeping MoveTarget!
+            var walkGoal = duelist.Position + new Vector2(400f, 0f);
+            Assert.IsTrue(sim.Apply(legs, Order.Move(walkGoal)), "Legs can buffer/issue movement without cancelling Head's cast.");
+            Assert.IsNotNull(duelist.Casting, "Legs' Move must not cancel Head's active cast.");
+            Assert.IsTrue(sim.Apply(legs, Order.Stop()), "Legs' Stop clears movement only.");
+            Assert.IsNotNull(duelist.Casting, "Legs' Stop must never cancel Head's active cast.");
+
+            // Let cast finish, then verify Legs moves Duelist cleanly and Head's Stop doesn't erase MoveTarget.
+            StepSeconds(sim, 1.5f);
+            var startPos = duelist.Position;
+            Assert.IsTrue(sim.Apply(legs, Order.Move(startPos + new Vector2(300f, 0f))));
+            Assert.IsTrue(sim.Apply(head, Order.Stop()));
+            Assert.IsTrue(duelist.MoveTarget.HasValue, "Head's Stop must preserve Legs' MoveTarget.");
+            StepSeconds(sim, 0.4f);
+            Assert.Greater(duelist.Position.X, startPos.X + 40f, "Legs' movement must move the Duelist.");
+
+            // 5. Hands uses Duelist's active item (GuardCharm) and controls the Duelist's ONE Master (all Q/W/E/D open with normal mana).
+            Assert.IsTrue(sim.Apply(hands, Order.UseItem(charmSlot, duelist.Position)), "Hands uses Duelist's item.");
+            Assert.IsTrue(duelist.Inventory[charmSlot].IsEmpty || !duelist.Inventory[charmSlot].IsReady, "Duelist's item must be consumed/cooled down.");
+
+            var duelistMaster = m0[0];
+            var benchedMaster = m0[1];
+            Assert.IsFalse(sim.IsDuelistOwnMasterInDuel(duelistMaster), "In Triad Duel, Duelist's own Master Q/W/E/D seals must NOT be locked.");
+            Assert.IsFalse(sim.IsMasterAbilityLockedInDuel(duelistMaster, duelistMaster.Abilities[0]), "Duelist's own Master seal must be unlocked.");
+            Assert.IsTrue(sim.IsMasterAbilityLockedInDuel(benchedMaster, benchedMaster.Abilities[0]), "Benched teammates' Masters must be locked (only 1 Master).");
+
+            int manaBefore = duelistMaster.MasterMana;
+            Assert.IsTrue(sim.Apply(hands, Order.Cast(0, duelist.Position).WithMaster()), "Hands casts Duelist's Master Q seal.");
+            Assert.Less(duelistMaster.MasterMana, manaBefore, "Triad Master uses normal seal mana (not Classic Duel 0-mana 1-use seals).");
+            Assert.Greater(duelistMaster.Abilities[0].CooldownRemaining, 0f, "Triad Master puts seal on normal cooldown.");
+        }
+
+        [Test]
+        public void Round16_TriadDuel_RewardsAll3WinningPilots_AndRoundTripsSnapshotsAndAimPackets()
+        {
+            var sim = CreateMatchSim(4, out var t0, out var t1, out _, out _, useNav: false);
+            sim.StartTriadDuelEventRound(showBriefing: false);
+            Assert.IsTrue(sim.SelectTriadRole(t0[1], TriadRole.Head));
+            Assert.IsTrue(sim.SelectTriadRole(t0[2], TriadRole.Hands));
+            Assert.IsTrue(sim.SelectTriadRole(t0[0], TriadRole.Legs));
+            AdvanceToFight(sim, t0[0], t1[0]);
+
+            var cursorPt = new Vector2(1234.5f, -567.25f);
+            Assert.IsTrue(sim.Apply(t0[2], Order.Aim(cursorPt, t1[0].Id)));
+
+            // 1. InputPacket round-trip preserves Order.Aim with TargetUnitId!
+            var framesOut = new System.Collections.Generic.List<InputFrame>
+            {
+                new InputFrame(1, Order.Aim(cursorPt, t1[0].Id)),
+                new InputFrame(2, Order.Aim(new Vector2(10f, 20f))),
+            };
+            byte[] wire = InputPacket.Write(framesOut);
+            var framesIn = new System.Collections.Generic.List<InputFrame>();
+            Assert.IsTrue(InputPacket.TryRead(wire, framesIn));
+            Assert.AreEqual(2, framesIn.Count);
+            Assert.AreEqual(OrderKind.Aim, framesIn[0].Order.Kind);
+            Assert.AreEqual(t1[0].Id, framesIn[0].Order.TargetUnitId);
+            Assert.AreEqual(cursorPt.X, framesIn[0].Order.Point.X, 1e-3f);
+            Assert.AreEqual(-1, framesIn[1].Order.TargetUnitId);
+
+            // 2. Full Simulation snapshot round-trip preserves Triad mode, 6 pilots, cursors, and hover target IDs.
+            var copy = new Simulation(isAuthority: false);
+            RoundTrip(sim, copy);
+            Assert.IsTrue(copy.Rounds.Duel.IsTriadFighting);
+            Assert.AreEqual(t0[1].Id, copy.Rounds.Duel.TriadPilotOf(0, TriadRole.Head));
+            Assert.AreEqual(t0[2].Id, copy.Rounds.Duel.TriadPilotOf(0, TriadRole.Hands));
+            Assert.AreEqual(t0[0].Id, copy.Rounds.Duel.TriadPilotOf(0, TriadRole.Legs));
+            Assert.IsTrue(copy.Rounds.Duel.HasTriadCursor0);
+            Assert.AreEqual(cursorPt.X, copy.Rounds.Duel.TriadCursor0.X, 1e-3f);
+            Assert.AreEqual(cursorPt.Y, copy.Rounds.Duel.TriadCursor0.Y, 1e-3f);
+            Assert.AreEqual(t1[0].Id, copy.Rounds.Duel.TriadHoverTarget0Id);
+
+            // 3. Winning Triad Duel grants +1 Yellow Talent to ALL 3 winning pilots (Head, Hands, Legs), NOT to the 4th spectator!
+            int y0Before = t0[0].YellowTalentCurrency;
+            int y1Before = t0[1].YellowTalentCurrency;
+            int y2Before = t0[2].YellowTalentCurrency;
+            int y3Before = t0[3].YellowTalentCurrency;
+
+            sim.EndRound(0, RoundEndReason.Elimination);
+            Assert.AreEqual(y0Before + 1, t0[0].YellowTalentCurrency, "Winning Legs pilot must receive +1 Yellow Talent.");
+            Assert.AreEqual(y1Before + 1, t0[1].YellowTalentCurrency, "Winning Head pilot must receive +1 Yellow Talent.");
+            Assert.AreEqual(y2Before + 1, t0[2].YellowTalentCurrency, "Winning Hands pilot must receive +1 Yellow Talent.");
+            Assert.AreEqual(y3Before, t0[3].YellowTalentCurrency, "4th spectator must not receive pilot Yellow Talent.");
+        }
+
+        [Test]
+        public void EventBriefing_SkipVote_MajoritySwitchingDisconnectAndSnapshotRoundTrip()
+        {
+            // 2v2 (4 required humans): threshold is 3 (>50%).
+            var sim = CreateMatchSim(2, out var t0, out var t1, out _, out _, useNav: false);
+            sim.StartDuelEventRound(showBriefing: true);
+            var b = sim.Rounds.EventBriefing;
+            Assert.IsTrue(b.IsActive);
+            Assert.AreEqual(4, b.RequiredCount);
+            Assert.AreEqual(3, b.SkipVoteThreshold);
+
+            // 2v2 tie (2 Skip + 2 Ready -> all 4 decided, skip < 3) must START the event, not skip!
+            Assert.IsTrue(sim.VoteSkipEventBriefing(t0[0]));
+            Assert.IsFalse(sim.VoteSkipEventBriefing(t0[0]), "Duplicate skip vote from same hero must be a no-op.");
+            Assert.IsTrue(sim.VoteSkipEventBriefing(t0[1]));
+            Assert.AreEqual(2, b.SkipVoteCount);
+            Assert.AreEqual(0, b.AcknowledgedCount);
+            Assert.AreEqual(2, b.DecidedCount);
+            Assert.IsTrue(sim.IsEventBriefingPaused);
+
+            // Snapshot round-trip preserves SkipVoteMask while briefing is open.
+            var midMirror = new Simulation(isAuthority: false);
+            RoundTrip(sim, midMirror);
+            Assert.IsTrue(midMirror.IsEventBriefingPaused);
+            Assert.AreEqual(2, midMirror.Rounds.EventBriefing.SkipVoteCount);
+            Assert.IsTrue(midMirror.Rounds.EventBriefing.HasVotedSkip(t0[0].Id));
+            Assert.IsTrue(midMirror.Rounds.EventBriefing.HasVotedSkip(t0[1].Id));
+            Assert.IsFalse(midMirror.Rounds.EventBriefing.HasVotedSkip(t1[0].Id));
+
+            // Player switches from Skip -> Ready -> back to Skip freely before resolution.
+            Assert.IsTrue(sim.AcknowledgeEventBriefing(t0[1]));
+            Assert.AreEqual(1, b.SkipVoteCount);
+            Assert.AreEqual(1, b.AcknowledgedCount);
+            Assert.IsTrue(sim.VoteSkipEventBriefing(t0[1]));
+            Assert.AreEqual(2, b.SkipVoteCount);
+            Assert.AreEqual(0, b.AcknowledgedCount);
+
+            // Remaining 2 players click Ready -> 2 Skip vs 2 Ready (50% is NOT strict majority) -> event plays!
+            Assert.IsTrue(sim.AcknowledgeEventBriefing(t1[0]));
+            Assert.IsTrue(sim.IsEventBriefingPaused);
+            Assert.IsTrue(sim.AcknowledgeEventBriefing(t1[1]));
+            Assert.IsFalse(sim.IsEventBriefingPaused);
+            Assert.IsTrue(sim.Rounds.Duel.IsSelection, "50% tie (2/4) must play the event, not skip it.");
+            Assert.AreEqual(0, b.SkipSeq);
+
+            // Disconnect auto-resolution: 2 of 4 vote Skip, 1 clicks Ready, 4th disconnects -> 2/3 (>50%) skips immediately!
+            sim.StartDuelEventRound(showBriefing: true);
+            Assert.IsTrue(sim.VoteSkipEventBriefing(t0[0]));
+            Assert.IsTrue(sim.VoteSkipEventBriefing(t0[1]));
+            Assert.IsTrue(sim.AcknowledgeEventBriefing(t1[0]));
+            Assert.IsTrue(sim.IsEventBriefingPaused);
+
+            ulong threeRemaining = (1UL << t0[0].Id) | (1UL << t0[1].Id) | (1UL << t1[0].Id);
+            Assert.IsTrue(sim.SyncEventBriefingRequiredMask(threeRemaining));
+            Assert.IsFalse(sim.IsEventBriefingPaused, "Disconnecting 4th player gives 2/3 strict majority -> immediate skip.");
+            Assert.IsFalse(sim.Rounds.Duel.IsActive, "Skipped Duel must convert cleanly into a normal round.");
+            Assert.AreEqual(RoundEventId.Round8Duel, b.LastSkippedEventId);
+            Assert.AreEqual(1, b.SkipSeq);
+
+            // Snapshot round-trip preserves SkipSeq & LastSkippedEventId after briefing closes.
+            var afterMirror = new Simulation(isAuthority: false);
+            RoundTrip(sim, afterMirror);
+            Assert.IsFalse(afterMirror.IsEventBriefingPaused);
+            Assert.AreEqual(1, afterMirror.Rounds.EventBriefing.SkipSeq);
+            Assert.AreEqual(RoundEventId.Round8Duel, afterMirror.Rounds.EventBriefing.LastSkippedEventId);
+        }
+
+        [Test]
+        public void EventBriefing_SkipVote_ConvertsAllFourEventsToNormalFuyukiRound()
+        {
+            var nav = TestData.FuyukiNav();
+
+            // 1. Round 8 Duel (with Tohno in Void Trial!) -> skipped by 2/2 in 1v1: exits VoidTrial, returns heroes to Fuyuki bases, opens Black Market & Buy Phase.
+            var simDuel = new Simulation(nav: nav);
+            var shiki8 = simDuel.Spawn(0, new Vector2(-300f, 0f), 2000f, 340f, Loadouts.TohnoShiki);
+            var enemy8 = simDuel.Spawn(1, new Vector2(300f, 0f), 2000f, 340f, Loadouts.Ikki);
+            simDuel.StartMatch(new Vector2(-300f, 0f), new Vector2(300f, 0f), startRoundImmediately: true, buyTime: 5f);
+            var d8 = TohnoShikiD.Of(shiki8);
+            d8.TohnoStacks = 50; d8.NanayaBaseStacks = 50; d8.EnterSchizoRoute(simDuel, shiki8);
+            simDuel.StartDuelEventRound(showBriefing: true);
+            Assert.IsTrue(simDuel.IsEventBriefingPaused);
+            Assert.IsTrue(d8.VoidTrial.IsActive, "Tohno on 3rd route enters Void Trial at Round 8 start.");
+            Assert.IsFalse(simDuel.Rounds.BlackMarket.Open, "Duel resolves Black Market on start.");
+            Assert.IsTrue(simDuel.VoteSkipEventBriefing(shiki8));
+            Assert.IsTrue(simDuel.IsEventBriefingPaused, "1/2 in 1v1 must wait for opponent vote.");
+            Assert.IsTrue(simDuel.VoteSkipEventBriefing(enemy8));
+            Assert.IsFalse(simDuel.IsEventBriefingPaused);
+            Assert.IsFalse(simDuel.Rounds.Duel.IsActive);
+            Assert.IsFalse(d8.VoidTrial.IsActive, "Skipping Round 8 Duel must cleanly exit Tohno Void Trial.");
+            Assert.AreEqual(DuelState.EventRound, simDuel.Rounds.RoundNumber);
+            Assert.AreEqual(MapNavGrid.ZoneArena, nav.ZoneId(shiki8.Position.X, shiki8.Position.Y));
+            Assert.AreEqual(MapNavGrid.ZoneArena, nav.ZoneId(enemy8.Position.X, enemy8.Position.Y));
+            Assert.IsTrue(simDuel.Rounds.HasCaptureZone);
+            Assert.IsTrue(simDuel.Rounds.InBuyPhase);
+            Assert.AreEqual(5f, simDuel.Rounds.BuyTimeRemaining, 0.05f);
+            Assert.IsTrue(simDuel.Rounds.BlackMarket.Open, "Skipping Duel must start the normal round Black Market auction.");
+            Assert.IsNotNull(shiki8.FindModifier<RoundStartHasteModifier>());
+            Assert.AreEqual(RoundEventId.Round8Duel, simDuel.Rounds.EventBriefing.LastSkippedEventId);
+
+            // 2. Round 16 Triad Duel (3v3 -> needs 4/6 votes) -> converts cleanly to normal Fuyuki Round 16.
+            var simTriad = CreateMatchSim(3, out var tr0, out var tr1, out _, out _, useNav: false);
+            simTriad.Rounds.BuyTimeDuration = 5f;
+            simTriad.StartTriadDuelEventRound(showBriefing: true);
+            Assert.AreEqual(RoundEventId.Round16TriadDuel, simTriad.Rounds.EventBriefing.EventId);
+            Assert.AreEqual(4, simTriad.Rounds.EventBriefing.SkipVoteThreshold);
+            Assert.IsTrue(simTriad.VoteSkipEventBriefing(tr0[0]));
+            Assert.IsTrue(simTriad.VoteSkipEventBriefing(tr0[1]));
+            Assert.IsTrue(simTriad.VoteSkipEventBriefing(tr0[2]));
+            Assert.IsTrue(simTriad.IsEventBriefingPaused, "3/6 is 50%, not strict majority.");
+            Assert.IsTrue(simTriad.VoteSkipEventBriefing(tr1[0]));
+            Assert.IsFalse(simTriad.IsEventBriefingPaused);
+            Assert.IsFalse(simTriad.Rounds.Duel.IsActive);
+            Assert.IsFalse(simTriad.Rounds.Duel.IsTriad);
+            Assert.AreEqual(DuelState.RepeatEventRound, simTriad.Rounds.RoundNumber);
+            Assert.IsTrue(simTriad.Rounds.HasCaptureZone);
+            Assert.IsTrue(simTriad.Rounds.BlackMarket.Open);
+            Assert.AreEqual(RoundEventId.Round16TriadDuel, simTriad.Rounds.EventBriefing.LastSkippedEventId);
+
+            // 3. Round 12 Pepsiman Race -> cleans up objective units, restores capture zone, time limit, and Buy Phase.
+            var simPepsi = CreateMatchSim(1, out var p0, out var p1, out _, out _, useNav: false);
+            simPepsi.Rounds.BuyTimeDuration = 5f;
+            simPepsi.StartPepsimanEventRound(showBriefing: true);
+            Assert.IsTrue(simPepsi.Rounds.PepsimanRace.IsActive);
+            Assert.IsTrue(simPepsi.Rounds.NoTimeLimit);
+            Assert.IsFalse(simPepsi.Rounds.HasCaptureZone);
+            Assert.IsTrue(simPepsi.VoteSkipEventBriefing(p0[0]));
+            Assert.IsTrue(simPepsi.VoteSkipEventBriefing(p1[0]));
+            Assert.IsFalse(simPepsi.IsEventBriefingPaused);
+            Assert.IsFalse(simPepsi.Rounds.PepsimanRace.IsActive);
+            Assert.IsFalse(simPepsi.Rounds.NoTimeLimit, "Skipping Pepsiman Race must restore normal round time limit.");
+            Assert.IsTrue(simPepsi.Rounds.HasCaptureZone);
+            Assert.AreEqual(RoundState.RoundDuration, simPepsi.Rounds.Remaining, 0.1f);
+            Assert.AreEqual(5f, simPepsi.Rounds.BuyTimeRemaining, 0.05f);
+            Assert.IsNull(PepsimanEventHeroModifier.Of(p0[0]));
+            for (int i = 0; i < simPepsi.Units.Count; i++)
+                if (simPepsi.Units[i].Kind == UnitKind.Objective)
+                    Assert.IsFalse(simPepsi.Units[i].IsAlive, "All Pepsiman objective units must be cleared on skip.");
+            Assert.AreEqual(RoundEventId.Round12Pepsiman, simPepsi.Rounds.EventBriefing.LastSkippedEventId);
+
+            // 4a. Round 10 Tohno Mansion (100% Satsujinki chance) -> skipped to normal Fuyuki Round 10 AND immediately rolls Satsujinki awakening on Fuyuki!
+            var simMansionWin = new Simulation(nav: nav);
+            var shiki10W = simMansionWin.Spawn(0, new Vector2(-300f, 0f), 2000f, 340f, Loadouts.TohnoShiki);
+            var enemy10W = simMansionWin.Spawn(1, new Vector2(300f, 0f), 2000f, 340f, Loadouts.Ikki);
+            simMansionWin.StartMatch(new Vector2(-300f, 0f), new Vector2(300f, 0f), startRoundImmediately: true, buyTime: 5f);
+            var d10W = TohnoShikiD.Of(shiki10W);
+            d10W.TohnoStacks = 50; d10W.NanayaBaseStacks = 50; d10W.EnterSchizoRoute(simMansionWin, shiki10W);
+            d10W.SchizoRoundsCount = 25; // guaranteed 100% Satsujinki chance
+            simMansionWin.StartTohnoMansionEventRound(showBriefing: true);
+            Assert.IsTrue(simMansionWin.Rounds.TohnoMansionEvent.Active);
+            Assert.IsTrue(simMansionWin.VoteSkipEventBriefing(shiki10W));
+            Assert.IsTrue(simMansionWin.VoteSkipEventBriefing(enemy10W));
+            Assert.IsFalse(simMansionWin.IsEventBriefingPaused);
+            Assert.IsFalse(simMansionWin.Rounds.TohnoMansionEvent.Active);
+            Assert.IsFalse(simMansionWin.IsFreeForAll);
+            Assert.AreEqual(TohnoMansionEventState.EventRound, simMansionWin.Rounds.RoundNumber);
+            Assert.AreEqual(MapNavGrid.ZoneArena, nav.ZoneId(shiki10W.Position.X, shiki10W.Position.Y));
+            Assert.AreEqual(MapNavGrid.ZoneArena, nav.ZoneId(enemy10W.Position.X, enemy10W.Position.Y));
+            Assert.IsTrue(simMansionWin.Rounds.HasCaptureZone);
+            Assert.AreEqual(RoundState.RoundDuration, simMansionWin.Rounds.Remaining, 0.1f);
+            Assert.IsNull(MansionEventHeroModifier.Of(shiki10W));
+            Assert.IsFalse(TohnoShikiCombo.IsLockedOn(shiki10W));
+            Assert.AreEqual(TohnoEvolution.Satsujinki, d10W.Evolution, "100% chance Mansion skip must evolve Tohno into Satsujinki immediately.");
+            Assert.IsTrue(d10W.IsSatsujinkiAwakening, "Skipped Mansion Satsujinki evolution must play awakening immediately on Fuyuki Round 10.");
+            Assert.AreEqual(RoundEventId.Round10TohnoMansion, simMansionWin.Rounds.EventBriefing.LastSkippedEventId);
+            Assert.AreEqual((sbyte)1, simMansionWin.Rounds.EventBriefing.LastSkipMansionOutcome);
+            // Normal Round 10 now awards normal team round score!
+            int scoreBefore = simMansionWin.Rounds.Team0Score;
+            simMansionWin.EndRound(0, RoundEndReason.Elimination);
+            Assert.AreEqual(scoreBefore + 1, simMansionWin.Rounds.Team0Score, "Skipped Mansion Round 10 must score as a normal round.");
+
+            // 4b. Round 10 Tohno Mansion (failed roll -> Pure Nanaya immediately on Fuyuki).
+            var simMansionLose = new Simulation(nav: nav);
+            var shiki10L = simMansionLose.Spawn(0, new Vector2(-300f, 0f), 2000f, 340f, Loadouts.TohnoShiki);
+            var enemy10L = simMansionLose.Spawn(1, new Vector2(300f, 0f), 2000f, 340f, Loadouts.Ikki);
+            simMansionLose.StartMatch(new Vector2(-300f, 0f), new Vector2(300f, 0f), startRoundImmediately: true, buyTime: 5f);
+            var d10L = TohnoShikiD.Of(shiki10L);
+            d10L.TohnoStacks = 50; d10L.NanayaBaseStacks = 50; d10L.EnterSchizoRoute(simMansionLose, shiki10L);
+            static float PeekCurrentTickRollPct(Simulation s, Unit u)
+            {
+                uint h = unchecked((uint)s.Tick * 2654435761u ^ (uint)u.Id * 2246822519u ^ (uint)1010 * 3266489917u);
+                h = unchecked((h ^ (h >> 16)) * 2246822507u);
+                h = unchecked((h ^ (h >> 13)) * 2246822509u);
+                h ^= h >> 16;
+                return (h >> 8) * (1f / 16777216f) * 100f;
+            }
+            // Advance ticks until the deterministic Roll(shiki10L, 1010) is >= 30% (> 20% base + 3.5% round chance).
+            int guard = 0;
+            while (PeekCurrentTickRollPct(simMansionLose, shiki10L) < 30f && guard++ < 60)
+                simMansionLose.Step();
+            simMansionLose.StartTohnoMansionEventRound(showBriefing: true);
+            float expectedLoseChance = d10L.ComputeTohnoMansionEventChance(simMansionLose, shiki10L);
+            Assert.AreEqual(23.5f, expectedLoseChance, 1e-4f);
+            Assert.IsTrue(simMansionLose.VoteSkipEventBriefing(shiki10L));
+            Assert.IsTrue(simMansionLose.VoteSkipEventBriefing(enemy10L));
+            Assert.IsFalse(simMansionLose.Rounds.TohnoMansionEvent.Active);
+            Assert.AreEqual(TohnoEvolution.PureNanaya, d10L.Evolution, "Failed Satsujinki roll on Mansion skip must evolve Tohno into Pure Nanaya.");
+            Assert.IsFalse(d10L.IsPureNanayaAwakening);
+            Assert.AreEqual((sbyte)0, simMansionLose.Rounds.EventBriefing.LastSkipMansionOutcome);
+            var loseClone = new Simulation(isAuthority: false);
+            RoundTrip(simMansionLose, loseClone);
+            Assert.AreEqual((sbyte)0, loseClone.Rounds.EventBriefing.LastSkipMansionOutcome);
+            Assert.AreEqual(expectedLoseChance, loseClone.Rounds.TohnoMansionEvent.RolledChancePercent, 1e-2f);
         }
 
         static byte[] WriteBytes(Simulation src)

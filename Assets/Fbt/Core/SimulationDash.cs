@@ -76,6 +76,11 @@ namespace Fbt.Core
             bool rootedCandidate = unit.IsRooted && !unit.IsComboAnchored && !unit.IsComboProtected
                 && (source == null || !source.IsCombo);
             if (!rootedCandidate) DisplaceUnit(unit, source);
+            if (p.Level > 0)
+            {
+                int capped = ClampUnitLevelCap(unit, p.Level);
+                if (capped < p.Level) { p.Level = capped; p.LevelClampDelta = 0; }
+            }
             if (p.Level == 0 && !p.ClashesAtZeroLevel && source != null && source.HasCombatLevelFor(unit) && unit.CombatLevelBonus < 0)
                 p.ClashesAtZeroLevel = true;
             unit.MoveTarget = null;

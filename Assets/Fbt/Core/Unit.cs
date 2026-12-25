@@ -431,7 +431,7 @@ namespace Fbt.Core
             }
         }
         public bool HasUnitCollision =>
-            IsAlive && (Kind == UnitKind.Hero || (Kind == UnitKind.Master && MasterState == MasterState.Active))
+            IsAlive && (Kind == UnitKind.Hero || IsCorruptedHero || (Kind == UnitKind.Master && MasterState == MasterState.Active))
             && !IsHiddenFromMap && !IsComboProtected && !HasFreePathing && !IsCamouflaged;
         public bool IsProtected => ProtectionModifier.Of(this) != null || IsHiddenFromMap;
         public bool IsAnchored =>
@@ -1330,6 +1330,119 @@ namespace Fbt.Core
                     if (modifiers[i].CanLowerLevelToZero) return true;
                 return false;
             }
+        }
+
+        /// <summary>Hard upper cap on combat/defense LVL >= 1 (inherits from a corrupted decoy owner so its Stands/summons stay capped too).</summary>
+        public int HardCombatLevelCap
+        {
+            get
+            {
+                int cap = 6;
+                var cur = this;
+                int guard = 0;
+                while (cur != null && guard++ < 4)
+                {
+                    for (int i = 0; i < cur.modifiers.Count; i++)
+                    {
+                        int mc = cur.modifiers[i].HardCombatLevelCap;
+                        if (mc < cap) cap = mc;
+                    }
+                    if (cur.Kind != UnitKind.Decoy && cur.Kind != UnitKind.Summon) break;
+                    var parent = ownerSim?.GetUnit(cur.OwnerUnitId);
+                    if (parent == null || parent.Kind == UnitKind.Hero || parent.Kind == UnitKind.Master) break;
+                    cur = parent;
+                }
+                return cap;
+            }
+        }
+
+        /// <summary>True when a modifier forbids combo (G) abilities on this unit.</summary>
+        public bool BlocksComboAbilities
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].BlocksComboAbilities) return true;
+                return false;
+            }
+        }
+
+        /// <summary>True when this unit is a controllable corrupted hero copy (or a Stand/summon owned by one).</summary>
+        public bool IsCorruptedHero
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].IsCorruptedHero) return true;
+                return false;
+            }
+        }
+
+        /// <summary>Hero unit id explicitly assigned to control this companion unit, or -1 if none.</summary>
+        public int CompanionControllerHeroId
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                {
+                    int id = modifiers[i].CompanionControllerHeroId;
+                    if (id >= 0) return id;
+                }
+                return -1;
+            }
+        }
+
+        /// <summary>True when this unit is a corrupted hero copy OR a Stand/companion owned directly by a corrupted hero copy (for shared visual &amp; LVL styling).</summary>
+        public bool IsCorruptedOrOwnedByCorrupted
+        {
+            get
+            {
+                if (IsCorruptedHero) return true;
+                if (Kind != UnitKind.Decoy && Kind != UnitKind.Summon) return false;
+                var cur = ownerSim?.GetUnit(OwnerUnitId);
+                int guard = 0;
+                while (cur != null && guard++ < 4 && (cur.Kind == UnitKind.Decoy || cur.Kind == UnitKind.Summon))
+                {
+                    if (cur.IsCorruptedHero) return true;
+                    cur = ownerSim?.GetUnit(cur.OwnerUnitId);
+                }
+                return false;
+            }
+        }
+
+        /// <summary>True for real heroes and controllable corrupted hero copies (eligible for basic attacks and hero combat orders).</summary>
+        public bool IsHeroCombatant => Kind == UnitKind.Hero || IsCorruptedHero;
+
+        /// <summary>Aggregates the strongest active chromatic color-sever visual state from this unit's modifiers (0..10 cuts).</summary>
+        public bool TryGetChromaticDrain(out int cutCount, out int hueMask, out float severFlash)
+        {
+            return TryGetScreenChromaticDrain(out cutCount, out hueMask, out severFlash, out _);
+        }
+
+        /// <summary>Aggregates the strongest active chromatic color-sever state together with full-screen camera weight [0..1].</summary>
+        public bool TryGetScreenChromaticDrain(out int cutCount, out int hueMask, out float severFlash, out float screenWeight)
+        {
+            int bestCuts = 0;
+            int combinedMask = 0;
+            float bestFlash = 0f;
+            float bestWeight = 0f;
+            bool any = false;
+            for (int i = 0; i < modifiers.Count; i++)
+            {
+                var m = modifiers[i];
+                if (!m.TryGetChromaticDrain(out int c, out int mask, out float fl)) continue;
+                any = true;
+                if (c > bestCuts) bestCuts = c;
+                combinedMask |= mask;
+                if (fl > bestFlash) bestFlash = fl;
+                float w = Math.Clamp(m.ChromaticScreenWeight, 0f, 1f);
+                if (w > bestWeight) bestWeight = w;
+            }
+            cutCount = bestCuts;
+            hueMask = combinedMask;
+            severFlash = bestFlash;
+            screenWeight = bestWeight;
+            return any;
         }
 
         internal int VisualSnapCount

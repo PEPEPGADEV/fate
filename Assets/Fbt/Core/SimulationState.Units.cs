@@ -44,7 +44,8 @@ namespace Fbt.Core
             if (u.IsAlive || u.Kind == UnitKind.Hero || u.Kind == UnitKind.Master) return false;
             if (u.modifiers.Count != 0 || u.Dash != null || u.Knockback != null || u.MoveTarget.HasValue
                 || u.Casting != null || u.PendingCastAbilityIndex >= 0 || u.bufferedOrders.Count != 0
-                || u.LockRemaining != 0f || u.MasterUnitId != -1)
+                || u.LockRemaining != 0f || u.MasterUnitId != -1
+                || u.AttackWardId != -1 || u.WardAttackCooldown != 0f)
                 return false;
             for (int i = 0; i < u.abilities.Count; i++)
             {
@@ -221,12 +222,19 @@ namespace Fbt.Core
             }
             else if (u.Kind == UnitKind.Decoy)
             {
-                bool hasAttack = u.AttackSwingRemaining > 0f || u.LastAttackTick >= 0;
-                w.Write(hasAttack);
-                if (hasAttack)
+                byte decoyFlags = 0;
+                if (u.AttackSwingRemaining > 0f || u.LastAttackTick >= 0) decoyFlags |= 1 << 0;
+                if (u.AttackWardId >= 0 || u.WardAttackCooldown > 0f) decoyFlags |= 1 << 1;
+                w.Write(decoyFlags);
+                if ((decoyFlags & (1 << 0)) != 0)
                 {
                     w.Write(u.AttackSwingRemaining);
                     WriteNullableTick(w, u.LastAttackTick);
+                }
+                if ((decoyFlags & (1 << 1)) != 0)
+                {
+                    w.Write((short)u.AttackWardId);
+                    w.Write(u.WardAttackCooldown);
                 }
             }
 
@@ -447,6 +455,8 @@ namespace Fbt.Core
                 u.BaseIntelligence = 0f;
                 u.MagicResistance = 0f;
                 u.MasterUnitId = -1;
+                u.AttackWardId = -1;
+                u.WardAttackCooldown = 0f;
                 u.AttackSwingRemaining = 0f;
                 u.LastAttackTick = -1;
                 u.LockRemaining = 0f;
@@ -721,7 +731,9 @@ namespace Fbt.Core
             }
             else if (u.Kind == UnitKind.Decoy)
             {
-                if (r.ReadBoolean())
+                byte decoyFlags = r.ReadByte();
+                if ((decoyFlags & ~0x03) != 0) throw new InvalidDataException("Bad decoy flags.");
+                if ((decoyFlags & (1 << 0)) != 0)
                 {
                     float swingRem = ReadFiniteNonNegative(r, "decoy attack swing remaining");
                     long attackTick = ReadNullableTick(r, "Bad decoy attack tick.");
@@ -733,6 +745,19 @@ namespace Fbt.Core
                 {
                     u.AttackSwingRemaining = 0f;
                     u.LastAttackTick = -1;
+                }
+                if ((decoyFlags & (1 << 1)) != 0)
+                {
+                    int wardId = r.ReadInt16();
+                    float wardCd = ReadFiniteNonNegative(r, "decoy ward attack cooldown");
+                    if (wardId < -1 || wardId >= units.Count) throw new InvalidDataException("Bad decoy attack target.");
+                    u.AttackWardId = wardId;
+                    u.WardAttackCooldown = wardCd;
+                }
+                else
+                {
+                    u.AttackWardId = -1;
+                    u.WardAttackCooldown = 0f;
                 }
             }
 

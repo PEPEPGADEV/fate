@@ -183,6 +183,29 @@ namespace Fbt.Core
         public virtual int CombatLevelBonusCap => 5;
         /// <summary>Maximum LVL this modifier's positive defense LVL bonus can raise a defense up to (defaults to <see cref="CombatLevelBonusCap"/>).</summary>
         public virtual int DefenseLevelBonusCap => CombatLevelBonusCap;
+        /// <summary>Hard ceiling on effective combat &amp; defense LVL >= 1 (LVL 0 non-clashable stays untouched; default 6 = uncapped).</summary>
+        public virtual int HardCombatLevelCap => 6;
+        /// <summary>True when this modifier forbids casting combo (G) abilities on <see cref="Parent"/>.</summary>
+        public virtual bool BlocksComboAbilities => false;
+        /// <summary>True when this modifier marks a controllable corrupted hero copy (Heaven's Feel corruption).</summary>
+        public virtual bool IsCorruptedHero => false;
+        /// <summary>Hero unit id directly controlling this companion unit (e.g. a dead ally controlling their raised corrupted body), or -1 to default to the owner's hero.</summary>
+        public virtual int CompanionControllerHeroId => -1;
+        /// <summary>
+        /// Optional chromatic color-sever state rendered by hero shaders:
+        /// <paramref name="cutCount"/> in [0..10] (1..8 progressive color-band slicing, 9 pure grayscale, 10 pure pitch black),
+        /// <paramref name="hueMask"/> = 10-bit bitmask of severed spectral hue bands,
+        /// <paramref name="severFlash"/> in [0..1] = brief post-cut severance pulse.
+        /// </summary>
+        public virtual bool TryGetChromaticDrain(out int cutCount, out int hueMask, out float severFlash)
+        {
+            cutCount = 0;
+            hueMask = 0;
+            severFlash = 0f;
+            return false;
+        }
+        /// <summary>Full-screen chromatic drain weight [0..1] for the affected player's own camera (defaults to 1).</summary>
+        public virtual float ChromaticScreenWeight => 1f;
         /// <summary>When true, negative level modifiers may reduce LVL 1 skills, items, and shields down to weak LVL 0 (instead of clamping at LVL 1).</summary>
         public virtual bool CanLowerLevelToZero => false;
         /// <summary>True when this modifier's LVL bonuses also apply to active items; hero self-buffs override to false so LVL only boosts skills.</summary>
@@ -1264,6 +1287,8 @@ namespace Fbt.Core
             Register<OkadaSwapHasteModifier>();
             Register<OkadaPincerShredModifier>();
             Register<OkadaDomainSlowModifier>();
+            Register<BuildingRiftModifier>();
+            Register<CorruptedHeroModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

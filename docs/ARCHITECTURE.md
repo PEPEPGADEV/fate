@@ -55,7 +55,7 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   pairs with a `UnitKind.Master` (`MasterCore`, shared Seal economy, `Simulation.GetMasterTargetHero`
   redirection during Round 8 Duel). `RoundState` drives rounds (`120` s, `12` wins, pre-round Buy
   Phase, round-start haste, dynamic `5 × 3` score-shifted capture zones + KOTH overtime/shrink,
-  Holy Grail boons at Round 6, Round 8 1v1 `DuelState` event and Round 12 `PepsimanRaceState`
+  Holy Grail boons at Round 6, Round 8/16 `DuelState` event (incl. Round 16 3v3+ `DuelMode.Triad` split-control Head/Hands/Legs) and Round 12 `PepsimanRaceState`
   (`UnitKind.Objective`) with `EventBriefingState` start pause,
   waiting rooms & allied Master support, Relics, `Simulation.Rematch`).
   `ItemCatalog` / `Unit.Inventory` handle 6+6 slots, base-shop vs `1.5×` remote consumables,
@@ -84,7 +84,7 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   `ClientHelloBroadcast.ClientToken` with disconnect auto-pause, `SnapshotBroadcast.MatchEpoch`
   transitions, and pure-offline Polygon sandbox (`GameNet.StartQuickPlay` / `GameNet.IsSoloSandbox`,
   zero sockets).
-- **Broadcasts**: reliable lobby/draft/shop & `DeathRecapBroadcast` (`LobbyStateBroadcast`,
+- **Broadcasts**: reliable lobby/draft/shop, `ChatBroadcast`, `MapPingBroadcast` & `DeathRecapBroadcast` (`LobbyStateBroadcast`,
   `MatchActionBroadcast`); unreliable `InputBroadcast` (redundant resend window) and 30 Hz LZ4-compressed
   `SnapshotBroadcast` (ArraySegment chunks, `SnapshotCompressor.TryDecompressInto`,
   `SnapshotChunks`, `SnapshotAssembler`, `1100` B VPN-safe chunk MTU).
@@ -95,14 +95,15 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
 - **World presentation**: `UnitViews` (core lifecycle, `UnitViews.Events.cs`, `UnitViews.FxHelpers.cs`,
   `UnitViews.StatusFx.cs`, `UnitViews.IUnitLoadoutView` + per-hero views; new hero views go in
   standalone non-`partial` classes under `Assets/Fbt/View/Heroes/<Hero>/`), `PredictedEventFilter`,
-  `FogOfWarView`, `BaseZoneView`, `DuelZoneView`, `DuelIntroTheaterView`, `PepsimanRaceOverlayView`,
+  `FogOfWarView`, `BaseZoneView`, `DuelZoneView`, `DuelIntroTheaterView`, `TriadCursorView`, `PepsimanRaceOverlayView`,
   `MapPropViews`, `ViewClock`, and `WorldScale` render units,
   legacy animations, fog visibility, projectiles, 3D audio pitch/muffling, decals, bisection, and
   decapitation on the unified timeline.
-- **URP custom passes (`HoverOutlineRenderFeature`)**: ground decals (stencil depth-projected),
+- **URP custom passes (`HoverOutlineRenderFeature`)**: stencil-tagged outer+inner colored character inking
+  (`HoverOutline.shader` Pass 10–11 + hero silhouette mask pass, stencil bit 5 `0x20`), ground decals (stencil depth-projected bit 6 `0x40`),
   Fog of War shroud (`HoverOutline.shader` Pass 3 + transparent water in `FbtMapCommon.hlsl`),
   unit status rim/hit-flash overlay, silhouette hover outlines, post-water hero translucency/stealth
-  (`Assets/Fbt/View/Resources/HeroTranslucent.shader` before `VfxRenderFeature`), screen shear
+  (`Assets/Fbt/View/Resources/HeroTranslucent.shader` sharing `FbtHeroLighting.hlsl` before `VfxRenderFeature`), screen shear
   ("RendSpace"), Sumi-E calligraphy/impact frames, and first-person Noir/viewmodel pass
   (`Assets/Fbt/View/Resources/NoirAim.shader`).
 - **Camera, input & settings**: `FollowCamera` (free/edge-pan/lock, zoom, 60 Hz WC3 shake),
@@ -114,8 +115,8 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   `DescriptionBlocks`, and `HudModifiers` store UI copy/descriptors outside Core. `GameHud` hosts
   `DuelTopBar`, `HudMinimap`, `MatchMenu` (`LobbyStagePreview`, `KitInspectorView`), `CodexPanel`
   (`CodexCatalog`), `PatchNotesPanel`, `StrictRulesPanel`, `DeathRecapPanel`, `MapPingController`,
-  `ScoreboardPanel`, `MatchPodiumStage` (3D end-of-match podium), `FirstPersonAimOverlay`, `QteTrialOverlay`,
-  hero-agnostic `HeroPanel`, `BlackMarketPanel`, `DuelMerchantPanel`, `EventBriefingPanel`,
+  `GameChatPanel` (`HudChatAnnouncer`), `ScoreboardPanel`, `MatchPodiumStage` (3D end-of-match podium), `FirstPersonAimOverlay`, `QteTrialOverlay`,
+  hero-agnostic `HeroPanel`, `BlackMarketPanel`, `DuelMerchantPanel`, `TriadRolePanel`, `EventBriefingPanel`,
   `EventEncyclopediaPanel` (sharing `EventEncyclopediaCatalog`), fullscreen `TalentTreePanel`,
   `UnitBars`, and procedural 3-style chrome (`HudStyleEngine`, `HudChrome`, `HudBars.cs`).
   Details: `.agents/rules/view.md`.
@@ -124,7 +125,8 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
 
 - **KV & models**: `Assets/Data/Resources/npc` holds `.kv.txt` data (`Kv1` → `HeroData`,
   `ItemCatalog`). `VmdlModelImporter` parses `.fbtmodel.json` or `.vmdl` (`Kv3`, `VmdlModel`) to
-  slice legacy FBX clips, attachments, hitboxes, and URP Lit / `HeroLitTwoSided.shader` materials.
+  slice legacy FBX clips, attachments, hitboxes, stylized `HeroLit.shader` character materials (with
+  auto surface profiles & optional `_MaskMap`/`_BumpMap`), and `URP/Lit` / `HeroLitTwoSided.shader` prop materials.
 - **VFX runtime (`Fbt.Vfx`, `Assets/Fbt/View/Vfx`)**: Source-space pure C# `.vpcf` runtime
   (`ParticleSystem`, `ParticleSystemDefinition`, `Functions`, `SpriteCard`, `RenderModels`,
   `RenderProjected`, `RenderDeferredLight`, `RenderSound`, `Ribbons.cs`) plus classic WC3 `.mdx`
@@ -148,7 +150,8 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   hosting the 115.2×79.4 m 2-story Tohno Mansion outside `fuyuki.nav.bytes`), and smoothed A* (`NavPathfinder`).
 - **Scene & lighting (`Fbt.View`)**: `MapWorld` binds `GameNet.ActiveNav`, ground/obstacle queries,
   zone switching (incl. procedural `LenSnowArenaView` for `snow` and `ZonesExtra/mansion` + `TohnoMansionDoorController` for `mansion`), and occluder dither fades in `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity`
-  stays flat fallback); `MapSky` drives round lighting presets alongside `MapNightLight` fixtures.
+  stays flat fallback); `MapSky` drives round lighting presets alongside `MapNightLight` fixtures, and
+  `FuyukiWinterTheme` toggles the seasonal Winter Fuyuki variant (`FuyukiMapTheme.Winter`, runtime shader/material snow & ice, 3-draw-call Christmas/Oshogatsu props via `FuyukiWinterFestiveProps` + `FuyukiFestiveGlow.shader`, winter `MapSky` presets, gentle snowfall, and `minimap_arena_winter.png` via `FuyukiWinterMinimapBaker`) with zero scene duplication.
 - **Editor builders (`Fbt.Tools`)**: deterministic district/stairs/ground builders (`FuyukiImporter`,
   `FuyukiStairsBuilder`, `FuyukiGroundBaker`, `FuyukiDuelZoneBuilder`, `FuyukiTohnoMansionBuilder`, district builders using `FuyukiMeshGen` /
   `FuyukiDistrictUtils`), `FuyukiNavBaker`, `FuyukiMapOptimizer` (`FuyukiOrigBindings` preserving

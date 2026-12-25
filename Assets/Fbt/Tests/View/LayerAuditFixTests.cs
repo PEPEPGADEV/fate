@@ -561,6 +561,42 @@ namespace Fbt.View.Tests
             }
             Assert.IsFalse(client.World.IsEventBriefingPaused);
             Assert.Greater(client.World.Tick, round16Tick);
+
+            // Same-tick skip vote -> remote client sees 1/2 skip vote, then 2/2 converts to normal Fuyuki round without deadlock.
+            server.StartDuelEventRound(showBriefing: true);
+            long skipTick = server.Tick;
+            now += Simulation.TickDt;
+            Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)));
+            for (int f = 0; f < 10 && client.ShouldAdvanceRemote; f++)
+            {
+                now += Simulation.TickDt;
+                client.Remote.Advance(now);
+            }
+            Assert.IsTrue(client.World.IsEventBriefingPaused);
+
+            Assert.IsTrue(server.VoteSkipEventBriefing(remoteHero));
+            now += 0.5;
+            Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)), "Same-tick skip vote must apply on remote client.");
+            Assert.AreEqual(1, client.World.Rounds.EventBriefing.SkipVoteCount);
+            Assert.IsTrue(client.World.Rounds.EventBriefing.HasVotedSkip(remoteHero.Id));
+
+            Assert.IsTrue(server.VoteSkipEventBriefing(hostHero));
+            Assert.IsFalse(server.IsEventBriefingPaused);
+            Assert.IsFalse(server.Rounds.Duel.IsActive);
+            now += 0.5;
+            Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)), "Same-tick skip resolution must apply on remote client.");
+            Assert.IsFalse(client.World.IsEventBriefingPaused);
+            Assert.IsFalse(client.World.Rounds.Duel.IsActive);
+            Assert.AreEqual(1, client.World.Rounds.EventBriefing.SkipSeq);
+            Assert.AreEqual(RoundEventId.Round8Duel, client.World.Rounds.EventBriefing.LastSkippedEventId);
+            for (int i = 0; i < 6; i++)
+            {
+                server.Step();
+                now += Simulation.TickDt;
+                Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)));
+                if (client.ShouldAdvanceRemote) client.Remote.Advance(now);
+            }
+            Assert.Greater(client.World.Tick, skipTick);
         }
 
         [Test]
@@ -658,6 +694,125 @@ namespace Fbt.View.Tests
                 new SimEvent(71, 304, 0, SimEventKind.Blink),
             };
             Assert.AreEqual(0, Poll(filterMark, shiftedAfterMark, 311, 0).Count);
+        }
+
+        [Test]
+        public void GameNet_Chat_SanitizesTextRateLimitsAndRespectsTeamAndFfaPrivacy()
+        {
+            Assert.AreEqual("", GameNet.SanitizeChatText("   \r\n\t  "));
+            Assert.AreEqual("привет мир", GameNet.SanitizeChatText("  привет\r\n\t   мир\u200B  "));
+            string longText = new string('а', GameNet.MaxChatMessageLength + 40);
+            Assert.AreEqual(GameNet.MaxChatMessageLength, GameNet.SanitizeChatText(longText).Length);
+
+            // Channel routing & privacy invariants.
+            Assert.IsTrue(GameNet.CanReceiveChatMessage(ChatChannel.All, 0, 0, 1, 1, isFreeForAll: false));
+            Assert.IsTrue(GameNet.CanReceiveChatMessage(ChatChannel.All, 0, 0, 1, 1, isFreeForAll: true));
+            Assert.IsTrue(GameNet.CanReceiveChatMessage(ChatChannel.Team, 0, 0, 0, 2, isFreeForAll: false));
+            Assert.IsTrue(GameNet.CanReceiveChatMessage(ChatChannel.Team, 0, 0, 2, 5, isFreeForAll: false));
+            Assert.IsFalse(GameNet.CanReceiveChatMessage(ChatChannel.Team, 0, 0, 1, 1, isFreeForAll: false),
+                "Enemy team must never receive Team chat or Alt+LMB status announcements.");
+            Assert.IsFalse(GameNet.CanReceiveChatMessage(ChatChannel.Team, 0, 0, 0, 2, isFreeForAll: true),
+                "FFA opponents must never receive another player's Team chat or status announcements.");
+            Assert.IsTrue(GameNet.CanReceiveChatMessage(ChatChannel.Team, 0, 0, 0, 0, isFreeForAll: true));
+            Assert.IsTrue(GameNet.CanReceiveChatMessage(ChatChannel.Team, 0, 0, 2, 5, isFreeForAll: true));
+            Assert.IsFalse(GameNet.CanReceiveChatMessage(ChatChannel.Team, 2, 5, 0, 0, isFreeForAll: false),
+                "Spectator-only chat must not leak to active players.");
+            Assert.IsTrue(GameNet.CanReceiveChatMessage(ChatChannel.Team, 2, 5, 2, 6, isFreeForAll: false));
+
+            // Token-bucket anti-spam limiter.
+            var limiter = new ChatRateLimiter();
+            double t = 10.0;
+            Assert.IsTrue(limiter.TryConsume(t), "First message must pass.");
+            Assert.IsFalse(limiter.TryConsume(t + ChatRateLimiter.MinIntervalSeconds * 0.5),
+                "Messages faster than MinIntervalSeconds must be throttled.");
+            int accepted = 1;
+            bool throttled = false;
+            for (int i = 0; i < 12; i++)
+            {
+                t += ChatRateLimiter.MinIntervalSeconds + 0.01;
+                if (limiter.TryConsume(t)) accepted++;
+                else { throttled = true; break; }
+            }
+            Assert.GreaterOrEqual(accepted, (int)ChatRateLimiter.MaxBurst, "At least MaxBurst messages should pass.");
+            Assert.IsTrue(throttled, "Sustained rapid burst must eventually hit token-bucket throttle.");
+            Assert.IsTrue(limiter.TryConsume(t + 1.0), "Limiter must refill after waiting.");
+
+            // Quick slash channel prefixes.
+            var ch = ChatChannel.Team;
+            Assert.AreEqual("gg", GameChatPanel.ParseChannelPrefix("/all gg", ref ch));
+            Assert.AreEqual(ChatChannel.All, ch);
+            Assert.AreEqual("го на точку", GameChatPanel.ParseChannelPrefix("/t го на точку", ref ch));
+            Assert.AreEqual(ChatChannel.Team, ch);
+        }
+
+        [Test]
+        public void HudChatAnnouncer_AbilityAndItemStatus_RespectsCooldownsAndEnemyPrivacy()
+        {
+            var sim = new Simulation(isAuthority: true);
+            var own = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            var master = sim.SpawnMaster(own, Loadouts.Kiritsugu);
+            var enemy = sim.Spawn(1, new Vector2(1500f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+
+            // Own ability: ready -> cooling.
+            var qAbility = own.Abilities[0];
+            string ownReady = HudChatAnnouncer.FormatAbilityStatus(
+                sim, own, own, 0, "Q",
+                isEnemyInspect: false, fogged: false, hideCooldowns: false, hideEnemyDetails: false, canPreview: false);
+            StringAssert.Contains("[Q]", ownReady);
+            StringAssert.Contains("готово", ownReady);
+
+            qAbility.CooldownRemaining = 4.3f;
+            string ownCooling = HudChatAnnouncer.FormatAbilityStatus(
+                sim, own, own, 0, "Q",
+                isEnemyInspect: false, fogged: false, hideCooldowns: false, hideEnemyDetails: false, canPreview: false);
+            StringAssert.Contains("перезарядка: 4.3 с", ownCooling);
+
+            // Master ability with insufficient seals reports seal deficit.
+            master.MasterMana = 0;
+            string masterNoSeals = HudChatAnnouncer.FormatAbilityStatus(
+                sim, own, master, 0, "Q",
+                isEnemyInspect: false, fogged: false, hideCooldowns: false, hideEnemyDetails: false, canPreview: false);
+            StringAssert.Contains("Мастер", masterNoSeals);
+            StringAssert.Contains("не хватает печатей", masterNoSeals);
+
+            // Enemy ability with hidden cooldowns must NEVER leak remaining cooldown.
+            enemy.Abilities[0].CooldownRemaining = 9.5f;
+            string enemySafe = HudChatAnnouncer.FormatAbilityStatus(
+                sim, own, enemy, 0, "Q",
+                isEnemyInspect: true, fogged: false, hideCooldowns: true, hideEnemyDetails: true, canPreview: false);
+            StringAssert.Contains("Осторожно: у врага", enemySafe);
+            StringAssert.DoesNotContain("перезарядка", enemySafe);
+            StringAssert.DoesNotContain("9.5", enemySafe);
+
+            // Own item: ready, cooling, stash.
+            Assert.IsTrue(sim.TryAddItem(own, ItemId.VanishStep));
+            string itemReady = HudChatAnnouncer.FormatItemStatus(
+                own, own, own.Inventory[0], 0, isEnemyInspect: false, restrictEnemyItems: false, canPreview: false);
+            StringAssert.Contains("готов", itemReady);
+
+            var coolingSlot = own.Inventory[0];
+            coolingSlot.CooldownRemaining = 12.4f;
+            string itemCooling = HudChatAnnouncer.FormatItemStatus(
+                own, own, coolingSlot, 0, isEnemyInspect: false, restrictEnemyItems: false, canPreview: false);
+            StringAssert.Contains("перезарядка: 13 с", itemCooling);
+
+            string stashItem = HudChatAnnouncer.FormatItemStatus(
+                own, own, new ItemSlot { Id = ItemId.GuardCharm, Charges = 1 }, ItemCatalog.MainSlotCount,
+                isEnemyInspect: false, restrictEnemyItems: false, canPreview: false);
+            StringAssert.Contains("(в тайнике)", stashItem);
+
+            // Enemy item with restricted enemy details must NEVER leak cooldown.
+            var enemySlot = new ItemSlot { Id = ItemId.VanishStep, Charges = 1, CooldownRemaining = 22f };
+            string enemyItemSafe = HudChatAnnouncer.FormatItemStatus(
+                own, enemy, enemySlot, 0, isEnemyInspect: true, restrictEnemyItems: true, canPreview: false);
+            StringAssert.Contains("Осторожно: у врага", enemyItemSafe);
+            StringAssert.DoesNotContain("перезарядка", enemyItemSafe);
+            StringAssert.DoesNotContain("22", enemyItemSafe);
+
+            // Fogged enemy top-bar card calls missing without leaking HP.
+            string enemyMissing = HudChatAnnouncer.FormatHeroCardStatus(sim, own, enemy, visible: false);
+            StringAssert.Contains("пропал с карты", enemyMissing);
+            StringAssert.DoesNotContain("%", enemyMissing);
         }
     }
 }

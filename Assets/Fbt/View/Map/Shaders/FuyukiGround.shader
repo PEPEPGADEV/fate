@@ -132,6 +132,7 @@ Shader "Fbt/Map/FuyukiGround"
                 float soft = noise.x;
                 float mid = noise.y;
                 float fine = noise.z;
+                float winter = _FbtWinterAmount;
                 if (kind == 0 || kind == 1)
                 {
                     float stroke = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, p * float2(0.9, 2.6) / 1.7).r;
@@ -140,6 +141,19 @@ Shader "Fbt/Map/FuyukiGround"
                     float3 lightCol = float3(0.45, 0.58, 0.29);
                     float3 c = lerp(dark, lightCol, t);
                     c *= 0.96 + 0.07 * stroke;
+                    if (winter > 0.001)
+                    {
+                        // Sculpted wind-drifted snowfield (sRGB; converted via SrgbToLin in Frag).
+                        float driftWave = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, p * float2(0.038, 0.072) + float2(0.19, 0.43)).r;
+                        float ridge = smoothstep(0.14, 0.86, soft * 0.48 + driftWave * 0.36 + mid * 0.16);
+                        float3 snowShadow = float3(0.71, 0.79, 0.90);
+                        float3 snowLight = float3(0.86, 0.90, 0.96);
+                        float3 snow = lerp(snowShadow, snowLight, ridge);
+                        snow *= 0.97 + 0.05 * fine;
+                        float sparkle = smoothstep(0.84, 0.95, fine * 0.65 + stroke * 0.35) * 0.04;
+                        snow = saturate(snow + sparkle);
+                        c = lerp(c, snow, winter);
+                    }
                     return float4(c, mid * 0.6 + stroke * 0.4);
                 }
                 if (kind == 2)
@@ -147,6 +161,14 @@ Shader "Fbt/Map/FuyukiGround"
                     float3 c = lerp(float3(0.68, 0.6, 0.47), float3(0.74, 0.67, 0.53), smoothstep(0.1, 0.9, soft));
                     float speck = smoothstep(0.74, 0.8, fine);
                     c = lerp(c, float3(0.58, 0.53, 0.46), speck * 0.35);
+                    if (winter > 0.001)
+                    {
+                        // Snow-covered winter park path with soft frost-earth peeking cleanly through wind-swept trails.
+                        float3 frozenDirt = lerp(float3(0.62, 0.66, 0.72), float3(0.71, 0.75, 0.82), soft);
+                        float snowPatch = smoothstep(0.20, 0.66, soft * 0.55 + mid * 0.45);
+                        float3 snowPath = lerp(float3(0.74, 0.81, 0.91), float3(0.86, 0.90, 0.96), mid) * (0.97 + 0.05 * fine);
+                        c = lerp(c, lerp(frozenDirt, snowPath, snowPatch * 0.88), winter);
+                    }
                     return float4(c, mid * 0.7 + fine * 0.3);
                 }
                 if (kind == 3 || kind == 7)
@@ -159,6 +181,16 @@ Shader "Fbt/Map/FuyukiGround"
                     float3 c = baseCol * (0.92 + 0.12 * h) * (0.96 + 0.08 * fine);
                     float seam = Grout(g, 0.035);
                     c = lerp(c, baseCol * 0.62, seam);
+                    if (winter > 0.001)
+                    {
+                        // Cool winter damp tiles with crisp snow packed into grout seams & cohesive wind-swept snowdrifts.
+                        float3 coldTile = lerp(c, dot(c, float3(0.3, 0.59, 0.11)) * float3(0.78, 0.85, 0.96), 0.62) * float3(0.86, 0.91, 0.99);
+                        float3 seamSnow = float3(0.81, 0.87, 0.95);
+                        coldTile = lerp(coldTile, seamSnow, seam * 0.82);
+                        float driftMask = smoothstep(0.42, 0.76, soft * 0.68 + mid * 0.32);
+                        float3 driftSnow = lerp(float3(0.76, 0.83, 0.93), float3(0.88, 0.92, 0.97), mid) * (0.97 + 0.05 * fine);
+                        c = lerp(c, lerp(coldTile, driftSnow, driftMask * 0.66), winter);
+                    }
                     return float4(c, mid * 0.65 + fine * 0.35);
                 }
                 if (kind == 4)
@@ -170,6 +202,14 @@ Shader "Fbt/Map/FuyukiGround"
                     float3 c = lerp(float3(0.62, 0.58, 0.52), float3(0.72, 0.66, 0.58), h) * (0.95 + 0.08 * fine);
                     float seam = Grout(g, 0.06);
                     c = lerp(c, float3(0.42, 0.4, 0.37), seam);
+                    if (winter > 0.001)
+                    {
+                        float3 coldBrick = lerp(c, dot(c, float3(0.3, 0.59, 0.11)) * float3(0.80, 0.87, 0.97), 0.55) * float3(0.86, 0.91, 0.99);
+                        coldBrick = lerp(coldBrick, float3(0.80, 0.86, 0.95), seam * 0.78);
+                        float driftMask = smoothstep(0.42, 0.76, soft * 0.62 + mid * 0.38);
+                        float3 driftSnow = lerp(float3(0.75, 0.82, 0.92), float3(0.86, 0.91, 0.96), mid);
+                        c = lerp(c, lerp(coldBrick, driftSnow, driftMask * 0.72), winter);
+                    }
                     return float4(c, mid * 0.65 + fine * 0.35);
                 }
                 if (kind == 8)
@@ -180,6 +220,14 @@ Shader "Fbt/Map/FuyukiGround"
                     c = lerp(c, c * 0.82, smoothstep(0.55, 0.8, mid) * 0.5);
                     float seam = Grout(g, 0.012);
                     c = lerp(c, float3(0.38, 0.37, 0.35), seam);
+                    if (winter > 0.001)
+                    {
+                        float3 coldSlab = lerp(c, dot(c, float3(0.3, 0.59, 0.11)) * float3(0.80, 0.87, 0.97), 0.55) * float3(0.86, 0.91, 0.99);
+                        coldSlab = lerp(coldSlab, float3(0.79, 0.86, 0.94), seam * 0.80);
+                        float driftMask = smoothstep(0.40, 0.74, soft * 0.65 + mid * 0.35);
+                        float3 driftSnow = lerp(float3(0.75, 0.82, 0.92), float3(0.86, 0.91, 0.96), mid);
+                        c = lerp(c, lerp(coldSlab, driftSnow, driftMask * 0.72), winter);
+                    }
                     return float4(c, mid);
                 }
                 if (kind == 9)
@@ -192,6 +240,14 @@ Shader "Fbt/Map/FuyukiGround"
                     baseCol = lerp(baseCol, baseCol * 0.88, smoothstep(0.58, 0.85, mid) * 0.45);
                     float seam = Grout(g, 0.008);
                     baseCol = lerp(baseCol, float3(0.28, 0.29, 0.31), seam * 0.75);
+                    if (winter > 0.001)
+                    {
+                        float3 coldSlate = baseCol * float3(0.88, 0.93, 1.02);
+                        coldSlate = lerp(coldSlate, float3(0.74, 0.81, 0.90), seam * 0.70);
+                        float driftMask = smoothstep(0.50, 0.82, soft * 0.65 + mid * 0.35);
+                        float3 driftSnow = lerp(float3(0.69, 0.77, 0.88), float3(0.80, 0.86, 0.92), mid);
+                        baseCol = lerp(baseCol, lerp(coldSlate, driftSnow, driftMask * 0.58), winter);
+                    }
                     return float4(baseCol, mid * 0.5 + fine * 0.5);
                 }
                 if (kind == 10)
@@ -205,18 +261,39 @@ Shader "Fbt/Map/FuyukiGround"
                     c = lerp(c, float3(0.27, 0.32, 0.25), moss * 0.32);
                     float seam = Grout(g, 0.045);
                     c = lerp(c, float3(0.21, 0.22, 0.23), seam);
+                    if (winter > 0.001)
+                    {
+                        // Frost-bitten church flagstones: snow fills crevices & drifts heavily across stone edges.
+                        float3 coldStone = lerp(float3(0.35, 0.39, 0.46), float3(0.48, 0.52, 0.58), h) * (0.95 + 0.08 * fine);
+                        coldStone = lerp(coldStone, float3(0.76, 0.83, 0.91), seam * 0.84);
+                        float driftMask = smoothstep(0.38, 0.74, soft * 0.62 + mid * 0.38);
+                        float3 driftSnow = lerp(float3(0.70, 0.78, 0.88), float3(0.82, 0.87, 0.93), mid);
+                        c = lerp(c, lerp(coldStone, driftSnow, driftMask * 0.76), winter);
+                    }
                     return float4(c, mid * 0.6 + fine * 0.4);
                 }
                 if (kind == 5)
                 {
                     float strata = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, float2(p.x / 9.0, p.y / 2.2)).r;
                     float3 c = lerp(float3(0.42, 0.4, 0.38), float3(0.6, 0.57, 0.52), smoothstep(0.3, 0.7, strata * 0.7 + fine * 0.3));
+                    if (winter > 0.001)
+                    {
+                        float3 coldRock = lerp(float3(0.32, 0.36, 0.42), float3(0.46, 0.51, 0.58), smoothstep(0.28, 0.72, strata));
+                        float snowLedge = smoothstep(0.56, 0.80, strata * 0.72 + mid * 0.28);
+                        c = lerp(c, lerp(coldRock, float3(0.78, 0.84, 0.91), snowLedge * 0.86), winter);
+                    }
                     return float4(c, strata);
                 }
                 float d = SAMPLE_TEXTURE2D(_Cells, sampler_Cells, p / 2.4).r;
                 float tone = SAMPLE_TEXTURE2D(_Cells, sampler_Cells, p / 2.4 + float2(0.5, 0.5)).g;
                 float stone = 1.0 - smoothstep(0.55, 0.75, d);
                 float3 c = lerp(float3(0.38, 0.36, 0.33), lerp(float3(0.6, 0.58, 0.54), float3(0.74, 0.71, 0.66), tone), stone);
+                if (winter > 0.001)
+                {
+                    float3 frostPeb = lerp(float3(0.52, 0.58, 0.68), float3(0.74, 0.80, 0.88), stone * 0.5 + tone * 0.5);
+                    float snowCover = smoothstep(0.24, 0.68, soft * 0.55 + mid * 0.45);
+                    c = lerp(c, lerp(frostPeb, float3(0.80, 0.86, 0.92), snowCover * 0.80), winter);
+                }
                 return float4(c, stone * 0.8 + mid * 0.2);
             }
 
@@ -290,7 +367,8 @@ Shader "Fbt/Map/FuyukiGround"
                 bool hasFine = false;
                 if (w < 1.0)
                 {
-                    c = GroundLayerCore(0, p, baseNoise).rgb * painted;
+                    float3 winterPainted = lerp(painted, lerp(float3(1.0, 1.0, 1.0), painted, 0.14), _FbtWinterAmount);
+                    c = GroundLayerCore(0, p, baseNoise).rgb * winterPainted;
                     if (dPeb > -0.78 || dDirt > -0.93)
                     {
                         float wobble = SAMPLE_TEXTURE2D_GRAD(_NoiseSoft, sampler_NoiseSoft, p / 3.1, ddxP / 3.1, ddyP / 3.1).r - 0.5;
@@ -318,7 +396,17 @@ Shader "Fbt/Map/FuyukiGround"
                         float kerbFine = hasFine ? fine : (SAMPLE_TEXTURE2D_GRAD(_NoiseFine, sampler_NoiseFine, p / 0.9, ddxP / 0.9, ddyP / 0.9).r - 0.5);
                         float3 kerbColor = float3(0.75, 0.74, 0.71) * (0.96 + 0.06 * kerbFine);
                         kerbColor = lerp(kerbColor, kerbColor * 0.86, 1.0 - smoothstep(0.0, 0.035, dPave - 0.105));
+                        if (_FbtWinterAmount > 0.001)
+                            kerbColor = lerp(kerbColor, float3(0.79, 0.85, 0.92), _FbtWinterAmount * 0.75);
                         pave = lerp(pave, kerbColor, kerb);
+                    }
+                    // Natural wind-drifted snowbanks creeping onto paved plaza edges right along the grass/curb boundary!
+                    if (_FbtWinterAmount > 0.001 && dPave < 0.95)
+                    {
+                        float edgeWobble = (baseNoise.y - 0.5) * 0.48 + (baseNoise.z - 0.5) * 0.16;
+                        float edgeSnow = 1.0 - smoothstep(0.12, 0.72, dPave + edgeWobble);
+                        float3 edgeSnowCol = lerp(float3(0.72, 0.80, 0.90), float3(0.86, 0.90, 0.96), baseNoise.y);
+                        pave = lerp(pave, edgeSnowCol, edgeSnow * _FbtWinterAmount * 0.92);
                     }
                     c = w >= 1.0 ? pave : lerp(c, pave, w);
                 }
@@ -387,10 +475,20 @@ Shader "Fbt/Map/FuyukiGround"
                     {
                         blended += left * GroundLayer(k0, Turn2(groundP, _Rotations.x)).rgb;
                     }
-                    albedo = SrgbToLin((half3)blended) * (half3)i.painted;
+                    float3 winterPainted = lerp(i.painted, lerp(float3(1.0, 1.0, 1.0), i.painted, 0.18), _FbtWinterAmount);
+                    albedo = SrgbToLin((half3)blended) * (half3)winterPainted;
                 }
 
                 half3 groundEmission = half3(0.0h, 0.0h, 0.0h);
+                if (_FbtWinterAmount > 0.001)
+                {
+                    // Subtle pinpoint ice-crystal snow sparkle on bright snowfields & drifts.
+                    float snowLikeness = smoothstep(0.32, 0.56, dot(albedo, half3(0.299h, 0.587h, 0.114h)));
+                    float3 viewDirS = normalize(_WorldSpaceCameraPos - i.positionWS);
+                    float spH = FbtWinterHash21(floor(i.positionWS.xz * 10.5) + floor(viewDirS.xz * 8.0));
+                    float glint = smoothstep(0.962, 0.996, spH) * snowLikeness * _FbtWinterAmount;
+                    groundEmission += half3(0.18h, 0.22h, 0.30h) * (half)(glint * lerp(0.85, 0.42, _MapNightShare));
+                }
                 if (mad > 0.14)
                 {
                     // Wither daytime park grass into dark midnight frost-ash & give wet stone plazas cold moonlight sheen.

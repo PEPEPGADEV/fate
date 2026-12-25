@@ -22,7 +22,7 @@ namespace Fbt.Core
         {
             var owner = GetHero(unit);
             if (owner == null) return null;
-            if (Rounds.Duel.IsFighting && unit != null && unit.Kind != UnitKind.Hero
+            if (Rounds.Duel.IsClassicFighting && unit != null && unit.Kind != UnitKind.Hero
                 && !(unit.Kind == UnitKind.Decoy && GetUnit(unit.OwnerUnitId)?.Kind == UnitKind.Hero))
             {
                 int duelistId = Rounds.Duel.DuelistOf(owner.Team);
@@ -32,12 +32,29 @@ namespace Fbt.Core
             return owner;
         }
 
+        /// <summary>Triad Duel role of <paramref name="unit"/> (Head/Hands/Legs), or <see cref="TriadRole.None"/> outside Triad Duel or for spectators.</summary>
+        public TriadRole GetTriadRole(Unit unit) => Rounds.Duel.GetTriadRole(unit);
+
+        /// <summary>Returns the team's shared arena Duelist hero during Triad Intro/Fighting, or null otherwise.</summary>
+        public Unit GetTriadControlledHero(Unit unit)
+        {
+            if (!Rounds.Duel.IsTriadArena || unit == null) return null;
+            var hero = unit.Kind == UnitKind.Hero ? unit : GetHero(unit);
+            if (hero == null || (hero.Team != 0 && hero.Team != 1)) return null;
+            int duelistId = Rounds.Duel.DuelistOf(hero.Team);
+            return duelistId >= 0 ? GetUnit(duelistId) : null;
+        }
+
+        /// <summary>Returns the team's single active Master (the Duelist's own Master) during Triad Intro/Fighting, or null otherwise.</summary>
+        public Unit GetTriadControlledMaster(Unit unit) =>
+            GetTriadControlledHero(unit) is Unit duelist ? GetMaster(duelist) : null;
+
         /// <summary>
-        /// True when <paramref name="master"/> belongs to a hero currently fighting in the Round 8/16 Duel (own Q/W/E/D seals locked; F/R allowed).
-        /// False when an allied hero owns an <see cref="IDuelReplacementMasterAbility"/> that keeps the Duelist's Master fully open as a replacement Master.
+        /// True when <paramref name="master"/> belongs to a hero currently fighting in the Classic Round 8/16 Duel (own Q/W/E/D seals locked; F/R allowed).
+        /// False in Triad Duel (where the Duelist's own Master is the team's sole Master with all skills open) or when an ally opens it via <see cref="IDuelReplacementMasterAbility"/>.
         /// </summary>
         public bool IsDuelistOwnMasterInDuel(Unit master) =>
-            Rounds.Duel.IsFighting && master != null && master.Kind == UnitKind.Master
+            Rounds.Duel.IsClassicFighting && master != null && master.Kind == UnitKind.Master
             && GetHero(master) is Unit owner && Rounds.Duel.IsDuelist(owner)
             && !IsDuelistMasterOpenedByAlly(owner);
 
@@ -80,6 +97,11 @@ namespace Fbt.Core
         {
             if (master == null || master.Kind != UnitKind.Master) return false;
             if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || IsMasterBlockedInMansionEvent(master)) return true;
+            if (Rounds.Duel.IsTriadFighting)
+            {
+                var owner = GetHero(master);
+                return owner == null || !Rounds.Duel.IsDuelist(owner);
+            }
             if (IsDuelistOwnMasterInDuel(master) && ability is MasterAbilityBase mb && mb.IsCommonSeal)
                 return true;
             return false;
@@ -101,7 +123,7 @@ namespace Fbt.Core
         /// <summary>Applies the 1 s anti-overlap lockout to every OTHER benched allied Master on <paramref name="casterMaster"/>'s team during the Round 8 Duel.</summary>
         internal void NotifyDuelMasterAbilityUsed(Unit casterMaster, MasterAbilityBase ability)
         {
-            if (!Rounds.Duel.IsFighting || casterMaster == null || casterMaster.Kind != UnitKind.Master
+            if (!Rounds.Duel.IsClassicFighting || casterMaster == null || casterMaster.Kind != UnitKind.Master
                 || ability == null || !ability.AppliesDuelTeamLockout
                 || IsDuelistOwnMasterInDuel(casterMaster))
                 return;
@@ -130,9 +152,40 @@ namespace Fbt.Core
             return hero != null && GetUnit(hero.MasterUnitId) is Unit m && m.Kind == UnitKind.Master ? m : null;
         }
 
+        /// <summary>Returns the active player-controllable companion owned by or assigned to <paramref name="unit"/> (or its paired Master), or null.</summary>
+        public Unit GetControlledCompanion(Unit unit)
+        {
+            if (unit == null) return null;
+            var hero = unit.Kind == UnitKind.Hero ? unit : GetHero(unit);
+            if (hero == null) return null;
+            for (int i = 0; i < hero.abilities.Count; i++)
+                if (hero.abilities[i] is IControllableCompanionAbility ca && ca.GetControlledCompanion(this, hero) is Unit hu && hu.IsAlive)
+                    return hu;
+            var master = GetMaster(hero);
+            if (master != null)
+            {
+                for (int i = 0; i < master.abilities.Count; i++)
+                    if (master.abilities[i] is IControllableCompanionAbility ma && ma.GetControlledCompanion(this, master) is Unit mu && mu.IsAlive)
+                        return mu;
+            }
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.IsAlive && u.CompanionControllerHeroId == hero.Id)
+                    return u;
+            }
+            return null;
+        }
+
         public bool ToggleMasterPassive(Unit hero)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || IsMasterBlockedInMansionEvent(hero)) return false;
+            if (Rounds.Duel.IsTriadArena)
+            {
+                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(hero) != TriadRole.Hands) return false;
+                hero = GetTriadControlledHero(hero);
+                if (hero == null) return false;
+            }
             var master = GetMaster(hero);
             if (master == null || master.Loadout != Loadouts.Rin || !master.MasterUpgraded || MasterCore.IsPermanentlyDead(master)) return false;
             var prov = MasterProvisionPassive.Of(master);
@@ -162,12 +215,19 @@ namespace Fbt.Core
             master.OwnerUnitId = hero.Id;
             master.TurnRate = tr;
             master.MasterState = MasterState.Parked;
+            master.MasterUpgraded = MasterCore.IsUpgradedByDefault(masterLoadout);
             int roundNum = Rounds.Enabled ? Math.Max(1, Rounds.RoundNumber) : 1;
             master.MasterMaxMana = MasterCore.MaxManaForRound(masterLoadout, roundNum, master.MasterUpgraded);
             master.MasterMana = master.MasterMaxMana;
             hero.MasterUnitId = master.Id;
             if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
                 core.HoldingPosition = hold;
+            if (IsAuthority && MasterCore.DevoursOwnGrailShards(masterLoadout) && hero.GrailShards > 0)
+            {
+                int pendingShards = hero.GrailShards;
+                hero.GrailShards = 0;
+                DevourGrailShards(master, pendingShards);
+            }
             SyncZelretchSword(master);
             ShiroEvolution.Sync(this, master);
             LenPassive.Sync(this, master);
@@ -199,6 +259,8 @@ namespace Fbt.Core
         {
             if (master == null || master.Kind != UnitKind.Master || !Loadouts.IsMaster(masterLoadout)) return;
             var hold = MasterCoreAbility.Of(master)?.HoldingPosition ?? master.Position;
+            var ownerHero = GetHero(master);
+            bool preserveManualUpgrade = !MasterCore.IsUpgradedByDefault(master.Loadout) && master.MasterUpgraded;
             if (master.Casting != null) CancelCast(master, startCooldown: false);
             for (int i = 0; i < master.abilities.Count; i++)
                 master.abilities[i].CancelActive(this, master);
@@ -221,14 +283,24 @@ namespace Fbt.Core
             master.ClearAbilities();
             master.SetLoadout(masterLoadout);
             Loadouts.Apply(master);
+            master.MasterUpgraded = MasterCore.IsUpgradedByDefault(masterLoadout)
+                || preserveManualUpgrade
+                || (ownerHero != null && ownerHero.HasGrailBoon(RoundState.BoonMasterUpgrade));
             RefreshCachedFlags();
             if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
                 core.HoldingPosition = hold;
             MasterCore.SnapUnit(this, master, hold);
             int roundNum = Rounds.Enabled ? Math.Max(1, Rounds.RoundNumber) : 1;
-            master.MasterMaxMana = MasterCore.MaxManaForRound(masterLoadout, roundNum, master.MasterUpgraded);
+            int bonusMax = MasterCoreAbility.Of(master)?.DevouredGrailShards ?? 0;
+            master.MasterMaxMana = MasterCore.MaxManaForRound(masterLoadout, roundNum, master.MasterUpgraded, bonusMax);
             master.MasterMana = refill ? master.MasterMaxMana : Math.Min(master.MasterMana, master.MasterMaxMana);
             if (refill) master.Health = master.MaxHealth;
+            if (IsAuthority && MasterCore.DevoursOwnGrailShards(masterLoadout) && ownerHero != null && ownerHero.GrailShards > 0)
+            {
+                int pendingShards = ownerHero.GrailShards;
+                ownerHero.GrailShards = 0;
+                DevourGrailShards(master, pendingShards);
+            }
             SyncZelretchSword(master);
             ShiroEvolution.Sync(this, master);
             LenPassive.Sync(this, master);
@@ -312,6 +384,94 @@ namespace Fbt.Core
             var spawned = Spawn(ownerMaster.Team, ownerMaster.Position, maxHealth, moveSpeed, loadout);
             spawned.Kind = kind;
             spawned.OwnerUnitId = ownerMaster.Id;
+            return spawned;
+        }
+
+        /// <summary>
+        /// Spawns or reuses a controllable <see cref="UnitKind.Decoy"/> hero copy for <paramref name="heroLoadout"/>
+        /// on <paramref name="ownerMaster"/>'s team (owned by <paramref name="controllerUnit"/> when specified, or
+        /// <paramref name="ownerMaster"/>), scrubbing any stale cross-unit state when switching loadouts.
+        /// </summary>
+        internal Unit SpawnOrReuseCorruptedHero(
+            Unit ownerMaster,
+            string heroLoadout,
+            float maxHealth,
+            float moveSpeed,
+            float strength,
+            float agility,
+            float intelligence,
+            Unit controllerUnit = null)
+        {
+            if (!IsAuthority || ownerMaster == null || Loadouts.HeroKey(heroLoadout) == null) return null;
+            int ownerId = (controllerUnit ?? ownerMaster).Id;
+            Unit slot = null;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == UnitKind.Decoy && !u.IsAlive && u.Team == ownerMaster.Team
+                    && u.Loadout != Loadouts.HeroDecoy && Loadouts.HeroKey(u.Loadout) != null)
+                {
+                    slot = u;
+                    break;
+                }
+            }
+
+            var kv = HeroData.Hero(Loadouts.HeroKey(heroLoadout));
+            float fallbackHp = Kv1.Float(kv, "StatusHealth", 1500f);
+            float fallbackMs = Kv1.Float(kv, "MovementSpeed", 300f);
+            float resolvedHp = maxHealth > 1f ? maxHealth : fallbackHp;
+            float resolvedMs = moveSpeed > 1f ? moveSpeed : fallbackMs;
+
+            if (slot != null)
+            {
+                ScrubCrossUnitLoadoutReferences(slot);
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var child = units[i];
+                    if (child.OwnerUnitId == slot.Id && child.IsAlive)
+                        ForceKill(child, preventRevive: true);
+                }
+                if (slot.Casting != null) CancelCast(slot, startCooldown: false);
+                slot.Dash = null;
+                slot.Knockback = null;
+                slot.MoveTarget = null;
+                slot.LockRemaining = 0f;
+                slot.AttackWardId = -1;
+                slot.WardAttackCooldown = 0f;
+                slot.AttackSwingRemaining = 0f;
+                slot.LastAttackTick = -1;
+                slot.ClearBufferedOrders();
+                slot.ClearPendingCast();
+                slot.ClearPendingItem();
+                slot.modifiers.Clear();
+                slot.BaseTimeScale = 1f;
+                slot.ClearAllChannelMultipliers();
+                slot.TalentMask = 0;
+                ResetUnitTransientEventsAndProjectiles(slot);
+                slot.ClearAbilities();
+                slot.OwnerUnitId = ownerId;
+                slot.SetLoadout(heroLoadout);
+                Loadouts.Apply(slot);
+                slot.BaseMaxHealth = resolvedHp;
+                slot.MoveSpeed = resolvedMs;
+                if (strength > 0f) slot.BaseStrength = strength;
+                if (agility > 0f) slot.BaseAgility = agility;
+                if (intelligence > 0f) slot.BaseIntelligence = intelligence;
+                slot.Health = slot.MaxHealth;
+                RefreshCachedFlags();
+                SyncTimeScales();
+                return slot;
+            }
+
+            var spawned = Spawn(ownerMaster.Team, ownerMaster.Position, resolvedHp, resolvedMs, heroLoadout);
+            spawned.Kind = UnitKind.Decoy;
+            spawned.OwnerUnitId = ownerId;
+            spawned.TalentMask = 0;
+            if (strength > 0f) spawned.BaseStrength = strength;
+            if (agility > 0f) spawned.BaseAgility = agility;
+            if (intelligence > 0f) spawned.BaseIntelligence = intelligence;
+            spawned.Health = spawned.MaxHealth;
+            SyncTimeScales();
             return spawned;
         }
 

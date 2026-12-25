@@ -90,7 +90,7 @@ namespace Fbt.View
         readonly VisualElement comboCol, comboDivider, comboBanner, comboArt, comboCurtain;
         readonly AbilityProgress comboProgress;
         readonly VisualElement masterCard, masterCardArt, masterAbilitiesRow;
-        VisualElement economyCard, rightTopActions, stashDock, stashPanel, holyGrailBoard, relicShopPanel, relicOffer, relicOfferIcon, baseShopGrid, itemDragGhost;
+        VisualElement economyCard, rightTopActions, stashDock, stashPanel, holyGrailBoard, relicShopPanel, relicShopSection, relicOffer, relicOfferIcon, relicProgressTrack, relicProgressFill, shopZoneDot, baseShopGrid, itemDragGhost;
         readonly VisualElement[] grailBoonCards = new VisualElement[RoundState.GrailBoonCount];
         readonly Label[] grailBoonStates = new Label[RoundState.GrailBoonCount];
         readonly ItemSlotView[] itemSlotViews = new ItemSlotView[ItemCatalog.TotalSlotCount];
@@ -99,7 +99,7 @@ namespace Fbt.View
         readonly Label[] baseShopStockLabels = new Label[ItemCatalog.BaseShopItems.Length];
         readonly Label[] baseShopRestockLabels = new Label[ItemCatalog.BaseShopItems.Length];
         Button stashToggleBtn, stashTransferBtn, shopToggleBtn, grailToggleBtn, talentToggleBtn, blackMarketBtn, buyRelicBtn;
-        Label stashToggleArrow, stashToggleCount, goldLabel, shopZoneLabel, grailShardsLabel, relicOfferTitle, relicOfferCost, relicOfferStatus, baseShopHeader;
+        Label stashToggleArrow, stashToggleCount, goldLabel, shopGoldLabel, shopZoneLabel, shopBarKeyLabel, shopHeaderKeyLabel, shopFooterHintLabel, shopConsumablesBadge, shopArtifactsBadge, shopReactionsBadge, grailShardsLabel, relicOfferTitle, relicOfferCost, relicOfferStatus, baseShopHeader;
         StashTabChrome stashTabChrome;
         readonly VisualElement tooltip, tooltipMeta;
         readonly Label heroName, stateLabel, portraitBadge, statusLabel, healthLabel, resourceLabel, secondaryResourceLabel, castToast;
@@ -138,6 +138,8 @@ namespace Fbt.View
         VisualElement positionedTooltipAnchor;
         int appliedTooltipLvlIdx = int.MinValue;
         int dragItemSlot = -1;
+        bool triadArenaActive;
+        TriadRole triadHudRole;
         int dropTargetSlot = -1;
         int dropAllyUnitId = -1;
         bool dropAllyValid;
@@ -147,6 +149,7 @@ namespace Fbt.View
         Vector2 lastDragPanelPos;
         Label itemDragHint;
         bool shopOpen, grailOpen, stashOpen, stashToggleHovered;
+        internal bool IsShopOpen => shopOpen;
         internal bool HasOpenPopover => shopOpen || grailOpen || stashOpen || contextMenuSlot >= 0;
         int shownStashCount = -1, shownStashUiSig = int.MinValue, shownStashTransferState = -1;
         float appliedStashShiftX;
@@ -156,8 +159,8 @@ namespace Fbt.View
         string shownCardLoadout, shownComboStatus;
         int shownComboKind = -1, shownComboVal = -1;
         int shownBaseShopHeaderState = -1;
-        int shownMasterSealCost = -1, shownMasterRefreshCost = -1;
-        int shownRelicCost = -1, shownRelicStatusKind = -1, shownRelicStatusGold = -1, shownRelicStatusCost = -1;
+        int shownMasterSealCost = -1, shownMasterRefreshCost = -1, shownMasterSealSig = int.MinValue, shownMasterRefreshSig = int.MinValue;
+        int shownRelicCost = -1, shownRelicStatusKind = -1, shownRelicStatusGold = -1, shownRelicStatusCost = -1, shownRelicProgressPct = -1;
         Texture2D illusionDisguiseIcon;
         bool illusionSkillGrace;
         bool illusionSkillForbid;
@@ -177,6 +180,7 @@ namespace Fbt.View
         Unit masterCardUnit;
 
         string loadout;
+        bool shownCorruptedLayout;
         Simulation world;
         Unit ownHero;
         Unit economyHero;
@@ -254,6 +258,13 @@ namespace Fbt.View
             {
                 portrait.RegisterCallback<PointerDownEvent>(e =>
                 {
+                    if (HudChatAnnouncer.IsAltClick(e))
+                    {
+                        e.StopPropagation();
+                        bool isEnemy = isInspecting && ownHero != null && unit != null && unit.IsHostile(ownHero);
+                        HudChatAnnouncer.AnnounceHealth(net, world, ownHero, unit, isEnemy, inspectedFogged, net != null && net.CanPreview);
+                        return;
+                    }
                     if (e.button != 0) return;
                     e.StopPropagation();
                     CenterCameraOnControlled();
@@ -280,24 +291,71 @@ namespace Fbt.View
             healthLabel = root.Q<Label>("health");
             healthBar = new GradientBar();
             healthBar.SetColor(HudTheme.HealthFill);
-            root.Q("health-track")?.Insert(0, healthBar);
+            if (healthTrack != null)
+            {
+                healthTrack.pickingMode = PickingMode.Position;
+                healthTrack.Insert(0, healthBar);
+                healthTrack.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    if (!HudChatAnnouncer.IsAltClick(e)) return;
+                    e.StopPropagation();
+                    bool isEnemy = isInspecting && ownHero != null && unit != null && unit.IsHostile(ownHero);
+                    HudChatAnnouncer.AnnounceHealth(net, world, ownHero, unit, isEnemy, inspectedFogged, net != null && net.CanPreview);
+                });
+            }
 
             resourceTrack = root.Q("resource-bar");
             resourceLabel = root.Q<Label>("resource-label");
             resourceBar = new GradientBar();
             resourceBar.SetColor(HudTheme.ManaFill);
-            resourceTrack?.Insert(0, resourceBar);
+            if (resourceTrack != null)
+            {
+                resourceTrack.pickingMode = PickingMode.Position;
+                resourceTrack.Insert(0, resourceBar);
+                resourceTrack.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    if (!HudChatAnnouncer.IsAltClick(e)) return;
+                    e.StopPropagation();
+                    bool isEnemy = isInspecting && ownHero != null && unit != null && unit.IsHostile(ownHero);
+                    HudChatAnnouncer.AnnounceResource(net, world, ownHero, unit, secondary: false, isEnemy, inspectedFogged, net != null && net.CanPreview);
+                });
+            }
             CreateSecondaryResourceTrack(out secondaryResourceTrack, out secondaryResourceBar, out secondaryResourceLabel);
+            if (secondaryResourceTrack != null)
+            {
+                secondaryResourceTrack.pickingMode = PickingMode.Position;
+                secondaryResourceTrack.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    if (!HudChatAnnouncer.IsAltClick(e)) return;
+                    e.StopPropagation();
+                    bool isEnemy = isInspecting && ownHero != null && unit != null && unit.IsHostile(ownHero);
+                    HudChatAnnouncer.AnnounceResource(net, world, ownHero, unit, secondary: true, isEnemy, inspectedFogged, net != null && net.CanPreview);
+                });
+            }
             bloodlustBar.StretchToParentSize();
             secondaryResourceTrack?.Add(bloodlustBar);
             bloodlustBar.RegisterCallback<PointerEnterEvent>(_ => OpenBloodlustTooltip());
             bloodlustBar.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredBloodlustBar) HideTooltip(); });
+            bloodlustBar.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (!HudChatAnnouncer.IsAltClick(e)) return;
+                e.StopPropagation();
+                bool isEnemy = isInspecting && ownHero != null && unit != null && unit.IsHostile(ownHero);
+                HudChatAnnouncer.AnnounceResource(net, world, ownHero, unit, secondary: true, isEnemy, inspectedFogged, net != null && net.CanPreview);
+            });
             eyeBar.StretchToParentSize();
             resourceTrack?.Add(eyeBar);
             madnessBar.StretchToParentSize();
             resourceTrack?.Add(madnessBar);
             madnessBar.RegisterCallback<PointerEnterEvent>(_ => OpenMadnessTooltip());
             madnessBar.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredMadnessBar) HideTooltip(); });
+            madnessBar.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (!HudChatAnnouncer.IsAltClick(e)) return;
+                e.StopPropagation();
+                bool isEnemy = isInspecting && ownHero != null && unit != null && unit.IsHostile(ownHero);
+                HudChatAnnouncer.AnnounceResource(net, world, ownHero, unit, secondary: false, isEnemy, inspectedFogged, net != null && net.CanPreview);
+            });
 
             comboCol = root.Q("combo-col");
             comboDivider = root.Q("combo-divider");
@@ -315,6 +373,15 @@ namespace Fbt.View
                 comboBanner.tabIndex = 0;
                 comboBanner.RegisterCallback<PointerDownEvent>(e =>
                 {
+                    if (HudChatAnnouncer.IsAltClick(e) && comboSlot != null)
+                    {
+                        e.StopPropagation();
+                        bool isEnemy = isInspecting && ownHero != null && unit != null && unit.IsHostile(ownHero);
+                        HudChatAnnouncer.AnnounceAbility(
+                            net, world, ownHero, unit, comboSlot.AbilityIndex, comboSlot.Key,
+                            isEnemy, inspectedSkillsFogged, hideAbilityCooldowns, hideEnemyDetails, net != null && net.CanPreview);
+                        return;
+                    }
                     if (e.button != 0 || comboSlot == null || IsReadOnlyInspect) return;
                     e.StopPropagation();
                     if (this.playerInput != null) this.playerInput.ClickHudSlot(comboSlot.SlotIndex);
@@ -372,8 +439,20 @@ namespace Fbt.View
             {
                 masterCard.RegisterCallback<PointerDownEvent>(e =>
                 {
+                    if (HudChatAnnouncer.IsAltClick(e))
+                    {
+                        e.StopPropagation();
+                        bool isEnemy = isInspecting && ownHero != null && masterCardUnit != null && masterCardUnit.IsHostile(ownHero);
+                        HudChatAnnouncer.AnnounceMaster(net, world, ownHero, masterCardUnit, isEnemy, masterCardSkillsFogged, net != null && net.CanPreview);
+                        return;
+                    }
                     if (e.button != 0) return;
                     e.StopPropagation();
+                    if (triadArenaActive && !isInspecting && triadHudRole != TriadRole.Hands)
+                    {
+                        NotifySlotRejected(-1, "МАСТЕР У РУК");
+                        return;
+                    }
                     if (this.playerInput != null) this.playerInput.ToggleMasterControl();
                 });
             }
@@ -412,11 +491,13 @@ namespace Fbt.View
             if (followCam != null) followCam.CenterOn(WorldScale.ToWorld(unit.Position));
         }
 
-        public void Update(Simulation world, Unit ownHero, Unit unit, bool suppressTooltip = false, bool inspecting = false, bool inspectedVisible = true, bool canCommandInspected = false)
+        public void Update(Simulation world, Unit ownHero, Unit unit, bool suppressTooltip = false, bool inspecting = false, bool inspectedVisible = true, bool canCommandInspected = false, bool triadArenaActive = false, TriadRole triadRole = TriadRole.None)
         {
             this.world = world;
             this.ownHero = ownHero;
             this.unit = unit;
+            this.triadArenaActive = triadArenaActive;
+            this.triadHudRole = triadArenaActive ? triadRole : TriadRole.None;
             isInspecting = inspecting && unit != null;
             isCommandingInspected = isInspecting && canCommandInspected;
             bool isEnemyInspect = isInspecting && ownHero != null && unit.IsHostile(ownHero);
@@ -504,11 +585,16 @@ namespace Fbt.View
                 seenInspectHasRelic = rId != ItemId.None && srcHero.HasItem(rId);
             }
 
-            Unit displayHeroUnit = unit?.Kind == UnitKind.Decoy
+            Unit displayHeroUnit = unit?.Kind == UnitKind.Decoy && unit.Loadout == Loadouts.HeroDecoy
                 ? (world?.GetMasterTargetHero(unit) ?? unit)
                 : unit;
             string displayLoadout = displayHeroUnit?.Loadout;
-            if (displayLoadout != loadout) Build(displayLoadout);
+            bool displayCorrupted = unit != null && unit.IsCorruptedHero;
+            if (displayLoadout != loadout || displayCorrupted != shownCorruptedLayout)
+            {
+                shownCorruptedLayout = displayCorrupted;
+                Build(displayLoadout);
+            }
 
             float now = Time.unscaledTime;
             ResolveLocalIllusionSkillState();
@@ -558,6 +644,9 @@ namespace Fbt.View
                 portrait.EnableInClassList("madness-high", illusionSchizoAmbient && illusionMadness01 >= 0.60f && portraitUnit == ownHero);
                 portrait.EnableInClassList("illusion-skill-grace", portraitDisguiseGrace);
                 portrait.EnableInClassList("illusion-skill-forbid", portraitDisguiseForbid);
+                portrait.style.unityBackgroundImageTintColor = unit != null && unit.IsCorruptedHero
+                    ? new StyleColor(new Color(0.55f, 0.14f, 0.22f, 1f))
+                    : new StyleColor(StyleKeyword.Null);
                 ApplyHeroPortrait(portraitTex);
             }
 
@@ -568,13 +657,14 @@ namespace Fbt.View
             ApplyMinimalHud(minimalHud);
             var rhythmHero = isCommandingInspected
                 ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
-                : ownHero;
+                : (unit != null && unit.IsCorruptedHero ? unit : ownHero);
             rhythmBar.Sync(rhythmHero, minimalHud, keyOfOwnSlot ??= KeyOfOwnSlot, paused: world != null && world.IsSimulationPaused);
 
             bool isMaster = unit != null && unit.Kind == UnitKind.Master;
+            bool isCorrupted = unit != null && unit.IsCorruptedHero;
             var heroForStats = isInspecting
-                ? (unit.Kind == UnitKind.Master || unit.Kind == UnitKind.Decoy ? world?.GetHero(unit) : unit)
-                : ownHero;
+                ? (unit.Kind == UnitKind.Master || (unit.Kind == UnitKind.Decoy && unit.Loadout == Loadouts.HeroDecoy) ? world?.GetHero(unit) : unit)
+                : (isCorrupted ? unit : ownHero);
             bool heroStatsVisible = heroForStats != null
                 && (!isEnemyInspect || canPreview
                     || (heroForStats == unit ? inspectedVisible
@@ -604,6 +694,12 @@ namespace Fbt.View
                         var acc = Color.Lerp(HudTheme.Gold, HudTheme.Crimson, tMad * 0.85f * pulse);
                         deckFrame?.SetColors(edge, acc);
                     }
+                    else if (isCorrupted)
+                    {
+                        deckFrame?.SetColors(
+                            new Color(0.84f, 0.08f, 0.24f, 1f),
+                            new Color(1.00f, 0.20f, 0.36f, 0.85f));
+                    }
                     else
                     {
                         deckFrame?.SetColors(
@@ -616,9 +712,10 @@ namespace Fbt.View
                 {
                     var relicUnit = heroForStats;
                     var relicId = relicUnit != null ? ItemCatalog.RelicForHero(relicUnit.Loadout) : ItemId.None;
-                    bool hasRelic = relicId != ItemId.None && relicUnit != null
+                    bool hasRelic = !isCorrupted && relicId != ItemId.None && relicUnit != null
                         && (restrictEnemyItems && !heroStatsVisible ? seenInspectHasRelic : relicUnit.HasItem(relicId));
-                    string badge = isMaster ? "М"
+                    string badge = isCorrupted ? "ИСК"
+                        : isMaster ? "М"
                         : unit != null && unit.Kind == UnitKind.Ward ? "В"
                         : hasRelic ? "★"
                         : isInspecting ? (isEnemyInspect ? "ВР" : "С") : "1";
@@ -660,7 +757,7 @@ namespace Fbt.View
                     isCommandingInspected
                         ? unit
                         : isInspecting ? (playerInput != null && playerInput.ControllingMaster ? world?.GetMaster(ownHero) : ownHero) : unit);
-                UpdateEconomy(world, econHero, readOnly: IsReadOnlyInspect);
+                UpdateEconomy(world, econHero, readOnly: IsReadOnlyInspect || (triadArenaActive && triadHudRole != TriadRole.Hands));
                 bool fpModeHud = hudRoot != null && hudRoot.ClassListContains("fp-mode-hud");
                 if (fpModeHud != shownFpModeHud)
                 {
@@ -785,6 +882,9 @@ namespace Fbt.View
             if (deck != null) deck.pickingMode = pick;
             if (centerColumn != null) centerColumn.pickingMode = pick;
             if (abilities != null) abilities.pickingMode = pick;
+            if (healthTrack != null) healthTrack.pickingMode = pick;
+            if (resourceTrack != null) resourceTrack.pickingMode = pick;
+            if (secondaryResourceTrack != null) secondaryResourceTrack.pickingMode = pick;
             var chrome = minimal ? DisplayStyle.None : DisplayStyle.Flex;
             if (deckFrame != null) deckFrame.style.display = chrome;
             if (portraitCol != null) portraitCol.style.display = chrome;

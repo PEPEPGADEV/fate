@@ -130,15 +130,19 @@ namespace Fbt.View
                 e.Ring.enabled = false;
             if (unit.Kind != UnitKind.Ward)
             {
+                float corruption = !hidden && unit.IsAlive && unit.IsCorruptedOrOwnedByCorrupted ? 1f : 0f;
+                Vector4 chromaticSever = default;
+                if (!hidden && unit.TryGetChromaticDrain(out int sevCuts, out int sevMask, out float sevFlash))
+                    chromaticSever = new Vector4(sevCuts, sevMask, sevFlash, sevCuts >= 10 ? 1f : 0f);
                 Color baseTint = hasDissolve ? dissolveTint : (stealth ? StealthTint : Color.white);
                 if (silhouetteBlend > 0.01f)
                     baseTint = Color.Lerp(baseTint, new Color(0.012f, 0.008f, 0.018f, 1f), silhouetteBlend);
                 else if (hostileRedFlicker > 0.01f)
                     baseTint = Color.Lerp(baseTint, new Color(0.11f, 0.004f, 0.008f, 1f), hostileRedFlicker * 0.96f);
                 if (camouflaged && camoHidden)
-                    ApplyUnitAlpha(e, combinedAlpha * StealthAlpha, (silhouetteBlend > 0.01f || hostileRedFlicker > 0.01f) ? baseTint : (hasDissolve ? dissolveTint : Color.white), stealth: friendly, chameleon: true);
+                    ApplyUnitAlpha(e, combinedAlpha * StealthAlpha, (silhouetteBlend > 0.01f || hostileRedFlicker > 0.01f) ? baseTint : (hasDissolve ? dissolveTint : Color.white), stealth: friendly, chameleon: true, corruption: corruption, chromaticSever: chromaticSever);
                 else
-                    ApplyUnitAlpha(e, combinedAlpha * (stealth ? StealthAlpha : 1f), baseTint, stealth: stealth, chameleon: false);
+                    ApplyUnitAlpha(e, combinedAlpha * (stealth ? StealthAlpha : 1f), baseTint, stealth: stealth, chameleon: false, corruption: corruption, chromaticSever: chromaticSever);
             }
 
             if (unit.Kind == UnitKind.Ward && unit.IsAlive && e.Renderers != null)

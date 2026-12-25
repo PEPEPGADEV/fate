@@ -87,6 +87,8 @@ namespace Fbt.Net
         BuyDuelBlackMarketItem = 22,
         SelectMasterRoute = 23,
         PrepareCommandBook = 24,
+        SelectTriadRole = 25,
+        VoteSkipEventBriefing = 26,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -121,6 +123,7 @@ namespace Fbt.Net
             public ServerInputQueue Inputs = new ServerInputQueue();
             public double LastPauseToggleTime = -10.0;
             public MapPingRateLimiter PingLimiter = new MapPingRateLimiter();
+            public ChatRateLimiter ChatLimiter = new ChatRateLimiter();
         }
 
         [SerializeField] NetworkManager network;
@@ -198,7 +201,9 @@ namespace Fbt.Net
         bool cachedBriefingActive;
         ulong cachedBriefingRequiredMask;
         ulong cachedBriefingAckMask;
+        ulong cachedBriefingSkipVoteMask;
         byte cachedBriefingOpenSeq;
+        byte cachedBriefingSkipSeq;
         int lastSentSnapRawBytes;
         int lastSentSnapCompBytes;
         long recvSnapAccumTick = -1;
@@ -547,8 +552,10 @@ namespace Fbt.Net
         public void RequestBuyDuelOffer(DuelMerchantOffer offer) => SendMatchAction(MatchActionKind.BuyDuelOffer, (int)offer, 0);
         public void RequestPlaceDuelBet(int targetTeam, int amount) => SendMatchAction(MatchActionKind.PlaceDuelBet, targetTeam, amount);
         public void RequestBuyDuelBlackMarketItem(ItemId item) => SendMatchAction(MatchActionKind.BuyDuelBlackMarketItem, (int)item, 0);
+        public void RequestSelectTriadRole(TriadRole role) => SendMatchAction(MatchActionKind.SelectTriadRole, (int)role, 0);
         public void RequestSelectMasterRoute(int routeId) => SendMatchAction(MatchActionKind.SelectMasterRoute, routeId, 0);
         public void RequestAcknowledgeEventBriefing() => SendMatchAction(MatchActionKind.AcknowledgeEventBriefing, 0, 0);
+        public void RequestVoteSkipEventBriefing() => SendMatchAction(MatchActionKind.VoteSkipEventBriefing, 0, 0);
         public void RequestPrepareCommandBook(int slotIndex, int condSlot, int effSlot, int powSlot) =>
             SendMatchAction(MatchActionKind.PrepareCommandBook,
                 ((condSlot + 1) & 0xF) | (((effSlot + 1) & 0xF) << 4) | (((powSlot + 1) & 0xF) << 8), slotIndex);
@@ -560,7 +567,9 @@ namespace Fbt.Net
             if (soloSandboxSession)
             {
                 if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch) return;
-                if (server.IsEventBriefingPaused && kind != MatchActionKind.AcknowledgeEventBriefing) return;
+                if (server.IsEventBriefingPaused
+                    && kind != MatchActionKind.AcknowledgeEventBriefing
+                    && kind != MatchActionKind.VoteSkipEventBriefing) return;
                 ApplyMatchAction(FindLocalHostPlayer(), kind, arg0, arg1, isLocalClient: true);
                 return;
             }
@@ -608,7 +617,7 @@ namespace Fbt.Net
                 var text = Resources.Load<TextAsset>(path) ?? throw new InvalidOperationException($"Hero data Resources/{path}.txt is missing.");
                 HeroData.Load(text.text);
             }
-            foreach (var file in new[] { "master_units", "common_abilities", "kiritsugu", "rin", "ilyasviel", "len", "shiro" })
+            foreach (var file in new[] { "master_units", "common_abilities", "kiritsugu", "rin", "ilyasviel", "len", "shiro", "dark_sakura" })
             {
                 string path = $"npc/masters/{file}.kv";
                 var text = Resources.Load<TextAsset>(path) ?? throw new InvalidOperationException($"Master data Resources/{path}.txt is missing.");
@@ -658,6 +667,7 @@ namespace Fbt.Net
             network.ClientManager.RegisterBroadcast<DeathRecapBroadcast>(OnDeathRecap);
             RegisterLobbyBroadcasts();
             RegisterPingBroadcasts();
+            RegisterChatBroadcasts();
             network.TimeManager.OnUpdate += OnBeforeNetworkTick;
             network.TimeManager.OnTick += OnTick;
         }
@@ -680,6 +690,7 @@ namespace Fbt.Net
             network.ClientManager.UnregisterBroadcast<DeathRecapBroadcast>(OnDeathRecap);
             UnregisterLobbyBroadcasts();
             UnregisterPingBroadcasts();
+            UnregisterChatBroadcasts();
             network.TimeManager.OnUpdate -= OnBeforeNetworkTick;
             network.TimeManager.OnTick -= OnTick;
         }
@@ -690,7 +701,9 @@ namespace Fbt.Net
             {
                 if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch || msg.MatchEpoch != serverMatchEpoch) return;
                 var kind = (MatchActionKind)msg.Kind;
-                if (server.IsEventBriefingPaused && kind != MatchActionKind.AcknowledgeEventBriefing) return;
+                if (server.IsEventBriefingPaused
+                    && kind != MatchActionKind.AcknowledgeEventBriefing
+                    && kind != MatchActionKind.VoteSkipEventBriefing) return;
                 ApplyMatchAction(FindPlayerByConnection(conn), kind, msg.Arg0, msg.Arg1, conn != null && conn.IsLocalClient);
             }
             catch (Exception ex)
@@ -702,12 +715,18 @@ namespace Fbt.Net
         void ApplyMatchAction(Player player, MatchActionKind kind, int arg0, int arg1, bool isLocalClient)
         {
             if (player?.Unit == null) return;
-            if (kind == MatchActionKind.AcknowledgeEventBriefing)
+            if (kind == MatchActionKind.AcknowledgeEventBriefing || kind == MatchActionKind.VoteSkipEventBriefing)
             {
                 SyncEventBriefingHumanMask();
                 var ackHero = player.HomeUnit ?? player.Unit;
-                if (server.AcknowledgeEventBriefing(ackHero))
+                byte prevSkipSeq = server.Rounds.EventBriefing.SkipSeq;
+                bool briefingChanged = kind == MatchActionKind.VoteSkipEventBriefing
+                    ? server.VoteSkipEventBriefing(ackHero)
+                    : server.AcknowledgeEventBriefing(ackHero);
+                if (briefingChanged)
                 {
+                    if (server.Rounds.EventBriefing.SkipSeq != prevSkipSeq)
+                        BroadcastEventSkippedSystemChat();
                     if (soloSandboxSession) SyncLocalHostDirect(player, isTickStep: false);
                     else BroadcastSnapshots();
                 }
@@ -747,6 +766,8 @@ namespace Fbt.Net
                 MatchActionKind.BuyDuelBlackMarketItem => arg0 > 0 && arg0 <= (int)ItemCatalog.MaxItemId
                     && server.BuyDuelBlackMarketItem(actionUnit, (ItemId)arg0),
                 MatchActionKind.SelectMasterRoute => server.SelectMasterRoute(actionUnit, arg0),
+                MatchActionKind.SelectTriadRole => arg0 >= 0 && arg0 <= (int)TriadRole.Legs
+                    && server.SelectTriadRole(actionUnit, (TriadRole)arg0),
                 MatchActionKind.PrepareCommandBook => arg1 == 10
                     ? (arg0 >= -1 && arg0 < 3 && server.SelectCommandBookSlot(actionUnit, arg0))
                     : (arg1 >= -1 && arg1 <= 1 && (arg0 & ~0xFFF) == 0
@@ -1401,7 +1422,9 @@ namespace Fbt.Net
                 && briefing.IsActive == cachedBriefingActive
                 && briefing.RequiredMask == cachedBriefingRequiredMask
                 && briefing.AcknowledgedMask == cachedBriefingAckMask
-                && briefing.OpenSeq == cachedBriefingOpenSeq;
+                && briefing.SkipVoteMask == cachedBriefingSkipVoteMask
+                && briefing.OpenSeq == cachedBriefingOpenSeq
+                && briefing.SkipSeq == cachedBriefingSkipSeq;
         }
 
         uint NextSnapshotSequence()
@@ -1653,7 +1676,9 @@ namespace Fbt.Net
                 cachedBriefingActive = briefing.IsActive;
                 cachedBriefingRequiredMask = briefing.RequiredMask;
                 cachedBriefingAckMask = briefing.AcknowledgedMask;
+                cachedBriefingSkipVoteMask = briefing.SkipVoteMask;
                 cachedBriefingOpenSeq = briefing.OpenSeq;
+                cachedBriefingSkipSeq = briefing.SkipSeq;
             }
             else
             {

@@ -289,6 +289,9 @@ namespace Fbt.Core
                 case ItemId.HitogamiRat:
                     executed = ExecuteHitogamiRat(unit, slot, point, originOverride);
                     break;
+                case ItemId.Nanatsuyoru:
+                    executed = ExecuteNanatsuyoru(unit, slot, point, originOverride);
+                    break;
                 case ItemId.PigBrickPoint:
                     BreakInvisForItem(unit);
                     ExecutePigBrickPoint(unit, slot, point, originOverride, defaultForward);
@@ -1129,7 +1132,7 @@ namespace Fbt.Core
         /// strictly during <see cref="DuelPhase.Selection"/> (closed on Intro/Fighting) and only for heroes with Master Kiritsugu.
         /// </summary>
         public bool IsDuelDirectBlackMarketOpen(Unit hero) =>
-            Rounds.Enabled && Rounds.Active && !Rounds.MatchEnded && Rounds.Duel.IsSelection
+            Rounds.Enabled && Rounds.Active && !Rounds.MatchEnded && Rounds.Duel.IsSelection && !Rounds.Duel.IsTriad
             && hero != null && hero.Kind == UnitKind.Hero && hero.IsAlive
             && HasKiritsuguMaster(hero);
 

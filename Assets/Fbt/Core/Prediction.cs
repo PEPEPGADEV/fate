@@ -571,6 +571,7 @@ namespace Fbt.Core
                     }
                     if (next.Order.Kind == k
                         && next.Order.ForMaster == chosen.Order.ForMaster
+                        && next.Order.ForCompanion == chosen.Order.ForCompanion
                         && next.Order.NoCancel == chosen.Order.NoCancel)
                     {
                         chosen = next;
@@ -617,6 +618,7 @@ namespace Fbt.Core
                     var prev = frames[write - 1];
                     if (prev.Order.Kind == k
                         && prev.Order.ForMaster == cur.Order.ForMaster
+                        && prev.Order.ForCompanion == cur.Order.ForCompanion
                         && prev.Order.NoCancel == cur.Order.NoCancel)
                     {
                         frames[write - 1] = cur;

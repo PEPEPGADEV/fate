@@ -10621,6 +10621,7 @@ MonoBehaviour:
   tohnoShikiSajuModel: {fileID: 919132149155446097, guid: f2e15845ddeb93242b61cb126540cfc0, type: 3}
   valencinaModel: {fileID: 919132149155446097, guid: c6bb9a0209c736f4e8ee61d3f3fc6bb5, type: 3}
   kiraModel: {fileID: 919132149155446097, guid: 4ea9e3642b78281468e711f94d8094e1, type: 3}
+  kiraKosakuModel: {fileID: 0}
   kiraStandModel: {fileID: 919132149155446097, guid: 126f83252c45e53468d79b0ec55fb7d6, type: 3}
   sheerHeartAttackModel: {fileID: 919132149155446097, guid: 9a86a8804bca3ef47a754071193f69d6, type: 3}
   kiritsuguModel: {fileID: 919132149155446097, guid: 2736bee3e330036449293e4f33d5acc0, type: 3}
@@ -10630,6 +10631,8 @@ MonoBehaviour:
   lenModel: {fileID: 919132149155446097, guid: 1a4baf4b22520454e805667a159790a9, type: 3}
   lenCatModel: {fileID: 919132149155446097, guid: 5eb34751d1f7a6e4db6d31953570e6c8, type: 3}
   shiroModel: {fileID: 919132149155446097, guid: 16097923681ffa84b8a113c5013a82e3, type: 3}
+  darkSakuraModel: {fileID: 919132149155446097, guid: a0fb2fc681ab0d34e9701d6616d1ae5f, type: 3}
+  shadowGiantModel: {fileID: 919132149155446097, guid: fe6b67ce6ef529e48bc3657f113c13d2, type: 3}
 --- !u!4 &867889905
 Transform:
   m_ObjectHideFlags: 0

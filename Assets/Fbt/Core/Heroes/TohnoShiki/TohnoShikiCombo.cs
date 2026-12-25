@@ -323,13 +323,16 @@ namespace Fbt.Core
                 }
             }
 
-            // Safety ejection: if a rift closes or Eyes end while standing inside unwalkable terrain, settle outside cleanly.
-            if (sim != null && caster != null && caster.IsAlive
-                && (anyRiftExpired || (buildingRifts.Count > 0 && !IsActive(caster)))
+            // Safety ejection: if any rift closes (or Satsujinki loses Eyes while standing inside any shared rift), settle affected heroes cleanly.
+            if (anyRiftExpired)
+                BuildingRiftGeometry.EjectStuckUnitsFromClosedRifts(sim);
+            else if (sim != null && caster != null && caster.IsAlive
+                && TohnoShikiD.IsSatsujinki(caster) && !IsActive(caster)
+                && sim.HasAnySharedBuildingRift()
                 && caster.Dash == null && caster.Knockback == null
                 && !caster.HasFreePathing && !caster.IsHiddenFromMap
                 && sim.Nav != null && sim.Nav.IsLoaded
-                && !IsPointInBuildingRiftInternal(caster, caster, caster.Position)
+                && !sim.IsPointInTerrainBypass(caster, caster.Position)
                 && !sim.Nav.IsWalkablePoint(caster.Position.X, caster.Position.Y))
             {
                 sim.SettleAfterFreePathing(caster);
@@ -364,136 +367,30 @@ namespace Fbt.Core
                 && !sim.Nav.TryFindBuildingAtOrNear(probePoint + cutDir * 140f, maxDist: 96f, out building))
                 return false;
 
-            if (building == null || building.Zone != MapNavGrid.ZoneArena)
+            if (building == null || HasBuildingRift(building.Id) || sim.HasSharedBuildingRift(building.Id))
                 return false;
-            if (HasBuildingRift(building.Id))
+            if (!BuildingRiftGeometry.TryComputeSlice(
+                sim, building, probePoint, cutDir, BuildingRiftHalfWidth,
+                out var entryA, out var exitB, out var cutOrigin, out var resolvedDir))
                 return false;
-            if (building.ApproxRadius < 150f || building.ApproxRadius > 2000f
-                || building.EdgeCellCenters == null || building.EdgeCellCenters.Length < 4
-                || building.ExitPoints == null || building.ExitPoints.Length == 0)
-                return false;
-
-            // Skip steep multi-terrace/cliff retaining structures whose perimeter ground heights vary dramatically.
-            float minExitH = float.PositiveInfinity;
-            float maxExitH = float.NegativeInfinity;
-            for (int i = 0; i < building.ExitPoints.Length; i++)
-            {
-                var ep = building.ExitPoints[i];
-                float h = sim.Nav.GroundHeight(ep.X, ep.Y);
-                if (h < minExitH) minExitH = h;
-                if (h > maxExitH) maxExitH = h;
-            }
-            if (maxExitH - minExitH > 180f)
-                return false;
-
-            var right = new Vector2(-cutDir.Y, cutDir.X);
-            float minPerp = float.PositiveInfinity;
-            float maxPerp = float.NegativeInfinity;
-            for (int i = 0; i < building.EdgeCellCenters.Length; i++)
-            {
-                float p = Vector2.Dot(building.EdgeCellCenters[i] - building.Center, right);
-                if (p < minPerp) minPerp = p;
-                if (p > maxPerp) maxPerp = p;
-            }
-            float spanWidth = maxPerp - minPerp;
-            float rawPerp = Vector2.Dot(probePoint - building.Center, right);
-            float perpOffset;
-            if (spanWidth < BuildingRiftHalfWidth * 2.0f)
-            {
-                perpOffset = 0f;
-            }
-            else
-            {
-                float margin = MathF.Min(spanWidth * 0.35f, BuildingRiftHalfWidth * 0.75f);
-                perpOffset = Math.Clamp(rawPerp, minPerp + margin, maxPerp - margin);
-            }
-            if (MathF.Abs(rawPerp - perpOffset) > BuildingRiftHalfWidth + 72f)
-                return false;
-
-            var anchor = building.Center + right * perpOffset;
-            float scanMax = building.ApproxRadius + 80f;
-            const float ScanStep = 16f;
-            float firstHitT = float.PositiveInfinity;
-            float lastHitT = float.NegativeInfinity;
-            for (float t = -scanMax; t <= scanMax; t += ScanStep)
-            {
-                var pt = anchor + cutDir * t;
-                sim.Nav.CellOf(pt.X, pt.Y, out int col, out int row);
-                if (sim.Nav.GetBuildingIdAtCell(col, row) == building.Id)
-                {
-                    if (t < firstHitT) firstHitT = t;
-                    if (t > lastHitT) lastHitT = t;
-                }
-            }
-            if (firstHitT > lastHitT)
-                return false;
-
-            bool foundEntry = false, foundExit = false;
-            Vector2 entryA = default, exitB = default;
-            for (float t = firstHitT - ScanStep; t >= firstHitT - 280f; t -= ScanStep)
-            {
-                var pt = anchor + cutDir * t;
-                if (sim.Nav.IsTraversableInZone(pt.X, pt.Y, building.Zone))
-                {
-                    entryA = pt;
-                    var ext = pt - cutDir * 24f;
-                    if (sim.Nav.IsTraversableInZone(ext.X, ext.Y, building.Zone))
-                        entryA = ext;
-                    foundEntry = true;
-                    break;
-                }
-            }
-            for (float t = lastHitT + ScanStep; t <= lastHitT + 280f; t += ScanStep)
-            {
-                var pt = anchor + cutDir * t;
-                if (sim.Nav.IsTraversableInZone(pt.X, pt.Y, building.Zone))
-                {
-                    exitB = pt;
-                    var ext = pt + cutDir * 24f;
-                    if (sim.Nav.IsTraversableInZone(ext.X, ext.Y, building.Zone))
-                        exitB = ext;
-                    foundExit = true;
-                    break;
-                }
-            }
-            if (!foundEntry || !foundExit)
-                return false;
-
-            float chordLen = Vector2.Distance(entryA, exitB);
-            if (chordLen < 64f || chordLen > building.ApproxRadius * 2.6f + 420f)
-                return false;
-
-            // Both entryA and exitB are verified walkable ZoneArena streets on opposite sides of this building;
-            // verify the chord doesn't bridge across a completely different zone or far outside the building footprint.
-            int checkSteps = Math.Max(4, (int)MathF.Ceiling(chordLen / 32f));
-            float padBounds = 260f;
-            float bMinX = building.Min.X - padBounds, bMaxX = building.Max.X + padBounds;
-            float bMinY = building.Min.Y - padBounds, bMaxY = building.Max.Y + padBounds;
-            for (int s = 1; s < checkSteps; s++)
-            {
-                var p = Vector2.Lerp(entryA, exitB, s / (float)checkSteps);
-                if (p.X < bMinX || p.X > bMaxX || p.Y < bMinY || p.Y > bMaxY)
-                    return false;
-                byte z = sim.Nav.ZoneId(p.X, p.Y);
-                if (z != MapNavGrid.ZoneOutside && z != building.Zone)
-                    return false;
-            }
 
             if (buildingRifts.Count >= BuildingRiftMaxCount)
                 buildingRifts.RemoveAt(0);
 
-            var cutOrigin = (entryA + exitB) * 0.5f;
             const byte style = 1; // Satsujinki surgical crimson
             int id = nextBuildingRiftId++;
             buildingRifts.Add(new BuildingRiftViewEntry(
-                id, building.Id, style, entryA, exitB, cutOrigin, cutDir, BuildingRiftHalfWidth, BuildingRiftDuration, age: 0f));
+                id, building.Id, style, entryA, exitB, cutOrigin, resolvedDir, BuildingRiftHalfWidth, BuildingRiftDuration, age: 0f));
 
             BuildingRiftCooldownRemaining = sim.Wtf ? 0f : BuildingRiftCooldown;
             EmitCue(sim, caster, CueBuildingRift, cutOrigin);
             return true;
         }
 
-        // ---- IBuildingRiftAbility (private View snapshot: only Satsujinki with Eyes open sees his cut slits) ----
+        // ---- IBuildingRiftAbility (shared pool between Satsujinki with Eyes open & Nanatsuyoru holders) ----
+
+        bool IBuildingRiftAbility.CanPerceiveBuildingRifts(Unit owner) =>
+            owner != null && owner.IsAlive && TohnoShikiD.IsSatsujinki(owner) && IsActive(owner);
 
         bool IBuildingRiftAbility.AreBuildingRiftsVisibleToOwner(Unit owner) =>
             owner != null && owner.IsAlive && TohnoShikiD.IsSatsujinki(owner) && IsActive(owner) && buildingRifts.Count > 0;
@@ -502,36 +399,31 @@ namespace Fbt.Core
         {
             if (owner == null || !owner.IsAlive || !TohnoShikiD.IsSatsujinki(owner) || !IsActive(owner))
                 return 0;
+            return CopyActiveBuildingRiftsInternal(buffer);
+        }
+
+        int IBuildingRiftAbility.CopyActiveBuildingRifts(Span<BuildingRiftViewEntry> buffer) =>
+            CopyActiveBuildingRiftsInternal(buffer);
+
+        int CopyActiveBuildingRiftsInternal(Span<BuildingRiftViewEntry> buffer)
+        {
             int n = Math.Min(buffer.Length, buildingRifts.Count);
             for (int i = 0; i < n; i++)
                 buffer[i] = buildingRifts[i];
             return n;
         }
 
-        // ---- IDynamicTerrainAbility (only Satsujinki with Mystic Eyes open can walk/dash through cut building slits) ----
+        // ---- IDynamicTerrainAbility (Satsujinki with Mystic Eyes open & Nanatsuyoru holders share cut building slits) ----
 
         bool IDynamicTerrainAbility.HasDynamicObstacles => false;
 
         bool IDynamicTerrainAbility.HasTerrainBypassFor(Unit owner, Unit mover) =>
-            owner != null && mover == owner && owner.IsAlive
-            && TohnoShikiD.IsSatsujinki(owner) && IsActive(owner)
-            && buildingRifts.Count > 0;
+            buildingRifts.Count > 0 && BuildingRiftGeometry.CanAccessBuildingRifts(mover);
 
-        bool IsPointInBuildingRiftInternal(Unit owner, Unit mover, Vector2 point)
-        {
-            if (owner == null || mover != owner || !owner.IsAlive
-                || !TohnoShikiD.IsSatsujinki(owner) || !IsActive(owner)
-                || buildingRifts.Count == 0)
-                return false;
-            for (int i = 0; i < buildingRifts.Count; i++)
-            {
-                var r = buildingRifts[i];
-                float effR = r.HalfWidth + 8f;
-                if (DistSqPointToSegment(point, r.EntryA, r.ExitB, out _) <= effR * effR)
-                    return true;
-            }
-            return false;
-        }
+        bool IsPointInBuildingRiftInternal(Unit owner, Unit mover, Vector2 point) =>
+            buildingRifts.Count > 0
+            && BuildingRiftGeometry.CanAccessBuildingRifts(mover)
+            && BuildingRiftGeometry.IsPointInRifts(buildingRifts, point);
 
         bool IDynamicTerrainAbility.IsPointInTerrainBypass(Unit owner, Unit mover, Vector2 point) =>
             IsPointInBuildingRiftInternal(owner, mover, point);
@@ -539,105 +431,17 @@ namespace Fbt.Core
         bool IDynamicTerrainAbility.TrySlideAlongTerrainBypass(Unit owner, Unit mover, Vector2 from, Vector2 goal, float budget, out Vector2 next)
         {
             next = from;
-            if (owner == null || mover != owner || budget <= 1e-4f || !IsPointInBuildingRiftInternal(owner, mover, from))
+            if (buildingRifts.Count == 0 || !BuildingRiftGeometry.CanAccessBuildingRifts(mover))
                 return false;
-            var toGoal = goal - from;
-            float goalDistSq = toGoal.LengthSquared();
-            if (goalDistSq <= 1e-4f) return false;
-            var goalDir = toGoal / MathF.Sqrt(goalDistSq);
-
-            Vector2 bestCand = from;
-            float bestScore = float.NegativeInfinity;
-            for (int i = 0; i < buildingRifts.Count; i++)
-            {
-                var r = buildingRifts[i];
-                float passR = r.HalfWidth + 8f;
-                if (DistSqPointToSegment(from, r.EntryA, r.ExitB, out var closest) > passR * passR)
-                    continue;
-                var slideDir = Vector2.Dot(goalDir, r.CutDir) >= 0f ? r.CutDir : -r.CutDir;
-                var toCenter = closest - from;
-                float centerDist = toCenter.Length();
-                var moveDir = slideDir;
-                if (centerDist > passR * 0.45f)
-                    moveDir = Vector2.Normalize(slideDir + (toCenter / centerDist) * 0.55f);
-                var cand = from + moveDir * budget;
-                if (!IsPointInBuildingRiftInternal(owner, mover, cand)) continue;
-                float progress = Vector2.Dot(cand - from, goalDir);
-                if (progress > bestScore)
-                {
-                    bestScore = progress;
-                    bestCand = cand;
-                }
-            }
-            if (bestScore <= 1e-3f) return false;
-            next = bestCand;
-            return true;
+            return BuildingRiftGeometry.TrySlideAlongRifts(buildingRifts, from, goal, budget, out next);
         }
 
         bool IDynamicTerrainAbility.TryBuildTerrainBypassPath(Simulation sim, Unit owner, Unit mover,
             Vector2 from, Vector2 goal, List<Vector2> outWaypoints)
         {
-            if (sim == null || owner == null || mover != owner || sim.Nav == null || !sim.Nav.IsLoaded)
+            if (buildingRifts.Count == 0 || !BuildingRiftGeometry.CanAccessBuildingRifts(mover))
                 return false;
-            if (!owner.IsAlive || !TohnoShikiD.IsSatsujinki(owner) || !IsActive(owner) || buildingRifts.Count == 0)
-                return false;
-
-            float directDist = Vector2.Distance(from, goal);
-            if (directDist <= 8f) return false;
-
-            int bestIdx = -1;
-            float bestTotal = float.PositiveInfinity;
-            Vector2 bestEntry = default, bestExit = default;
-            bool bestGoalInside = false;
-
-            for (int i = 0; i < buildingRifts.Count; i++)
-            {
-                var r = buildingRifts[i];
-                float passR = r.HalfWidth + 8f;
-                float dA = Vector2.Distance(from, r.EntryA);
-                float dB = Vector2.Distance(from, r.ExitB);
-                Vector2 entry = dA <= dB ? r.EntryA : r.ExitB;
-                Vector2 exit = dA <= dB ? r.ExitB : r.EntryA;
-
-                float dFromSegSq = DistSqPointToSegment(from, r.EntryA, r.ExitB, out var fromClosest);
-                float dGoalSegSq = DistSqPointToSegment(goal, r.EntryA, r.ExitB, out var goalClosest);
-                bool fromInside = dFromSegSq <= passR * passR;
-                bool goalInside = dGoalSegSq <= passR * passR;
-
-                if (fromInside) entry = fromClosest;
-                if (goalInside) exit = goalClosest;
-
-                float dEntry = Vector2.Distance(from, entry);
-                float dThrough = Vector2.Distance(entry, exit);
-                float dExit = Vector2.Distance(exit, goal);
-                if (dEntry > 750f) continue;
-
-                float total = dEntry + dThrough + dExit;
-                if (!fromInside && !goalInside && total > directDist * 1.75f + 260f)
-                    continue;
-
-                bool entryOk = fromInside || dEntry <= passR + 24f || sim.Nav.TraceSegment(from, entry, out _);
-                if (!entryOk) continue;
-
-                if (total < bestTotal)
-                {
-                    bestTotal = total;
-                    bestIdx = i;
-                    bestEntry = entry;
-                    bestExit = exit;
-                    bestGoalInside = goalInside;
-                }
-            }
-
-            if (bestIdx < 0) return false;
-            outWaypoints.Clear();
-            if (Vector2.DistanceSquared(from, bestEntry) > 16f * 16f)
-                outWaypoints.Add(bestEntry);
-            if (Vector2.DistanceSquared(bestEntry, bestExit) > 16f * 16f)
-                outWaypoints.Add(bestExit);
-            if (!bestGoalInside && Vector2.DistanceSquared(bestExit, goal) > 16f * 16f)
-                outWaypoints.Add(goal);
-            return outWaypoints.Count > 0;
+            return BuildingRiftGeometry.TryBuildRiftBypassPath(sim, buildingRifts, from, goal, outWaypoints);
         }
 
         static bool CanDashSliceBuilding(Ability dashAbility) =>
@@ -661,15 +465,6 @@ namespace Fbt.Core
             safe = to;
             normal = Vector2.Zero;
             return false;
-        }
-
-        static float DistSqPointToSegment(Vector2 p, Vector2 a, Vector2 b, out Vector2 closest)
-        {
-            var ab = b - a;
-            float lenSq = ab.LengthSquared();
-            float t = lenSq > 1e-6f ? Math.Clamp(Vector2.Dot(p - a, ab) / lenSq, 0f, 1f) : 0f;
-            closest = a + ab * t;
-            return Vector2.DistanceSquared(p, closest);
         }
 
         bool IBarrierBreakerAbility.TryBreakTargetBarrier(
@@ -895,6 +690,7 @@ namespace Fbt.Core
             {
                 if (caster.IsAlive && !caster.HasFreePathing && !caster.IsHiddenFromMap
                     && sim.Nav != null && sim.Nav.IsLoaded
+                    && !sim.IsPointInTerrainBypass(caster, caster.Position)
                     && !sim.Nav.IsWalkablePoint(caster.Position.X, caster.Position.Y))
                 {
                     sim.SettleAfterFreePathing(caster);

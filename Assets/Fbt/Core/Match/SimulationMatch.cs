@@ -352,6 +352,12 @@ namespace Fbt.Core
                 FinishPepsimanEventOnRoundEnd(winner);
             if (Rounds.TohnoMansionEvent.Active)
             {
+                if (reason != RoundEndReason.Forced && Rounds.TohnoMansionEvent.WinnerUnitId >= 0
+                    && GetUnit(Rounds.TohnoMansionEvent.WinnerUnitId) is Unit mansionWinner
+                    && mansionWinner.Kind == UnitKind.Hero && !mansionWinner.HasItem(ItemId.Nanatsuyoru))
+                {
+                    TryAddItem(mansionWinner, ItemId.Nanatsuyoru, preferMain: true, out _, allowStash: true);
+                }
                 NotifyMansionEventEnded(mansionOutcome);
                 Rounds.TohnoMansionEvent.EndActive();
             }
@@ -434,12 +440,12 @@ namespace Fbt.Core
                     if (u.Casting != null) CancelCast(u, startCooldown: false);
                     MasterCore.StopMasterActions(this, u);
                     u.modifiers.Clear();
-                    u.MasterUpgraded = false;
+                    u.MasterUpgraded = MasterCore.IsUpgradedByDefault(u.Loadout);
                     u.MasterEmpowered = false;
                     u.MasterState = MasterState.Parked;
                     u.MasterIsLenCat = false;
                     u.MasterCastFacingLocked = false;
-                    u.MasterMaxMana = MasterCore.MaxManaForRound(u.Loadout, 1, masterUpgraded: false);
+                    u.MasterMaxMana = MasterCore.MaxManaForRound(u.Loadout, 1, masterUpgraded: u.MasterUpgraded);
                     u.MasterMana = u.MasterMaxMana;
                     u.Health = u.MaxHealth;
                     u.BaseTimeScale = 1f;
@@ -853,7 +859,7 @@ namespace Fbt.Core
         }
 
         bool IsDrawForbiddenThisRound() =>
-            (Rounds.Duel.IsActive && Rounds.RoundNumber == DuelState.EventRound)
+            (Rounds.Duel.IsActive && (Rounds.RoundNumber == DuelState.EventRound || Rounds.Duel.IsTriad))
             || Rounds.TohnoMansionEvent.Active;
 
         int ResolveNoDrawWinner(bool mutualWipe)
@@ -1278,6 +1284,12 @@ namespace Fbt.Core
         public bool DiscardItem(Unit hero, int slot)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
+            if (Rounds.Duel.IsTriadArena)
+            {
+                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(hero) != TriadRole.Hands) return false;
+                hero = GetTriadControlledHero(hero);
+                if (hero == null) return false;
+            }
             if (slot < 0 || slot >= ItemCatalog.TotalSlotCount) return false;
             if (slot >= ItemCatalog.MainSlotCount && !IsInOwnBase(hero)) return false;
             var item = hero.inventory[slot];
@@ -1419,6 +1431,12 @@ namespace Fbt.Core
         public bool SwapItemSlots(Unit hero, int fromSlot, int toSlot)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || IsInVoidTrial(hero)) return false;
+            if (Rounds.Duel.IsTriadArena)
+            {
+                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(hero) != TriadRole.Hands) return false;
+                hero = GetTriadControlledHero(hero);
+                if (hero == null) return false;
+            }
             if (fromSlot < 0 || fromSlot >= ItemCatalog.TotalSlotCount || toSlot < 0 || toSlot >= ItemCatalog.TotalSlotCount || fromSlot == toSlot)
                 return false;
             bool touchesMain = fromSlot < ItemCatalog.MainSlotCount || toSlot < ItemCatalog.MainSlotCount;
@@ -1523,6 +1541,12 @@ namespace Fbt.Core
         public bool CombineItemSlots(Unit hero, int slotA, int slotB)
         {
             if (!IsAuthority) return false;
+            if (Rounds.Duel.IsTriadArena)
+            {
+                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(hero) != TriadRole.Hands) return false;
+                hero = GetTriadControlledHero(hero);
+                if (hero == null) return false;
+            }
             if (!CanCombineItemSlots(hero, slotA, slotB, out var recipe, out _)) return false;
 
             var itemA = hero.inventory[slotA];
@@ -1813,15 +1837,45 @@ namespace Fbt.Core
         public void AddHolyGrailShards(Unit hero, int amount)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || amount <= 0) return;
-            hero.GrailShards += amount;
             GrantGrailYellowTalent(hero);
+            var master = GetMaster(hero);
+            if (master != null && MasterCore.DevoursOwnGrailShards(master.Loadout))
+            {
+                DevourGrailShards(master, amount);
+                return;
+            }
+            hero.GrailShards += amount;
+        }
+
+        internal void DevourGrailShards(Unit master, int amount)
+        {
+            if (!IsAuthority || master == null || amount <= 0) return;
+            var core = MasterCoreAbility.Of(master);
+            if (core == null) return;
+            int prev = core.DevouredGrailShards;
+            core.DevouredGrailShards = Math.Min(100, prev + amount);
+            int gained = core.DevouredGrailShards - prev;
+            if (gained <= 0) return;
+            int roundNum = Rounds.Enabled ? Math.Max(1, Rounds.RoundNumber) : 1;
+            master.MasterMaxMana = MasterCore.MaxManaForRound(master.Loadout, roundNum, master.MasterUpgraded, core.DevouredGrailShards);
+            if (!MasterCore.IsPermanentlyDead(master))
+                master.MasterMana = Math.Min(master.MasterMaxMana, master.MasterMana + gained);
+            var corr = DarkSakuraCorruption.Of(master);
+            int abIdx = corr != null ? master.abilities.IndexOf(corr) : -1;
+            if (abIdx >= 0)
+            {
+                var hero = GetHero(master);
+                EmitEvent(master.Id, SimEventKind.AbilityCue, abIdx,
+                    position: hero != null ? hero.Position : master.Position,
+                    secondaryId: DarkSakuraCorruption.CueGrailDevoured);
+            }
         }
 
         public bool SpendHolyGrailShard(Unit hero, int boon)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
             var master = GetMaster(hero);
-            if (master == null || boon < 1 || boon > RoundState.GrailBoonCount) return false;
+            if (master == null || MasterCore.DevoursOwnGrailShards(master.Loadout) || boon < 1 || boon > RoundState.GrailBoonCount) return false;
             if (hero.GrailShards < 1 || hero.HasGrailBoon(boon)) return false;
 
             switch (boon)

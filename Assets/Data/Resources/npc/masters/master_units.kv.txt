@@ -33,6 +33,10 @@
 				// No DefaultAnimation: props mirror the box's stand/walk, so every master model needs those names.
 				"Model"				"models/masters/len/lencat.vmdl"
 			}
+			"dark_sakura"
+			{
+				"Model"				"models/masters/dark_sakura/dark_sakura.fbtmodel.json"
+			}
 		}
 		// Server wearable (alchemist goblin head): owner of the CustomModel additional_wearable,
 		// so the visible model fades with native invisibility. CustomModel hides the wearable itself.

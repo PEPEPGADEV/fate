@@ -120,6 +120,16 @@ namespace Fbt.View
                     HandleRinFieldCue(owner, this, e, unit, rf, in ev, own, hidden);
                     return;
                 }
+                if (unit.Abilities[ev.AbilityIndex] is DarkSakuraShadowGiant dsg)
+                {
+                    HandleDarkSakuraGiantCue(owner, e, unit, dsg, in ev, own, hidden);
+                    return;
+                }
+                if (unit.Abilities[ev.AbilityIndex] is DarkSakuraCorruption dsc)
+                {
+                    HandleDarkSakuraCorruptionCue(owner, e, unit, dsc, in ev, own, hidden);
+                    return;
+                }
                 if (unit.Abilities[ev.AbilityIndex] is LenSleepOrb)
                 {
                     HandleLenOrbCue(owner, e, unit, in ev, own, hidden);
