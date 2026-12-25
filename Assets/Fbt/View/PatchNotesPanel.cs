@@ -212,6 +212,48 @@ namespace Fbt.View
                         },
                         affectedLoadouts: new[] { Loadouts.RyougiShiki }),
                     new PatchGroup(
+                        "Валенсина",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/valencina_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Предвидение (E): уровень чтения повышен на 1 — ясный глаз читает до LVL 3 (было 2), тусклый — до LVL 2 (было 1), угасающий — LVL 1 (было 0).",
+                                "Hud/valencina_e"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Бесплатный проход W после удачного E: Валенсина неуязвима до его конца, а сам он быстрее — не дольше 0,3 с (было 0,5 с).",
+                                "Hud/valencina_w"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Disposal (G): оглушение не прерывает комбо уже с замаха первого прохода, а сам проход быстрее (скорость 1900 → 2800).",
+                                "Hud/valencina_g"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Disposal (G): E больше не нажимается во время комбо. Раньше такое нажатие ставило Валенсину в стойку чтения и обрывало серию.",
+                                "Hud/valencina_g"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Disposal (G): после убийства комбо открывается повторно через 1,5 с, чтобы не потратить его случайным нажатием.",
+                                "Hud/valencina_g_ready"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "«Свеча с двух концов»: золотые зоны остаются в перегреве (нажатие мимо зоны там ничего не стоит), а глаз горит вдвое медленнее — 1 за 2 с.",
+                                "Hud/valencina_d"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Глаз: промахи ритма и пустое E сжигают его и рядом с невидимым или неуязвимым врагом, если тот в радиусе 1400 и не за стеной. Раньше считались только видимые.",
+                                "Hud/valencina_d"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Музыка Валенсины играет только во время комбо и звучит от неё самой, как у Хэя. Эффекты и тряска камеры в комбо сильнее, последний выстрел сопровождает глубокий бас.",
+                                "Hud/valencina_portrait"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Valencina }),
+                    new PatchGroup(
                         "Бруно Буччеллати",
                         "СЛУГА",
                         "cat-hero",

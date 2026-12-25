@@ -31,8 +31,12 @@ namespace Fbt.View
         const float PassSecondCut = 0.09f, StrikeSecondCut = 0.18f, FinaleTailDelay = 0.35f, FinaleStepDelay = 0.70f;
         const float ZoneSoundGap = 0.2f, ClashSoundGap = 0.1f, SlashSoundGap = 0.15f;
         const float SecondHitDelay = 0.09f; // both hits of Contrattempo land in one tick: the ear needs them apart
-    const string Theme = "Valencina/valencina_theme";
-        const float ThemeVolume = 0.5f, ThemeFadeSeconds = 0.8f;
+        const string Theme = "Valencina/valencina_theme";
+        // As Hei's combo music; the way out is slower, so that the last shot rings over it. Rates are shares a second.
+        const float ThemeVolume = 0.85f, ThemeMinDist = 14f, ThemeMaxDist = 52f, ThemeInRate = 5.5f, ThemeOutRate = 1f, ThemeHideRate = 6f;
+        // The bass under the last shot of G: a blow with it and a deeper, longer one behind it, with the second detonation of the effect.
+        const string SubBass = "MetalBat/Sfx/mb_sfx_subbass";
+        const float BassVolume = 1f, BassPitch = 0.9f, DropVolume = 1f, DropPitch = 0.6f, DropDelay = 0.16f;
 
         /// <summary>Lines for one moment; the same one never comes twice in a row.</summary>
         sealed class LinePool
@@ -97,30 +101,30 @@ namespace Fbt.View
         float prevAttackCooldown;
         long seenAttackTick = -1;
         bool themeOn;
-        int themeRound = -1;
-        float themeGain;
+        float themeGain, dropRemaining = -1f;
+        Vector3 dropAt;
 
-        /// <summary>Her theme is the music of the match, also while the world is paused and the source with it.</summary>
-        public bool MusicActive { get; private set; }
+        /// <summary>The viewer hears her theme: the music of the match keeps silent.</summary>
+        public bool ThemeAudible { get; private set; }
 
         public void MarkSeen(Unit unit, bool resetActive)
         {
             LoadClip(TremorBurst);
             LoadClip(TremorBurstScorch);
+            LoadClip(SubBass);
             delayed.Clear();
+            dropRemaining = -1f;
             shotArmed = secondCutArmed = disposalDraw = false;
             wasInZone = ValencinaD.Of(unit)?.InRhythmZone == true;
             prevAttackCooldown = unit?.WardAttackCooldown ?? 0f;
             seenAttackTick = unit?.LastAttackTick ?? -1;
             if (resetActive || unit == null || !unit.IsAlive) StopVoice();
-            if (resetActive) themeOn = false;
         }
 
         public void Cleanup(Entry e)
         {
-            themeOn = false;
-            MusicActive = false;
-            if (e?.ComboMusic != null) e.ComboMusic.Stop();
+            StopTheme(e);
+            dropRemaining = -1f;
             delayed.Clear();
             StopVoice();
             if (voice != null) ViewRuntimeUtils.DestroySafe(voice);
@@ -378,29 +382,41 @@ namespace Fbt.View
                 if (!hidden) delayed.Add((SlashBack, 0.6f, ability is ValencinaG ? PassSecondCut : StrikeSecondCut));
             }
             if (!shotArmed || !(ability is ValencinaPass { Shoots: true } or ValencinaPass { Finale: true })) return;
-            if (!hidden) Fire(e);
+            var at = WorldScale.ToWorld(ev.Position);
+            if (!hidden) Fire(owner, e, unit, at);
             else
             {
                 shotArmed = false;
-                if (owner.IsPointVisible(ev.Position)) owner.PlayPositionalSound(ShotClip, WorldScale.ToWorld(ev.Position), unit.TimeScale, unit.Id);
+                if (!owner.IsPointVisible(ev.Position)) return;
+                owner.PlayPositionalSound(ShotClip, at, unit.TimeScale, unit.Id);
+                if (shotCue == ValencinaCue.Disposal5) DropBass(owner, unit, at);
             }
         }
 
         string ShotClip => shotCue == ValencinaCue.Disposal5 ? Finale : Shot;
 
-        void Fire(Entry e)
+        void Fire(UnitViews owner, Entry e, Unit unit, Vector3 at)
         {
             shotArmed = false;
             bool blast = shotCue == ValencinaCue.Blast1 || shotCue == ValencinaCue.Blast2;
             PlaySound(e, ShotClip, !shotSpent || blast ? 1f : 0.85f);
             if (blast) delayed.Add((Slide, 1f, SlideAfterShot));
-            if (!shotSpent || shotCue != ValencinaCue.Disposal5) return;
+            if (shotCue != ValencinaCue.Disposal5) return;
+            DropBass(owner, unit, at);
+            if (!shotSpent) return;
             delayed.Add((FinaleTail, 0.5f, FinaleTailDelay));
             delayed.Add((FinaleStep, 0.8f, FinaleStepDelay));
         }
 
+        void DropBass(UnitViews owner, Unit unit, Vector3 at)
+        {
+            owner.PlayPositionalSound(SubBass, at, unit.TimeScale, unit.Id, BassVolume, minDist: 18f, pitchScale: BassPitch);
+            dropAt = at;
+            dropRemaining = DropDelay;
+        }
+
         // A thrust that met nobody still fires where it stopped, as its effect does; a stun takes the shot of F only.
-        void StepMissedShot(Entry e, Unit unit, bool hidden)
+        void StepMissedShot(UnitViews owner, Entry e, Unit unit, bool hidden)
         {
             if (!shotArmed) return;
             bool unbroken = shotCue >= ValencinaCue.Elefante1;
@@ -409,7 +425,7 @@ namespace Fbt.View
             else if (shotDashSeen)
             {
                 // Heard or not, the round is gone: it must not go off on a later dash.
-                if (!hidden && (shotSpent || unbroken)) Fire(e);
+                if (!hidden && (shotSpent || unbroken)) Fire(owner, e, unit, e.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position));
                 shotArmed = false;
             }
         }
@@ -429,7 +445,7 @@ namespace Fbt.View
             }
         }
 
-        // G stunned out of its windup: the phrase breaks off with it.
+        // G broken off in its windup: the phrase breaks off with it.
         void StopDisposalDraw()
         {
             if (disposalDraw) StopVoice();
@@ -447,15 +463,18 @@ namespace Fbt.View
         public void Step(UnitViews owner, Entry e)
         {
             var unit = e.CurrentUnit;
-            Step(owner, e, unit, e.HiddenByFog || e.MeshHidden, lenStealthEnemy: false);
+            Step(owner, e, unit, e.HiddenByFog || e.MeshHidden);
         }
 
         /// <summary>Every frame: delayed sounds, the golden zone, strikes on wards, the voice's pitch and volume.</summary>
-        public void Step(UnitViews owner, Entry e, Unit unit, bool hidden, bool lenStealthEnemy = false)
+        public void Step(UnitViews owner, Entry e, Unit unit, bool hidden)
         {
             if (unit == null) return;
-            StepTheme(owner, e, unit, hidden, lenStealthEnemy);
+            StepTheme(owner, e, unit, hidden);
             if (owner.wasWorldPaused) return;
+            // Of the shot already fired: her death does not take it back.
+            if (dropRemaining >= 0f && (dropRemaining -= Time.deltaTime * e.CurrentTimeScale) < 0f)
+                owner.PlayPositionalSound(SubBass, dropAt, unit.TimeScale, unit.Id, DropVolume, minDist: 18f, pitchScale: DropPitch);
             if (!unit.IsAlive)
             {
                 StopVoice();
@@ -465,13 +484,13 @@ namespace Fbt.View
                 return;
             }
             if (voice != null) SyncVoice(unit);
-            // No control stops a running G.
-            if (unit.IsStunned && ValencinaG.Of(unit)?.Running != true)
+            // No control stops G, its draw included.
+            if (unit.IsStunned && !(unit.Casting is ValencinaG) && ValencinaG.Of(unit)?.Running != true)
             {
                 delayed.Clear();
                 StopDisposalDraw();
             }
-            StepMissedShot(e, unit, hidden);
+            StepMissedShot(owner, e, unit, hidden);
             float dt = Time.deltaTime * e.CurrentTimeScale;
             zoneGap -= dt;
             clashGap -= dt;
@@ -508,79 +527,63 @@ namespace Fbt.View
         }
 
         /// <summary>
-        /// Her theme runs from the moment G opens (the end of her first overheat of the round), only when G is not locked (in a
-        /// match it needs her relic), until her death or the round's end. Through the fog it does not start: it would tell that G is open. It goes silent under the combo music of another hero and stays spatial/muted under Len stealth.
+        /// Her theme is the music of G alone, as Hei's combo music (2026-12-25, the user's request): it starts from its beginning with the
+        /// draw, sounds from where she stands and dies away behind the last shot. Who does not see her does not hear it.
         /// </summary>
-        void StepTheme(UnitViews owner, Entry e, Unit unit, bool hidden, bool lenStealthEnemy)
+        void StepTheme(UnitViews owner, Entry e, Unit unit, bool hidden)
         {
-            bool previewPodium = owner.net != null && owner.net.CanPreview && owner.net.PreviewPodium;
-            bool inMatch = owner.net != null && owner.net.CurrentLobbyPhase == LobbyPhase.InMatch;
-            if (!GameSettings.Current.MusicEnabled || previewPodium || !inMatch)
-            {
-                if (e.ComboMusic != null && e.ComboMusic.isPlaying) e.ComboMusic.Stop();
-                themeGain = 0f;
-                MusicActive = false;
-                return;
-            }
-
-            if (owner.wasWorldPaused)
-            {
-                if (e.ComboMusic != null && MusicActive)
-                    e.ComboMusic.volume = GameSettings.Current.MusicVolume * ThemeVolume * themeGain;
-                return;
-            }
-
             var rounds = owner.boundClient?.World?.Rounds;
-            bool roundsOn = rounds != null && rounds.Enabled;
-            int round = roundsOn ? rounds.RoundNumber : -1;
-            bool over = !unit.IsAlive || (roundsOn && rounds.MatchEnded);
-            if (over || round != themeRound) themeOn = false;
-            themeRound = round;
-            // Not the overheat itself: its end, which opens G, and only if G is hers to use (the relic in a match).
-            var g = ValencinaG.Of(unit);
-            bool gReady = g != null && (g.Open || g.Running) && !g.IsLocked(owner.boundClient?.World, unit);
-            if (gReady && !over) themeOn = true;
-
-            if (e.ComboMusic != null && (e.ComboMusic.spatialBlend > 0.5f) != lenStealthEnemy)
-                ConfigureAudioSource(e.ComboMusic, spatial: lenStealthEnemy);
-
-            bool own = owner.boundClient != null && owner.boundClient.OwnUnitId == unit.Id;
-            bool play = themeOn && !(lenStealthEnemy && hidden && !own);
-            bool running = e.ComboMusic != null && e.ComboMusic.isPlaying;
-            MusicActive = running;
-            if (!play && !running) return;
-            if (!running)
+            bool allowed = GameSettings.Current.MusicEnabled && owner.net != null && owner.net.CurrentLobbyPhase == LobbyPhase.InMatch
+                && !(owner.net.CanPreview && owner.net.PreviewPodium) && !(rounds != null && rounds.Enabled && rounds.MatchEnded);
+            if (!allowed)
             {
-                if (((e.HiddenByFog || (lenStealthEnemy && hidden)) && !own) || e.Transform == null) return;
-                var clip = LoadClip(Theme);
-                if (clip == null) return;
-                if (e.ComboMusic == null) e.ComboMusic = AddAudioSource(e.Transform.gameObject, spatial: lenStealthEnemy);
+                StopTheme(e);
+                return;
+            }
+            bool play = unit.IsAlive && ValencinaG.Of(unit) is ValencinaG g && (g.Running || unit.Casting == g);
+            if (play && !themeOn && e.Transform != null && LoadClip(Theme) is { } clip)
+            {
+                if (e.ComboMusic == null) e.ComboMusic = AddAudioSource(e.Transform.gameObject, spatial: true, minDist: ThemeMinDist, maxDist: ThemeMaxDist);
+                else ConfigureAudioSource(e.ComboMusic, spatial: true, minDist: ThemeMinDist, maxDist: ThemeMaxDist);
+                e.ComboMusic.Stop();
                 e.ComboMusic.clip = clip;
                 e.ComboMusic.loop = true;
-                themeGain = 0f;
+                e.ComboMusic.time = 0f;
                 e.ComboMusic.volume = 0f;
                 e.ComboMusic.Play();
-                MusicActive = true;
+                if (owner.wasWorldPaused) e.ComboMusic.Pause();
+                themeOn = true;
+                themeGain = 0f;
             }
-            bool duck = owner.IsOtherComboMusicActive || EarlierValencinaMusic(owner, e);
-            float target = play && !duck ? 1f : 0f;
-            themeGain = Mathf.MoveTowards(themeGain, target, Time.deltaTime / ThemeFadeSeconds);
+            if (!themeOn) return;
+            if (e.ComboMusic == null)
+            {
+                StopTheme(e);
+                return;
+            }
+            if (!owner.wasWorldPaused)
+            {
+                float rate = hidden ? ThemeHideRate : play ? ThemeInRate : ThemeOutRate;
+                themeGain = Mathf.MoveTowards(themeGain, play && !hidden ? 1f : 0f, rate * Time.deltaTime);
+                if (!play && themeGain <= 0f)
+                {
+                    StopTheme(e);
+                    return;
+                }
+            }
             e.ComboMusic.volume = GameSettings.Current.MusicVolume * ThemeVolume * themeGain;
-            if (play || themeGain > 0f) return;
-            e.ComboMusic.Stop();
-            MusicActive = false;
+            bool own = owner.boundClient != null && owner.boundClient.OwnUnitId == unit.Id;
+            var cam = Camera.main;
+            ThemeAudible = themeGain > 0.2f && (own || cam == null || e.Transform == null
+                || Vector3.Distance(cam.transform.position, e.Transform.position) < ThemeMaxDist - 4f);
         }
 
-        // Of two Valencinas the earlier one is heard; other heroes' passive themes (e.g. Ricardo) do not duck her.
-        static bool EarlierValencinaMusic(UnitViews owner, Entry e)
+        void StopTheme(Entry e)
         {
-            foreach (var other in owner.entries)
-            {
-                if (other == e) return false;
-                if (other != null && other.LoadoutView is ValencinaLoadoutView { IsComboMusicActive: true })
-                    return true;
-            }
-            return false;
+            if (!themeOn) return;
+            themeOn = ThemeAudible = false;
+            themeGain = 0f;
+            if (e?.ComboMusic != null) e.ComboMusic.Stop();
         }
     }
 }

@@ -63,7 +63,7 @@ namespace Fbt.Core
 
         public int ClashLossEye { get; private set; } = 3;
         public int HitTakenEye { get; private set; } = 1;
-        /// <summary>Her own mistakes cost eye only with a visible enemy hero this close: alone she cannot burn herself into overheat.</summary>
+        /// <summary>Her own mistakes cost eye only with an enemy hero this close: alone she cannot burn herself into overheat.</summary>
         public float FightRange { get; private set; } = 1400f;
         public float ReadRepeatWindow { get; private set; } = 1f;
         public int FutureMax { get; private set; } = 10;
@@ -140,7 +140,7 @@ namespace Fbt.Core
 
         bool IPressTiming.IsPressBeforeItsTime(Unit owner, Ability pressed)
         {
-            if (Overheated || Rhythm == ValencinaRhythmChain.None || RhythmElapsed - LagSeconds(owner) >= -TimeEps) return false;
+            if (NoRhythm || Rhythm == ValencinaRhythmChain.None || RhythmElapsed - LagSeconds(owner) >= -TimeEps) return false;
             return pressed == SlotOf(owner, Rhythm) || pressed == SlotOf(owner, RhythmSecond) || (pressed is ValencinaE && CounterpointChain(owner) != ValencinaRhythmChain.None);
         }
 
@@ -238,7 +238,10 @@ namespace Fbt.Core
             if (InFight(sim, owner)) LoseEye(sim, owner, amount);
         }
 
-        /// <summary>A living enemy hero her team sees is within <see cref="FightRange"/>.</summary>
+        /// <summary>
+        /// A living enemy hero is within <see cref="FightRange"/> and in her sight. One who hides there by a skill or an item
+        /// (invisible, off the map) counts as well: the fight has begun, only its enemy cannot be touched. Fog and walls do not.
+        /// </summary>
         internal bool InFight(Simulation sim, Unit owner)
         {
             if (sim == null || owner == null) return true;
@@ -246,7 +249,9 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u.Kind != UnitKind.Hero || !sim.AreHostile(owner, u) || !u.IsAlive || !sim.IsVisibleTo(u, owner)) continue;
+                if (u.Kind != UnitKind.Hero || !sim.AreHostile(owner, u) || !u.IsAlive) continue;
+                if (!sim.IsVisibleTo(u, owner)
+                    && !((u.IsInvisible || u.IsHiddenFromMap) && !sim.IsBenchedInDuel(u) && sim.HasSightFor(owner, u.Position))) continue;
                 if (Vector2.DistanceSquared(owner.Position, sim.SeenPosition(owner, u)) <= range2) return true;
             }
             return false;
@@ -260,7 +265,7 @@ namespace Fbt.Core
             ExitProgress = 0f;
             DropFuture();
             MissPending = Lit = false;
-            StopRhythm();
+            if (NoRhythm) StopRhythm();
             EndStreak();
             owner.FindAbility<ValencinaE>()?.DropSlash();
             Cue(sim, owner, ValencinaCue.Overheat);
@@ -289,7 +294,7 @@ namespace Fbt.Core
             }
 
             PeakElapsed += dt;
-            if (PeakElapsed < PeakEyeInterval - TimeEps) return;
+            if (PeakElapsed < EyeBurnInterval - TimeEps) return;
             PeakElapsed = 0f;
             LoseEye(sim, owner, 1);
         }
@@ -334,7 +339,7 @@ namespace Fbt.Core
 
         internal void StartRhythm(Unit owner, ValencinaRhythmChain chain, float zoneStart)
         {
-            if (Overheated) { StopRhythm(); return; }
+            if (NoRhythm) { StopRhythm(); return; }
             DropEarlyPresses(owner, chain);
             Rhythm = chain;
             RhythmElapsed = 0f;
@@ -347,7 +352,7 @@ namespace Fbt.Core
         /// <summary>Puts one more open chain on the scale: beside the one that has just started, or alone.</summary>
         void AddRhythm(Unit owner, ValencinaRhythmChain chain, float zoneStart)
         {
-            if (Rhythm == ValencinaRhythmChain.None || Overheated)
+            if (Rhythm == ValencinaRhythmChain.None || NoRhythm)
             {
                 StartRhythm(owner, chain, zoneStart);
                 return;
@@ -413,17 +418,18 @@ namespace Fbt.Core
 
         /// <summary>
         /// Judges a chain press by the frame its player saw, by the zone of that chain: true = golden, else a miss paid for after the
-        /// strike. Without a scale (overheat, its first moments after) it is neither. Any press ends the scale.
+        /// strike. Without a scale (overheat, its first moments after) it is neither; on the scale Candela keeps in overheat a
+        /// press outside the zone is free. Any press ends the scale.
         /// </summary>
         internal bool JudgePress(Unit owner, ValencinaRhythmChain chain)
         {
             MissPending = CutPending = PressDoubled = false;
-            if (Overheated || (Rhythm != chain && RhythmSecond != chain)) return false;
+            if (NoRhythm || (Rhythm != chain && RhythmSecond != chain)) return false;
             bool golden = InZone(chain, Rhythm == chain ? RhythmZoneStart : RhythmSecondStart, RhythmElapsed - LagSeconds(owner));
             PressDoubled = golden && RhythmReversed;
             StopRhythm();
             CountStreak(golden);
-            MissPending = !golden;
+            MissPending = !golden && !Overheated;
             return golden;
         }
 
@@ -455,11 +461,11 @@ namespace Fbt.Core
 
         /// <summary>
         /// Starts a strike. A golden one fires (more damage and Burn), so does a shooting pass on any press. In overheat every
-        /// strike is unbreakable and nothing is golden.
+        /// strike is unbreakable and nothing is golden but the presses on the scale of Candela.
         /// </summary>
         internal Strike BeginStrike(Unit caster, int baseLevel, bool golden, bool shoots = false, bool opener = false)
         {
-            golden &= !Overheated;
+            golden &= !NoRhythm;
             bool spent = golden || shoots;
             critRoll = CritRoll.None;
             futureGiven = false;
@@ -530,7 +536,7 @@ namespace Fbt.Core
                 if (target.IsAlive)
                 {
                     StatusEffects.AddTremor(sim, caster, target, TremorStacks, Tremor);
-                    if (strike.Spent && !Overheated) StatusEffects.ApplyBurn(sim, caster, target, BurnStacksPerShot, Burn, source: this);
+                    if (strike.Spent && (!Overheated || strike.Golden)) StatusEffects.ApplyBurn(sim, caster, target, BurnStacksPerShot, Burn, source: this);
                     CutIncision(sim, caster, target, strike);
                 }
                 return true;

@@ -38,6 +38,8 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
   promoted `Loadouts.Okada` to `Loadouts.PlayableHeroes` (15th Servant, FGO standoff G duel, 14 talents); neutral Pepsiman breach at `30` s (`AutoTriggerEnabled = true` in 2v2+, `ItemId.BigPepsiCan` MVP); Kira T air-juggle & BTD cut, Metal Bat Q/props `+15%`, Bleed cap `20` (`-40%`/stack), Bruno ~10% nerf & `BrunoW.MaxRides` (`2`), Len Snowstorm death fog fix & dead ally spectating.
 - **Dark Sakura, Triad Duel, Winter Fuyuki & Event Skip Vote (`0.6.25`)** (`MasterDarkSakura.cs`, `DuelState.cs`, `FuyukiWinterTheme.cs`, `EventBriefingPanel.cs`, `FbtHeroLighting.hlsl`, `RyougiShikiLoadoutView.cs`):
   6th Master `Loadouts.DarkSakura` (F `DarkSakuraShadowGiant`, R `DarkSakuraCorruption`), Round 16 3-pilots-1-hero `DuelMode.Triad`, `FuyukiMapTheme.Winter`, strict-majority briefing skip vote + `20%` Satsujinki base chance, matte hero lighting & contact shadow, chat/Alt+LMB pings, and sandbox prototype `Loadouts.RyougiShiki`.
+- **Valencina Hotfix (`0.6.25`)** (`ValencinaD.cs`, `ValencinaE.cs`, `ValencinaW.cs`, `ValencinaG.cs`, `ValencinaAudio.cs`, `ValencinaFx.Disposal.cs`, `ValencinaTests.cs`):
+  E reads LVL `3/2/1`, free W pass untouchable (`ValencinaW.Countering`, `0.3` s); G stun-immune from draw, blocks E, `1.5` s reopen after kill; Candela keeps golden zones in overheat (`ValencinaD.NoRhythm`) & burns `1 / 2` s; theme during G only, stronger VFX & finale sub-bass.
 
 ## Not committed
 
@@ -46,7 +48,7 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Open threads, in order
 
-1. Playtest **Illya F** (+35% dmg, +50% resource, +1 LVL capped at LVL 2, no item effect), **Hei** (hitbox 40, Q 14 s / alt default, W 15 s, E no wall-pass & 2.5 s invis, 3 daggers 8/6 s, R ring = max, G +1 W / 0.5× CD, 600 MS), and **Master Len**.
+1. Playtest **Valencina `0.6.25`** (G music, bass and finale, Candela in overheat), **Illya F** (+35% dmg, +50% resource, +1 LVL capped at LVL 2, no item effect), **Hei** (hitbox 40, Q 14 s / alt default, W 15 s, E no wall-pass & 2.5 s invis, 3 daggers 8/6 s, R ring = max, G +1 W / 0.5× CD, 600 MS), and **Master Len**.
 2. Playtest **Round 8/16 Duel Event**, **Bruno Bucciarati**, **Ricardo `RicardoTalents.StrictRules`**, and **4v4 FPS-spike pass** (F8).
 3. MPPM / 2-PC feel check of Unified Server Timeline netcode (click responsiveness at 40–100 ms RTT, honest ping, projectiles).
 4. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) WC3 VFX; design **Ryougi Shiki** AA/Q/W/E/D/T/R skill VFX from scratch.

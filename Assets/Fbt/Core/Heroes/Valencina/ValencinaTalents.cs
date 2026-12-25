@@ -57,12 +57,15 @@ namespace Fbt.Core
         public const int Contrappunto = 12;
         /// <summary>
         /// Red 2 — Candela: AF is always full outside overheat and a missed press does not touch it but costs more eye; from her
-        /// first hit on a hero the eye burns until overheat, in or out of combat.
+        /// first hit on a hero the eye burns slowly until overheat, in or out of combat. The golden zones stay in overheat:
+        /// a press on the beat is golden there too, one outside it is an ordinary strike without a price.
         /// </summary>
         public const int Candela = 13;
 
         /// <summary>Eye a missed press costs under Candela, instead of <see cref="ValencinaD.MissEye"/>.</summary>
         public const int CandelaMissEye = 5;
+        /// <summary>Seconds per eye the candle burns, instead of <see cref="ValencinaD.PeakEyeInterval"/>: her AF is always full, so at the usual pace she would live in overheat.</summary>
+        public const float CandelaEyeInterval = 2f;
 
         /// <summary>Contrappunto: a clash her chain strike won or tied counts as a read for an E pressed this soon after.</summary>
         public const float ContrappuntoCreditSeconds = 2f;

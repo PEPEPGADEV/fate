@@ -24,9 +24,9 @@ namespace Fbt.Core
             IncisionDamageMultiplier = Math.Max(0f, Kv1.Float(v, "incision_damage_multiplier", 1.4f));
         }
 
-        /// <summary>The open mark this strike would tear on the target, or null. A lost clash and overheat leave it in place.</summary>
+        /// <summary>The open mark this strike would tear on the target, or null. A lost clash and overheat (but for a golden strike of Candela) leave it in place.</summary>
         ValencinaIncisionModifier TearableIncision(Simulation sim, Unit caster, Unit target, in Strike strike) =>
-            strike.Tears && strike.Scale >= 1f && !Overheated
+            strike.Tears && strike.Scale >= 1f && (!Overheated || strike.Golden)
             && ValencinaIncisionModifier.Of(sim.HealthPoolUnit(target), caster) is { IsOpen: true } mark ? mark : null;
 
         internal float WithTear(Simulation sim, Unit caster, Unit target, float multiplier, in Strike strike) =>

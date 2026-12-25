@@ -48,7 +48,7 @@ namespace Fbt.View
                     Fraction = Mathf.Clamp01(d.ExitProgress / d.OverheatExit),
                     Title = "Перегрев",
                     Description = !includeTooltipText ? null
-                        : $"Глаз погас: нет ритма, Горения, E и G, урон −{d.OverheatDamageReductionPct:0}%. Зато её удары несбиваемы. " +
+                        : (ValencinaTalents.HasCandela(unit) ? "Глаз погас: нет E и G, но золотые зоны остались, а промах мимо них бесплатный. Урон" : "Глаз погас: нет ритма, Горения, E и G, урон") + $" −{d.OverheatDamageReductionPct:0}%. Зато её удары несбиваемы. " +
                           $"Выход при {d.OverheatExit:0}: +{d.OverheatGainPerSecond:0.#} в секунду, +{d.OverheatClashGain:0} за столкновение. По выходе глаз полный, Разгон с нуля, G открыт.",
                 });
             }
@@ -132,7 +132,7 @@ namespace Fbt.View
                     Title = candela ? d.Lit ? "Свеча горит" : "Свеча" : "Разгон",
                     Description = !includeTooltipText ? null
                         : $"Перезарядка быстрее на {d.Future * d.FutureCooldownPct:0}%, подготовка на {d.Future * d.FutureCastSpeedPct:0}%, ритм на {d.Future * d.FutureRhythmPct:0}%, базовые атаки на {d.Future * d.FutureAttackSpeedPct:0}%, скорость передвижения +{d.Future * d.FutureMoveSpeed:0}. " +
-                          (candela ? (d.Lit ? $"Глаз горит по 1 за {d.PeakEyeInterval:0.#} с до самого перегрева, и вне боя тоже. " : "Глаз загорится от первого попадания по герою. ") +
+                          (candela ? (d.Lit ? $"Глаз горит по 1 за {d.EyeBurnInterval:0.#} с до самого перегрева, и вне боя тоже. " : "Глаз загорится от первого попадания по герою. ") +
                               $"Нажатие мимо ритма не трогает Разгон, но стоит {ValencinaTalents.CandelaMissEye} глаза."
                           : (d.AtPeak ? "Полный Разгон сжигает глаз. " : "") +
                               $"Нажатие мимо ритма снимает {d.MissFuturePct:0}%. Через {d.FutureDecayDelay:0.#} с без столкновений и урона (своего или полученного) начинает снижаться.") +

@@ -147,10 +147,10 @@ namespace Fbt.View
                 .Stat("Вскрытие", $"{DescriptionBlocks.Val(cutsText)} → метка {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.IncisionDuration, "0.#"))} {DescriptionBlocks.Muted("· срыв 3-м ударом D или 4-м R:")} +{DescriptionBlocks.Damage(AgiDmg(u, d.IncisionDamageMultiplier), AgiFormula(d.IncisionDamageMultiplier), false)}")
                 .Summary($"{DescriptionBlocks.Guard("Пассивно:")} удары способностей вешают Тремор, золотые — ещё и Горение. Обычная базовая атака слабая и ничего не вешает. Подробности ресурсов — в значках над панелью.")
                 .Stat("Золотой ритм", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(d.GoldenDamagePct, "0")}%")} урона, {DescriptionBlocks.Guard("+1 LVL")}, Горение")
-                .Stat("Промах ритма", $"обрыв серии, {DescriptionBlocks.Ctrl($"−{(candela ? Core.ValencinaTalents.CandelaMissEye : d.MissEye)}")} глаза{(candela ? "" : $", Разгон {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.MissFuturePct, "0")}%")}")} {DescriptionBlocks.Muted("(свои ошибки стоят глаза только рядом с видимым врагом)")}")
+                .Stat("Промах ритма", $"обрыв серии, {DescriptionBlocks.Ctrl($"−{(candela ? Core.ValencinaTalents.CandelaMissEye : d.MissEye)}")} глаза{(candela ? "" : $", Разгон {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.MissFuturePct, "0")}%")}")} {DescriptionBlocks.Muted("(свои ошибки стоят глаза только рядом с врагом, пусть и невидимым или неуязвимым)")}")
                 .Stat("Глаз", $"{DescriptionBlocks.Val(d.EyeMax.ToString())}, только убывает {DescriptionBlocks.Muted($"· определяет уровень чтения E (пороги {d.EyeDim} / {d.EyeClear}) и скорость Разгона")}")
                 .Stat("Разгон и Выдержка", $"до {DescriptionBlocks.Val(d.FutureMax.ToString())}: всё быстрее, полный жжёт глаз · до {DescriptionBlocks.Val(d.PoiseMax.ToString())}: шанс крита")
-                .Stat("Перегрев", $"при 0 глаза, ~{DescriptionBlocks.Val(DescriptionBlocks.Sec(d.OverheatExit / d.OverheatGainPerSecond, "0"))}: слабее, но несбиваема {DescriptionBlocks.Muted("· по выходе глаз полный, открыт G")}");
+                .Stat("Перегрев", $"при 0 глаза, ~{DescriptionBlocks.Val(DescriptionBlocks.Sec(d.OverheatExit / d.OverheatGainPerSecond, "0"))}: слабее, но несбиваема {DescriptionBlocks.Muted("· по выходе глаз полный, открыт G")}{(candela ? " · золотые зоны остаются, промах мимо них бесплатный" : "")}");
 
             // Only what changes D itself; the rest lives in its skill, its buff icon and the talent tree.
 
@@ -204,7 +204,7 @@ namespace Fbt.View
                 .Summary("Проходит рывком сквозь врагов на линии, открывая обратный проход W2 на шкале ритма. Удачное чтение E запускает первый проход бесплатно, сам в атакующего. Оба прохода идут сквозь стены.")
                 .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, w.DamageMultiplier), AgiFormula(w.DamageMultiplier), false))
                 .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(w.DashDistance, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(w.HitRadius * 2f, "0"))}")
-                .Stat("Ответ после E", $"бесплатный проход сквозь атакующего, даже невидимого, при дистанции ≤ {DescriptionBlocks.Val(DescriptionBlocks.Num(w.CounterRange, "0"))}");
+                .Stat("Ответ после E", $"бесплатный проход сквозь атакующего, даже невидимого, при дистанции ≤ {DescriptionBlocks.Val(DescriptionBlocks.Num(w.CounterRange, "0"))}, не дольше {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.CounterSeconds, "0.#"))} · {DescriptionBlocks.Guard("неуязвима")} до его конца");
 
             var w2 = w.Recast;
             string w2Body = w2 != null
@@ -243,7 +243,7 @@ namespace Fbt.View
                 .Stat("Уровень чтения", $"ясный глаз — до {DescriptionBlocks.Guard($"LVL {e.ReadLevelClear}")} · тусклый — {DescriptionBlocks.Guard($"LVL {e.ReadLevelDim}")} · угасающий — {DescriptionBlocks.Guard($"LVL {e.ReadLevelLow}")}")
                 .Stat("Ответный разрез", $"в течение {DescriptionBlocks.Val(DescriptionBlocks.Sec(e.SlashWindow, "0.#"))} базовая атака бьёт с дистанции {DescriptionBlocks.Val(DescriptionBlocks.Num(e.SlashRange, "0"))} {DescriptionBlocks.Muted("(рывок сквозь цель и всех на пути: Тремор, Горение и Взрыв Тремора)")}")
                 .Stat("Штраф за промах", $"{DescriptionBlocks.Ctrl($"−{e.MissEye}")} глаза")
-                .Note("Недоступно в перегреве.");
+                .Note("Недоступно в перегреве и во время Disposal (G).");
 
             if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Fuoco))
                 desc.Talent("yellow", "FUOCO A VOLONTÀ", $"Каждое {Core.ValencinaTalents.FuocoHits}-е золотое попадание по вражескому герою также открывает Ответный разрез.", "Hud/valencina_e");
@@ -325,7 +325,7 @@ namespace Fbt.View
                 .Stat("1-й проход", $"{DescriptionBlocks.Damage(AgiDmg(u, g.DamageMultiplier), AgiFormula(g.DamageMultiplier), false)} {DescriptionBlocks.Muted($"· дальность {DescriptionBlocks.Num(g.DashDistance, "0")} · ширина {DescriptionBlocks.Num(g.HitRadius * 2f, "0")} · отбрасывание {DescriptionBlocks.Num(g.Push, "0")} · оглушение {DescriptionBlocks.Sec(g.Stagger, "0.#")}")}")
                 .Stat("Множитель силы", $"({DescriptionBlocks.Num(g.EyeBasePct, "0")}% + {DescriptionBlocks.Num(g.EyePct, "0.#")}% × глаз) × (1 + {DescriptionBlocks.Num(g.FuturePct, "0.#")}% × Разгон) {DescriptionBlocks.Muted("(при первом нажатии)")}{powerNow}")
                 .Stat("Добивание", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(g.ExecuteBonusPct, "0")}%")} урона при ≤ {DescriptionBlocks.Val($"{DescriptionBlocks.Num(g.ExecuteHealthPct, "0")}%")} ОЗ цели")
-                .Stat("Сброс за убийство", "открывает Disposal повторно (1× за раунд)");
+                .Stat("Сброс за убийство", $"открывает Disposal повторно (1× за раунд) через {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.KillResetCooldown, "0.#"))}");
 
             string recastBody = s2 != null && s3 != null && s4 != null && s5 != null
                 ? $"2–3-й удары: выпады по {DescriptionBlocks.Val(DescriptionBlocks.Num(s2.DashDistance, "0"))} — по {DescriptionBlocks.Damage(AgiDmg(u, s2.DamageMultiplier), AgiFormula(s2.DamageMultiplier), false)}, отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(s2.Push, "0"))} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(g.Stagger, "0.#"))}. " +
@@ -334,7 +334,7 @@ namespace Fbt.View
                 : $"Ещё {g.StrikeCount - 1} удара в ритм: 4-й удар держит цель в оглушении клинком, 5-й стреляет в упор с отбрасыванием и тройным Взрывом Тремора.";
             desc.Recast("СЕРИЯ G2–G5 · КАЗНЬ В РИТМ", recastBody, "Hud/valencina_g_ready");
 
-            desc.Note($"Если 1-й проход не встретил вражеского героя, серия не открывается (стойка {DescriptionBlocks.Sec(g.EmptyStance)}). Начатую серию контроль не прерывает: нажимать G можно даже в оглушении или безмолвии, но такой удар слабее вдвое.");
+            desc.Note($"Если 1-й проход не встретил вражеского героя, серия не открывается (стойка {DescriptionBlocks.Sec(g.EmptyStance)}). Контроль не прерывает Disposal с самого замаха, а E внутри серии не нажимается. Нажимать G можно даже в оглушении или безмолвии, но такой удар слабее вдвое.");
 
             if (Core.ValencinaTalents.HasCandela(u))
                 desc.Talent("red", "СВЕЧА С ДВУХ КОНЦОВ", "После перегрева Разгон сразу максимальный — Disposal сразу бьёт в полную силу.", "Hud/valencina_d");

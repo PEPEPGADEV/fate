@@ -857,7 +857,7 @@ Hybrid STR/AGI melee gunblade duelist (`npc_dota_hero_lei_heng_template`: `68` S
 The whole kit and all 14 talents are playable. Damage is magical, `multiplier × AGI`; every damaging skill hit adds 1 Tremor. 2026-12-21 rework (the admin: too many mechanics): no drum, no Foresight, no T, a weak basic attack. Her T key is empty.
 
 - **Her round**: AF grows to 10, at the peak the eye burns, an empty eye overheats her for 15 s, and the exit gives a full eye and an open G for the second lap.
-- **Eye of Precognition** (`ValencinaD.Eye`, 30, only falls; full at round start and after overheat). Sets the active E read tier (LVL 2 at 20+, LVL 1 at 10+, LVL 0 below 10) and AF gain (+2 at 20+, +1 below); no passive auto-dodge/graze. A hit taken costs 1, a lost clash 3, a missed press 3.
+- **Eye of Precognition** (`ValencinaD.Eye`, 30, only falls; full at round start and after overheat). Sets the active E read tier (LVL 3 at 20+, LVL 2 at 10+, LVL 1 below 10) and AF gain (+2 at 20+, +1 below); no passive auto-dodge/graze. A hit taken costs 1, a lost clash 3, a missed press 3.
   At 10 AF (`ValencinaD.AtPeak`) it burns by 1 a second besides.
 - **Accelerating Future** (`ValencinaD.Future`, up to 10): +1 for the first strike of a skill that hits a hero, +2 for a golden strike that hits one, a won or tied
   clash and a read (+1 below 20 eye), nothing for a lost clash or a basic attack. A strike counts once, however many it hits. Per stack: 3% faster cooldowns and casts,
@@ -883,7 +883,7 @@ The whole kit and all 14 talents are playable. Damage is magical, `multiplier ×
   - The scale is the window of the press (`ValencinaD.ChainSeconds`): a chain not pressed closes with it, for free.
   - A press outside the zone (`ValencinaD.PayMiss`) still strikes, as an ordinary one; then the series is cut, AF falls by half (rounded down), −3 eye and a `0.4` s open stance.
     It costs nothing if control breaks the strike's windup. A press before the scale is there is dropped.
-  - Her own mistakes (a missed press, an empty E read) cost eye only with a visible enemy hero within `1400` u
+  - Her own mistakes (a missed press, an empty E read) cost eye only with an enemy hero within `1400` u, seen or hiding there by a skill or an item (invisible, off the map), not behind fog or a wall
     (`ValencinaD.FightRange`, `ValencinaD.LoseEyeInFight`): alone she cannot burn herself into overheat before a fight.
 - **Overheat** at 0 eye, at any AF (after the end of a running D or G): no rhythm, E or G, no Burn or Scorch, −50% damage; her strikes are unbreakable
   (`IUnbreakableAttack`) and a lost clash does not weaken them, shots still fire, stuns still stop her. The chains have plain windows without a price: `2.5` s for Q
@@ -909,13 +909,13 @@ The whole kit and all 14 talents are playable. Damage is magical, `multiplier ×
   `0.25` s windup and `600` u, then three presses, each toward its cursor as in F: `0.15` / `0.2` / `0.35` s windups, `450` u, zones from `0.31` / `0.31` / `0.39` s.
   The first three stop at the first enemy, `0.95×` and a `150` u push; the fourth passes through, `1.4×` and a double Tremor Burst, then
   a `0.35` s low stance. A lunge that meets nobody does not end the series. Stuns break neither a lunge nor the later windups, a lost clash only halves the damage and takes the control.
-- **E — Precognition** (`ValencinaE`): `9` s CD, for `0.4` s reads one skill (targeted ones too) or one thrown item: LVL 2 and below with a
-  clear eye (20+), LVL 1 with a dim one (10+), LVL 0 below. A miss costs 3 eye. Pig Brick is LVL 1; Fate Pig (LVL 3), basic attacks and damage over time are not read. A read starts the first
-  Coniglio pass at once and for free (W's cooldown untouched), aimed by itself through the attacker within `1400` u, seen or not (2026-12-21); it stretches to reach them and takes `0.5` s at most.
+- **E — Precognition** (`ValencinaE`): `9` s CD, for `0.4` s reads one skill (targeted ones too) or one thrown item: LVL 3 and below with a
+  clear eye (20+), LVL 2 with a dim one (10+), LVL 1 below. Not during G. A miss costs 3 eye. Pig Brick is LVL 1; Fate Pig, basic attacks and damage over time are not read. A read starts the first
+  Coniglio pass at once and for free (W's cooldown untouched), aimed by itself through the attacker within `1400` u, seen or not (2026-12-21); it stretches to reach them, takes `0.3` s at most and nothing can touch her until it ends (`ValencinaW.Countering`).
   The read also empowers her next basic attack (`ValencinaE.SlashRemaining`, `3` s, standing still during her dashes; its reach is a circle only her player sees, `Ability.EmpoweredAttackRange`): from `600` u she dashes through the target
   and deals everyone in the way both cuts in one (`1.2 × AGI`), +1 Tremor, +1 Burn, then a Tremor Burst (`ValencinaD.ReadSlashDamage`). LVL 0: no clash, no defense; wards, stuns and other skills do not use it up, overheat does.
 - **G — Disposal** (`ValencinaG`, a `ValencinaSeries`; needs `ItemId.ValencinaRelic` in rounds): LVL 3, once per round, open from the end of her first overheat.
-  `0.4` s windup (a stun breaks it and spends nothing), a `900` u pass that stops at the first enemy hero and flies through Masters, then four presses: `450` u each, toward
+  `0.4` s windup (no stun breaks it), a `900` u pass at `2800` u/s that stops at the first enemy hero and flies through Masters, then four presses: `450` u each, toward
   the cursor of each press, windups `0.15` / `0.25` / `0.25` / `0.15` s, zones from `0.31` s. A missed press ends the series, and with it G for the round.
   - Damage `1.0` / `0.8` / `0.8` / `1.0` / `1.4`×, all × (52% + 2.6% per point of eye) × (1 + 4% per stack of AF), both as they were at the first press
     (`ValencinaG.PowerShare`, `ValencinaG.FutureAtStart`), +50% on a target at 50% HP or less. At 70 AGI with a full eye and G2–G5 golden: about 564 at 0 AF, 790 at 10 (R about 367).
@@ -923,7 +923,7 @@ The whole kit and all 14 talents are playable. Damage is magical, `multiplier ×
   - Strikes 1–3 push `90` u and stagger for `0.3` s; the fourth leaves the blade in and stuns until the end of the fifth (or of the window); the fifth fires point-blank (`ValencinaPass.Finale`), throws the target `400` u
     and gives a triple Tremor Burst, 1 s of stun at most.
   - Nothing breaks a started series: a lost clash or a press under a stun or silence halves that strike (`ICastsThroughControl`), once; a press inside a strike is dropped, under control too. Enemy combo holds still stop her. Eye 0 overheats after G.
-  - No hero met = G is lost for the round. A kill (not by her Burn) opens G once more per round.
+  - No hero met = G is lost for the round. A kill (not by her Burn) opens G once more per round, after `1.5` s (`ValencinaG.KillResetCooldown`).
 - **White talents** (`ValencinaTalents`, state in `ValencinaD.Talents.cs`):
   - **Incendiary** (was Casing): a crit of a golden strike adds 2 Burn, once per strike. **Cool Head**: a lost clash gives 4 Poise. **Red Line**: +12% damage of skill strikes at `ValencinaD.AtPeak` (with Candela only once the eye burns).
   - **Borrowed Beat**: every read of E gives 2 more AF. **Deep Cut**: a torn Incision leaves 2 Burn, before the Bursts of the same hit.
@@ -938,7 +938,7 @@ The whole kit and all 14 talents are playable. Damage is magical, `multiplier ×
 - **Red talents** (pick one):
   - **Contrappunto**: E in the golden zone of an open Q, W, D, F or R chain makes its next strike, golden, and reads for `0.4` s or until that strike ends, whichever is later (`ValencinaE.Chain`, `ValencinaD.IsMakingStrike`). Anything the strike clashes with in that time is read, whatever its LVL. A won or tied clash of her chain strike just before (a shot her lunge broke) is kept `2` s (`ValencinaD.ReadCredit`) and the next E of a series reads it at once. A read passes the skill by, gives its usual AF and Poise but no free
     Coniglio, takes E off cooldown so the next scale of the same series may read again, and the series goes on; nothing read costs the 3 eye of E and the series ends with that strike (`ValencinaD.CutPending`). Outside the zone it is a missed press. E pressed inside a strike is dropped like any early press.
-  - **Candela**: AF is 10 whenever she is not overheated. A missed press leaves it alone but costs 5 eye. From her first hit on an enemy hero, basic attacks included, the eye burns by 1 a second until overheat, in or out of combat (`ValencinaD.Lit`).
+  - **Candela**: AF is 10 whenever she is not overheated. A missed press leaves it alone but costs 5 eye. From her first hit on an enemy hero, basic attacks included, the eye burns by 1 every 2 s until overheat, in or out of combat (`ValencinaD.Lit`, `ValencinaTalents.CandelaEyeInterval`). The scale and its golden zones stay in overheat: a golden press is golden, one outside the zone or after the scale is a plain strike without a price (`ValencinaD.NoRhythm`).
 
 
 ## Masters and Command Seals
