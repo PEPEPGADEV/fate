@@ -62,28 +62,35 @@ namespace Fbt.View
         static string DescribeLancelotArmory(Ability a, Unit u)
         {
             if (!(a is LancelotArmory s)) return null;
-            var text = DescriptionBlocks.Create()
-                .Summary("Достаёт огнестрельное оружие: по очереди автомат и винтовку. У каждого свои Q, E и R, они работают по одному разу. Повторное нажатие T превращает его в гатлинг.")
-                .Stat("Сейчас достанет", DescriptionBlocks.Val(s.Next == LancelotWeapon.Automatic ? "автомат" : "винтовку"))
-                .Stat("Автомат", "очередь на ходу, скольжение с огнём, весь магазин одной очередью")
-                .Stat("Винтовка", "выстрел насквозь, выстрел в упор с отскоком назад, бросок со взрывом")
-                .Stat("Обычная атака", $"с автоматом стреляет: {DescriptionBlocks.Damage((u?.Agility ?? 0f) * s.ShotAgility, $"{DescriptionBlocks.Num(s.ShotAgility)} × ЛОВ", isPure: false)} · дальность {LancelotValue(s.ShotRange)}");
-            if (s.Gatling != null)
-                text.Stat("Гатлинг", $"сжигает целые кнопки оружия, за каждую {DescriptionBlocks.Sec(s.Gatling.ShotsPerButton * s.Gatling.ShotGap)} огня");
             var d = LancelotD.Of(u) ?? LancelotD.FromData();
-            return text.Note($"Живёт в руках {DescriptionBlocks.Sec(d.WeaponDurationFor(u))}. Уличный предмет из рук пропадает, украденное оружие уходит за спину, если там свободно.").ToString();
+            var text = DescriptionBlocks.Create()
+                .Summary("Достаёт огнестрельное оружие: один раз автомат, следующий раз винтовку. Q, E и R меняются на умения этого оружия, каждое можно применить один раз.")
+                .Stat("Сейчас достанет", DescriptionBlocks.Val(s.Next == LancelotWeapon.Automatic ? "автомат" : "винтовку"))
+                .Stat("Время в руках", LancelotTime(d.WeaponDurationFor(u)))
+                .Section("АВТОМАТ", "Hud/lancelot_burst",
+                    "Q: очередь на ходу, сама наводится на врага.",
+                    "E: скольжение к курсору со стрельбой.",
+                    "R: весь магазин одной быстрой очередью перед собой.",
+                    $"Обычная атака становится выстрелом: {DescriptionBlocks.Damage((u?.Agility ?? 0f) * s.ShotAgility, $"{DescriptionBlocks.Num(s.ShotAgility)} × ЛОВ", isPure: false)}, дальность {LancelotValue(s.ShotRange)}.")
+                .Section("ВИНТОВКА", "Hud/lancelot_pierce",
+                    "Q: один сильный выстрел сквозь врагов после прицеливания.",
+                    "E: выстрел в упор, отдача уносит Ланселота назад.",
+                    "R: бросок винтовки, которая взрывается.");
+            if (s.Gatling != null)
+                text.Recast("ПОВТОРНОЕ НАЖАТИЕ T · ГАТЛИНГ", $"Превращает оружие в гатлинг. Он стреляет по {LancelotTime(s.Gatling.ShotsPerButton * s.Gatling.ShotGap)} за каждое неиспользованное умение оружия (Q, E, R), потом оружие рассыпается.", "Hud/lancelot_gatling");
+            return text.Note("Уличный предмет из рук пропадает. Украденное оружие повисает за спиной, а если место там занято, тоже пропадает.").ToString();
         }
 
         static string LancelotStreamDamage(Unit u, float bullet, int shots) =>
-            $"{LancelotDamage(u, bullet)} {DescriptionBlocks.Muted("за пулю")} · пуль {LancelotValue(shots)}, вместе {LancelotDamage(u, bullet * shots)}";
+            $"{LancelotDamage(u, bullet * shots)} {DescriptionBlocks.Muted($"если попали все пули, {shots} × {DescriptionBlocks.Num(bullet)} × СИЛ")}";
 
         static string DescribeLancelotBurst(Ability a, Unit u)
         {
             if (!(a is LancelotBurst s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Очередь на ходу. Сама наводится на ближайшего видимого врага в радиусе стрельбы. Если рядом никого нет, стреляет к курсору.")
+                .Summary("Стреляет очередью на ходу и сам наводится на ближайшего видимого врага. Если рядом никого нет, стреляет к курсору.")
                 .Stat("Урон", LancelotStreamDamage(u, s.DamageMultiplier, s.ShotsFor(u)))
-                .Stat("Стрельба", $"дальность {LancelotValue(s.Distance)} · длится {DescriptionBlocks.Sec(s.ShotsFor(u) * s.ShotGap)}")
+                .Stat("Стрельба", $"дальность {LancelotValue(s.Distance)} · длится {LancelotTime(s.ShotsFor(u) * s.ShotGap)}")
                 .Note(LancelotOnce)
                 .ToString();
         }
@@ -92,9 +99,10 @@ namespace Fbt.View
         {
             if (!(a is LancelotSlideFire s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Скользит к курсору и на ходу стреляет в ближайшего видимого врага.")
+                .Summary("Скользит к курсору и на ходу сам стреляет в ближайшего видимого врага.")
                 .Stat("Урон", LancelotStreamDamage(u, s.DamageMultiplier, s.Shots))
-                .Stat("Скольжение", $"до {LancelotValue(s.Distance)} · дальность выстрелов {LancelotValue(s.ShotDistance)}")
+                .Stat("Скольжение", $"дальность до {LancelotValue(s.Distance)}")
+                .Stat("Стрельба", $"дальность {LancelotValue(s.ShotDistance)}")
                 .Note(LancelotOnce)
                 .ToString();
         }
@@ -102,11 +110,14 @@ namespace Fbt.View
         static string DescribeLancelotMagazine(Ability a, Unit u)
         {
             if (!(a is LancelotMagazine s)) return null;
-            float total = LancelotR.Of(u)?.MultiplierFor(u) ?? s.DamageMultiplier;
-            return DescriptionBlocks.Create()
-                .Summary("Быстро выпускает весь магазин прямо перед собой. Направление выбирается при нажатии и больше не меняется. Чем больше кнопок автомата уже нажато, тем сильнее очередь. Пустой автомат рассыпается.")
-                .Stat("Урон", $"{LancelotDamage(u, total)} {DescriptionBlocks.Muted($"если попали {s.FullHits} пуль из {s.Shots}, остальные ничего не добавляют")}")
-                .Stat("Очередь", $"дальность {LancelotValue(s.Distance)} · длится {DescriptionBlocks.Sec(s.Shots * s.ShotGap)}")
+            var r = LancelotR.Of(u);
+            float total = r?.MultiplierFor(u) ?? s.DamageMultiplier;
+            var text = DescriptionBlocks.Create()
+                .Summary("Быстро выпускает весь магазин прямо перед собой. Направление выбирается при нажатии и больше не меняется. После этого автомат рассыпается.")
+                .Stat("Урон", $"{LancelotDamage(u, total)} {DescriptionBlocks.Muted($"если во врага попало не меньше {s.FullHits} пуль из {s.Shots}")}");
+            if (r != null) text.Stat("За Q и E", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(r.UsedButtonBonus)} × СИЛ")} за каждое, если оно уже использовано");
+            return text
+                .Stat("Стрельба", $"дальность {LancelotValue(s.Distance)} · длится {LancelotTime(s.Shots * s.ShotGap)}")
                 .ToString();
         }
 
@@ -114,9 +125,9 @@ namespace Fbt.View
         {
             if (!(a is LancelotPierceShot s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Прицеливается и стреляет сквозь всех врагов на линии. Пока он целится, прицел медленно идёт за курсором, а врагам виден красный луч.")
+                .Summary("Прицеливается и стреляет сквозь всех врагов на линии. Прицел медленно идёт за курсором, а враги видят красный луч.")
                 .Stat("Урон", LancelotDamage(u, s.MultiplierFor(u)))
-                .Stat("Выстрел", $"дальность {LancelotValue(s.Distance)} · прицеливание {DescriptionBlocks.Sec(s.CastTime)}")
+                .Stat("Выстрел", $"дальность {LancelotValue(s.Distance)}, стены останавливают пулю")
                 .Note(LancelotOnce)
                 .ToString();
         }
@@ -125,10 +136,10 @@ namespace Fbt.View
         {
             if (!(a is LancelotRecoil s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Стреляет в упор, и отдача уносит его назад.")
+                .Summary("Стреляет в упор и отбрасывает врагов перед собой, а отдача уносит самого Ланселота назад.")
                 .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
-                .Stat("Область", $"дальность {LancelotValue(s.Reach)} · дуга {LancelotValue(s.Angle)}°")
-                .Stat("Отбрасывание", $"на {LancelotValue(s.Knockback)}")
+                .Stat("Область", LancelotReach(s.Reach, s.Angle))
+                .Stat("Контроль", LancelotPush(s.Knockback))
                 .Stat("Отскок назад", $"на {LancelotValue(s.Distance)}")
                 .Note(LancelotOnce)
                 .ToString();
@@ -139,11 +150,12 @@ namespace Fbt.View
             if (!(a is LancelotGatling s)) return null;
             int shots = u != null ? s.ShotsFor(u) : s.ShotsPerButton * 3;
             return DescriptionBlocks.Create()
-                .Summary("Оружие в руках превращается в гатлинг. Ланселот стоит на месте и поливает огнём, прицел медленно идёт за курсором. После этого оружие рассыпается.")
+                .Summary("Превращает автомат или винтовку в гатлинг. Ланселот стоит на месте и стреляет, прицел медленно идёт за курсором. После стрельбы оружие рассыпается.")
                 .Stat("Урон", LancelotStreamDamage(u, s.DamageMultiplier, shots))
-                .Stat("Огонь", $"{DescriptionBlocks.Sec(s.ShotsPerButton * s.ShotGap)} за каждую целую кнопку · сейчас {DescriptionBlocks.Sec(shots * s.ShotGap)}")
-                .Stat("Дальность", LancelotValue(s.Distance))
-                .Note("Повторное нажатие T прекращает огонь раньше. Без целых кнопок не работает.")
+                .Stat("Стрельба", $"дальность {LancelotValue(s.Distance)} · длится {LancelotTime(shots * s.ShotGap)}")
+                .Stat("Длительность", $"по {LancelotTime(s.ShotsPerButton * s.ShotGap)} за каждое неиспользованное умение оружия: Q, E и R")
+                .Recast("ПОВТОРНОЕ НАЖАТИЕ T", "Прекращает стрельбу раньше. Оружие всё равно рассыпается.")
+                .Note("Если все умения оружия уже использованы, гатлинг не включится.")
                 .ToString();
         }
 
@@ -151,12 +163,12 @@ namespace Fbt.View
         {
             if (!(a is LancelotFog s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Активно: вперёд к курсору идёт туманный двойник, а сам Ланселот становится невидимым. Первое же попадание рассеивает двойника.")
-                .Summary("Пассивно: враги не видят, сколько у Ланселота здоровья, пока не подойдут вплотную. В начале раунда они не видят даже полоску и не могут выбрать его целью, пока Ланселот сам не нанесёт или не получит урон.")
-                .Stat("Невидимость", DescriptionBlocks.Sec(s.InvisibleDurationFor(u)))
-                .Stat("Двойник", $"живёт {DescriptionBlocks.Sec(s.DoubleDuration)} · идёт со скоростью Ланселота, не дальше {LancelotValue(s.DoubleDistance)}")
-                .Stat("Здоровье видно", $"ближе {LancelotValue(s.ReadRadius)}")
-                .Note("Невидимость спадает, если атаковать или применить умение. В Безумии туман сгорает: не работают ни двойник, ни пассивная часть.")
+                .Summary($"{DescriptionBlocks.Accent("Активно:")} Ланселот становится невидимым, а в сторону курсора идёт его туманный двойник. Двойник не дерётся, он только обманывает врагов.")
+                .Summary($"{DescriptionBlocks.Guard("Пассивно:")} враги не видят, сколько у Ланселота здоровья, пока не подойдут вплотную. С начала раунда они не видят и саму полоску здоровья и не могут выбрать его целью, пока он не нанесёт или не получит урон.")
+                .Stat("Невидимость", $"{LancelotTime(s.InvisibleDurationFor(u))} {DescriptionBlocks.Muted("(спадает раньше, если атаковать или применить умение)")}")
+                .Stat("Двойник", $"исчезает через {LancelotTime(s.DoubleDuration)} или от первого попадания · идёт со скоростью Ланселота")
+                .Stat("Здоровье видно", $"врагам ближе {LancelotValue(s.ReadRadius)}")
+                .Note("Во время «Безумия» (G) не работает ни активная, ни пассивная часть.")
                 .ToString();
         }
     }

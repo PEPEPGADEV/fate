@@ -41,13 +41,20 @@ namespace Fbt.View
         {
             if (!(a is LancelotMadness s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Ланселот достаёт Арондайт. На несколько секунд он становится намного сильнее: Q, W, E, R, D и G меняются, T и F не работают. Попадания продлевают форму, промахи сокращают её.")
-                .Stat("Форма", $"{DescriptionBlocks.Sec(s.Duration)}, не дольше {DescriptionBlocks.Sec(s.MaxDuration)}")
-                .Stat("Попадание", $"+{DescriptionBlocks.Sec(s.HitGain)}")
-                .Stat("Промах", $"−{DescriptionBlocks.Sec(s.MissLoss)}")
-                .Stat("Прибавки", $"СИЛ +{LancelotValue(s.Strength)} · ЛОВ +{LancelotValue(s.Agility)} · скорость +{LancelotValue(s.MoveSpeed)} · сопротивление магии +{LancelotValue(s.MagicResistance)}%")
-                .Stat("Выгорание", $"теряет {LancelotValue(s.HealthBurn)}% максимального здоровья в секунду, но не умирает от этого")
-                .Note("Взятое и украденное оружие пропадает, воровать до конца формы нельзя. Повторное нажатие G заканчивает форму одним огромным ударом.")
+                .Summary("Достаёт Арондайт и на несколько секунд становится намного сильнее. Q, W, E, R и D меняются на умения Арондайта, T и F не работают.")
+                .Stat("Длительность", $"{LancelotTime(s.Duration)} · с попаданиями до {LancelotTime(s.MaxDuration)}")
+                .Stat("Попал по герою", $"форма дольше на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(s.HitGain))}")
+                .Stat("Промахнулся", $"форма короче на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(s.MissLoss))} {DescriptionBlocks.Muted("(никого из героев не задел или удар заблокирован)")}")
+                .Stat("Характеристики", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(s.Strength, "0")}")} к Силе · {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(s.Agility, "0")}")} к Ловкости · {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(s.MoveSpeed, "0")}")} к скорости передвижения · {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(s.MagicResistance, "0")}%")} маг. защиты")
+                .Stat("Цена", $"каждую секунду сгорает {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(s.HealthBurn, "0.#")}%")} максимального здоровья, но умереть от этого нельзя")
+                .Section("УМЕНИЯ АРОНДАЙТА", "Hud/lancelot_onslaught",
+                    "Q: до трёх ударов подряд, последний отбрасывает.",
+                    "W: стойка, которая останавливает умение врага и переносит Ланселота к нему.",
+                    "E: до трёх рывков сквозь врагов.",
+                    "R: рывок, который ломает защиту врага и толкает его к стене.",
+                    "D: тросы, которые не дают врагу убежать.")
+                .Recast("ПОВТОРНОЕ НАЖАТИЕ G · ПЕРЕГРУЗКА", "Заканчивает форму одним огромным ударом. Чем больше времени формы осталось, тем он сильнее.", "Hud/lancelot_overload")
+                .Note("Оружие в руках и за спиной пропадает. Пока форма длится, брать и красть новое нельзя.")
                 .ToString();
         }
 
@@ -55,24 +62,25 @@ namespace Fbt.View
         {
             if (!(a is LancelotOnslaught s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("До трёх ударов Арондайтом подряд. Следующий открывается, только если предыдущий попал. Третий, двуручный, отбрасывает.")
-                .Stat("Первые два", LancelotDamage(u, s.DamageMultiplier))
-                .Stat("Третий", $"{LancelotDamage(u, s.LastMultiplier)} · {DescriptionBlocks.Ctrl("отбрасывание")} на {LancelotValue(s.LastKnockback)}")
-                .Stat("Область", $"дальность {LancelotValue(s.Reach)} · дуга {LancelotValue(s.Angle)}° · шаг вперёд {LancelotValue(s.StepDistance)}")
-                .Stat("Время на следующий", DescriptionBlocks.Sec(s.Window))
+                .Summary($"До трёх ударов Арондайтом с шагом вперёд. Следующий удар открывается на {LancelotTime(s.Window)}, только если предыдущий попал по вражескому герою. Последний отбрасывает.")
+                .Stat("Суммарный урон", LancelotDamage(u, s.DamageMultiplier * 2f + s.LastMultiplier))
+                .Stat("Первые два", $"по {LancelotDamage(u, s.DamageMultiplier)}")
+                .Stat("Третий", $"{LancelotDamage(u, s.LastMultiplier)} · {LancelotPush(s.LastKnockback)}")
+                .Stat("Область", $"{LancelotReach(s.Reach, s.Angle)} · шаг {LancelotValue(s.StepDistance)}")
+                .Note("Перезарядка начинается после промаха, после третьего удара или если вовремя не нажать Q.")
                 .ToString();
         }
 
         static string DescribeLancelotCleave(Ability a, Unit u)
         {
             if (!(a is LancelotCleave s)) return null;
+            int level = Simulation.BoostDefenseLevel(u, s.CombatLevel);
             return DescriptionBlocks.Create()
-                .Summary("Встречает умение врага мечом, разрубает его и сразу оказывается рядом с врагом. Разрубленное умение больше не проходит спереди до конца формы.")
-                .Stat("Стойка", $"{DescriptionBlocks.Sec(s.StanceDuration)} · дуга {LancelotValue(s.StanceAngle)}° · {DescriptionBlocks.Guard($"LVL {Simulation.BoostDefenseLevel(u, s.CombatLevel)}")}")
-                .Stat("Рывок к врагу", $"дальность {LancelotValue(s.LeapRange)} · {LancelotDamage(u, s.DamageMultiplier)}")
-                .Stat("Контроль", $"{DescriptionBlocks.Ctrl("оглушение")} на {DescriptionBlocks.Sec(s.StunDuration)}")
-                .Stat("Перезарядка после успеха", DescriptionBlocks.Sec(s.SuccessCooldown))
-                .Note("G врага можно остановить, если хватает LVL, но запомнить нельзя. Обычные атаки стойка не останавливает. Пустая стойка считается промахом.")
+                .Summary("Встаёт в стойку с мечом. Если в неё попало умение врага, Ланселот разрубает его и сразу бросается к этому врагу. До конца формы это умение больше не может попасть в Ланселота спереди.")
+                .Stat("Стойка", $"{LancelotTime(s.StanceDuration)} · дуга {LancelotDegrees(s.StanceAngle)} · {DescriptionBlocks.Guard($"LVL {level}")} {DescriptionBlocks.Muted($"(умения выше LVL {level} её пробивают)")}")
+                .Stat("Рывок к врагу", $"{LancelotDamage(u, s.DamageMultiplier)} · {LancelotStun(s.StunDuration)} · дальность {LancelotValue(s.LeapRange)}")
+                .Stat("Успех", $"перезарядка всего {DescriptionBlocks.Guard(DescriptionBlocks.Sec(s.SuccessCooldown))}")
+                .Note("Если в стойку ничего не попало, это считается промахом и сокращает форму. Обычные атаки стойка не останавливает. Комбо G врага остановить можно, если хватает LVL, но защиты от него до конца формы не будет.")
                 .ToString();
         }
 
@@ -80,10 +88,10 @@ namespace Fbt.View
         {
             if (!(a is LancelotPursuit s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Рывок сквозь врагов с разрезом. Если попал, можно сразу сделать ещё один, до трёх подряд.")
-                .Stat("Урон", $"{LancelotDamage(u, s.DamageMultiplier)} {DescriptionBlocks.Muted("за каждый рывок")}")
+                .Summary($"До трёх рывков, каждый разрезает врагов на пути. Следующий рывок открывается на {LancelotTime(s.Window)}, только если предыдущий попал по вражескому герою.")
+                .Stat("Урон", $"{LancelotDamage(u, s.DamageMultiplier)} за каждый рывок")
                 .Stat("Рывок", $"дальность {LancelotValue(s.Distance)}")
-                .Stat("Время на следующий", DescriptionBlocks.Sec(s.Window))
+                .Note("Перезарядка начинается после промаха, после третьего рывка или если вовремя не нажать E.")
                 .ToString();
         }
 
@@ -91,12 +99,12 @@ namespace Fbt.View
         {
             if (!(a is LancelotBreak s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Клинок в клинок: пробивает стойку врага и гонит его перед собой. Об стену враг получает дополнительный урон.")
+                .Summary("Рывок вперёд, который ломает защитную стойку врага и толкает его перед Ланселотом до конца пути. Удар об стену наносит дополнительный урон и оглушает.")
                 .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
-                .Stat("Если сломал стойку", $"+{LancelotDamage(u, s.BrokenMultiplier)}")
-                .Stat("Об стену", $"{LancelotDamage(u, s.WallMultiplier)} · {DescriptionBlocks.Ctrl("оглушение")} на {DescriptionBlocks.Sec(s.WallStun)}")
+                .Stat("Сломал стойку", $"ещё {LancelotDamage(u, s.BrokenMultiplier)}")
+                .Stat("Об стену", $"ещё {LancelotDamage(u, s.WallMultiplier)} · {LancelotStun(s.WallStun)}")
                 .Stat("Рывок", $"дальность {LancelotValue(s.Distance)}")
-                .Note("Стойка ломается при любом LVL. Оберег защиты так не сломать.")
+                .Note("Ломает стойку любого LVL. Предмет «Оберег защиты» не ломает.")
                 .ToString();
         }
 
@@ -104,12 +112,12 @@ namespace Fbt.View
         {
             if (!(a is LancelotShackle s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Тросы доспеха цепляют первого врага, подтягивают его и не дают далеко уйти.")
+                .Summary($"Тросы доспеха цепляют первого врага, подтягивают его и не дают отойти от Ланселота дальше чем на {LancelotValue(s.Leash)}.")
                 .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
                 .Stat("Бросок", $"дальность {LancelotValue(s.Distance)}")
-                .Stat("Тросы", $"держат {DescriptionBlocks.Sec(s.HoldDuration)} · враг не уйдёт дальше {LancelotValue(s.Leash)}")
-                .Stat("Рывок", $"если Ланселот сам отходит на {LancelotValue(s.YankDistance)}, врага резко дёргает к нему, и так каждый раз")
-                .Note("Можно развеять.")
+                .Stat("Тросы держат", DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(s.HoldDuration)))
+                .Stat("Рывок тросов", $"если Ланселот сам отойдёт от врага на {LancelotValue(s.YankDistance)}, тросы дёрнут врага к нему. Так можно делать несколько раз")
+                .Note("Враг может развеять тросы.")
                 .ToString();
         }
 
@@ -118,12 +126,12 @@ namespace Fbt.View
             if (!(a is LancelotOverload s)) return null;
             float now = LancelotMadness.FormOf(u) != null ? s.MultiplierFor(u) : s.DamageMultiplier;
             return DescriptionBlocks.Create()
-                .Summary("Вкладывает всё оставшееся время формы в один огромный удар. Форма на этом заканчивается.")
-                .Stat("Урон", LancelotDamage(u, now))
-                .Stat("За каждую секунду формы", $"+{LancelotDamage(u, s.SecondMultiplier)}")
-                .Stat("Область", $"дальность {LancelotValue(s.Reach)} · дуга {LancelotValue(s.Angle)}°")
-                .Stat("Контроль", $"{DescriptionBlocks.Ctrl("оглушение")} на {DescriptionBlocks.Sec(s.StunDuration)} · отбрасывание на {LancelotValue(s.Knockback)}")
-                .Note("Пока он замахивается, время формы не идёт и здоровье не горит.")
+                .Summary("Вкладывает всё оставшееся время формы в один огромный удар перед собой. После удара «Безумие» заканчивается.")
+                .Stat("Урон сейчас", LancelotDamage(u, now))
+                .Stat("За секунду формы", $"ещё {LancelotDamage(u, s.SecondMultiplier)} за каждую оставшуюся")
+                .Stat("Область", LancelotReach(s.Reach, s.Angle))
+                .Stat("Контроль", $"{LancelotStun(s.StunDuration)} · {LancelotPush(s.Knockback)}")
+                .Note("Во время замаха время формы не идёт и здоровье не сгорает.")
                 .ToString();
         }
     }

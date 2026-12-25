@@ -1012,26 +1012,26 @@ namespace Fbt.View
                     node.Children.Add(CreateNode(lm.Overload, unit, -1, "G · Безумие", "ПОВТОРНОЕ НАЖАТИЕ · конец формы", CodexLinkKind.StanceForm));
                     break;
                 case LancelotQ lq:
-                    node.Tags.Add(new CodexTag("С оружием в руках Q бьёт этим оружием, один раз за каждое", CodexTagKind.Synergy));
-                    node.Children.Add(CreateNode(lq.Sweep, unit, -1, "Q · Дубина", "ОРУЖИЕ С УЛИЦЫ · после D", CodexLinkKind.StanceForm));
+                    node.Tags.Add(new CodexTag("С оружием в руках Q бьёт этим оружием · один раз за каждое взятое", CodexTagKind.Synergy));
+                    node.Children.Add(CreateNode(lq.Sweep, unit, -1, "Q · Предмет", "ОРУЖИЕ С УЛИЦЫ · после D", CodexLinkKind.StanceForm));
                     foreach (var technique in lq.Techniques)
-                        node.Children.Add(CreateNode(technique, unit, -1, "Q · Трофей", "УКРАДЕННЫЙ ПРИЁМ · после W", CodexLinkKind.StanceForm));
+                        node.Children.Add(CreateNode(technique, unit, -1, "Q · Украденное оружие", "УКРАДЕННЫЙ ПРИЁМ · после W", CodexLinkKind.StanceForm));
                     break;
                 case LancelotE le:
-                    node.Tags.Add(new CodexTag("После любого E следующее доступно не сразу", CodexTagKind.Neutral));
-                    node.Children.Add(CreateNode(le.Vault, unit, -1, "E · Дубина", "ОРУЖИЕ С УЛИЦЫ · после D", CodexLinkKind.StanceForm));
+                    node.Tags.Add(new CodexTag($"После одного E другое E готово не раньше чем через {LancelotD.Of(unit)?.MoveLockout ?? 0f:0.#} с", CodexTagKind.Neutral));
+                    node.Children.Add(CreateNode(le.Vault, unit, -1, "E · Предмет", "ОРУЖИЕ С УЛИЦЫ · после D", CodexLinkKind.StanceForm));
                     foreach (var move in le.Moves)
-                        node.Children.Add(CreateNode(move, unit, -1, "E · Трофей", "УКРАДЕННОЕ ОРУЖИЕ · после W", CodexLinkKind.StanceForm));
+                        node.Children.Add(CreateNode(move, unit, -1, "E · Украденное оружие", "УКРАДЕННОЕ ОРУЖИЕ · после W", CodexLinkKind.StanceForm));
                     break;
                 case LancelotD ld:
-                    node.Tags.Add(new CodexTag($"Оружие живёт {ld.WeaponDuration:0.#} с · каждая кнопка один раз", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Оружие в руках {ld.WeaponDurationFor(unit):0.#} с · Q, E и R по одному разу", CodexTagKind.Synergy));
                     node.Children.Add(CreateNode(ld.Hurl, unit, -1, "D · Руки заняты", "БРОСОК С ТРОСОВ · предмет меняется на новый", CodexLinkKind.StanceForm));
                     break;
                 case LancelotW lw:
-                    node.Tags.Add(new CodexTag($"Поймал умение: оружие врага и его приём · перезарядка {lw.SuccessCooldown:0.#} с", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Поймал умение врага: копия его оружия с приёмом на Q · перезарядка {lw.SuccessCooldown:0.#} с", CodexTagKind.Synergy));
                     break;
                 case LancelotArmory la:
-                    node.Tags.Add(new CodexTag("По очереди автомат и винтовка · каждая кнопка один раз", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("По очереди автомат и винтовка · Q, E и R по одному разу", CodexTagKind.Synergy));
                     if (LancelotQ.Of(unit) is LancelotQ gunQ && LancelotE.Of(unit) is LancelotE gunE)
                     {
                         node.Children.Add(CreateNode(gunQ.Burst, unit, -1, "Q · Автомат", "АВТОМАТ · после T", CodexLinkKind.StanceForm));
@@ -1043,7 +1043,7 @@ namespace Fbt.View
                     node.Children.Add(CreateNode(la.Gatling, unit, -1, "T · Гатлинг", "ПОВТОРНОЕ НАЖАТИЕ · оружие с T в руках", CodexLinkKind.StanceForm));
                     break;
                 case LancelotR lr:
-                    node.Tags.Add(new CodexTag($"+{lr.UsedButtonBonus:0.#} × СИЛ за каждую нажатую кнопку оружия", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"+{lr.UsedButtonBonus:0.#} × СИЛ за каждое использованное умение оружия (Q и E)", CodexTagKind.Synergy));
                     node.Children.Add(CreateNode(lr.ReelIn, unit, -1, "R · Гарпун", "ПОВТОРНОЕ НАЖАТИЕ · оружие Веспы", CodexLinkKind.StanceForm));
                     break;
                 case TohnoShikiQ tq:

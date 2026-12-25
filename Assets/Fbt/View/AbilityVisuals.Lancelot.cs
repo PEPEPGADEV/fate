@@ -70,15 +70,15 @@ namespace Fbt.View
         static readonly AbilityVisual LancelotEVis = LancelotVis("e", "Сбить и подмять", DescribeLancelotE);
         static readonly AbilityVisual LancelotDVis = LancelotVis("d", "Knight of Owner", DescribeLancelotD);
         static readonly AbilityVisual LancelotWVis = LancelotVis("w", "Перехват", DescribeLancelotW);
-        static readonly AbilityVisual LancelotSweepVis = LancelotVis("sweep", "Дубина · Взмах", DescribeLancelotSweep);
-        static readonly AbilityVisual LancelotVaultVis = LancelotVis("vault", "Дубина · Прыжок с опорой", DescribeLancelotVault);
-        static readonly AbilityVisual LancelotCutVis = LancelotVis("cut", "Трофей · Разрез насквозь", DescribeLancelotCut);
-        static readonly AbilityVisual LancelotKnifeVis = LancelotVis("knife", "Трофей · Два коротких рывка", DescribeLancelotKnife);
-        static readonly AbilityVisual LancelotSlamVis = LancelotVis("slam", "Трофей · Обрушение", DescribeLancelotSlam);
-        static readonly AbilityVisual LancelotReelVis = LancelotVis("reel", "Трофей · Полёт на тросе", DescribeLancelotReel);
-        static readonly AbilityVisual LancelotRamVis = LancelotVis("ram", "Трофей · Таран", DescribeLancelotRam);
-        static readonly AbilityVisual LancelotSlideVis = LancelotShot("slide", "Трофей · Скольжение с выстрелом", DescribeLancelotSlide, bullet: true);
-        static readonly AbilityVisual LancelotDoubleVis = LancelotVis("double", "Трофей · Рывок с двойником", DescribeLancelotDouble);
+        static readonly AbilityVisual LancelotSweepVis = LancelotVis("sweep", "Предмет · Взмах", DescribeLancelotSweep);
+        static readonly AbilityVisual LancelotVaultVis = LancelotVis("vault", "Предмет · Прыжок с опорой", DescribeLancelotVault);
+        static readonly AbilityVisual LancelotCutVis = LancelotVis("cut", "Украденный меч · Разрез насквозь", DescribeLancelotCut);
+        static readonly AbilityVisual LancelotKnifeVis = LancelotVis("knife", "Украденный нож · Два коротких рывка", DescribeLancelotKnife);
+        static readonly AbilityVisual LancelotSlamVis = LancelotVis("slam", "Украденный тяжёлый клинок · Обрушение", DescribeLancelotSlam);
+        static readonly AbilityVisual LancelotReelVis = LancelotVis("reel", "Украденное оружие на тросе · Полёт", DescribeLancelotReel);
+        static readonly AbilityVisual LancelotRamVis = LancelotVis("ram", "Украденная бита · Таран", DescribeLancelotRam);
+        static readonly AbilityVisual LancelotSlideVis = LancelotShot("slide", "Украденный револьвер · Скольжение с выстрелом", DescribeLancelotSlide, bullet: true);
+        static readonly AbilityVisual LancelotDoubleVis = LancelotVis("double", "Тёмный двойник · Рывок", DescribeLancelotDouble);
         static readonly AbilityVisual LancelotHurlVis = LancelotHurled();
         static readonly AbilityVisual LancelotReelInVis = LancelotVis("reelin", "Полёт к гарпуну", DescribeLancelotReelIn);
         static readonly AbilityVisual LancelotThunderVis = LancelotVis("thunder", "Украденный приём · Громовой рывок", DescribeLancelotThunder);
@@ -161,17 +161,18 @@ namespace Fbt.View
 
         static string LancelotValue(float value) => DescriptionBlocks.Val(DescriptionBlocks.Num(value, "0"));
 
-        const string LancelotOnce = "Одно применение на каждое взятое оружие.", LancelotTwice = "«Рыцарь-вор»: приём срабатывает два раза.";
+        const string LancelotOnce = "Одно применение за каждое взятое оружие.", LancelotTwice = "«Рыцарь-вор»: приём можно применить два раза.";
 
         static string DescribeLancelotThunder(Ability a, Unit u)
         {
             if (!(a is LancelotThunder s)) return null;
             float strength = u?.Strength ?? 0f;
             return DescriptionBlocks.Create()
-                .Summary("Приём Зеницу. Удерживайте Q, чтобы зарядить рывок сквозь врагов, и отпустите, чтобы сорваться с места.")
+                .Summary("Приём Зеницу: рывок сквозь врагов, который можно зарядить. Удерживайте Q, чтобы копить силу, и отпустите, чтобы сорваться с места.")
                 .Stat("Урон", DescriptionBlocks.DamageRange(strength * s.MinDamageMultiplier, strength * s.MaxDamageMultiplier,
                     $"{DescriptionBlocks.Num(s.MinDamageMultiplier)}–{DescriptionBlocks.Num(s.MaxDamageMultiplier)} × СИЛ", false))
-                .Stat("Рывок", $"дальность {LancelotValue(s.MinDistance)}–{LancelotValue(s.MaxDistance)} · полный заряд {DescriptionBlocks.Sec(s.CastTime)}")
+                .Stat("Рывок", $"дальность {DescriptionBlocks.Val($"{DescriptionBlocks.Num(s.MinDistance, "0")}–{DescriptionBlocks.Num(s.MaxDistance, "0")}")}")
+                .Stat("Полный заряд", LancelotTime(s.CastTime))
                 .Note(LancelotOnce)
                 .ToString();
         }
@@ -180,10 +181,11 @@ namespace Fbt.View
         {
             if (!(a is LancelotHomeRun s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Стальной Биты. Размашистый удар, который отбивает вражеские снаряды и далеко отправляет врагов.")
+                .Summary("Приём Стальной Биты: размашистый удар, который далеко отбрасывает врагов и отбивает их снаряды.")
                 .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
-                .Stat("Область", $"дальность {LancelotValue(s.Reach)} · дуга {LancelotValue(s.Angle)}°")
-                .Stat("Отбрасывание", $"на {LancelotValue(s.Knockback)}")
+                .Stat("Область", LancelotReach(s.Reach, s.Angle))
+                .Stat("Контроль", LancelotPush(s.Knockback))
+                .Stat("Снаряды", $"отбивает до {DescriptionBlocks.Guard($"LVL {s.EffectiveCombatLevel(u)}")} включительно")
                 .Note(LancelotOnce)
                 .ToString();
         }
@@ -192,11 +194,11 @@ namespace Fbt.View
         {
             if (!(a is LancelotPalm s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Ли Шувэня. Бросается вперёд и бьёт ладонью первого врага на пути. Удар отбрасывает его, а столкновение со стеной наносит дополнительный урон.")
+                .Summary("Приём Ли Шувэня: бросается вперёд и бьёт ладонью первого врага на пути. Если врага отбросило в стену, он получает ещё один удар и оглушение.")
                 .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
                 .Stat("Рывок", $"дальность {LancelotValue(s.Distance)}")
-                .Stat("Отбрасывание", $"на {LancelotValue(s.Knockback)}")
-                .Stat("Об стену", $"{LancelotDamage(u, s.WallMultiplier)} · {DescriptionBlocks.Ctrl("оглушение")} на {DescriptionBlocks.Sec(s.WallStun)}")
+                .Stat("Контроль", LancelotPush(s.Knockback))
+                .Stat("Об стену", $"ещё {LancelotDamage(u, s.WallMultiplier)} · {LancelotStun(s.WallStun)}")
                 .Note(LancelotOnce)
                 .ToString();
         }
@@ -205,11 +207,12 @@ namespace Fbt.View
         {
             if (!(a is LancelotDrag s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Рикардо. Хватает ближайшего врага перед собой и тащит его вперёд, нанося три удара. Последний отбрасывает.")
-                .Stat("Урон", $"{LancelotDamage(u, s.DamageMultiplier * 2f + s.LastMultiplier)} {DescriptionBlocks.Muted("за три удара")}")
-                .Stat("Захват", $"дальность {LancelotValue(s.Reach)} · дуга {LancelotValue(s.Angle)}°")
-                .Stat("Протаскивание", $"на {LancelotValue(s.DragDistance)}, враг под {DescriptionBlocks.Ctrl("оглушением")}")
-                .Note("Если прервать Ланселота, враг сразу освобождается. " + LancelotOnce)
+                .Summary("Приём Рикардо: хватает ближайшего врага перед собой, тащит его вперёд и бьёт три раза. Последний удар отбрасывает.")
+                .Stat("Урон", $"{LancelotDamage(u, s.DamageMultiplier * 2f + s.LastMultiplier)} {DescriptionBlocks.Muted("за все три удара")}")
+                .Stat("Захват", LancelotReach(s.Reach, s.Angle))
+                .Stat("Протаскивание", $"на {LancelotValue(s.DragDistance)}, враг всё это время оглушён")
+                .Stat("Последний удар", LancelotPush(s.Knockback))
+                .Note("Если оглушить Ланселота, враг сразу освобождается. Враг, которого нельзя схватить, получает только первый удар. " + LancelotOnce)
                 .ToString();
         }
 
@@ -217,11 +220,10 @@ namespace Fbt.View
         {
             if (!(a is LancelotRift s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Бруно. Проносится сквозь стены и врагов. Через мгновение на каждом задетом по очереди расходятся чёрные молнии.")
-                .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
-                .Stat("Молнии", $"{LancelotValue(s.RipCount)} × {LancelotDamage(u, s.RipMultiplier)} через {DescriptionBlocks.Sec(s.RipDelay)}")
-                .Stat("Рывок", $"дальность {LancelotValue(s.Distance)}")
-                .Note("Метку молний можно развеять. " + LancelotOnce)
+                .Summary($"Приём Бруно: проносится сквозь врагов и стены. Через {DescriptionBlocks.Sec(s.RipDelay)} каждого задетого врага бьют чёрные молнии.")
+                .Stat("Рывок", $"{LancelotDamage(u, s.DamageMultiplier)} · дальность {LancelotValue(s.Distance)}")
+                .Stat("Молнии", $"{LancelotValue(s.RipCount)} удара по {LancelotDamage(u, s.RipMultiplier)}")
+                .Note("Если враг развеет метку, молнии не ударят. " + LancelotOnce)
                 .ToString();
         }
 
@@ -229,11 +231,11 @@ namespace Fbt.View
         {
             if (!(a is LancelotPage s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Рохана. Вырывает из ближайшего врага страницу: одно случайное умение из Q, W, E и R перестаёт работать.")
+                .Summary("Приём Рохана: вырывает страницу из ближайшего врага перед собой. Одно его случайное умение (Q, W, E или R) на время перестаёт работать.")
                 .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
-                .Stat("Область", $"дальность {LancelotValue(s.Reach)} · дуга {LancelotValue(s.Angle)}°")
-                .Stat("Умение отключено", $"на {DescriptionBlocks.Sec(s.DisableDuration)}")
-                .Note(LancelotOnce)
+                .Stat("Область", LancelotReach(s.Reach, s.Angle))
+                .Stat("Умение не работает", DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(s.DisableDuration)))
+                .Note("Враг может развеять этот эффект. " + LancelotOnce)
                 .ToString();
         }
 
@@ -241,11 +243,11 @@ namespace Fbt.View
         {
             if (!(a is LancelotTouch s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Киры. Касание превращает ближайшего врага в бомбу. Повторное нажатие Q взрывает её на любом расстоянии.")
-                .Stat("Касание", $"{LancelotDamage(u, s.DamageMultiplier)} · дальность {LancelotValue(s.Reach)} · дуга {LancelotValue(s.Angle)}°")
-                .Stat("Взрыв", $"{LancelotDamage(u, s.BlastMultiplier)} в радиусе {LancelotValue(s.BlastRadius)}")
-                .Stat("Время на подрыв", DescriptionBlocks.Sec(s.FuseDuration))
-                .Note("Подрыв не тратит кнопку оружия и доступен, даже если оружия в руках уже нет. " + LancelotOnce)
+                .Summary("Приём Киры: касание превращает ближайшего врага перед собой в бомбу.")
+                .Stat("Касание", LancelotDamage(u, s.DamageMultiplier))
+                .Stat("Область", LancelotReach(s.Reach, s.Angle))
+                .Recast("ПОВТОРНОЕ НАЖАТИЕ Q · ВЗРЫВ", $"В течение {LancelotTime(s.FuseDuration)} взрывает врага на любом расстоянии: {LancelotDamage(u, s.BlastMultiplier)} ему и всем его союзникам в радиусе {LancelotValue(s.BlastRadius)}. Работает, даже если оружия в руках уже нет, но не во время «Безумия» (G).")
+                .Note("Если не нажать Q вовремя или враг развеет бомбу, взрыва не будет. " + LancelotOnce)
                 .ToString();
         }
 
@@ -253,11 +255,10 @@ namespace Fbt.View
         {
             if (!(a is LancelotShadow s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Икки. Вперёд бежит чёрная тень. Повторное нажатие Q переносит к ней Ланселота, и он разрезает всех вокруг.")
-                .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
-                .Stat("Тень", $"дальность {LancelotValue(s.Distance)} · живёт {DescriptionBlocks.Sec(s.Window)}")
-                .Stat("Разрез", $"в радиусе {LancelotValue(s.CutRadius)}")
-                .Note("Тень урона не наносит, стены её останавливают. " + LancelotOnce)
+                .Summary("Приём Икки: посылает вперёд чёрную тень. Сама тень урона не наносит, стены её останавливают.")
+                .Stat("Тень", $"дальность {LancelotValue(s.Distance)} · исчезает через {LancelotTime(s.Window)}")
+                .Recast("ПОВТОРНОЕ НАЖАТИЕ Q · РАЗРЕЗ", $"Ланселот появляется на месте тени и бьёт всех в радиусе {LancelotValue(s.CutRadius)}: {LancelotDamage(u, s.DamageMultiplier)}. Нажать можно и пока тень бежит.")
+                .Note(LancelotOnce)
                 .ToString();
         }
 
@@ -265,8 +266,8 @@ namespace Fbt.View
         {
             if (!(a is LancelotAmbush s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Окады. Исчезает, появляется позади выбранной точки, насколько хватает дальности, и сразу режет обратно.")
-                .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
+                .Summary("Приём Окады: исчезает, появляется чуть дальше курсора и сразу режет обратно, в сторону места, откуда исчез. Цельтесь во врага, чтобы ударить его со спины.")
+                .Stat("Урон", $"{LancelotDamage(u, s.DamageMultiplier)} всем на пути")
                 .Stat("Перемещение", $"дальность до {LancelotValue(s.Distance)}")
                 .Stat("Разрез", $"длина {LancelotValue(s.CutLength)}")
                 .Note(LancelotOnce)
@@ -277,11 +278,11 @@ namespace Fbt.View
         {
             if (!(a is LancelotWeb s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Тоно Шики. Прыгает вперёд до первого врага и покрывает место касания сетью порезов.")
-                .Stat("Урон", $"{LancelotValue(s.HitCount)} × {LancelotDamage(u, s.DamageMultiplier)}")
-                .Stat("Прыжок", $"дальность {LancelotValue(s.Distance)}")
-                .Stat("Порезы", $"в радиусе {LancelotValue(s.WebRadius)} за {DescriptionBlocks.Sec(s.HitCount * s.HitInterval)}")
-                .Note("Если прервать Ланселота, порезы прекратятся. " + LancelotOnce)
+                .Summary($"Приём Тоно Шики: прыгает к курсору до первого врага и покрывает это место сетью из {LancelotValue(s.HitCount)} порезов. Порезы остаются на месте, из них можно выйти.")
+                .Stat("Урон", $"{LancelotDamage(u, s.HitCount * s.DamageMultiplier)} {DescriptionBlocks.Muted($"за все порезы, {s.HitCount} × {DescriptionBlocks.Num(s.DamageMultiplier)} × СИЛ")}")
+                .Stat("Прыжок", $"дальность до {LancelotValue(s.Distance)}")
+                .Stat("Порезы", $"в радиусе {LancelotValue(s.WebRadius)} в течение {LancelotTime(s.HitCount * s.HitInterval)}")
+                .Note("Если оглушить или отбросить Ланселота, порезы прекратятся. " + LancelotOnce)
                 .ToString();
         }
 
@@ -289,11 +290,10 @@ namespace Fbt.View
         {
             if (!(a is LancelotPass s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Валенсины. Проносится сквозь врагов. Повторное нажатие Q проносит его обратно, а нажатие в момент вспышки на клинке усиливает второй удар.")
-                .Stat("Туда", LancelotDamage(u, s.DamageMultiplier))
-                .Stat("Обратно", $"{LancelotDamage(u, s.ReturnMultiplier)} {DescriptionBlocks.Muted($"· +{DescriptionBlocks.Num(s.BeatBonus)} × СИЛ при нажатии во вспышку")}")
+                .Summary("Приём Валенсины: проносится сквозь врагов и может тут же пронестись обратно.")
+                .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
                 .Stat("Рывок", $"дальность {LancelotValue(s.Distance)}")
-                .Stat("Время на возврат", $"{DescriptionBlocks.Sec(s.Window)} · вспышка длится {DescriptionBlocks.Sec(s.BeatLength)}")
+                .Recast("ПОВТОРНОЕ НАЖАТИЕ Q · ОБРАТНО", $"В течение {LancelotTime(s.Window)} проносится назад: {LancelotDamage(u, s.ReturnMultiplier)}. Если нажать в момент, когда клинок вспыхнет, урон больше на {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(s.BeatBonus)} × СИЛ")}.")
                 .Note(LancelotOnce)
                 .ToString();
         }
@@ -302,12 +302,12 @@ namespace Fbt.View
         {
             if (!(a is LancelotTriple s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Лэй Хэна. Три тяжёлых разреза, между которыми он шагает вперёд. Последний подбрасывает врагов.")
-                .Stat("Первые два", LancelotDamage(u, s.DamageMultiplier))
-                .Stat("Третий", $"{LancelotDamage(u, s.LastMultiplier)} · {DescriptionBlocks.Ctrl("подбрасывание")} на {DescriptionBlocks.Sec(s.LaunchDuration)}")
-                .Stat("Область", $"дальность {LancelotValue(s.Reach)} · дуга {LancelotValue(s.Angle)}°")
-                .Stat("Шаг", $"по {LancelotValue(s.StepDistance)}, не проходит сквозь врагов")
-                .Note("Если прервать Ланселота, оставшиеся разрезы не случатся. " + LancelotOnce)
+                .Summary("Приём Лэй Хэна: три тяжёлых разреза подряд с шагом вперёд между ними. Последний подбрасывает врагов.")
+                .Stat("Суммарный урон", LancelotDamage(u, s.DamageMultiplier * (s.HitCount - 1) + s.LastMultiplier))
+                .Stat("Первые два", $"по {LancelotDamage(u, s.DamageMultiplier)}")
+                .Stat("Третий", $"{LancelotDamage(u, s.LastMultiplier)} · подбрасывание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(s.LaunchDuration))}")
+                .Stat("Область", LancelotReach(s.Reach, s.Angle))
+                .Note("Если оглушить или отбросить Ланселота, оставшихся разрезов не будет. " + LancelotOnce)
                 .ToString();
         }
 
@@ -315,11 +315,11 @@ namespace Fbt.View
         {
             if (!(a is LancelotHarpoon s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Веспы. Бросает гарпун, который застревает в первом враге или в земле. Повторное нажатие Q рывком несёт Ланселота к гарпуну.")
-                .Stat("Бросок", $"{LancelotDamage(u, s.DamageMultiplier)} · дальность {LancelotValue(s.Distance)}")
-                .Stat("Полёт к гарпуну", $"{LancelotDamage(u, s.FlyMultiplier)} всем на пути")
-                .Stat("Время на полёт", DescriptionBlocks.Sec(s.Window))
-                .Note("Застрявший во враге гарпун движется вместе с ним. " + LancelotOnce)
+                .Summary("Приём Веспы: бросает гарпун. Он застревает в первом враге, в стене или в земле. Из врага гарпун не выпадает и движется вместе с ним.")
+                .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
+                .Stat("Бросок", $"дальность {LancelotValue(s.Distance)}")
+                .Recast("ПОВТОРНОЕ НАЖАТИЕ Q · ПОЛЁТ", $"В течение {LancelotTime(s.Window)} Ланселот рывком летит к гарпуну и бьёт всех на пути: {LancelotDamage(u, s.FlyMultiplier)}.")
+                .Note(LancelotOnce)
                 .ToString();
         }
 
@@ -327,11 +327,12 @@ namespace Fbt.View
         {
             if (!(a is LancelotWire s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Хэя. Кинжал на тросе цепляет первого врага и не даёт ему отойти дальше. Повторное нажатие Q рывком подтягивает врага к Ланселоту.")
-                .Stat("Бросок", $"{LancelotDamage(u, s.DamageMultiplier)} · дальность {LancelotValue(s.Distance)}")
-                .Stat("Трос", $"держит {DescriptionBlocks.Sec(s.HoldDuration)}")
-                .Stat("Подтягивание", LancelotDamage(u, s.PullMultiplier))
-                .Note("Трос можно развеять. Подойти ближе враг может, отойти нет. " + LancelotOnce)
+                .Summary("Приём Хэя: бросает кинжал на тросе. Он цепляет первого врага и не даёт ему отойти дальше от Ланселота, подойти ближе враг может.")
+                .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
+                .Stat("Бросок", $"дальность {LancelotValue(s.Distance)}")
+                .Stat("Трос держит", DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(s.HoldDuration)))
+                .Recast("ПОВТОРНОЕ НАЖАТИЕ Q · РЫВОК ТРОСА", $"Пока трос держит, рывком подтягивает врага вплотную к Ланселоту: {LancelotDamage(u, s.PullMultiplier)}.")
+                .Note("Враг может развеять трос. " + LancelotOnce)
                 .ToString();
         }
 
@@ -339,10 +340,10 @@ namespace Fbt.View
         {
             if (!(a is LancelotRicochet s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Билли. Пуля летит в выбранную точку сквозь врагов, а оттуда рикошетит в ближайшего врага.")
+                .Summary("Приём Билли: пуля летит к курсору сквозь врагов, а оттуда отскакивает в ближайшего видимого врага. От стены она отскакивает так же.")
                 .Stat("Пуля", $"{LancelotDamage(u, s.DamageMultiplier)} · дальность до {LancelotValue(s.Distance)}")
-                .Stat("Рикошет", $"{LancelotDamage(u, s.RicochetMultiplier)} · в радиусе {LancelotValue(s.RicochetRange)} от точки")
-                .Note($"Уже пробитого врага рикошет достаёт, только если точка дальше {LancelotValue(s.RepeatDistance)} от него. От стен пуля тоже рикошетит. " + LancelotOnce)
+                .Stat("Рикошет", $"{LancelotDamage(u, s.RicochetMultiplier)} врагу в радиусе {LancelotValue(s.RicochetRange)} от точки отскока")
+                .Note($"Чтобы попасть в одного врага дважды, цельтесь ему за спину: точка отскока должна быть не ближе {LancelotValue(s.RepeatDistance)} от него. " + LancelotOnce)
                 .ToString();
         }
 
@@ -350,9 +351,9 @@ namespace Fbt.View
         {
             if (!(a is LancelotThrust s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Прямой выпад отнятым оружием. Этот приём дают все герои, у которых пока нет своего.")
+                .Summary("Прямой выпад, который бьёт всех врагов на линии. Этот приём дают герои, для которых ещё не сделан свой.")
                 .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
-                .Stat("Полоса", $"{LancelotValue(s.Length)} × {LancelotValue(s.Width)}")
+                .Stat("Область", $"полоса длиной {LancelotValue(s.Length)} и шириной {LancelotValue(s.Width)}")
                 .Note(LancelotOnce)
                 .ToString();
         }
