@@ -172,7 +172,7 @@ namespace Fbt.View
             prop = default;
         }
 
-        /// <summary>The place of the spare trophy behind his back.</summary>
+        /// <summary>The place of the spare trophy: raised over the shoulders like a sting, where the camera sees it.</summary>
         public Vector3 SparePlace(Transform body)
         {
             var root = body.position + Vector3.up * 1.3f;
@@ -185,7 +185,7 @@ namespace Fbt.View
                     found++;
                 }
             if (found > 0) root = sum / found;
-            return sparePlace = root - body.forward * 0.42f + Vector3.up * 0.05f;
+            return sparePlace = root - body.forward * 0.4f + Vector3.up * 0.42f;
         }
 
         public void Clear()

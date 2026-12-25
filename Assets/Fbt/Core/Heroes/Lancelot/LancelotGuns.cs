@@ -99,7 +99,7 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// A stream of bullets fired for the whole cast. The barrel follows the cursor no faster than <see cref="TurnSpeed"/>.
+    /// A stream of bullets fired for the whole cast. The barrel follows the cursor no faster than <see cref="TurnSpeed"/>, without one it keeps the line of the press.
     /// The button is spent by the first bullet, so a stun in the middle does not give it back.
     /// </summary>
     public abstract class LancelotGunfire : LancelotWeaponAbility
@@ -136,7 +136,7 @@ namespace Fbt.Core
 
         public override float RangeHint => Distance;
         public override float CastTimeFor(Unit caster) => CastTime + ShotsFor(caster) * ShotGap;
-        public override bool CanSteerCast => true;
+        public override bool CanSteerCast => TurnSpeed > 0f;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -263,13 +263,13 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Automatic R: the rest of the magazine in one fan, and the empty gun is thrown away. One enemy takes no more than a few of the bullets.</summary>
+    /// <summary>Automatic R: the rest of the magazine in one quick burst straight ahead, and the empty gun is thrown away. The line is fixed by the press: whoever steps off it is safe from the rest.</summary>
     public sealed class LancelotMagazine : LancelotGunfire
     {
         public const string Name = "lancelot_automatic_magazine";
         public override LancelotButton Button => LancelotButton.Throw;
         public int Shots { get; private set; }
-        /// <summary>Degrees between the first and the last bullet.</summary>
+        /// <summary>Degrees between the outermost bullets: the shake of the barrel, not a fan.</summary>
         public float Angle { get; private set; }
         /// <summary>So many bullets carry the whole damage of R; the rest pass the same enemy.</summary>
         public int FullHits { get; private set; }
@@ -277,6 +277,8 @@ namespace Fbt.Core
         /// <summary>Damage of the whole R, fixed by the first bullet: the gun leaves his hands before the last one lands.</summary>
         public float TotalMultiplier { get; private set; }
         int victimA = -1, victimB = -1, hitsA, hitsB;
+        // Spreads the bullets evenly and in no visible order, the first one goes straight.
+        const float GoldenStep = 0.618034f;
 
         public static LancelotMagazine FromData()
         {
@@ -291,11 +293,10 @@ namespace Fbt.Core
         }
 
         public override int ShotsFor(Unit caster) => Shots;
-        public override float ConeAngleHintFor(Unit caster) => Angle;
         public override float BulletMultiplier(Unit caster) => TotalMultiplier / FullHits;
 
         protected override Vector2 DirectionOf(int shot, Unit caster) =>
-            LancelotCommon.Rotated(Aim, Angle * (Shots > 1 ? shot / (Shots - 1f) - 0.5f : 0f));
+            LancelotCommon.Rotated(Aim, Angle * ((0.5f + shot * GoldenStep) % 1f - 0.5f));
 
         protected override void BeginFire(Simulation sim, Unit caster)
         {
@@ -310,15 +311,17 @@ namespace Fbt.Core
 
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
-            // The two enemies of the fan are counted apart; a third one is rare and takes what hits it.
-            if (victimA < 0 || victimA == target.Id)
+            // Two enemies on the line are counted apart; a third one is rare and takes what hits it.
+            // A Stand and its hero share one health.
+            int id = target.SharesOwnerHealth && sim.GetHero(target) is Unit owner ? owner.Id : target.Id;
+            if (victimA < 0 || victimA == id)
             {
-                victimA = target.Id;
+                victimA = id;
                 if (++hitsA > FullHits) return;
             }
-            else if (victimB < 0 || victimB == target.Id)
+            else if (victimB < 0 || victimB == id)
             {
-                victimB = target.Id;
+                victimB = id;
                 if (++hitsB > FullHits) return;
             }
             base.OnProjectileHit(sim, source, projectile, target);

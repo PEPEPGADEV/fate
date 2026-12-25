@@ -78,6 +78,27 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void Intercept_ThrownItemGivesNoWeapon_WhateverItsOwnerDoes()
+        {
+            var sim = new Simulation();
+            var me = Spawn(sim, 0, 0f);
+            var enemy = Spawn(sim, 1, 500f);
+            Assert.IsTrue(Press(sim, enemy, E, new Vector2(1200f, 0f)));
+            SimTest.StepSeconds(sim, LancelotE.Of(enemy).CastTime + 0.02f);
+            Assert.IsNotNull(enemy.Dash);
+            Assert.IsTrue(Press(sim, me, W, enemy.Position));
+            sim.Step();
+            sim.LaunchProjectile(enemy, null, -Vector2.UnitX, 1500f, 600f, 1f, ProjectileParams.Linear(radius: 40f, level: 1),
+                origin: new Vector2(150f, 0f), sourceItem: ItemId.PigBrick);
+            float hp = me.Health;
+            SimTest.StepSeconds(sim, 0.15f);
+            Assert.AreEqual(0, sim.Projectiles.Count, "The stance stops the item.");
+            Assert.AreEqual(hp, me.Health, 0.01f);
+            Assert.IsNotNull(enemy.Dash, "The owner is still dashing.");
+            Assert.AreEqual(LancelotWeapon.None, LancelotD.Of(me).Weapon);
+        }
+
+        [Test]
         public void Intercept_HigherLevelProjectilePierces()
         {
             var sim = new Simulation();
@@ -182,6 +203,27 @@ namespace Fbt.Core.Tests
             }
             Assert.AreEqual(rift.RipCount, hits);
             Assert.IsNull(enemy.FindModifier<LancelotRiftModifier>());
+        }
+
+        [Test]
+        public void Rift_SecondDashLosesNoRips()
+        {
+            float Damage(int dashes)
+            {
+                var sim = new Simulation { Nav = Street() };
+                var enemy = Spawn(sim, 1, 300f, Loadouts.Bruno);
+                var me = Spawn(sim, 0, 0f);
+                for (int i = 0; i < dashes; i++)
+                {
+                    LancelotD.Of(me).DropAll();
+                    LancelotD.Of(me).TakeTrophy(me, enemy);
+                    Assert.IsTrue(Press(sim, me, Q, enemy.Position));
+                    SimTest.StepSeconds(sim, 0.7f);
+                }
+                SimTest.StepSeconds(sim, 2f);
+                return 20000f - enemy.Health;
+            }
+            Assert.AreEqual(2f, Damage(2) / Damage(1), 0.02f);
         }
 
         [Test]

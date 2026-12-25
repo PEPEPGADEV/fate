@@ -46,7 +46,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void BlackBeast_BareBlowReadiesTheOther_OnceUntilHeTakesAWeapon()
+        public void BlackBeast_BareBlowReadiesTheOther_AFewTimesUntilHeTakesAWeapon()
         {
             var sim = new Simulation { Nav = Street() };
             var me = WithTalents(sim, LancelotTalents.BlackBeast);
@@ -59,23 +59,41 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(Press(sim, me, E, enemy.Position));
             StepUntil(sim, () => e.IsDragging, 1f, "E takes the enemy");
             SimTest.StepSeconds(sim, e.DragDuration + 0.2f);
-            Assert.IsFalse(d.BeastSpent, "Q was ready anyway, so nothing is spent.");
+            Assert.AreEqual(0, d.BeastResets, "Q was ready anyway, so nothing is spent.");
             Assert.Greater(e.CooldownRemaining, 1f);
 
             Assert.IsTrue(Press(sim, me, Q, enemy.Position));
             StepUntil(sim, () => q.IsHolding, 1f, "Q takes the enemy");
             Assert.AreEqual(0f, e.CooldownRemaining, 0.001f, "E is ready again.");
-            Assert.IsTrue(d.BeastSpent);
+            Assert.AreEqual(1, d.BeastResets);
             SimTest.RoundTrip(sim);
             SimTest.StepSeconds(sim, 0.8f);
 
-            Assert.IsTrue(Press(sim, me, E, enemy.Position));
-            StepUntil(sim, () => e.IsDragging, 1f, "E again");
-            Assert.Greater(q.CooldownRemaining, 1f, "The second reset does not come.");
+            while (d.BeastResets < LancelotTalents.BeastMaxResets)
+            {
+                int before = d.BeastResets;
+                bool lunge = e.CooldownRemaining <= 0f;
+                Assert.IsTrue(Press(sim, me, lunge ? E : Q, enemy.Position));
+                StepUntil(sim, () => lunge ? e.IsDragging : q.IsHolding, 1f, "The next blow lands");
+                Assert.AreEqual(0f, lunge ? q.CooldownRemaining : e.CooldownRemaining, 0.001f);
+                Assert.AreEqual(before + 1, d.BeastResets);
+                SimTest.RoundTrip(sim);
+                SimTest.StepSeconds(sim, 0.8f);
+            }
+            bool last = e.CooldownRemaining <= 0f;
+            Assert.IsTrue(Press(sim, me, last ? E : Q, enemy.Position));
+            StepUntil(sim, () => last ? e.IsDragging : q.IsHolding, 1f, "The blow after the last reset lands");
+            Assert.Greater(last ? q.CooldownRemaining : e.CooldownRemaining, 1f, "No more resets come.");
+            SimTest.StepSeconds(sim, 0.8f);
 
             d.TakeTrophy(me, enemy);
             sim.Step();
-            Assert.IsFalse(d.BeastSpent);
+            Assert.IsTrue(d.WaitsOnBack(me), "Bare hands stay bare: the catch hangs on the cables.");
+            Assert.AreEqual(LancelotTalents.BeastMaxResets, d.BeastResets);
+            Assert.IsTrue(Press(sim, me, D, me.Position));
+            SimTest.StepSeconds(sim, d.CastTime + 0.05f);
+            Assert.AreEqual(LancelotWeapon.Trophy, d.Weapon);
+            Assert.AreEqual(0, d.BeastResets);
             Assert.AreEqual(bare - LancelotTalents.BeastStrength, me.Strength, 0.01f, "With a weapon he is not a beast.");
         }
 
@@ -89,9 +107,7 @@ namespace Fbt.Core.Tests
                 var enemy = Spawn(sim, 1, 1500f, Loadouts.Ikki);
                 var d = LancelotD.Of(me);
                 d.TakeTrophy(me, enemy);
-                d.TakeTrophy(me, enemy);
                 Assert.IsTrue(d.HasReserve);
-                d.Drop();
                 SimTest.StepSeconds(sim, 1f);
                 Assert.AreEqual(LancelotWeapon.None, d.Weapon);
                 Assert.IsTrue(d.WaitsOnBack(me));
@@ -112,6 +128,77 @@ namespace Fbt.Core.Tests
                 }
                 Assert.IsFalse(d.HasReserve);
             }
+        }
+
+        [Test]
+        public void BlackBeast_TheWaitingWeaponNeverCutsAFlyingBareQ()
+        {
+            var sim = new Simulation { Nav = Street() };
+            var me = WithTalents(sim, LancelotTalents.BlackBeast);
+            var enemy = Spawn(sim, 1, 400f, Loadouts.Proto);
+            var d = LancelotD.Of(me);
+            var q = LancelotQ.Of(me);
+            var e = LancelotE.Of(me);
+            d.TakeTrophy(me, enemy);
+            e.CooldownRemaining = 20f;
+            StepUntil(sim, () => d.ReserveWait < q.CastTime + 0.08f, LancelotTalents.BeastReserveWait, "The wait is almost over");
+            Assert.IsTrue(Press(sim, me, Q, enemy.Position));
+            StepUntil(sim, () => q.IsHolding, 1f, "Q takes the enemy");
+            Assert.AreEqual(0f, e.CooldownRemaining, 0.001f, "The blow still counts as a bare one.");
+            StepUntil(sim, () => d.Weapon == LancelotWeapon.Trophy, 2f, "The weapon comes after it");
+        }
+
+        [Test]
+        public void ReservedWeapon_KeepsTheButtonsThatLanded()
+        {
+            var sim = new Simulation { Nav = Street() };
+            var me = Spawn(sim, 0, 0f);
+            var enemy = Spawn(sim, 1, 1500f, Loadouts.Ikki);
+            var d = LancelotD.Of(me);
+            d.TakeTrophy(me, enemy);
+            d.Spend(LancelotButton.Hit);
+            Assert.IsFalse(d.Land(LancelotButton.Hit, inHand: true));
+            d.DrawGun(me, LancelotWeapon.Automatic);
+            SimTest.RoundTrip(sim);
+            d.Drop();
+            SimTest.StepSeconds(sim, 0.1f);
+            Assert.AreEqual(LancelotWeapon.Trophy, d.Weapon);
+            Assert.IsTrue(d.IsSpent(LancelotButton.Hit));
+            Assert.IsFalse(d.Land(LancelotButton.Move, inHand: true));
+            Assert.IsTrue(d.Land(LancelotButton.Throw, inHand: true), "Q landed before the gun and still counts.");
+        }
+
+        [Test]
+        public void SecondThrow_WaitsForTheFirstToLand()
+        {
+            var sim = new Simulation { Nav = Street() };
+            var me = Spawn(sim, 0, 0f);
+            var first = Spawn(sim, 1, 1150f, Loadouts.LiShuwen);
+            var second = sim.Spawn(1, new Vector2(0f, 1500f), 20000f, 325f, Loadouts.Ikki);
+            var d = LancelotD.Of(me);
+            var r = LancelotR.Of(me);
+            d.TakeTrophy(me, first);
+            d.TakeTrophy(me, second);
+            Assert.IsTrue(Press(sim, me, R, first.Position));
+            StepUntil(sim, () => sim.ProjectileOf(me, r) != null, 1f, "The first weapon flies");
+            float health = first.Health;
+            bool waited = false;
+            for (int i = 0; i < 120 && first.Health >= health; i++)
+            {
+                Press(sim, me, R, first.Position);
+                Assert.AreEqual(first.Id, r.FlyingTrophyOwnerId, "The weapon in the air stays what it is.");
+                waited |= d.TrophyOwnerId == second.Id;
+                if (i == 10) SimTest.RoundTrip(sim);
+                sim.Step();
+            }
+            Assert.Less(first.Health, health);
+            Assert.IsTrue(waited);
+            for (int i = 0; i < 90 && r.FlyingTrophyOwnerId != second.Id; i++)
+            {
+                Press(sim, me, R, first.Position);
+                sim.Step();
+            }
+            Assert.AreEqual(second.Id, r.FlyingTrophyOwnerId, "Then the second one flies.");
         }
 
         [Test]

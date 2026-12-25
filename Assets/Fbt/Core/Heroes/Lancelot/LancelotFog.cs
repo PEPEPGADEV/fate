@@ -113,6 +113,9 @@ namespace Fbt.Core
             if (damage > 0f) Touched = true;
         }
 
+        /// <summary>Another hero or another place: nobody is left to call the double off.</summary>
+        internal override void CancelActive(Simulation sim, Unit caster) => Dismiss(sim);
+
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
             Dismiss(sim);

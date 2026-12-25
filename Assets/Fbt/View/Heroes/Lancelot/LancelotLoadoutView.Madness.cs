@@ -10,7 +10,7 @@ namespace Fbt.View
         const string Roar = "win_01", Spent = "lose_01";
         // The roar of the clip, in seconds inside it: arms drawn in, spread, held.
         const float RoarStart = 1.5f, RoarPeak = 2.55f, SpentStart = 1.0f;
-        const float BladeHazeGap = 0.016f, BladeVeinGap = 0.05f, EmberGap = 0.005f, AuraGap = 0.09f, FlameGap = 0.075f, FadingAt = 1.5f;
+        const float BladeHazeGap = 0.016f, BladeVeinGap = 0.05f, EmberGap = 0.005f, BurnGap = 0.05f, AuraGap = 0.09f, FlameGap = 0.075f, FadingAt = 1.5f;
         // The visor in the space of the head bone cannot be told from the rig, so it is a place next to the head along the look, in metres.
         const float VisorAhead = 0.13f, VisorUp = 0.09f;
 
@@ -18,7 +18,7 @@ namespace Fbt.View
 
         // Which blow of the row is being swung.
         int rowBlow;
-        float bladeHaze, bladeVeins, embers, aura, flames;
+        float bladeHaze, bladeVeins, embers, aura, flames, burning;
         Vector3 gazeAt;
         bool gazes;
         int lastDash = -1;
@@ -238,6 +238,13 @@ namespace Fbt.View
                 if (!fading) Fx(owner).Veins(e.Transform.position + Vector3.up * Random.Range(0.6f, 1.7f), 1);
             }
             for (flames -= dt; flames <= 0f; flames += fading ? FlameGap * 3f : FlameGap) Fx(owner).Aura(unit.Casting is LancelotOverload ? 1.5f : 1f);
+            // His own life feeds the fire: the less is left, the thicker the embers on the armour.
+            float spent = form != null ? 1f - Mathf.Clamp01(unit.Health / Mathf.Max(1f, unit.MaxHealth)) : 0f;
+            for (burning -= dt; burning <= 0f; burning += BurnGap / (0.5f + 2.5f * spent))
+            {
+                var spot = Random.insideUnitCircle * 0.28f;
+                if (form != null) Fx(owner).Cinder(e.Transform.position + new Vector3(spot.x, Random.Range(0.3f, 1.75f), spot.y), 0.07f + 0.05f * spent);
+            }
             if (hands.Head != null)
             {
                 var visor = hands.Head.position + e.Transform.forward * VisorAhead + Vector3.up * VisorUp;
@@ -245,7 +252,7 @@ namespace Fbt.View
                 gazeAt = visor;
                 gazes = true;
             }
-            if (DashOf(unit) is LancelotBreak) Fx(owner).Drag(e.Transform.position, e.Transform.forward);
+            if (DashOf(unit) is LancelotBreak) DragDust(owner, e.Transform.position, e.Transform.forward, dt);
         }
     }
 }

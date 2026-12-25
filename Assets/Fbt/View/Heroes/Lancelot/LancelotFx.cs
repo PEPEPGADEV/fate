@@ -358,6 +358,7 @@ namespace Fbt.View
 
         static Mesh Line(float length, bool jagged, float width)
         {
+            length = Mathf.Max(0.25f, Mathf.Round(length * 4f) * 0.25f); // free distances share meshes
             var key = (Mathf.RoundToInt(length * 100f), jagged, Mathf.RoundToInt(width * 100f));
             if (lines.TryGetValue(key, out var mesh) && mesh != null) return mesh;
             int n = jagged ? Mathf.Clamp(Mathf.RoundToInt(length * 2.2f), 8, 40) : 12;

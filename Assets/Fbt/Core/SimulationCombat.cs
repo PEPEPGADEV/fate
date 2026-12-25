@@ -860,7 +860,8 @@ namespace Fbt.Core
             var abilityOwner = attackerAbilityOwner ?? attacker;
             int resolvedIdx = attackerAbility != null && abilityOwner != null
                 ? abilityOwner.abilities.IndexOf(attackerAbility)
-                : ResolveDamageAbilityCode(abilityOwner, attackerHero);
+                // A projectile without an ability is an item: whatever its thrower does meanwhile is not the attack.
+                : isProjectile ? -1 : ResolveDamageAbilityCode(abilityOwner, attackerHero);
             if (resolvedIdx < 0 && attackerAbility != null && attackerHero != null && attackerHero != abilityOwner)
             {
                 resolvedIdx = attackerHero.abilities.IndexOf(attackerAbility);

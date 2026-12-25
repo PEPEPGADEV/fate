@@ -115,7 +115,7 @@ namespace Fbt.View
                 && e.LoadoutView.TryGetDissolveVisual(unit, out dissolveAlpha, out dissolveTint);
             float combinedAlpha = vanishAlpha * Mathf.Clamp01(dissolveAlpha);
             bool camouflaged = !hidden && unit.IsAlive && unit.IsCamouflaged;
-            bool stealth = !hidden && unit.IsAlive && (unit.IsInvisible || (camouflaged && !camoHidden));
+            bool stealth = !hidden && unit.IsAlive && ((unit.IsInvisible && e.LoadoutView?.StaysSolidWhenInvisible != true) || (camouflaged && !camoHidden));
             float silhouetteBlend = !hidden && unit.IsAlive && unit != ActiveOwnUnit && unit.Kind == UnitKind.Hero
                 ? IllusionCameraFocus.SilhouetteBlend01
                 : 0f;

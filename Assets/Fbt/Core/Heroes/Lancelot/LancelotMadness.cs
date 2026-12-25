@@ -7,6 +7,7 @@ namespace Fbt.Core
     /// <summary>
     /// Lancelot G, Madness: for a few seconds he fights with Arondight. The whole gain of stats comes at once, every button is
     /// another skill, and nothing can be stolen. Blows that land keep the form alive, blows into the air burn it.
+    /// All the while it eats his own health, so a long form is paid for.
     /// The time left lives in <see cref="LancelotMadnessModifier"/>.
     /// </summary>
     public sealed class LancelotMadness : Ability
@@ -23,6 +24,8 @@ namespace Fbt.Core
         public float MoveSpeed { get; private set; }
         /// <summary>In percent points.</summary>
         public float MagicResistance { get; private set; }
+        /// <summary>Percent of his own maximum health the form eats every second. It never kills him.</summary>
+        public float HealthBurn { get; private set; }
 
         public LancelotOnslaught Onslaught { get; internal set; }
         public LancelotCleave Cleave { get; internal set; }
@@ -46,6 +49,7 @@ namespace Fbt.Core
             Agility = LancelotCommon.Value(Name, "bonus_agility"),
             MoveSpeed = LancelotCommon.Value(Name, "bonus_move_speed"),
             MagicResistance = LancelotCommon.Value(Name, "bonus_magic_resistance"),
+            HealthBurn = LancelotCommon.Value(Name, "health_burn_pct"),
         };
 
         public static LancelotMadness Of(Unit unit) => unit?.FindAbility<LancelotMadness>();

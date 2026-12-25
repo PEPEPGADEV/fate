@@ -16,6 +16,8 @@ namespace Fbt.View
         float age, hazeWait;
         bool isOut;
 
+        public bool IsOut => isOut;
+
         public void Prepare(UnitViews owner, UnitViews.Entry e, Unit unit, GameObject stolen)
         {
             shape.Prepare(owner.GetUnitModelPrefab(unit.Id), owner.transform, e.Transform.gameObject.layer, ownShape: true);

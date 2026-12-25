@@ -51,6 +51,32 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void Madness_BurnsHisHealth_ButNeverKillsHim_AndWaitsForTheLastBlow()
+        {
+            var sim = new Simulation();
+            var enemy = Spawn(sim, 1, 2500f);
+            var me = InMadness(sim);
+            var kit = LancelotMadness.Of(me);
+            SimTest.StepSeconds(sim, kit.Overload.MinAge);
+            float before = me.Health;
+            SimTest.StepSeconds(sim, 1f);
+            Assert.AreEqual(me.MaxHealth * kit.HealthBurn / 100f, before - me.Health, me.MaxHealth * 0.002f);
+            SimTest.RoundTrip(sim);
+
+            Assert.IsTrue(Press(sim, me, G, enemy.Position));
+            sim.Step();
+            before = me.Health;
+            SimTest.StepSeconds(sim, kit.Overload.CastTime * 0.5f);
+            Assert.AreEqual(before, me.Health, "The fire stands still during the last swing.");
+            sim.CancelCast(me, startCooldown: false);
+
+            me.Health = 2f;
+            StepUntil(sim, () => LancelotMadness.FormOf(me) == null, kit.MaxDuration, "The form ends");
+            Assert.IsTrue(me.IsAlive);
+            Assert.GreaterOrEqual(me.Health, 1f);
+        }
+
+        [Test]
         public void Madness_HitsFeedTheFormUpToItsLimit_AndMissesBurnIt()
         {
             var sim = new Simulation();
@@ -126,10 +152,12 @@ namespace Fbt.Core.Tests
             var lunge = LancelotE.Of(enemy);
             Assert.IsTrue(Press(sim, enemy, E, me.Position));
             SimTest.StepSeconds(sim, lunge.CastTime + 0.03f);
-            float hp = me.Health, enemyHp = enemy.Health;
+            // The form burns his health by itself, so the question is whether he was hit.
+            long hit = me.LastDamagedTick;
+            float enemyHp = enemy.Health;
             Assert.IsTrue(Press(sim, me, W, enemy.Position));
             SimTest.StepSeconds(sim, cleave.StanceDuration + 0.1f);
-            Assert.AreEqual(hp, me.Health, 0.01f);
+            Assert.AreEqual(hit, me.LastDamagedTick);
             Assert.Less(enemy.Health, enemyHp, "He runs to the enemy and strikes.");
             Assert.AreEqual(1, cleave.KnownCount);
             Assert.IsTrue(cleave.Knows(enemy.Id, IndexOf(enemy, lunge)));
@@ -145,11 +173,11 @@ namespace Fbt.Core.Tests
                 enemy.SnapPosition(me.Position + new Vector2(300f, 0f), sim.Tick);
                 Simulation.Face(me, new Vector2(front ? 1f : -1f, 0f), instant: true);
                 me.MoveTarget = null;
-                hp = me.Health;
+                hit = me.LastDamagedTick;
                 Assert.IsTrue(Press(sim, enemy, E, me.Position));
                 SimTest.StepSeconds(sim, lunge.CastTime + lunge.Distance / lunge.Speed + 0.05f);
-                if (front) Assert.AreEqual(hp, me.Health, 0.01f, "He repels it himself.");
-                else Assert.Less(me.Health, hp, "From behind it still lands.");
+                if (front) Assert.AreEqual(hit, me.LastDamagedTick, "He repels it himself.");
+                else Assert.Greater(me.LastDamagedTick, hit, "From behind it still lands.");
             }
         }
 

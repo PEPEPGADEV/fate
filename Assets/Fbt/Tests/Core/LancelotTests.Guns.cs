@@ -120,6 +120,26 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void Magazine_KeepsTheLineOfThePress_HoweverTheCursorMoves()
+        {
+            var sim = new Simulation();
+            var me = Spawn(sim, 0, 0f);
+            var ahead = Spawn(sim, 1, 500f);
+            var aside = Spawn(sim, 1, 0f);
+            aside.Position = new Vector2(0f, 500f);
+            DrawGun(sim, me, LancelotWeapon.Automatic);
+            float hp = ahead.Health, other = aside.Health;
+            Assert.IsTrue(Press(sim, me, R, ahead.Position));
+            for (int i = 0; i < 60; i++)
+            {
+                sim.Apply(me, Order.Aim(aside.Position));
+                sim.Step();
+            }
+            Assert.AreEqual(other, aside.Health, "He cannot turn with the burst.");
+            Assert.AreEqual(LancelotR.Of(me).DamageMultiplier, Mult(me, ahead, hp), 0.02f);
+        }
+
+        [Test]
         public void Slide_GoesAnyWay_AndShootsTheEnemy()
         {
             var sim = new Simulation();

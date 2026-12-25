@@ -12,7 +12,7 @@ namespace Fbt.Core
         const byte CircleClosed = 8;
 
         // Buttons that have landed: of the weapon in hand and of the one already thrown.
-        byte landed, landedThrown;
+        byte landed, landedThrown, reserveLanded;
         bool throwPaid;
 
         /// <summary>Circles closed this round, up to <see cref="LancelotTalents.MasteryMax"/>.</summary>
@@ -29,8 +29,8 @@ namespace Fbt.Core
         public float RepeatPause { get; private set; }
         bool reserveRepeat;
 
-        /// <summary>«Чёрный зверь»: the reset of these empty hands is spent.</summary>
-        public bool BeastSpent { get; private set; }
+        /// <summary>«Чёрный зверь»: resets these empty hands have already given, up to <see cref="LancelotTalents.BeastMaxResets"/>.</summary>
+        public int BeastResets { get; private set; }
         /// <summary>«Чёрный зверь»: seconds until the weapon on the back comes to hand by itself.</summary>
         public float ReserveWait { get; private set; }
 
@@ -143,11 +143,17 @@ namespace Fbt.Core
 
         // ------------------------------------------------------------------ «Чёрный зверь»
 
+        // The clock of the waiting weapon never cuts a bare skill in half.
+        static bool IsBareBusy(Simulation sim, Unit caster) => caster.Casting is LancelotQ || caster.Casting is LancelotE
+            || LancelotQ.Of(caster) is LancelotQ grab && (grab.IsHolding || sim.ProjectileOf(caster, grab) != null)
+            || LancelotE.Of(caster) is LancelotE lunge && (lunge.IsDragging || caster.Dash != null && caster.Dash.AbilityIndex == caster.abilities.IndexOf(lunge));
+
         /// <summary>The weapon on the back waits, and D takes it at once and for free.</summary>
         public bool WaitsOnBack(Unit caster) =>
             Weapon == LancelotWeapon.None && HasReserve && ReserveWait > 0f && LancelotTalents.Has(caster, LancelotTalents.BlackBeast);
 
         public override bool CanBypassCooldown(Unit caster) => WaitsOnBack(caster);
+        public override float CooldownRemainingFor(Unit caster) => WaitsOnBack(caster) ? 0f : CooldownRemaining;
         public override bool IsReadyFor(Unit caster) => WaitsOnBack(caster) || base.IsReadyFor(caster);
 
         protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster)
@@ -158,11 +164,11 @@ namespace Fbt.Core
         protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false) =>
             base.ApplyInterruptCooldown(sim, caster, startCooldown && !WaitsOnBack(caster), beforeCastStart);
 
-        /// <summary>A bare blow landed on a hero: the other bare skill is ready again, once until he takes a weapon.</summary>
+        /// <summary>A bare blow landed on a hero: the other bare skill is ready again, a limited number of times until he takes a weapon.</summary>
         internal void Unleash(Simulation sim, Unit caster, Ability other)
         {
-            if (BeastSpent || other == null || other.CooldownRemaining <= 0f || !IsBeast(caster)) return;
-            BeastSpent = true;
+            if (BeastResets >= LancelotTalents.BeastMaxResets || other == null || other.CooldownRemaining <= 0f || !IsBeast(caster)) return;
+            BeastResets++;
             other.CooldownRemaining = 0f;
             EmitCue(sim, caster, LancelotCues.Unleashed);
         }
@@ -172,7 +178,8 @@ namespace Fbt.Core
         internal void ForgetTalents()
         {
             Mastery = 0;
-            HasRepeat = reserveRepeat = BeastSpent = false;
+            HasRepeat = reserveRepeat = false;
+            BeastResets = 0;
             RepeatPause = 0f;
         }
 
@@ -183,17 +190,18 @@ namespace Fbt.Core
             StolenOwnerId = -1;
             stolenLoadout = 0;
             landed = landedThrown = 0;
-            BeastSpent = false;
+            BeastResets = 0;
         }
 
         bool HasTalentState => (landed | landedThrown) != 0 || throwPaid || Mastery > 0 || comboCuts > 0 || StolenOwnerId >= 0 || HasRepeat
-            || reserveRepeat || BeastSpent || ReserveWait > 0f;
+            || reserveRepeat || BeastResets > 0 || ReserveWait > 0f;
 
         void WriteTalents(BinaryWriter w)
         {
             w.Write(landed);
             w.Write(landedThrown);
-            w.Write((byte)((throwPaid ? 1 : 0) | (HasRepeat ? 2 : 0) | (reserveRepeat ? 4 : 0) | (BeastSpent ? 8 : 0)));
+            w.Write(reserveLanded);
+            w.Write((byte)((throwPaid ? 1 : 0) | (HasRepeat ? 2 : 0) | (reserveRepeat ? 4 : 0) | (BeastResets << 3)));
             w.Write((byte)Mastery);
             w.Write((byte)comboCuts);
             w.Write(StolenOwnerId);
@@ -204,19 +212,20 @@ namespace Fbt.Core
 
         void ReadTalents(BinaryReader r)
         {
-            byte hand = r.ReadByte(), thrown = r.ReadByte(), flags = r.ReadByte(), mastery = r.ReadByte(), cuts = r.ReadByte();
+            byte hand = r.ReadByte(), thrown = r.ReadByte(), back = r.ReadByte(), flags = r.ReadByte(), mastery = r.ReadByte(), cuts = r.ReadByte();
             int stolen = r.ReadInt32();
             byte loadout = r.ReadByte();
             float pause = r.ReadSingle(), wait = r.ReadSingle();
-            if (hand > CircleClosed || thrown > CircleClosed || flags > 15 || mastery > LancelotTalents.MasteryMax || cuts > LancelotTalents.MasteryMax
+            if (hand > CircleClosed || thrown > CircleClosed || back > CircleClosed || flags >> 3 > LancelotTalents.BeastMaxResets || mastery > LancelotTalents.MasteryMax || cuts > LancelotTalents.MasteryMax
                 || stolen < -1 || !(pause >= 0f && pause <= 10f) || !(wait >= 0f && wait <= 10f))
                 throw new InvalidDataException("Bad LancelotD talent state.");
             landed = hand;
             landedThrown = thrown;
+            reserveLanded = back;
             throwPaid = (flags & 1) != 0;
             HasRepeat = (flags & 2) != 0;
             reserveRepeat = (flags & 4) != 0;
-            BeastSpent = (flags & 8) != 0;
+            BeastResets = flags >> 3;
             Mastery = mastery;
             comboCuts = cuts;
             StolenOwnerId = stolen;

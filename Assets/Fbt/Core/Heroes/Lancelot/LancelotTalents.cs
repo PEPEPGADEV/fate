@@ -36,7 +36,7 @@ namespace Fbt.Core
 
         /// <summary>Red «Рыцарь-вор»: D takes the last caught weapon again, the Q of a caught weapon works twice.</summary>
         public const int KnightThief = 12;
-        /// <summary>Red «Чёрный зверь»: stronger with empty hands, bare Q and E ready each other.</summary>
+        /// <summary>Red «Чёрный зверь»: stronger with empty hands, bare Q and E ready each other, a caught weapon waits on the cables.</summary>
         public const int BlackBeast = 13;
 
         public const float HeavyHandStrength = 10f;
@@ -62,6 +62,8 @@ namespace Fbt.Core
         /// <summary>From the end of the first stolen Q to the second one; presses before that are dropped.</summary>
         public const float ThiefRepeatPause = 0.6f;
         public const float BeastStrength = 15f, BeastSpeed = 40f;
+        /// <summary>Resets of bare Q and E together until he takes a weapon.</summary>
+        public const int BeastMaxResets = 2;
         /// <summary>How long a weapon on the back waits for him to finish with bare hands.</summary>
         public const float BeastReserveWait = 4f;
 

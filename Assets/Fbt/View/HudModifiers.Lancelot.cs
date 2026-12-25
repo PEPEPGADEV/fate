@@ -36,8 +36,8 @@ namespace Fbt.View
                         "На тросах", "Вы не можете отойти от Ланселота далеко. Можно развеять.");
                     return true;
                 case LancelotMadnessModifier _:
-                    Add("lancelot-madness", "Hud/lancelot_madness", "БЕЗ", null, LancelotMadness.Of(unit)?.Duration ?? 0f,
-                        "Безумие", "Характеристики повышены, все кнопки изменены. Попадания продлевают форму, промахи сокращают её.", HudBuffKind.Buff);
+                    Add("lancelot-madness", "Hud/lancelot_madness", "БЕЗ", $"−{LancelotMadness.Of(unit)?.HealthBurn ?? 0f:0.#}%", LancelotMadness.Of(unit)?.Duration ?? 0f,
+                        "Безумие", $"Характеристики повышены, умения изменены, T и F не работают. Попадания продлевают форму, промахи сокращают её. Каждую секунду сгорает {LancelotMadness.Of(unit)?.HealthBurn ?? 0f:0.#}% максимального здоровья.", HudBuffKind.Buff);
                     return true;
                 case LancelotDebtModifier _:
                     Add("lancelot-debt", "Hud/lancelot_r", "ДЛГ", $"+{LancelotTalents.DebtStrength:0}", LancelotTalents.DebtDuration,

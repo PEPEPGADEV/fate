@@ -30,7 +30,8 @@ namespace Fbt.View
         LancelotFx fx;
         float beatWait;
 
-        LancelotFx Fx(UnitViews owner) => fx ??= new LancelotFx(owner.transform);
+        /// <summary>The layer that does not hide together with him: whoever draws here checks first that the place itself is seen.</summary>
+        public LancelotFx Fx(UnitViews owner) => fx ??= new LancelotFx(owner.transform);
 
         public void Clear()
         {
@@ -51,17 +52,21 @@ namespace Fbt.View
             var toCamera = camera != null ? -camera.transform.forward : Vector3.back;
             toCamera.y = 0f;
             Fx(owner).Rip(at, toCamera.sqrMagnitude > 1e-4f ? toCamera.normalized : Vector3.back);
-            UnitViews.PlaySound(e, Bruno + "S_5bct_zipper3", 0.8f);
-            UnitViews.PlaySound(e, Kira + "S_gim_thunder_hit", 0.7f);
+            Sound(owner, e, at, Bruno + "S_5bct_zipper3", 0.8f);
+            Sound(owner, e, at, Kira + "S_gim_thunder_hit", 0.7f);
         }
 
         public void Blast(UnitViews owner, UnitViews.Entry e, Vector3 at, float radius)
         {
             Fx(owner).Blast(at, radius);
-            UnitViews.PlaySound(e, Kira + "S_kira", 0.9f);
-            UnitViews.PlaySound(e, Kira + "S_fireHit", 0.9f);
-            UnitViews.PlaySound(e, Kira + "S_fire2", 0.8f);
+            Sound(owner, e, at, Kira + "S_kira", 0.9f);
+            Sound(owner, e, at, Kira + "S_fireHit", 0.9f);
+            Sound(owner, e, at, Kira + "S_fire2", 0.8f);
         }
+
+        /// <summary>It sounds where it happens, not where he stands: he may be in the fog.</summary>
+        public static void Sound(UnitViews owner, UnitViews.Entry e, Vector3 at, string clip, float volume) =>
+            owner.PlayPositionalSound(clip, at, e.CurrentUnit?.TimeScale ?? 1f, e.CurrentUnit?.Id ?? -1, volume);
 
         public void Tear(UnitViews.Entry e, Vector3 at, Vector3 direction)
         {
@@ -98,7 +103,8 @@ namespace Fbt.View
             }
         }
 
-        public void Step(float dt, Vector3 hand, Quaternion rotation, Camera camera)
+        /// <param name="seen">His body is seen: otherwise the page must not show the way to his hand.</param>
+        public void Step(float dt, Vector3 hand, Quaternion rotation, Camera camera, bool seen)
         {
             fx?.Step(dt, hand, rotation, camera, dashing: false, visible: camera != null && !FollowCamera.BlackBackdropActive);
             if (pages.Count == 0 || !EnsurePaper()) return;
@@ -106,6 +112,11 @@ namespace Fbt.View
             {
                 var page = pages[i];
                 page.Age += dt;
+                if (page.ToHand && !seen)
+                {
+                    pages.RemoveAt(i);
+                    continue;
+                }
                 if (page.Age >= page.Life)
                 {
                     if (page.ToHand) fx?.Crumble(hand);

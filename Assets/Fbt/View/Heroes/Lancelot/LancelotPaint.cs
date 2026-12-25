@@ -41,6 +41,22 @@ namespace Fbt.View
             return known[own] = result;
         }
 
+        internal static void DisposeSharedAssets()
+        {
+            LancelotGunHold.Forget();
+            foreach (var known in new[] { skins, lights, fine })
+            {
+                foreach (var painted in known.Values)
+                    foreach (var material in painted) ViewRuntimeUtils.DestroySafe(material);
+                known.Clear();
+            }
+        }
+
+#if UNITY_EDITOR
+        [UnityEditor.InitializeOnLoadMethod]
+        static void HookEditorCleanup() => UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
+#endif
+
         static Material Paint(Material own, bool hot)
         {
             var paint = new Material(shader) { name = "Lancelot prop", hideFlags = HideFlags.HideAndDontSave };

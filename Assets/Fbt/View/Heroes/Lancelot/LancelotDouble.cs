@@ -64,7 +64,16 @@ namespace Fbt.View
         public Vector3 Center { get; private set; }
 
         /// <summary>The own moves of this model, or null when its hero has a weapon to steal or is not known.</summary>
-        public static Moves MovesOf(GameObject model) => model != null && known.TryGetValue(model.name, out var moves) ? moves : null;
+        public static Moves MovesOf(GameObject model)
+        {
+            if (model == null) return null;
+            if (model == asked) return askedMoves; // asked every frame, and a name is a new string every time
+            asked = model;
+            return askedMoves = known.TryGetValue(model.name, out var moves) ? moves : null;
+        }
+
+        static GameObject asked;
+        static Moves askedMoves;
 
         /// <summary>Makes the body ahead of time, when the shape is stolen.</summary>
         public void Prepare(GameObject model, Transform parent, int layer, bool ownShape = false)

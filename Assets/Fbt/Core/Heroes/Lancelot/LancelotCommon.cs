@@ -179,14 +179,14 @@ namespace Fbt.Core
         }
 
         /// <summary>The nearest enemy he sees within <paramref name="range"/> of a point with nothing in between, or null.</summary>
-        internal static Unit NearestSeen(Simulation sim, Unit source, Vector2 from, float range, int exceptId = -1)
+        internal static Unit NearestSeen(Simulation sim, Unit source, Vector2 from, float range, int exceptId = -1, int exceptPartnerId = -1)
         {
             Unit nearest = null;
             float best = range * range;
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var enemy = sim.Units[i];
-                if (enemy.Id == exceptId || enemy.Kind == UnitKind.Ward || !sim.CanHitEnemy(source, enemy, isDirect: true) || !sim.IsVisibleTo(enemy, source)) continue;
+                if (enemy.Id == exceptId || enemy.Id == exceptPartnerId || enemy.Kind == UnitKind.Ward || !sim.CanHitEnemy(source, enemy, isDirect: true) || !sim.IsVisibleTo(enemy, source)) continue;
                 var seen = sim.SeenPosition(source, enemy);
                 float distance = Vector2.DistanceSquared(from, seen);
                 if (distance > best || (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceDashSegment(from, seen, out _))) continue;
@@ -309,6 +309,14 @@ namespace Fbt.Core
                 for (int m = 0; m < mods.Count; m++)
                     if (mods[m] is T mark && mark.Caster == caster) return mark;
             }
+            return null;
+        }
+
+        /// <summary>The mark this Lancelot has on <paramref name="enemy"/>, or null.</summary>
+        internal static T MarkOf<T>(Unit caster, Unit enemy) where T : Modifier
+        {
+            for (int i = 0; i < enemy.modifiers.Count; i++)
+                if (enemy.modifiers[i] is T mark && mark.Caster == caster) return mark;
             return null;
         }
 

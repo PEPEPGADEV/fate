@@ -8,20 +8,23 @@ namespace Fbt.View
     internal sealed partial class LancelotLoadoutView
     {
         // Smoke only, his body stays solid (the user's word): thicker until the first damage, thin afterwards.
-        const float VeilGap = 0.035f, MistGap = 0.11f;
+        const float VeilGap = 0.035f, MistGap = 0.11f, HideGap = 0.012f;
+
+        // Hidden, he is the thickest smoke of all for those who still see him. Enemies are not drawn anything (Entry.HiddenByFog).
+        public bool StaysSolidWhenInvisible => true;
 
         readonly LancelotHands doubleHands = new LancelotHands();
-        readonly LancelotHeld doubleHeld = new LancelotHeld(), doubleTrophy = new LancelotHeld();
-        float mistWait, doubleMist;
+        readonly LancelotHeld doubleHeld = new LancelotHeld(), doubleTrophy = new LancelotHeld(), doubleSpare = new LancelotHeld();
+        float mistWait, doubleMist, doubleVeins, doubleHaze, doubleSpareHaze, doubleGlow;
 
         void FogCue(UnitViews owner, Entry e, int cue, Vector3 at, bool own, bool seen)
         {
-            var effects = Fx(owner);
+            var effects = OpenFx(owner);
             switch (cue)
             {
                 // Only he sees the parting: for the others he simply walks on.
                 case LancelotCues.Start when own:
-                    effects.Shroud(e.Transform.position + Vector3.up);
+                    Fx(owner).Shroud(e.Transform.position + Vector3.up);
                     PlaySound(e, LancelotStyles.FogPart, 0.9f);
                     break;
                 case LancelotCues.Blast when seen || own:
@@ -44,21 +47,22 @@ namespace Fbt.View
             bool alive = unit != null && unit.IsAlive && fog != null;
             bool veiled = alive && unit.IsVeiled;
             bool mist = alive && fog.HidesHealthFromEnemies(unit);
-            if (mist && visible && !unit.IsInvisible) Mist(owner, e.Transform, veiled ? VeilGap : MistGap, dt, ref mistWait);
-            StepDoubleOf(owner, unit, mist, veiled, dt);
+            if (mist && visible) Mist(Fx(owner), e.Transform, unit.IsInvisible ? HideGap : veiled ? VeilGap : MistGap, dt, ref mistWait);
+            StepDoubleOf(owner, e, unit, mist, veiled, dt);
         }
 
-        void Mist(UnitViews owner, Transform body, float gap, float dt, ref float wait)
+        static void Mist(LancelotFx effects, Transform body, float gap, float dt, ref float wait)
         {
             for (wait -= dt; wait <= 0f; wait += gap)
             {
                 var round = Random.insideUnitCircle * 0.42f;
-                Fx(owner).Mist(body.position + new Vector3(round.x, Random.Range(0.1f, 1.75f), round.y), Random.Range(0.28f, 0.5f));
+                effects.Mist(body.position + new Vector3(round.x, Random.Range(0.1f, 1.75f), round.y), Random.Range(0.28f, 0.5f));
             }
         }
 
         // The double is drawn with his model but has no kit of its own, so what he carries is put into its hands from here.
-        void StepDoubleOf(UnitViews owner, Unit unit, bool mist, bool veiled, float dt)
+        // Its smoke goes to the open layer: while he is invisible his own is not drawn for enemies, and a clean double would give him away.
+        void StepDoubleOf(UnitViews owner, Entry e, Unit unit, bool mist, bool veiled, float dt)
         {
             if (unit == null || drawn == null) return;
             for (int i = 0; i < drawn.Units.Count; i++)
@@ -69,16 +73,35 @@ namespace Fbt.View
                 var copy = owner.entries[other.Id];
                 if (copy?.Transform == null || copy.Animation == null) continue;
                 doubleHands.Bind(copy.Animation.transform);
-                doubleHands.Show(false, LancelotMadness.FormOf(unit) != null);
-                if (!copy.Transform.gameObject.activeSelf || copy.HiddenByFog || copy.MeshHidden || FollowCamera.BlackBackdropActive) continue;
-                if (mist) Mist(owner, copy.Transform, veiled ? VeilGap : MistGap, dt, ref doubleMist);
                 var d = LancelotD.Of(unit);
-                if (d == null) continue;
-                if (LancelotArmory.IsGun(d.Weapon)) LancelotGunHold.DrawInHand(d.Weapon, doubleHands.Pole);
                 LancelotHeld held = null;
-                if (d.Weapon == LancelotWeapon.Club) (held = doubleHeld).Sync(owner.mapPropViews, d.Prop);
-                else if (d.Weapon == LancelotWeapon.Trophy) (held = doubleTrophy).SyncTrophy(owner.GetUnitModelPrefab(d.TrophyOwnerId));
-                if (held != null && held.TryPose(doubleHands.Pole, planted: false, out var center, out var rotation)) held.Draw(center, rotation);
+                if (d?.Weapon == LancelotWeapon.Club) (held = doubleHeld).Sync(owner.mapPropViews, d.Prop);
+                else if (d?.Weapon == LancelotWeapon.Trophy) (held = doubleTrophy).SyncTrophy(owner.GetUnitModelPrefab(d.TrophyOwnerId));
+                // The same stand-ins as in his own hands.
+                doubleHands.Show(held == doubleHeld && held != null && !held.IsKnown, held == doubleTrophy && held != null && !held.IsKnown && stolenShape < 0 || LancelotMadness.FormOf(unit) != null);
+                if (!copy.Transform.gameObject.activeSelf || copy.HiddenByFog || copy.MeshHidden || FollowCamera.BlackBackdropActive) continue;
+                var effects = OpenFx(owner);
+                if (mist) Mist(effects, copy.Transform, veiled ? VeilGap : MistGap, dt, ref doubleMist);
+                if (d == null) continue;
+                if (d.HasReserve)
+                {
+                    // Over its shoulders like over his: the same place in the space of the body.
+                    var place = Quaternion.Inverse(e.Transform.rotation) * (cables.SparePlace(e.Transform) - e.Transform.position);
+                    doubleSpare.SyncTrophy(owner.GetUnitModelPrefab(d.ReserveOwnerId));
+                    DrawSpare(effects, doubleSpare, copy.Transform.position + copy.Transform.rotation * place, copy.Transform, d.WaitsOnBack(unit), dt, ref doubleSpareHaze, ref doubleGlow);
+                }
+                if (d.Weapon == LancelotWeapon.None) continue;
+                if (LancelotArmory.IsGun(d.Weapon)) LancelotGunHold.DrawInHand(d.Weapon, doubleHands.Pole);
+                bool posed = false;
+                if (held != null && held.TryPose(doubleHands.Pole, planted: false, out var center, out var rotation))
+                {
+                    held.Draw(center, rotation);
+                    posed = true;
+                }
+                var hand = doubleHands.Grip != null ? doubleHands.Grip.position : copy.Transform.position + Vector3.up;
+                WeaponSmoke(effects, posed ? held : null, hand, d, dt, ref doubleVeins, ref doubleHaze);
+                if (posed || d.Weapon == LancelotWeapon.Club) continue;
+                for (doubleHaze -= dt; doubleHaze <= 0f; doubleHaze += HandHazeGap) effects.Haze(Random.value < 0.5f && stolenShape >= 0 && doubleHands.Other != null ? doubleHands.Other.position : hand, 0.16f);
             }
         }
 
@@ -87,6 +110,7 @@ namespace Fbt.View
             doubleHands.Clear();
             doubleHeld.Clear();
             doubleTrophy.Clear();
+            doubleSpare.Clear();
         }
     }
 }

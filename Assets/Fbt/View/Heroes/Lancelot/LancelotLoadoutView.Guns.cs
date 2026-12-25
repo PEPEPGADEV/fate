@@ -17,7 +17,9 @@ namespace Fbt.View
         const float FromBarrel = 0.35f, JoinsLine = 5f;
         Vector3 muzzleAt;
         float muzzleAge = float.PositiveInfinity;
-        bool gunsOut, gatlingRuns;
+        bool gatlingRuns;
+        // The gun in his hands at the last frame.
+        LancelotWeapon gunOut;
         // Bullets of this stream already heard.
         const int GatlingPiece = 4;
         int heard;
@@ -143,7 +145,7 @@ namespace Fbt.View
                 if (length < 1e-3f) return;
                 forward /= length;
             }
-            Fx(owner).Streak(position, forward, length, heavy ? 1.5f : 1f);
+            OpenFx(owner).Streak(position, forward, length, heavy ? 1.5f : 1f, owner.wasWorldPaused ? 0f : Time.deltaTime);
         }
 
         // Right after the clip is sampled, before anything asks where his hands are.
@@ -155,8 +157,8 @@ namespace Fbt.View
             bool gatling = has && unit.Casting is LancelotGatling;
             if (has) gun.Bind(e.Animation != null ? e.Animation.transform : e.Transform);
             // The magazine is empty: the automatic falls apart in his hand. The gatling says so itself.
-            if (gunsOut && !has && visible && !gatlingRuns && unit != null && unit.IsAlive && !(LancelotR.Of(unit)?.FlyingWeapon == LancelotWeapon.Rifle)) Fx(owner).Crumble(gun.PointAlong(0.5f));
-            gunsOut = has;
+            if (gunOut != LancelotWeapon.None && !has && visible && !gatlingRuns && unit != null && unit.IsAlive && !(gunOut == LancelotWeapon.Rifle && LancelotR.Of(unit)?.FlyingWeapon == LancelotWeapon.Rifle)) Fx(owner).Crumble(gun.PointAlong(0.5f));
+            gunOut = has ? weapon : LancelotWeapon.None;
             gatlingRuns = gatling;
             bool free = e.Clip == "stand" || e.Clip == "walk" || e.Clip == "step_l" || e.Clip == "step_r" || e.Clip == OpenPose;
             bool fires = has && (sightLeft > 0f || unit.Casting is LancelotGunfire or LancelotPierceShot);

@@ -439,6 +439,8 @@ namespace Fbt.Core
         /// <summary>Time until the double strikes at <see cref="EchoPoint"/>, or 0.</summary>
         public float EchoRemaining { get; private set; }
         public Vector2 EchoPoint { get; private set; }
+        // Of the weapon he struck with: it can leave his hand before the double strikes.
+        LancelotPerk echoPerk;
         internal override bool IsRunning => EchoRemaining > 0f;
 
         public static LancelotDoubleRush FromData()
@@ -483,7 +485,8 @@ namespace Fbt.Core
             EmitCue(sim, caster, LancelotCues.Hit, target.Position);
             EchoPoint = target.Position;
             EchoRemaining = EchoDelay;
-            if (LancelotD.PerkOf(caster) == LancelotPerk.Hold && target.IsAlive) sim.ApplyModifier<StunModifier>(target, caster, EchoDelay + 0.02f);
+            echoPerk = LancelotD.PerkOf(caster);
+            if (echoPerk == LancelotPerk.Hold && target.IsAlive) sim.ApplyModifier<StunModifier>(target, caster, EchoDelay + 0.02f);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
@@ -492,8 +495,7 @@ namespace Fbt.Core
             EchoRemaining = MathF.Max(0f, EchoRemaining - dt);
             if (EchoRemaining > 1e-4f) return;
             EchoRemaining = 0f;
-            var perk = LancelotD.PerkOf(caster);
-            bool shove = perk == LancelotPerk.Shove, slow = perk == LancelotPerk.Slow;
+            bool shove = echoPerk == LancelotPerk.Shove, slow = echoPerk == LancelotPerk.Slow;
             EmitCue(sim, caster, LancelotCues.Second, EchoPoint);
             LancelotCommon.StrikeCircle(sim, caster, this, CombatLevel, EchoPoint, EchoRadius, EchoMultiplier,
                 shove ? ShoveDistance : 0f, ShoveDuration, slowPercent: slow ? SlowPercent : 0f, slowDuration: SlowDuration);
@@ -509,21 +511,25 @@ namespace Fbt.Core
             w.Write(EchoRemaining);
             w.Write(EchoPoint.X);
             w.Write(EchoPoint.Y);
+            w.Write((byte)echoPerk);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
             float left = r.ReadSingle();
             var point = new Vector2(r.ReadSingle(), r.ReadSingle());
-            if (!(left >= 0f && left <= EchoDelay + 0.01f) || !Simulation.IsFinite(point)) throw new InvalidDataException("Bad LancelotDoubleRush echo.");
+            var perk = (LancelotPerk)r.ReadByte();
+            if (!(left >= 0f && left <= EchoDelay + 0.01f) || !Simulation.IsFinite(point) || !Enum.IsDefined(typeof(LancelotPerk), perk)) throw new InvalidDataException("Bad LancelotDoubleRush echo.");
             EchoRemaining = left;
             EchoPoint = point;
+            echoPerk = perk;
         }
 
         internal override void ResetSnapshotState()
         {
             EchoRemaining = 0f;
             EchoPoint = default;
+            echoPerk = default;
         }
     }
 
@@ -544,7 +550,8 @@ namespace Fbt.Core
             MaxDistance = LancelotCommon.Value(Name, "max_distance"),
         };
 
-        protected internal override bool CanCast(Simulation sim, Unit caster) => !caster.IsRooted && LancelotR.Of(caster)?.HookedUnit(sim) != null;
+        protected internal override bool CanCast(Simulation sim, Unit caster) => !caster.IsRooted
+            && LancelotR.Of(caster)?.HookedUnit(sim) is Unit hooked && (sim == null || sim.IsVisibleTo(hooked, caster));
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {

@@ -136,7 +136,16 @@ namespace Fbt.View
 
         static Style Prop(string[] swings, params string[] hits) => new Style { Blow = LancelotBlow.Crush, Swings = swings, Strong = swings, Hits = hits };
 
-        public static Style Of(GameObject owner) => owner != null && owners.TryGetValue(owner.name, out var style) ? style : Sword;
+        public static Style Of(GameObject owner)
+        {
+            if (owner == null) return Sword;
+            if (owner == asked) return askedStyle; // asked every frame, and a name is a new string every time
+            asked = owner;
+            return askedStyle = owners.TryGetValue(owner.name, out var style) ? style : Sword;
+        }
+
+        static GameObject asked;
+        static Style askedStyle;
 
         public static Style Of(in LancelotProp prop) => prop.IsNone ? Pole : prop.Kind switch
         {

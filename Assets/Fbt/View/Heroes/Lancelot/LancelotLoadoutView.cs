@@ -20,7 +20,7 @@ namespace Fbt.View
             VaultJump = 0.74f, VaultLand = 1.67f, ReachStart = 0.20f, ReachEnd = 0.50f, DrawStart = 0.35f;
         const float HurtGap = 3.5f, HurtShare = 0.03f, VeinGap = 0.12f;
         // Metres of a stolen weapon covered by one puff of smoke a second.
-        const float HazeSpacing = 0.035f;
+        const float HazeSpacing = 0.035f, DragGap = 1f / 60f;
         // Metres of flight for one puff behind a thrown one; a longer step is a new throw, not a flight.
         const float TrailSpacing = 0.09f, TrailBreak = 3f;
         // Seconds a stolen shape stays on him after the blow, and seconds between puffs of smoke on it and on bare hands.
@@ -47,7 +47,7 @@ namespace Fbt.View
         readonly LancelotShade shade = new LancelotShade();
         LancelotFx fx;
         int lastSwing = -1, lastHit = -1, lastClash = -1, lastHeavy = -1, lastArmor = -1, lastShout = -1, lastGrowl = -1, lastHurt = -1;
-        float hurtWait, veinWait, hazeWait, seenHealth = -1f;
+        float hurtWait, veinWait, hazeWait, dragWait, seenHealth = -1f;
         bool seenAlive = true, swingsBat, meshOff;
         LancelotStyles.Style warm;
         // Blows of the drag already seen, 0 when it is over.
@@ -62,6 +62,9 @@ namespace Fbt.View
         float trailTime = float.PositiveInfinity;
 
         LancelotFx Fx(UnitViews owner) => fx ??= new LancelotFx(owner.transform);
+
+        /// <summary>For things that live away from him (bullets, blasts, the double): seen even when he is not.</summary>
+        LancelotFx OpenFx(UnitViews owner) => marks.Fx(owner);
 
         /// <summary>The black smoke a stolen weapon leaves behind in flight. Drawn with his other effects, so it is not seen while he himself is in the fog.</summary>
         internal void TrailThrown(UnitViews owner, Vector3 position, float elapsed)
@@ -258,6 +261,8 @@ namespace Fbt.View
             if (seenAlive && !unit.IsAlive)
             {
                 fx?.Cancel();
+                echo.TakeOff();
+                echoAge = float.PositiveInfinity;
                 if (!hidden) PlaySound(e, Voice + "death", 0.9f);
             }
             seenAlive = unit.IsAlive;
@@ -277,7 +282,7 @@ namespace Fbt.View
             var d = LancelotD.Of(unit);
             var thrown = ability as LancelotR;
             // The turns before the throw are still made with the thing in hand.
-            bool inHand = thrown == null || (d != null && d.Weapon != LancelotWeapon.None);
+            bool inHand = thrown == null || (unit.Casting == thrown && d != null && d.Weapon != LancelotWeapon.None);
             var weapon = inHand ? d?.Weapon ?? LancelotWeapon.None : thrown.FlyingWeapon;
             return weapon switch
             {
@@ -345,7 +350,7 @@ namespace Fbt.View
             }
             if (ev.SecondaryId == LancelotCues.Faded)
             {
-                if (own || owner.IsPointVisible(ev.Position)) Fx(owner).Shroud(at + Vector3.up);
+                if (own || owner.IsPointVisible(ev.Position)) OpenFx(owner).Shroud(at + Vector3.up);
                 return;
             }
             if (hidden) return;
@@ -408,7 +413,7 @@ namespace Fbt.View
                 case LancelotCues.Caught:
                     PlayActionClipAt(e, unit, Rise, 0.45f, 0.45f, 1.2f, -1f, fade: 0.03f);
                     Fx(owner).Clash(here, facing, caught: true);
-                    Fx(owner).Take(Hand(e, here), here + facing * Vector3.forward * 1.2f + Vector3.up);
+                    Fx(owner).Take(LancelotD.Of(unit)?.HasReserve == true ? cables.SparePlace(e.Transform) : Hand(e, here), here + facing * Vector3.forward * 1.2f + Vector3.up);
                     PlaySound(e, PickRandomNoRepeat(Clashes, ref lastClash), 1f);
                     PlaySound(e, Voice + "catch", 0.9f);
                     if (own) FollowCamera.Shake(9f, 0.2f);
@@ -584,7 +589,7 @@ namespace Fbt.View
 
         public void OnBlink(UnitViews owner, Entry e, Unit unit, System.Numerics.Vector2 fromSim, bool fromVisible, bool hidden)
         {
-            if (fromVisible) Fx(owner).Shroud(WorldScale.ToWorld(fromSim) + Vector3.up);
+            if (fromVisible && (!hidden || !unit.IsInvisible)) OpenFx(owner).Shroud(WorldScale.ToWorld(fromSim) + Vector3.up);
         }
 
         void ShowHit(UnitViews owner, Entry e, Unit unit, Ability ability, Vector3 at, Vector3 here, Quaternion facing, bool own, LancelotStyles.Style style, in LancelotFx.Look look)
@@ -649,14 +654,14 @@ namespace Fbt.View
             hands.Show((weapon == LancelotWeapon.Club && !Comes() && !club.IsKnown) || (asBat && !trophy.IsKnown),
                 weapon == LancelotWeapon.Trophy && !asBat && !trophy.IsKnown && stolenShape < 0 || HoldsArondight(unit));
             var camera = Camera.main;
-            bool visible = camera != null && !FollowCamera.BlackBackdropActive && !e.HiddenByFog && !e.MeshHidden && e.Transform.gameObject.activeSelf && unit?.IsInvisible != true;
+            bool visible = camera != null && !FollowCamera.BlackBackdropActive && !e.HiddenByFog && !e.MeshHidden && e.Transform.gameObject.activeSelf;
             float dt = owner.wasWorldPaused ? 0f : Mathf.Min(Time.deltaTime, 0.05f) * e.CurrentTimeScale;
             bool held = club.TryPose(hands.Pole, planted: e.Clip == Vault, out var heldCenter, out var heldRotation);
             if (!held) heldCenter = Hand(e, e.Transform.position);
             StepGuns(owner, e, unit, weapon, dt, visible);
             StepFog(owner, e, unit, dt, visible);
             StepLunge(owner, e, unit, dt, visible);
-            AimCables(e, unit, d);
+            AimCables(owner, unit, e, d);
             if (cables.Step(dt, heldCenter, heldRotation, visible)) Fx(owner).Veins(Hand(e, e.Transform.position), 12);
             ShowPaws(owner, e, visible);
             held &= weapon == LancelotWeapon.Club && !Comes();
@@ -698,29 +703,40 @@ namespace Fbt.View
                 }
             if (visible && weapon != LancelotWeapon.None && unit.IsAlive && !twin.IsWorn)
             {
-                veinWait -= dt;
-                if (veinWait <= 0f)
-                {
-                    veinWait = d.IsWeaponFading ? VeinGap * 0.35f : VeinGap;
-                    Fx(owner).Veins(held ? inHand.PointAlong(Random.value) : Hand(e, e.Transform.position), d.IsWeaponFading ? 2 : 1);
-                }
-                if (weapon == LancelotWeapon.Trophy && held)
-                {
-                    float length = Mathf.Clamp(inHand.Length, 0.9f, 1.8f); // a knife or a gun smokes like a short sword, or it is lost in the hand
-                    for (hazeWait -= dt; hazeWait <= 0f; hazeWait += HazeSpacing / length)
-                        Fx(owner).Haze(inHand.PointAlong(Random.value), Mathf.Lerp(0.2f, 0.3f, length - 0.9f));
-                }
+                WeaponSmoke(Fx(owner), held ? inHand : null, Hand(e, e.Transform.position), d, dt, ref veinWait, ref hazeWait);
             }
-            if (visible && dragHit > 0 && unit?.FindAbility<LancelotDrag>()?.IsDragging == true) Fx(owner).Drag(e.Transform.position, e.Transform.forward);
+            if (visible && dragHit > 0 && unit?.FindAbility<LancelotDrag>()?.IsDragging == true) DragDust(owner, e.Transform.position, e.Transform.forward, dt);
             StepMoves(owner, e, unit, visible);
             var shadow = unit?.FindAbility<LancelotShadow>();
             bool shadowSeen = camera != null && !FollowCamera.BlackBackdropActive && shadow != null && unit.IsAlive && owner.IsPointVisible(shadow.ShadowPosition);
             bool shadowWaits = shadow != null && shadow.AwaitsSecondPress(unit);
+            if (shadowWaits && !shade.IsOut) shade.Prepare(owner, e, unit, owner.GetUnitModelPrefab(d?.TrophyOwnerId ?? -1)); // its beginning may have been out of sight
             shade.Step(shadowWaits, e.Transform.position, shadowWaits ? WorldScale.ToWorld(shadow.ShadowPosition) : Vector3.zero,
-                shadowWaits ? WorldScale.ToRotation(shadow.ShadowDirection, Quaternion.identity) : Quaternion.identity, (shadow?.Speed ?? 0f) * WorldScale.MetersPerUnit, dt, shadowSeen, Fx(owner));
+                shadowWaits ? WorldScale.ToRotation(shadow.ShadowDirection, Quaternion.identity) : Quaternion.identity, (shadow?.Speed ?? 0f) * WorldScale.MetersPerUnit, dt, shadowSeen, OpenFx(owner));
             line.Step(owner, unit, drawn, Hand(e, e.Transform.position), dt, visible, camera != null && !FollowCamera.BlackBackdropActive, Fx(owner));
-            marks.Step(dt, Hand(e, e.Transform.position), e.Transform.rotation, camera);
+            marks.Step(dt, Hand(e, e.Transform.position), e.Transform.rotation, camera, visible);
             fx?.Step(dt, e.Transform.position, e.Transform.rotation, camera, unit?.Dash != null, visible);
+        }
+
+        // The veins and the smoke of what he holds; nothing in the hand means a gun or bare fingers.
+        static void WeaponSmoke(LancelotFx effects, LancelotHeld inHand, Vector3 hand, LancelotD d, float dt, ref float veins, ref float haze)
+        {
+            veins -= dt;
+            if (veins <= 0f)
+            {
+                veins = d.IsWeaponFading ? VeinGap * 0.35f : VeinGap;
+                effects.Veins(inHand != null ? inHand.PointAlong(Random.value) : hand, d.IsWeaponFading ? 2 : 1);
+            }
+            if (d.Weapon != LancelotWeapon.Trophy || inHand == null) return;
+            float length = Mathf.Clamp(inHand.Length, 0.9f, 1.8f); // a knife or a gun smokes like a short sword, or it is lost in the hand
+            for (haze -= dt; haze <= 0f; haze += HazeSpacing / length)
+                effects.Haze(inHand.PointAlong(Random.value), Mathf.Lerp(0.2f, 0.3f, length - 0.9f));
+        }
+
+        // By time, not by frames: the dust is equally thick at any frame rate and stands still in a pause.
+        void DragDust(UnitViews owner, Vector3 feet, Vector3 direction, float dt)
+        {
+            for (dragWait -= dt; dragWait <= 0f; dragWait += DragGap) Fx(owner).Drag(feet, direction);
         }
 
         // Bare hands show nothing, so the portrait of the robbed hero floats over his head while the shape is his.
@@ -733,8 +749,12 @@ namespace Fbt.View
             stolenLoadout = loadout;
             if (shape < 0) return;
             if (!twin.IsFlying) twin.Prepare(stolen, owner.transform, e.Transform.gameObject.layer);
-            OverheadEmoji.Show(e.Transform, HeroVisual.For(loadout)?.Portrait, e.HeadHeight + 0.75f, d.WeaponRemaining,
-                () => stolenShape == shape && stolenLoadout == loadout && e.CurrentUnit != null && e.CurrentUnit.IsAlive && !e.HiddenByFog && !e.HiddenByCamo && !e.MeshHidden && !e.HiddenInSky);
+            ShowPortrait(e, shape, loadout, d.WeaponRemaining);
         }
+
+        // Apart, or the closure would be made on every frame of SyncShape.
+        void ShowPortrait(Entry e, int shape, string loadout, float seconds) =>
+            OverheadEmoji.Show(e.Transform, HeroVisual.For(loadout)?.Portrait, e.HeadHeight + 0.75f, seconds,
+                () => stolenShape == shape && stolenLoadout == loadout && e.CurrentUnit != null && e.CurrentUnit.IsAlive && !e.HiddenByFog && !e.HiddenByCamo && !e.MeshHidden && !e.HiddenInSky);
     }
 }

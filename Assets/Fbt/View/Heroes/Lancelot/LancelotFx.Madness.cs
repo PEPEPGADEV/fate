@@ -69,6 +69,16 @@ namespace Fbt.View
             layer.Flash(ground + Vector3.up * 1.2f, new Color(1f, 0.16f, 0.14f), 14f, 16f, 0.55f);
         }
 
+        /// <summary>A glowing speck of himself that rises and goes out: the form eats his health.</summary>
+        public void Cinder(Vector3 at, float size)
+        {
+            layer.Emit(new SkillFxLayer.Sprite
+            {
+                Tile = Tile.Dot, Position = at, Velocity = Vector3.up * Random.Range(0.9f, 1.8f) + Random.insideUnitSphere * 0.5f, Drag = 1.2f,
+                SizeFrom = Vector2.one * size, SizeTo = Vector2.one * (size * 0.2f), Life = Random.Range(0.45f, 0.8f), From = HotRed, To = Red, Cover = 0.15f,
+            });
+        }
+
         /// <summary>One tongue of the black fire that stands around him all the time. Goes with him.</summary>
         public void Aura(float power)
         {

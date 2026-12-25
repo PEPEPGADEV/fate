@@ -225,6 +225,13 @@ namespace Fbt.Core
         }
 
         internal override void CancelActive(Simulation sim, Unit caster) => ResetSnapshotState();
+
+        // Another motion took the enemy off the cables, his own bare E among them: there is nobody to slam.
+        internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
+        {
+            if (IsHolding && !IsThrowing && source != this && displaced != null && displaced.Id == VictimId) ResetSnapshotState();
+        }
+
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => ResetSnapshotState();
         internal override void OnRoundReset(Simulation sim, Unit caster) => ResetSnapshotState();
         internal override bool HasSnapshotState => IsHolding || ThrowPoint != default;

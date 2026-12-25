@@ -33,6 +33,8 @@ namespace Fbt.View
             string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult) { speedMult = 1f; return null; }
             bool SnapsTurn(Unit unit) => false;
             bool HidesUnitMesh => false;
+            /// <summary>An invisible hero stays opaque for those who still see him; his view shows the state in its own way.</summary>
+            bool StaysSolidWhenInvisible => false;
             float TurnDegreesPerSecondOverride(Unit unit) => -1f;
             bool SuppressBasicAttackClip(Unit unit, float unitSpeed) => false;
             bool TryResolveBasicAttackAnim(Unit unit, Animation anim, bool toggle, out string clip, out float rate, out float duration)
@@ -936,7 +938,7 @@ namespace Fbt.View
             KiraBtdCinematicView.DisposeSharedAssets();
             OkadaVfxEngine.DisposeSharedAssets();
             LancelotFx.DisposeSharedAssets();
-            LancelotTrophies.DisposeSharedAssets();
+            LancelotTrophies.DisposeSharedAssets(); LancelotPaint.DisposeSharedAssets(); LancelotLine.DisposeSharedAssets(); LancelotMarks.DisposeSharedAssets();
             HoverOutlineRenderFeature.DisposeMysticEyesResources();
             TohnoVoidEventView.DisposeSharedAssets();
             TohnoSchizophreniaView.DisposeSharedAssets();

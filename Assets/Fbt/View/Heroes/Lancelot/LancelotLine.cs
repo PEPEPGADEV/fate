@@ -124,7 +124,7 @@ namespace Fbt.View
             else if (embedLeft > 0f)
             {
                 inGround = false;
-                Stay(WorldScale.ToWorld(world.GetUnit(victimId).Position) + Vector3.up * ChestHeight, dt);
+                StayIn(owner, world, world.GetUnit(victimId), dt);
             }
             else if (isAnchored)
             {
@@ -142,7 +142,8 @@ namespace Fbt.View
                 Stay(WorldScale.ToWorld(harpoon.StuckPoint) + Vector3.up * (inGround ? -GroundDip : ChestHeight), dt);
             }
             else if (goesToIt && isOut) { }
-            else if (hold != null || pulled != null) Stay(WorldScale.ToWorld((hold?.Parent ?? pulled).Position) + Vector3.up * ChestHeight, dt);
+            else if (hold != null || pulled != null) StayIn(owner, world, hold?.Parent ?? pulled, dt);
+            else if (isOut && !seen) isOut = false; // the way back would point at the hidden one
             else if (isOut)
             {
                 if (back <= 0f) returnFrom = tip;
@@ -152,7 +153,7 @@ namespace Fbt.View
                 {
                     isOut = false;
                     back = 0f;
-                    if (seen) fx.Veins(hand, 6);
+                    fx.Veins(hand, 6);
                 }
             }
             if (!isOut || !canDraw) return;
@@ -170,6 +171,13 @@ namespace Fbt.View
                 if (Random.value < 0.35f) fx.Veins(middle, 1);
             }
             if (seen) DrawCable(hand, middle - look * (length * 0.48f), hold != null || goesToIt || pulled != null || (isAnchored && anchorAge >= anchorTime));
+        }
+
+        // A victim who went out of sight is not followed: the weapon is drawn where they were seen last.
+        void StayIn(UnitViews owner, Simulation world, Unit victim, float dt)
+        {
+            bool inSight = UnitViews.IsUnitVisibleInView(world, victim, owner.ActiveOwnUnit);
+            if (inSight || isOut) Stay(inSight ? WorldScale.ToWorld(victim.Position) + Vector3.up * ChestHeight : tip, dt);
         }
 
         void Stay(Vector3 goal, float dt)

@@ -28,7 +28,7 @@ namespace Fbt.View
             shotTime = elapsed;
             if (isNew && (position - shotAt).sqrMagnitude > 9f) shotAt = position; // its beginning was not seen
             if (Vector3.Dot(position - shotAt, rotation * Vector3.forward) <= 0f) return; // still inside the hand
-            Fx(owner).Tracer(shotAt, position);
+            OpenFx(owner).Tracer(shotAt, position);
             shotAt = position;
         }
 

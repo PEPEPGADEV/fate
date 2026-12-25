@@ -56,7 +56,7 @@ namespace Fbt.View
                 case LancelotTalents.ColdEye:
                     var w = LancelotW.FromData();
                     text.AbilityIcon("W", "Hud/lancelot_w", "Перехват")
-                        .Summary("Стойка длится дольше, пойманный враг дольше не может действовать.")
+                        .Summary("Стойка длится дольше, пойманный вблизи враг дольше не может действовать.")
                         .Stat("Стойка", $"{DescriptionBlocks.Sec(w.StanceDuration + LancelotTalents.ColdEyeStance)} вместо {DescriptionBlocks.Num(w.StanceDuration)}")
                         .Stat("Оглушение", $"{DescriptionBlocks.Sec(w.StaggerDuration + LancelotTalents.ColdEyeStagger)} вместо {DescriptionBlocks.Num(w.StaggerDuration)}");
                     break;
@@ -79,7 +79,7 @@ namespace Fbt.View
                     var burst = LancelotBurst.FromData();
                     var pierce = LancelotPierceShot.FromData();
                     text.AbilityIcon("T", "Hud/lancelot_armory", "Арсенал")
-                        .Summary("Стволы приходят чаще, и Q каждого из них сильнее.")
+                        .Summary("Автомат и винтовка приходят чаще, и Q каждого из них сильнее.")
                         .Stat("Перезарядка T", $"{DescriptionBlocks.Sec(armory.Cooldown - LancelotTalents.FullMagazineCooldown)} вместо {DescriptionBlocks.Num(armory.Cooldown)}")
                         .Stat("Q автомата", $"{LhVal(burst.Shots + LancelotTalents.FullMagazineShots)} пуль вместо {burst.Shots}")
                         .Stat("Q винтовки", $"{LhVal(pierce.DamageMultiplier + LancelotTalents.FullMagazinePierce)} × СИЛ вместо {DescriptionBlocks.Num(pierce.DamageMultiplier)}");
@@ -100,7 +100,7 @@ namespace Fbt.View
                             $"{DescriptionBlocks.Val($"+{LancelotTalents.MasteryStrength:0}")} к Силе и {DescriptionBlocks.Val($"+{LancelotTalents.MasteryAgility:0}")} к Ловкости до конца раунда, до {LancelotTalents.MasteryMax} раз.",
                             $"Перезарядка комбы G меньше на {DescriptionBlocks.Sec(LancelotTalents.MasteryComboCut)}, до {LancelotTalents.MasteryMax} раз за одну перезарядку.",
                             $"Перезарядка T меньше на {DescriptionBlocks.Sec(LancelotTalents.MasteryArmoryCut)}, без ограничений.")
-                        .Note("Уличные предметы, украденное оружие и стволы считаются одинаково. У лёгких предметов нет E, ими круг не закрыть.");
+                        .Note("Уличные предметы, украденное оружие, автомат и винтовка считаются одинаково. У лёгких предметов нет E, ими круг не закрыть.");
                     break;
                 case LancelotTalents.Unchained:
                     text.AbilityIcon("R", "Hud/lancelot_r", "Отдать оружие").AbilityIcon("E", "Hud/lancelot_e", "E без оружия")
@@ -124,7 +124,7 @@ namespace Fbt.View
                     text.AbilityIcon("W", "Hud/lancelot_w", "Перехват").AbilityIcon("D", "Hud/lancelot_d", "Knight of Owner").AbilityIcon("Q", "Hud/lancelot_thunder", "Украденный приём")
                         .Summary("Последнее пойманное на W оружие остаётся его до конца раунда или до смерти. Новый перехват заменяет его.")
                         .TalentPoints("red", "ПАМЯТЬ ВОРА", "Hud/lancelot_d",
-                            "D с пустыми руками берёт то, что ближе к курсору: уличный предмет или самого Ланселота, то есть украденное оружие. Рядом нет предметов: всегда оружие.",
+                            "D с пустыми руками: курсор ближе к предмету — берёт предмет, ближе к Ланселоту — украденное оружие. Рядом нет предметов: всегда оружие.",
                             "Значок D заранее показывает, что окажется в руках.",
                             "«Применение на себя» с D: украденное оружие сразу, где бы ни был курсор.")
                         .TalentPoints("red", "ПРИЁМ ДВАЖДЫ", "Hud/lancelot_thunder",
@@ -138,9 +138,9 @@ namespace Fbt.View
                         .Summary("Без оружия он опаснее, чем с ним.")
                         .TalentPoints("red", "ПУСТЫЕ РУКИ", "Hud/lancelot_e",
                             $"Пока в руках ничего нет: {DescriptionBlocks.Val($"+{LancelotTalents.BeastStrength:0}")} к Силе и {DescriptionBlocks.Val($"+{LancelotTalents.BeastSpeed:0}")} к скорости передвижения.",
-                            "Q или E без оружия попало по вражескому герою, а второе из них на перезарядке: оно сразу готово. Один раз, пока он не возьмёт любое оружие.")
+                            $"Q или E без оружия попало по вражескому герою, а второе из них на перезарядке: оно сразу готово. До {LancelotTalents.BeastMaxResets} раз, потом нужно взять любое оружие.")
                         .TalentPoints("red", "ОРУЖИЕ ЗА СПИНОЙ", "Hud/lancelot_w",
-                            $"Не падает в руку само, а ждёт на тросах до {DescriptionBlocks.Sec(LancelotTalents.BeastReserveWait)}.",
+                            $"Пойманное на W с пустыми руками не падает в руку само, а ждёт на тросах до {DescriptionBlocks.Sec(LancelotTalents.BeastReserveWait)}. То же с запасным, когда руки освободились.",
                             "D забирает его раньше и не тратит перезарядку.")
                         .Note("В «Безумии» не действует. На комбу G не влияет.");
                     break;

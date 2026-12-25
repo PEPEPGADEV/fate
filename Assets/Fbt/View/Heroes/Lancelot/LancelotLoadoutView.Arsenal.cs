@@ -7,7 +7,7 @@ namespace Fbt.View
     // The cables as a weapon (bare Q, D with full hands, the spare trophy on the back), E by the kind of the weapon, what R leaves in the body.
     internal sealed partial class LancelotLoadoutView
     {
-        const float EchoAfter = 0.28f, SlideAim = 0.2f, SpareHazeGap = 0.05f, RaiseHeight = 2.7f, ChestLift = 1.1f;
+        const float EchoAfter = 0.28f, SlideAim = 0.2f, SpareHazeGap = 0.05f, SpareGlowGap = 0.006f, RaiseHeight = 2.7f, ChestLift = 1.1f;
 
         readonly LancelotHeld spare = new LancelotHeld();
         // The double that stays at the hit place for the second blow.
@@ -16,7 +16,7 @@ namespace Fbt.View
         readonly LancelotShade homeShade = new LancelotShade();
         Vector3 echoAt, vanishFrom;
         Quaternion echoTurn = Quaternion.identity, homeTurn = Quaternion.identity;
-        float echoAge = float.PositiveInfinity, echoDelay, vanishLeft, spareHaze;
+        float echoAge = float.PositiveInfinity, echoDelay, echoHaze, vanishLeft, spareHaze, spareGlow;
 
         /// <summary>The end of the cables that fly out with bare Q.</summary>
         internal void FlyCables(Vector3 position) => cables.Fly(position);
@@ -259,8 +259,8 @@ namespace Fbt.View
             const float Metre = WorldScale.MetersPerUnit;
             if (r.FlyingWeapon == LancelotWeapon.Rifle)
             {
-                Fx(owner).Blast(at, r.RifleBlastRadius * Metre);
-                PlaySound(e, LancelotStyles.RifleBlast, 1f);
+                OpenFx(owner).Blast(at, r.RifleBlastRadius * Metre);
+                LancelotMarks.Sound(owner, e, at, LancelotStyles.RifleBlast, 1f);
                 return;
             }
             if (r.FlyingWeapon == LancelotWeapon.Trophy && r.FlyingKind != LancelotTrophyKind.Heavy)
@@ -269,29 +269,29 @@ namespace Fbt.View
                 return;
             }
             bool club = r.FlyingWeapon == LancelotWeapon.Club;
-            Fx(owner).Slam(at, (club ? LancelotD.Of(unit)?.StatsOf(r.FlyingProp.Kind).SplashRadius ?? 180f : r.HeavySplash) * Metre);
-            if (club) Fx(owner).Crumble(at + Vector3.up);
-            PlaySound(e, PickRandomNoRepeat(Heavy, ref lastHeavy), 0.9f);
+            OpenFx(owner).Slam(at, (club ? LancelotD.Of(unit)?.StatsOf(r.FlyingProp.Kind).SplashRadius ?? 180f : r.HeavySplash) * Metre);
+            if (club) OpenFx(owner).Crumble(at + Vector3.up);
+            LancelotMarks.Sound(owner, e, at, PickRandomNoRepeat(Heavy, ref lastHeavy), 0.9f);
         }
 
-        // Height of the arc of a caught one, like the drawing of the unit itself.
-        Vector3 PlaceOf(int unitId, Vector3 otherwise)
+        // Height of the arc of a caught one, like the drawing of the unit itself. One who is out of sight is not followed.
+        Vector3 PlaceOf(UnitViews owner, int unitId, Vector3 otherwise)
         {
             var other = drawn?.GetUnit(unitId);
-            return other == null ? otherwise : WorldScale.ToWorld(other.Position) + Vector3.up * (ChestLift + (other.Knockback?.CurrentHeight ?? 0f) * WorldScale.MetersPerUnit);
+            return other == null || !IsUnitVisibleInView(drawn, other, owner.ActiveOwnUnit) ? otherwise : WorldScale.ToWorld(other.Position) + Vector3.up * (ChestLift + (other.Knockback?.CurrentHeight ?? 0f) * WorldScale.MetersPerUnit);
         }
 
         static Ability DashOf(Unit unit) => unit?.Dash != null && unit.Dash.AbilityIndex >= 0 && unit.Dash.AbilityIndex < unit.Abilities.Count ? unit.Abilities[unit.Dash.AbilityIndex] : null;
 
         // Before the cables are shaped: where they reach to this frame.
-        void AimCables(Entry e, Unit unit, LancelotD d)
+        void AimCables(UnitViews owner, Unit unit, Entry e, LancelotD d)
         {
             var q = LancelotQ.Of(unit);
             if (cables.IsGrabbing)
             {
-                if (q != null && q.IsHolding && HoldsThrown(q)) cables.Follow(PlaceOf(q.VictimId, cables.Target));
-                else if (LancelotE.Of(unit) is LancelotE lunge && lunge.IsDragging) cables.Follow(PlaceOf(lunge.VictimId, cables.Target));
-                else if (LancelotShackle.HoldOf(unit) is LancelotShackleModifier hold) cables.Follow(PlaceOf(hold.Parent.Id, cables.Target));
+                if (q != null && q.IsHolding && HoldsThrown(q)) cables.Follow(PlaceOf(owner, q.VictimId, cables.Target));
+                else if (LancelotE.Of(unit) is LancelotE lunge && lunge.IsDragging) cables.Follow(PlaceOf(owner, lunge.VictimId, cables.Target));
+                else if (LancelotShackle.HoldOf(unit) is LancelotShackleModifier hold) cables.Follow(PlaceOf(owner, hold.Parent.Id, cables.Target));
                 else cables.Release();
             }
             var body = e.Transform;
@@ -302,7 +302,7 @@ namespace Fbt.View
         void StepArsenal(UnitViews owner, Entry e, Unit unit, LancelotD d, float dt, bool visible)
         {
             var body = e.Transform;
-            StepSpare(owner, body, d, dt, visible && unit.IsAlive);
+            StepSpare(owner, body, d, dt, visible && unit.IsAlive, d != null && d.WaitsOnBack(unit));
 
             if (echoAge < echoDelay + EchoAfter && unit != null && unit.IsAlive)
             {
@@ -312,13 +312,14 @@ namespace Fbt.View
                     float share = Mathf.Clamp01(echoAge / echoDelay);
                     bool seen = owner.IsPointVisible(new System.Numerics.Vector2(echoAt.x, echoAt.z) / WorldScale.MetersPerUnit) && !FollowCamera.BlackBackdropActive;
                     echo.Stand(moves.Strike.Clip, Mathf.Lerp(moves.Strike.From, moves.Strike.Hit, share * share) + Mathf.Max(0f, echoAge - echoDelay) * 0.4f, echoAt, echoTurn, seen);
-                    if (seen) Fx(owner).Haze(echo.RandomPoint(), 0.24f);
+                    if (seen)
+                        for (echoHaze -= dt; echoHaze <= 0f; echoHaze += DragGap) OpenFx(owner).Haze(echo.RandomPoint(), 0.24f);
                 }
                 else
                 {
                     echo.TakeOff();
                     echoAge = float.PositiveInfinity;
-                    Fx(owner).Shroud(echoAt + Vector3.up);
+                    if (owner.IsPointVisible(new System.Numerics.Vector2(echoAt.x, echoAt.z) / WorldScale.MetersPerUnit)) OpenFx(owner).Shroud(echoAt + Vector3.up);
                 }
             }
 
@@ -340,12 +341,17 @@ namespace Fbt.View
 
             var dash = DashOf(unit);
             if (visible && (dash is LancelotRam || dash is LancelotSlideShot))
-                Fx(owner).Drag(body.position, dash is LancelotRam ? body.forward : Flat(WorldScale.ToWorld(unit.Dash.Destination) - body.position, body.forward));
+                DragDust(owner, body.position, dash is LancelotRam ? body.forward : Flat(WorldScale.ToWorld(unit.Dash.Destination) - body.position, body.forward), dt);
 
             var cut = unit?.FindAbility<LancelotTrophyCut>();
             bool waits = cut != null && unit.IsAlive && cut.AwaitsSecondPress(unit);
             var origin = waits ? WorldScale.ToWorld(cut.Origin) : Vector3.zero;
-            homeShade.Step(waits, origin, origin, homeTurn, 1f, dt, waits && owner.IsPointVisible(cut.Origin) && !FollowCamera.BlackBackdropActive, Fx(owner));
+            if (waits && !homeShade.IsOut)
+            {
+                homeTurn = body.rotation;
+                homeShade.Prepare(owner, e, unit, owner.GetUnitModelPrefab(d?.TrophyOwnerId ?? -1));
+            }
+            homeShade.Step(waits, origin, origin, homeTurn, 1f, dt, waits && owner.IsPointVisible(cut.Origin) && !FollowCamera.BlackBackdropActive, OpenFx(owner));
 
             var r = LancelotR.Of(unit);
             if (line.IsEmbedded && r != null && r.FlyingPerk == LancelotPerk.ReelIn && r.HookRemaining <= 0f && !(dash is LancelotReelIn)) line.Unembed(Fx(owner));
@@ -357,8 +363,8 @@ namespace Fbt.View
             return v.sqrMagnitude > 1e-4f ? v.normalized : otherwise;
         }
 
-        // The trophy caught with full hands: the lower cables hold it across his back until the hands are empty.
-        void StepSpare(UnitViews owner, Transform body, LancelotD d, float dt, bool visible)
+        // The trophy that waits: the lower cables hold it over his shoulders, flat to the camera, until it comes to his hand.
+        void StepSpare(UnitViews owner, Transform body, LancelotD d, float dt, bool visible, bool calls)
         {
             if (d == null || !d.HasReserve)
             {
@@ -367,15 +373,23 @@ namespace Fbt.View
             }
             spare.SyncTrophy(owner.GetUnitModelPrefab(d.ReserveOwnerId));
             var middle = cables.SparePlace(body);
-            if (!visible) return;
-            if (spare.IsKnown)
-                spare.DrawAcross(middle, (body.right * 0.62f - Vector3.up * 0.78f + body.up * (Mathf.Sin(Time.time * 2.1f) * 0.05f)).normalized, -body.forward);
-            for (spareHaze -= dt; spareHaze <= 0f; spareHaze += SpareHazeGap)
+            if (visible) DrawSpare(Fx(owner), spare, middle, body, calls, dt, ref spareHaze, ref spareGlow);
+        }
+
+        static void DrawSpare(LancelotFx effects, LancelotHeld what, Vector3 middle, Transform body, bool calls, float dt, ref float haze, ref float glow)
+        {
+            if (what.IsKnown)
+                what.DrawAcross(middle, (body.right + Vector3.up * (Mathf.Sin(Time.time * 2.1f) * 0.08f)).normalized, -body.forward);
+            for (haze -= dt; haze <= 0f; haze += SpareHazeGap)
             {
-                var puff = spare.IsKnown ? spare.PointAlong(Random.value) : middle;
-                Fx(owner).Haze(puff, spare.IsKnown ? 0.18f : 0.34f);
-                if (Random.value < 0.35f) Fx(owner).Veins(puff, 1);
+                var puff = what.IsKnown ? what.PointAlong(Random.value) : middle;
+                effects.Haze(puff, what.IsKnown ? 0.12f : 0.34f);
+                if (Random.value < 0.35f) effects.Veins(puff, 1);
             }
+            // D can take it right now: red light runs along it.
+            if (!calls) return;
+            for (glow -= dt; glow <= 0f; glow += SpareGlowGap)
+                effects.Ember(what.IsKnown ? what.PointAlong(Random.value) : middle + Random.insideUnitSphere * 0.25f, 0.09f);
         }
     }
 }

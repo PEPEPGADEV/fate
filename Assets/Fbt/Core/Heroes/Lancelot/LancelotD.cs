@@ -155,13 +155,13 @@ namespace Fbt.Core
             EmitCue(sim, caster, LancelotCues.WeaponTaken, position);
         }
 
-        /// <summary>W: the weapon of the caught enemy goes into the empty hand, or onto the back cables when the hand is full.</summary>
+        /// <summary>W: the weapon of the caught enemy goes into the empty hand, or onto the back cables when the hand is full or he fights bare («Чёрный зверь»).</summary>
         internal void TakeTrophy(Unit caster, Unit owner)
         {
             bool repeats = LancelotTalents.Has(caster, LancelotTalents.KnightThief);
             StolenOwnerId = owner.Id;
             stolenLoadout = Loadouts.WireIdOf(owner.Loadout);
-            if (Weapon == LancelotWeapon.None)
+            if (Weapon == LancelotWeapon.None && !IsBeast(caster))
             {
                 Hold(caster, LancelotWeapon.Trophy, light: false, owner.Id, stolenLoadout, LancelotProp.None);
                 HasRepeat = repeats;
@@ -170,7 +170,9 @@ namespace Fbt.Core
             ReserveOwnerId = owner.Id;
             reserveLoadout = stolenLoadout;
             reserveUsed = LancelotButton.None;
+            reserveLanded = 0;
             reserveRepeat = repeats;
+            if (Weapon == LancelotWeapon.None) ReserveWait = LancelotTalents.BeastReserveWait;
         }
 
         /// <summary>T: the gun comes with fresh buttons. A club is dropped, a trophy goes onto the back cables when they are free.</summary>
@@ -181,6 +183,7 @@ namespace Fbt.Core
                 ReserveOwnerId = TrophyOwnerId;
                 reserveLoadout = trophyLoadout;
                 reserveUsed = Used;
+                reserveLanded = landed;
                 reserveRepeat = HasRepeat;
             }
             Hold(caster, gun, light: false, -1, 0, LancelotProp.None);
@@ -191,6 +194,7 @@ namespace Fbt.Core
             ReserveOwnerId = -1;
             reserveLoadout = 0;
             reserveUsed = LancelotButton.None;
+            reserveLanded = 0;
             reserveRepeat = false;
             ReserveWait = 0f;
         }
@@ -199,6 +203,7 @@ namespace Fbt.Core
         {
             Hold(caster, LancelotWeapon.Trophy, light: false, ReserveOwnerId, reserveLoadout, LancelotProp.None);
             Used = reserveUsed;
+            landed = reserveLanded;
             HasRepeat = reserveRepeat;
             GapRemaining = ButtonGap;
             DropReserve();
@@ -214,7 +219,8 @@ namespace Fbt.Core
             WeaponRemaining = WeaponDurationFor(caster);
             GapRemaining = 0f;
             landed = 0;
-            HasRepeat = BeastSpent = false;
+            HasRepeat = false;
+            BeastResets = 0;
             RepeatPause = 0f;
             SpinsDone = 0;
             SweepStepped = 0f;
@@ -308,8 +314,12 @@ namespace Fbt.Core
                 if (!HasReserve || IsWeaponBusy(caster) || caster.Casting == this) return;
                 if (WaitsOnBack(caster))
                 {
-                    ReserveWait = MathF.Max(0f, ReserveWait - dt);
-                    if (ReserveWait > 1e-4f) return;
+                    if (ReserveWait - dt > 1e-4f)
+                    {
+                        ReserveWait -= dt;
+                        return;
+                    }
+                    if (IsBareBusy(sim, caster)) return;
                 }
                 DrawReserve(sim, caster);
                 return;

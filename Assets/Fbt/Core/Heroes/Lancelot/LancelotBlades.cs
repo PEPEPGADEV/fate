@@ -37,6 +37,8 @@ namespace Fbt.Core
 
         protected virtual void OnWindowOver(Simulation sim, Unit caster) { }
 
+        // A Master carried him away: the second press must not bring him back.
+        internal override void CancelActive(Simulation sim, Unit caster) => ResetSnapshotState();
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => ResetSnapshotState();
         internal override void OnRoundReset(Simulation sim, Unit caster) => ResetSnapshotState();
         internal override bool HasSnapshotState => WindowRemaining > 0f;

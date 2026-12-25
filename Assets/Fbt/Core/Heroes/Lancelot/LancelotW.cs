@@ -175,6 +175,12 @@ namespace Fbt.Core
 
         internal override void CancelActive(Simulation sim, Unit caster) => End(caster);
 
+        internal override void OnRoundReset(Simulation sim, Unit caster)
+        {
+            End(caster);
+            catchLock = 0f;
+        }
+
         internal override bool HasSnapshotState => StanceRemaining > 0f || WhiffRemaining > 0f || catchLock > 0f;
 
         internal override void WriteState(BinaryWriter w)

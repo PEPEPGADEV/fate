@@ -122,6 +122,8 @@ namespace Fbt.Core
     /// </summary>
     public sealed class LancelotMadnessModifier : Modifier
     {
+        /// <summary>Seconds between two portions of the burning health.</summary>
+        internal const float BurnStep = 0.5f;
         /// <summary>Seconds since the form began.</summary>
         public float Age { get; internal set; }
         LancelotMadness Kit => LancelotMadness.Of(Parent);
@@ -135,8 +137,13 @@ namespace Fbt.Core
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {
             Age += dt;
-            // The form does not burn while its last blow is being swung.
-            return !(unit.Casting is LancelotOverload) && base.StepModifier(sim, unit, dt, ref syncTime);
+            // Neither the form nor his health burns while its last blow is being swung.
+            if (unit.Casting is LancelotOverload) return false;
+            // In portions: a point every tick would drown all the other damage numbers.
+            bool portion = (int)(Age / BurnStep + 1e-3f) > (int)((Age - dt) / BurnStep + 1e-3f);
+            if (portion && sim.IsAuthority && unit.IsAlive && unit.Health > 1f && Kit is LancelotMadness kit)
+                unit.Health = System.MathF.Max(1f, unit.Health - unit.MaxHealth * kit.HealthBurn / 100f * BurnStep);
+            return base.StepModifier(sim, unit, dt, ref syncTime);
         }
 
         internal override void Write(BinaryWriter w) => w.Write(Age);

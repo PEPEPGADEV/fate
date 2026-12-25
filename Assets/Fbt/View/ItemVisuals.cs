@@ -301,7 +301,7 @@ namespace Fbt.View
                     return DescribeRelic("Симацукэн: Затишье (G)");
                 case ItemId.LancelotRelic:
                     return DescriptionBlocks.Create()
-                        .Summary("При нажатии над Ланселотом появляется конь. На бой это никак не влияет.")
+                        .Summary("Открывает комбо «Безумие (G)». При нажатии над Ланселотом появляется конь, на бой это не влияет.")
                         .Stat("Перезарядка", DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.LancelotRelicCooldown, "0")))
                         .Stat("Таланты", $"{DescriptionBlocks.Accent("+1 жёлтый")} · {DescriptionBlocks.Ctrl("+1 красный")} {DescriptionBlocks.Muted("при получении")}")
                         .Note("Персональная реликвия · не передаётся.")

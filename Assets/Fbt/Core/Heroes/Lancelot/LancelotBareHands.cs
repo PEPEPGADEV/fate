@@ -287,6 +287,13 @@ namespace Fbt.Core
         {
             if (!LancelotCommon.Damage(sim, caster, target, DamageMultiplier, out _)) return;
             EmitCue(sim, caster, LancelotCues.Hit, target.Position);
+            // A second dash opens at once what the first one has left, instead of wiping it.
+            if (sim.IsAuthority && target.IsAlive && LancelotCommon.MarkOf<LancelotRiftModifier>(caster, target) is LancelotRiftModifier old)
+                while (old.RipsLeft > 0 && target.IsAlive)
+                {
+                    old.RipsLeft--;
+                    Rip(sim, caster, target);
+                }
             var rift = target.IsAlive ? sim.ApplyModifier<LancelotRiftModifier>(target, caster, RipDelay + RipInterval * (RipCount - 1)) : null;
             if (rift != null) rift.RipsLeft = RipCount;
         }

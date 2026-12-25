@@ -207,6 +207,13 @@ namespace Fbt.View
             gun.Body.Draw(position - turn * new Vector3(0f, gun.Muzzle.y, (gun.Muzzle.z + gun.Butt) * 0.5f), turn);
         }
 
+        /// <summary>The painted materials are gone: the guns are put together anew.</summary>
+        internal static void Forget()
+        {
+            models.Clear();
+            gatling = null;
+        }
+
         static Model Of(LancelotWeapon weapon)
         {
             if (!LancelotArmory.IsGun(weapon)) return null;

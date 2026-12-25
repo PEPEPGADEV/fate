@@ -66,6 +66,8 @@ namespace Fbt.Core
         public int FlyingTrophyOwnerId { get; private set; } = -1;
         public LancelotTrophyKind FlyingKind { get; private set; }
         public LancelotPerk FlyingPerk { get; private set; }
+        // The longest the thrown weapon can still fly: until it lands, everything above is about it.
+        float flightLeft;
 
         /// <summary>The enemy with Vespa's harpoon in them, and the time left to fly there.</summary>
         public int HookUnitId { get; private set; } = -1;
@@ -135,7 +137,7 @@ namespace Fbt.Core
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) => HookRemaining > 0f && ReelIn != null ? ReelIn
             : LancelotD.Of(caster)?.Weapon == LancelotWeapon.Automatic && Magazine != null ? Magazine : this;
 
-        /// <summary>The enemy the harpoon is in, while he sees them.</summary>
+        /// <summary>The enemy the harpoon is in. He flies only to one he sees.</summary>
         internal Unit HookedUnit(Simulation sim)
         {
             var unit = HookRemaining > 0f ? sim?.GetUnit(HookUnitId) : null;
@@ -148,8 +150,17 @@ namespace Fbt.Core
             HookRemaining = 0f;
         }
 
+        /// <summary>The next throw waits until the last one has landed: two weapons in the air would share one damage, kind and owner.</summary>
+        internal override bool DelaysCast(Unit caster, Ability cast) => flightLeft > 1e-4f && (cast is LancelotR || cast is LancelotMagazine);
+
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
+            if (flightLeft > 0f)
+            {
+                // A slowed weapon flies longer than its clock.
+                flightLeft = MathF.Max(0f, flightLeft - dt);
+                if (flightLeft <= 1e-4f && sim.ProjectileOf(caster, this) != null) flightLeft = dt * 2f;
+            }
             if (HookRemaining > 0f && caster.Casting != ReelIn)
             {
                 HookRemaining = MathF.Max(0f, HookRemaining - dt);
@@ -193,6 +204,7 @@ namespace Fbt.Core
             float speed = club ? stats.ThrowSpeed : SpeedOf(FlyingKind, FlyingPerk);
             if (owner != null)
             {
+                flightLeft = TrophyDistance * 2f / speed;
                 sim.LaunchTrackingProjectile(caster, this, owner, speed, TrophyDistance * 2f / speed, ProjectileParams.Tracking(owner.Id, TrophyRadius, level));
                 return;
             }
@@ -202,6 +214,7 @@ namespace Fbt.Core
             bool through = club ? stats.Pierces : !rifle && FlyingKind == LancelotTrophyKind.Sword;
             var p = ProjectileParams.Linear(club ? stats.ThrowRadius : TrophyRadius, level, destroyOnHit: !through);
             p.StopOnTerrain = true;
+            flightLeft = distance / speed + 0.1f;
             sim.LaunchProjectile(caster, this, dir, speed, distance, distance / speed + 0.1f, p);
         }
 
@@ -254,6 +267,7 @@ namespace Fbt.Core
                     var through = sim.LaunchProjectile(source, this, projectile.Direction, speed, ThroughDistance, ThroughDistance / speed + 0.1f, on, origin: target.Position);
                     if (through == null) break;
                     through.Variant = ThroughVariant;
+                    flightLeft = ThroughDistance / speed + 0.1f;
                     through.hitTimes[target.Id] = 0f;
                     break;
                 case LancelotTrophyKind.Line when target.IsAlive:
@@ -272,7 +286,7 @@ namespace Fbt.Core
                     }
                     break;
                 case LancelotTrophyKind.Crush when FlyingPerk == LancelotPerk.Bounce:
-                    var next = LancelotCommon.NearestSeen(sim, source, target.Position, BounceRange, target.Id);
+                    var next = LancelotCommon.NearestSeen(sim, source, target.Position, BounceRange, target.Id, sim.GetSharedHealthPartner(target)?.Id ?? -1);
                     if (next == null) break;
                     var bounce = sim.LaunchTrackingProjectile(source, this, next, TrophySpeed, BounceRange * 3f / TrophySpeed,
                         ProjectileParams.Tracking(next.Id, TrophyRadius, projectile.Params.Level), origin: target.Position);
@@ -283,6 +297,7 @@ namespace Fbt.Core
 
         protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason)
         {
+            if (sim.ProjectileOf(source, this) is not Projectile other || other == projectile) flightLeft = 0f;
             float splash = projectile.Parried || projectile.Variant != 0 || reason == ProjectileEnd.SourceLost ? 0f : SplashOf(source);
             if (splash <= 0f) return;
             EmitCue(sim, source, LancelotCues.Blast, projectile.Position);
@@ -314,6 +329,7 @@ namespace Fbt.Core
             w.Write((byte)FlyingPerk);
             w.Write(HookUnitId);
             w.Write(HookRemaining);
+            w.Write(flightLeft);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -325,9 +341,9 @@ namespace Fbt.Core
             var kind = (LancelotTrophyKind)r.ReadByte();
             var perk = (LancelotPerk)r.ReadByte();
             int hook = r.ReadInt32();
-            float hookLeft = r.ReadSingle();
+            float hookLeft = r.ReadSingle(), flight = r.ReadSingle();
             if (weapon > LancelotWeapon.Rifle || ownerId < -1 || !(mult >= 0f && mult <= 100f) || kind > LancelotTrophyKind.Double
-                || perk > LancelotPerk.Explode || hook < -1 || !(hookLeft >= 0f && hookLeft <= HookDuration + 0.01f))
+                || perk > LancelotPerk.Explode || hook < -1 || !(hookLeft >= 0f && hookLeft <= HookDuration + 0.01f) || !(flight >= 0f && flight <= 10f))
                 throw new InvalidDataException("Bad LancelotR throw state.");
             FlyingWeapon = weapon;
             FlyingMultiplier = mult;
@@ -337,6 +353,7 @@ namespace Fbt.Core
             FlyingPerk = perk;
             HookUnitId = hook;
             HookRemaining = hookLeft;
+            flightLeft = flight;
         }
 
         internal override void ResetSnapshotState()
@@ -347,6 +364,7 @@ namespace Fbt.Core
             FlyingTrophyOwnerId = -1;
             FlyingKind = default;
             FlyingPerk = default;
+            flightLeft = 0f;
             Unhook();
         }
     }

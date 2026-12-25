@@ -41,11 +41,12 @@ namespace Fbt.View
         {
             if (!(a is LancelotMadness s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Ланселот достаёт Арондайт. На несколько секунд он становится намного сильнее, а все его кнопки меняются. Попадания продлевают форму, промахи сокращают её.")
+                .Summary("Ланселот достаёт Арондайт. На несколько секунд он становится намного сильнее: Q, W, E, R, D и G меняются, T и F не работают. Попадания продлевают форму, промахи сокращают её.")
                 .Stat("Форма", $"{DescriptionBlocks.Sec(s.Duration)}, не дольше {DescriptionBlocks.Sec(s.MaxDuration)}")
                 .Stat("Попадание", $"+{DescriptionBlocks.Sec(s.HitGain)}")
                 .Stat("Промах", $"−{DescriptionBlocks.Sec(s.MissLoss)}")
                 .Stat("Прибавки", $"СИЛ +{LancelotValue(s.Strength)} · ЛОВ +{LancelotValue(s.Agility)} · скорость +{LancelotValue(s.MoveSpeed)} · сопротивление магии +{LancelotValue(s.MagicResistance)}%")
+                .Stat("Выгорание", $"теряет {LancelotValue(s.HealthBurn)}% максимального здоровья в секунду, но не умирает от этого")
                 .Note("Взятое и украденное оружие пропадает, воровать до конца формы нельзя. Повторное нажатие G заканчивает форму одним огромным ударом.")
                 .ToString();
         }
@@ -71,7 +72,7 @@ namespace Fbt.View
                 .Stat("Рывок к врагу", $"дальность {LancelotValue(s.LeapRange)} · {LancelotDamage(u, s.DamageMultiplier)}")
                 .Stat("Контроль", $"{DescriptionBlocks.Ctrl("оглушение")} на {DescriptionBlocks.Sec(s.StunDuration)}")
                 .Stat("Перезарядка после успеха", DescriptionBlocks.Sec(s.SuccessCooldown))
-                .Note("G врага можно остановить, если хватает LVL, но запомнить нельзя. Пустая стойка считается промахом.")
+                .Note("G врага можно остановить, если хватает LVL, но запомнить нельзя. Обычные атаки стойка не останавливает. Пустая стойка считается промахом.")
                 .ToString();
         }
 
@@ -95,7 +96,7 @@ namespace Fbt.View
                 .Stat("Если сломал стойку", $"+{LancelotDamage(u, s.BrokenMultiplier)}")
                 .Stat("Об стену", $"{LancelotDamage(u, s.WallMultiplier)} · {DescriptionBlocks.Ctrl("оглушение")} на {DescriptionBlocks.Sec(s.WallStun)}")
                 .Stat("Рывок", $"дальность {LancelotValue(s.Distance)}")
-                .Note("Стойка ломается при любом LVL. Защитный амулет так не сломать.")
+                .Note("Стойка ломается при любом LVL. Оберег защиты так не сломать.")
                 .ToString();
         }
 
@@ -122,7 +123,7 @@ namespace Fbt.View
                 .Stat("За каждую секунду формы", $"+{LancelotDamage(u, s.SecondMultiplier)}")
                 .Stat("Область", $"дальность {LancelotValue(s.Reach)} · дуга {LancelotValue(s.Angle)}°")
                 .Stat("Контроль", $"{DescriptionBlocks.Ctrl("оглушение")} на {DescriptionBlocks.Sec(s.StunDuration)} · отбрасывание на {LancelotValue(s.Knockback)}")
-                .Note("Пока он замахивается, время формы не идёт.")
+                .Note("Пока он замахивается, время формы не идёт и здоровье не горит.")
                 .ToString();
         }
     }

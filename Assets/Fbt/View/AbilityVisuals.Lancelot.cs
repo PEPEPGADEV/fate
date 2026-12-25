@@ -47,7 +47,7 @@ namespace Fbt.View
             Icon = "Hud/lancelot_" + icon,
             Title = title,
             Describe = a => describe(a, null),
-            DescribeWithUnit = (a, u) => a is LancelotTechnique && LancelotD.Of(u)?.HasRepeat == true ? describe(a, u)?.Replace(LancelotOnce, LancelotTwice) : describe(a, u),
+            DescribeWithUnit = (a, u) => a is LancelotTechnique { Button: LancelotButton.Hit } && LancelotD.Of(u)?.HasRepeat == true ? describe(a, u)?.Replace(LancelotOnce, LancelotTwice) : describe(a, u),
         };
 
         // The stolen weapon D takes now, told every frame by the view of the own hero.
@@ -180,7 +180,7 @@ namespace Fbt.View
         {
             if (!(a is LancelotHomeRun s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Металл Бэта. Размашистый удар, который отбивает вражеские снаряды и далеко отправляет врагов.")
+                .Summary("Приём Стальной Биты. Размашистый удар, который отбивает вражеские снаряды и далеко отправляет врагов.")
                 .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
                 .Stat("Область", $"дальность {LancelotValue(s.Reach)} · дуга {LancelotValue(s.Angle)}°")
                 .Stat("Отбрасывание", $"на {LancelotValue(s.Knockback)}")
@@ -265,7 +265,7 @@ namespace Fbt.View
         {
             if (!(a is LancelotAmbush s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Приём Окады. Исчезает, появляется за выбранной точкой и сразу режет обратно сквозь неё.")
+                .Summary("Приём Окады. Исчезает, появляется позади выбранной точки, насколько хватает дальности, и сразу режет обратно.")
                 .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
                 .Stat("Перемещение", $"дальность до {LancelotValue(s.Distance)}")
                 .Stat("Разрез", $"длина {LancelotValue(s.CutLength)}")

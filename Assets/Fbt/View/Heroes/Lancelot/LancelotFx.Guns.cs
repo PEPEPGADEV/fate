@@ -38,17 +38,26 @@ namespace Fbt.View
         }
 
         /// <summary>A bullet of a stream this frame: a hot thread in a black sleeve with its head at <paramref name="head"/>.</summary>
-        public void Streak(Vector3 head, Vector3 forward, float length, float size)
+        public void Streak(Vector3 head, Vector3 forward, float length, float size, float dt)
         {
             if (length < 0.1f) return;
-            for (int k = 0; k < 2; k++)
-                layer.Emit(new SkillFxLayer.Sprite
-                {
-                    Tile = Tile.Dot, Stretch = true, Position = head - forward * (length * 0.5f), Velocity = forward * 0.15f, Life = k == 0 ? 0.09f : 0.035f,
-                    SizeFrom = new Vector2((k == 0 ? 0.17f : 0.10f) * size, length * (k == 0 ? 1.5f : 1.25f)), SizeTo = new Vector2((k == 0 ? 0.05f : 0.06f) * size, length * 1.2f),
-                    From = k == 0 ? Black : HotRed, To = k == 0 ? Black : Red, Cover = k == 0 ? 0.9f : 0.1f,
-                });
+            var middle = head - forward * (length * 0.5f);
+            // The smoke stays behind, so it is laid about 60 times a second at any frame rate and not at all in a pause; the hot core is drawn anew every frame.
+            if (Random.value < dt * 60f) Thread(middle, forward, length, size, hot: false);
+            layer.EmitOnce(new SkillFxLayer.Sprite
+            {
+                Tile = Tile.Dot, Stretch = true, Position = middle, Velocity = forward * 0.15f,
+                SizeFrom = new Vector2(0.12f * size, length * 1.4f), SizeTo = new Vector2(0.12f * size, length * 1.4f), From = HotRed, To = HotRed, Cover = 0.1f,
+            });
         }
+
+        void Thread(Vector3 middle, Vector3 forward, float length, float size, bool hot) =>
+            layer.Emit(new SkillFxLayer.Sprite
+            {
+                Tile = Tile.Dot, Stretch = true, Position = middle, Velocity = forward * 0.15f, Life = hot ? 0.035f : 0.09f,
+                SizeFrom = new Vector2((hot ? 0.10f : 0.17f) * size, length * (hot ? 1.25f : 1.5f)), SizeTo = new Vector2((hot ? 0.06f : 0.05f) * size, length * 1.2f),
+                From = hot ? HotRed : Black, To = hot ? Red : Black, Cover = hot ? 0.1f : 0.9f,
+            });
 
         /// <summary>A bullet meets a body.</summary>
         public void Prick(Vector3 at, Vector3 forward)
@@ -65,14 +74,14 @@ namespace Fbt.View
         /// <summary>The line of sight of the rifle, drawn anew every frame.</summary>
         public void Laser(Vector3 from, Vector3 forward, float length, float width)
         {
-            layer.Emit(new SkillFxLayer.Sprite
+            layer.EmitOnce(new SkillFxLayer.Sprite
             {
-                Tile = Tile.Dot, Stretch = true, Position = from + forward * (length * 0.5f), Velocity = forward * 0.01f, Life = 0.03f,
+                Tile = Tile.Dot, Stretch = true, Position = from + forward * (length * 0.5f), Velocity = forward * 0.01f,
                 SizeFrom = new Vector2(width, length * 1.1f), SizeTo = new Vector2(width, length * 1.1f), From = Red, To = Red, Cover = 0.1f,
             });
-            layer.Emit(new SkillFxLayer.Sprite
+            layer.EmitOnce(new SkillFxLayer.Sprite
             {
-                Tile = Tile.Dot, Position = from, SizeFrom = Vector2.one * (width * 5f), SizeTo = Vector2.one * (width * 5f), Life = 0.03f, From = HotRed, To = HotRed, Cover = 0.1f,
+                Tile = Tile.Dot, Position = from, SizeFrom = Vector2.one * (width * 5f), SizeTo = Vector2.one * (width * 5f), From = HotRed, To = HotRed, Cover = 0.1f,
             });
         }
 
@@ -86,7 +95,11 @@ namespace Fbt.View
                 Shard(at, way * (reach * Random.Range(3.5f, 7f)), 0f, hot: i < 12);
                 if (i % 3 == 0) Smoke(at, way * (reach * Random.Range(1.2f, 2.6f)), 0.35f, 1.1f);
             }
-            for (int i = -2; i <= 2; i++) Streak(at + rotation * Quaternion.Euler(0f, i * angle * 0.22f, 0f) * Vector3.forward * reach, rotation * Quaternion.Euler(0f, i * angle * 0.22f, 0f) * Vector3.forward, reach * 0.9f, 1.4f);
+            for (int i = -2; i <= 2; i++)
+            {
+                var way = rotation * Quaternion.Euler(0f, i * angle * 0.22f, 0f) * Vector3.forward;
+                for (int k = 0; k < 2; k++) Thread(at + way * (reach * 0.55f), way, reach * 0.9f, 1.4f, hot: k == 1);
+            }
         }
 
         /// <summary>A thin wisp of the fog that never leaves him: it creeps up along the armour.</summary>

@@ -285,8 +285,17 @@ namespace Fbt.Core
 
         bool IKnownAttackDefense.Repels(Simulation sim, Unit owner, Unit attacker, int attackAbility, Vector2 travel)
         {
+            // A Stand attacks with the skill of its hero, and that is what he has learned.
+            int ownerId = attacker.Id;
+            if (known.Count > 0 && attackAbility >= 0 && attackAbility < attacker.abilities.Count
+                && attacker.abilities[attackAbility].TryResolveDelegatedAttackAbility(sim, attacker, out var hero, out var skill) && hero != null
+                && hero.abilities.IndexOf(skill) is int index && index >= 0)
+            {
+                ownerId = hero.Id;
+                attackAbility = index;
+            }
             // In the stance the same skill is cut again and brings him to the enemy again.
-            if (IsStanceActive || known.Count == 0 || !Knows(attacker.Id, attackAbility)
+            if (IsStanceActive || known.Count == 0 || !Knows(ownerId, attackAbility)
                 || !owner.IsAlive || owner.IsStunned || LancelotMadness.FormOf(owner) == null) return false;
             float length = travel.Length();
             if (length < 1e-6f || -Vector2.Dot(Simulation.SafeForward(owner), travel) < length * MathF.Cos(KnownAngle * MathF.PI / 360f) - 1e-6f) return false;
@@ -428,8 +437,9 @@ namespace Fbt.Core
         public float WallStun { get; private set; }
 
         bool landed;
-        // The enemy whose guard this press broke, or -1.
-        int brokenId = -1;
+        // The enemies whose guard this press broke.
+        const int MaxBroken = 8;
+        readonly System.Collections.Generic.List<int> broken = new System.Collections.Generic.List<int>(MaxBroken);
 
         public static LancelotBreak FromData()
         {
@@ -452,8 +462,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            landed = false;
-            brokenId = -1;
+            ResetSnapshotState();
             var dir = LancelotCommon.FaceAim(caster, target.Point);
             EmitCue(sim, caster, LancelotCues.Start);
             BreakGuards(sim, caster, dir);
@@ -474,14 +483,14 @@ namespace Fbt.Core
                 if (!sim.CanHitEnemy(caster, enemy)) continue;
                 if (Simulation.DistanceToSegment(sim.SeenPosition(caster, enemy), caster.Position, ahead) > HitRadius + enemy.HullRadius) continue;
                 if (!sim.BreakDefense(enemy)) continue;
-                brokenId = enemy.Id;
+                if (broken.Count < MaxBroken && !broken.Contains(enemy.Id)) broken.Add(enemy.Id);
                 EmitCue(sim, caster, LancelotCues.Second, enemy.Position);
             }
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            if (!LancelotCommon.Damage(sim, caster, target, DamageMultiplier + (target.Id == brokenId ? BrokenMultiplier : 0f), out bool canDisplace)) return;
+            if (!LancelotCommon.Damage(sim, caster, target, DamageMultiplier + (broken.Contains(target.Id) ? BrokenMultiplier : 0f), out bool canDisplace)) return;
             EmitCue(sim, caster, LancelotCues.Hit, target.Position);
             landed |= LancelotMadness.Feeds(target);
             if (!canDisplace) return;
@@ -499,29 +508,31 @@ namespace Fbt.Core
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
             LancelotMadness.Report(sim, caster, landed);
-            landed = false;
-            brokenId = -1;
+            ResetSnapshotState();
         }
 
-        internal override bool HasSnapshotState => landed || brokenId >= 0;
+        internal override bool HasSnapshotState => landed || broken.Count > 0;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write(landed);
-            w.Write(brokenId);
+            w.Write((byte)broken.Count);
+            foreach (int id in broken) w.Write(id);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
             landed = r.ReadBoolean();
-            brokenId = r.ReadInt32();
-            if (brokenId < -1) throw new InvalidDataException("Bad LancelotBreak.");
+            int count = r.ReadByte();
+            if (count > MaxBroken) throw new InvalidDataException("Bad LancelotBreak.");
+            broken.Clear();
+            for (int i = 0; i < count; i++) broken.Add(r.ReadInt32());
         }
 
         internal override void ResetSnapshotState()
         {
             landed = false;
-            brokenId = -1;
+            broken.Clear();
         }
     }
 
@@ -580,8 +591,9 @@ namespace Fbt.Core
         {
             if (!LancelotCommon.ProjectileDamage(sim, source, projectile, target, DamageMultiplier, out bool canDisplace)) return;
             EmitCue(sim, source, LancelotCues.Hit, target.Position);
-            if (projectile.Parried || !source.IsAlive || !target.IsAlive || target.Kind == UnitKind.Ward) return;
+            if (projectile.Parried || !source.IsAlive || target.Kind == UnitKind.Ward) return;
             LancelotMadness.Report(sim, source, hit: LancelotMadness.Feeds(target));
+            if (!target.IsAlive) return;
             var hold = sim.ApplyModifier<LancelotShackleModifier>(target, source, HoldDuration);
             if (hold == null) return;
             hold.LastPosition = target.Position;

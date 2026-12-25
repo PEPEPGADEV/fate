@@ -33,6 +33,31 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void BareE_WhileTheCablesFly_TakesTheEnemyFromQ()
+        {
+            var data = LancelotE.FromData();
+            for (float x = 200f; x <= 400f; x += 50f)
+            {
+                var sim = new Simulation { Nav = Street() };
+                var me = Spawn(sim, 0, 0f);
+                var enemy = Spawn(sim, 1, x, Loadouts.Proto);
+                var q = LancelotQ.Of(me);
+                var e = LancelotE.Of(me);
+                Assert.IsTrue(Press(sim, me, Q, enemy.Position));
+                SimTest.StepSeconds(sim, q.CastTime + 0.02f);
+                Assert.IsFalse(q.IsHolding);
+                Assert.IsTrue(Press(sim, me, E, enemy.Position));
+                for (int i = 0; i < 90 && !e.IsDragging; i++) sim.Step();
+                Assert.AreEqual(enemy.Id, e.VictimId, $"At {x}.");
+                Assert.IsFalse(q.IsHolding);
+                float hp = enemy.Health;
+                SimTest.StepSeconds(sim, data.DragDuration + 0.05f);
+                Assert.Less(enemy.Health, hp, $"The ground blow lands at {x}.");
+                Assert.IsTrue(enemy.IsStunned);
+            }
+        }
+
+        [Test]
         public void BareE_RunsItsWholeLength_DragsTheFirstEnemy_AndAStunBreaksIt()
         {
             var data = LancelotE.FromData();
