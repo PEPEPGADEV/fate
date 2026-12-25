@@ -469,6 +469,8 @@ namespace Fbt.Core
         public int TargetUnitId { get; internal set; } = -1;
         public float RearmRemaining { get; internal set; }
         public float InterceptDamageTaken { get; internal set; }
+        public float BurstStaggerDamage { get; internal set; }
+        public float BurstStaggerWindowRemaining { get; internal set; }
         public float PuntCooldownRemaining { get; internal set; }
         public bool TrajectoryLocked { get; internal set; }
         public float CurrentChaseSpeed { get; internal set; }
@@ -578,6 +580,8 @@ namespace Fbt.Core
             LandPosition = landPos;
             RearmRemaining = 0f;
             InterceptDamageTaken = 0f;
+            BurstStaggerDamage = 0f;
+            BurstStaggerWindowRemaining = 0f;
             PuntCooldownRemaining = 0f;
             TrajectoryLocked = false;
             CurrentChaseSpeed = initialSpeed;
@@ -609,6 +613,8 @@ namespace Fbt.Core
             TargetUnitId = -1;
             RearmRemaining = 0f;
             InterceptDamageTaken = 0f;
+            BurstStaggerDamage = 0f;
+            BurstStaggerWindowRemaining = 0f;
             PuntCooldownRemaining = 0f;
             TrajectoryLocked = false;
             CurrentChaseSpeed = 0f;
@@ -647,6 +653,8 @@ namespace Fbt.Core
             TargetUnitId = -1;
             TrajectoryLocked = false;
             InterceptDamageTaken = 0f;
+            BurstStaggerDamage = 0f;
+            BurstStaggerWindowRemaining = 0f;
             HasCommandPoint = false;
             CommandPoint = default;
             CommandPointRemaining = 0f;
@@ -663,12 +671,32 @@ namespace Fbt.Core
             var kiraF = KiraF.Of(ownerHero);
             if (ownerHero == null || kiraF == null) return;
             if (source != null && !sim.AreHostile(shaUnit, source)) return;
-            // Red 12 (NoWeaknesses): immune to damage punts and damage-intercept flips (still takes HP damage).
-            if (ownerHero.HasTalent(KiraTalents.NoWeaknesses)) return;
-
             Vector2 pushDir = source != null
                 ? Simulation.SafeDirection(source.Position, shaUnit.Position, -Simulation.SafeForward(shaUnit), out _)
                 : -Simulation.SafeForward(shaUnit);
+
+            // Red 12 (NoWeaknesses): ignores small damage punts and 90-damage pounce interrupts,
+            // but dealing >= 200 damage within 2.0 s overwhelms its armor and flips/stuns SHA.
+            if (ownerHero.HasTalent(KiraTalents.NoWeaknesses))
+            {
+                if (Stage == ShaStage.Flipped) return;
+                if (BurstStaggerWindowRemaining <= Simulation.Epsilon)
+                {
+                    BurstStaggerDamage = damage;
+                    BurstStaggerWindowRemaining = KiraTalents.NoWeaknessesBurstStaggerWindow;
+                }
+                else
+                {
+                    BurstStaggerDamage += damage;
+                }
+
+                if (BurstStaggerDamage + Simulation.Epsilon >= KiraTalents.NoWeaknessesBurstStaggerDamage)
+                {
+                    FlipSha(sim, shaUnit, ownerHero, kiraF, source, pushDir, kbDist: 185f, kbHeight: 80f,
+                        flipDuration: kiraF.FlippedDuration, applyKnockback: shaUnit.Knockback == null);
+                }
+                return;
+            }
 
             if (IsAttackingStage)
             {
@@ -782,6 +810,12 @@ namespace Fbt.Core
 
             if (RearmRemaining > 0f)
                 RearmRemaining = Math.Max(0f, RearmRemaining - dt);
+            if (BurstStaggerWindowRemaining > 0f)
+            {
+                BurstStaggerWindowRemaining = Math.Max(0f, BurstStaggerWindowRemaining - dt);
+                if (BurstStaggerWindowRemaining <= Simulation.Epsilon)
+                    BurstStaggerDamage = 0f;
+            }
             if (PuntCooldownRemaining > 0f)
                 PuntCooldownRemaining = Math.Max(0f, PuntCooldownRemaining - dt);
             if (EnrageRemaining > 0f)
@@ -1249,6 +1283,8 @@ namespace Fbt.Core
             JumpPeakHeight = 0f;
             TrajectoryLocked = false;
             InterceptDamageTaken = 0f;
+            BurstStaggerDamage = 0f;
+            BurstStaggerWindowRemaining = 0f;
             CurrentChaseSpeed = kiraF.MinMoveSpeed;
             lastChaseHeading = default;
             RearmRemaining = Math.Max(RearmRemaining, FlipRearmPenalty);
@@ -1575,6 +1611,8 @@ namespace Fbt.Core
             || TargetUnitId >= 0
             || RearmRemaining > 0f
             || InterceptDamageTaken > 0f
+            || BurstStaggerDamage > 0f
+            || BurstStaggerWindowRemaining > 0f
             || PuntCooldownRemaining > 0f
             || TrajectoryLocked
             || CurrentChaseSpeed > 0f
@@ -1602,6 +1640,8 @@ namespace Fbt.Core
             w.Write(HasCommandPoint);
             Simulation.Write(w, CommandPoint);
             w.Write(CommandPointRemaining);
+            w.Write(BurstStaggerDamage);
+            w.Write(BurstStaggerWindowRemaining);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -1623,6 +1663,8 @@ namespace Fbt.Core
             bool hasCmd = r.ReadBoolean();
             Vector2 cmdPt = Simulation.ReadFiniteVector(r, "SHA cmd");
             float cmdRem = r.ReadSingle();
+            float burstDmg = r.ReadSingle();
+            float burstWin = r.ReadSingle();
             if (stageByte > (byte)ShaStage.RightingHop
                 || !float.IsFinite(elapsed) || elapsed < 0f || elapsed > 30f
                 || !float.IsFinite(duration) || duration < 0f || duration > 30f
@@ -1634,7 +1676,9 @@ namespace Fbt.Core
                 || !float.IsFinite(chaseSpd) || chaseSpd < 0f || chaseSpd > 3000f
                 || !float.IsFinite(heat) || heat < 0f || heat > KiraTalents.NoWeaknessesHeatMax + 1f
                 || !float.IsFinite(enrage) || enrage < 0f || enrage > 30f
-                || !float.IsFinite(cmdRem) || cmdRem < 0f || cmdRem > 30f)
+                || !float.IsFinite(cmdRem) || cmdRem < 0f || cmdRem > 30f
+                || !float.IsFinite(burstDmg) || burstDmg < 0f || burstDmg > 100000f
+                || !float.IsFinite(burstWin) || burstWin < 0f || burstWin > 30f)
                 throw new InvalidDataException("Bad SheerHeartAttackAbility state.");
 
             Stage = (ShaStage)stageByte;
@@ -1654,6 +1698,8 @@ namespace Fbt.Core
             HasCommandPoint = hasCmd;
             CommandPoint = cmdPt;
             CommandPointRemaining = cmdRem;
+            BurstStaggerDamage = burstDmg;
+            BurstStaggerWindowRemaining = burstWin;
             lastConfiguredBaseSpeed = caster?.MoveSpeed ?? 0f;
             var ownerHero = caster != null ? sim.GetUnit(caster.OwnerUnitId) : null;
             if (KiraF.Of(ownerHero) is KiraF kf)
@@ -1676,6 +1722,8 @@ namespace Fbt.Core
             TargetUnitId = -1;
             RearmRemaining = 0f;
             InterceptDamageTaken = 0f;
+            BurstStaggerDamage = 0f;
+            BurstStaggerWindowRemaining = 0f;
             PuntCooldownRemaining = 0f;
             TrajectoryLocked = false;
             CurrentChaseSpeed = 0f;

@@ -211,7 +211,7 @@ namespace Fbt.View
                         "Hud/lei_heng_savage_ammo",
                         $"Перезарядка (D) заряжает Savage Tigermark Round: {DescriptionBlocks.Guard("+50%")} скорости рывков {DescriptionBlocks.Muted("(вместо +30%)")}, {DescriptionBlocks.Accent("×2 Burn")} и лимит Burn {DescriptionBlocks.Accent($"+{LeiHengTalents.TiantuiStarBurnMaxStacksBonus}")} {DescriptionBlocks.Muted($"(20 → {20 + LeiHengTalents.TiantuiStarBurnMaxStacksBonus})")}.",
                         $"Tanglecleaver (R) тратит только {DescriptionBlocks.Val("1")} патрон вместо всего барабана ({DescriptionBlocks.Accent("+0.8 × сила атаки")} и {DescriptionBlocks.Accent("+6 Burn")} с Savage), сохраняя оставшиеся патроны.",
-                        $"С патронами уровни способностей {DescriptionBlocks.Guard($"+{LeiHengTalents.LoadedLevelBonus} LVL")}, без патронов — {DescriptionBlocks.Ctrl($"−{Mathf.Abs(LeiHengTalents.EmptyLevelPenalty)} LVL")} {DescriptionBlocks.Muted("(не влияет на предметы и уровни защит)")}.")
+                        $"С патронами уровни способностей {DescriptionBlocks.Guard($"+{LeiHengTalents.LoadedLevelBonus} LVL")}, без патронов — {DescriptionBlocks.Ctrl($"−{Mathf.Abs(LeiHengTalents.EmptyLevelPenalty)} LVL")} {DescriptionBlocks.Muted("(вплоть до LVL 0; не влияет на предметы и уровни защит)")}.")
                     .TalentPoints(
                         "red",
                         "OVERHEAT И УСКОРЕНИЕ КД",

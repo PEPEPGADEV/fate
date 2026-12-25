@@ -539,8 +539,8 @@ namespace Fbt.Core.Tests
             Assert.Greater(e3.Position.Y, 240f, "Pro Athlete must aim knockback straight toward off-axis clicked point.");
 
             // Recharge restores 1st charge; Zelretch/RefillCharges restores remaining charge time accurately.
-            Run(sim, 6.0);
-            Assert.AreEqual(1, q.Charges, "Q must recharge 1st charge after 7.0 s.");
+            Run(sim, 5.0);
+            Assert.AreEqual(1, q.Charges, "Q must recharge 1st charge after 6.0 s.");
             float restoredCd = q.RefillCharges(mb);
             Assert.Greater(restoredCd, 0f);
             Assert.AreEqual(2, q.Charges);
@@ -796,11 +796,11 @@ namespace Fbt.Core.Tests
             Run(sim, 0.12);
             Assert.Less(rearProj.Position.X, -200f, "Technicality must slow projectiles behind Metal Bat (360°).");
 
-            // 2. Batted enemy projectile gains standard +1 LVL (no extra LVL from Technicality), Q gets -1.5 s CD & 2x STR dmg,
-            //    T Catch has 15 s CD, and batted projectile arms T Catch for object/projectile slam!
+            // 2. Batted enemy projectile gains standard +1 LVL (no extra LVL from Technicality), Q gets -1.5 s CD & 1.73x STR dmg,
+            //    T Catch has 18.75 s CD, and batted projectile arms T Catch for object/projectile slam!
             var q = MetalBatQ.Of(mb);
-            Assert.AreEqual(5.5f, q.EffectiveCooldown(mb), 1e-3f, "Technicality must reduce Q cooldown by 1.5 s (7.0 -> 5.5).");
-            Assert.AreEqual(1.5f, q.EffectiveDamageMultiplier(mb), 1e-3f, "Technicality must raise Q damage multiplier to 1.5x STR.");
+            Assert.AreEqual(4.5f, q.EffectiveCooldown(mb), 1e-3f, "Technicality must reduce Q cooldown by 1.5 s (6.0 -> 4.5).");
+            Assert.AreEqual(1.73f, q.EffectiveDamageMultiplier(mb), 1e-3f, "Technicality must raise Q damage multiplier to 1.73x STR.");
             Assert.AreEqual(18.75f, tCatch.EffectiveCooldown(mb), 1e-3f, "Technicality T Catch cooldown must be 18.75 s.");
             var frontProj = sim.LaunchProjectile(enemy, null, new Vector2(-1f, 0f), 1000f, 1200f, 2.5f,
                 ProjectileParams.Linear(radius: 44f, level: 1, destroyOnHit: true), origin: new Vector2(140f, 0f));

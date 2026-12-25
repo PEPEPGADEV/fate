@@ -591,6 +591,9 @@ namespace Fbt.Core
         internal void TriggerWrittenRule(Simulation sim, Unit owner, Unit target, RohanWrittenRuleModifier mod) =>
             book.TriggerRule(sim, owner, target, mod, this);
 
+        internal bool RefreshEnemySeen(Simulation sim, Unit owner, Unit target) =>
+            book.RefreshEnemySeen(sim, owner, target);
+
         internal void TriggerAllyRule(Simulation sim, Unit owner, Unit ally, RohanAllyRuleModifier mod, int triggerAttackerId) =>
             book.TriggerAllyRule(sim, owner, ally, mod, this, triggerAttackerId);
 

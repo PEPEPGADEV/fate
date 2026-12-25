@@ -245,7 +245,7 @@ namespace Fbt.Core
                         + (enemy.Id == bonusTargetId ? bonusExtraStun : 0f);
                     if (stun > 0f)
                         sim.ApplyModifier<StunModifier>(enemy, caster, stun, isDirect: false);
-                    d?.ApplyBleed(sim, caster, enemy, 2, hadMark);
+                    d?.ApplyBleed(sim, caster, enemy, 3, hadMark);
                 }
                 if (PushDistance > 0f && sim.CanDisplaceAfterHit(caster, enemy, preHp, dealt))
                     sim.ApplyKnockback(enemy, caster, pushDir, PushDistance, PushDuration, height: 45f, isDirect: false, source: this);

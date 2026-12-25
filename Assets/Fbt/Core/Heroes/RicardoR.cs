@@ -387,7 +387,7 @@ namespace Fbt.Core
                         {
                             float stun = PrimaryStun + (GrabEmpowered ? MarkedBonusStun : 0f);
                             if (stun > 0f) sim.ApplyModifier<StunModifier>(victim, caster, stun, isDirect: true);
-                            d?.ApplyBleed(sim, caster, victim, 2, GrabHadMark);
+                            d?.ApplyBleed(sim, caster, victim, 3, GrabHadMark);
                         }
                     }
 

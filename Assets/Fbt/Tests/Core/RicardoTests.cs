@@ -255,18 +255,23 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(72f, ric.Strength, 0.01f);
             Assert.IsNull(RicardoVendettaModifier.Of(enemy2, ric), "Normal Mark of Vengeance must expire after 10 s.");
 
-            // 4. Shared VespaBleedModifier scales with Strength (not Agility) and procs on target skill cast (-2 stacks).
+            // 4. Shared VespaBleedModifier scales with Strength (not Agility), caps at 20, and procs on target skill cast (-2 stacks).
             d.ApplyBleed(sim, ric, enemy1, baseStacks: 4);
             var bleed = VespaBleedModifier.Of(enemy1);
             Assert.IsNotNull(bleed);
             Assert.IsTrue(bleed.ScaleWithStrength);
             Assert.AreEqual(4, bleed.Stacks);
+            Assert.AreEqual(d.BleedMaxStacks, bleed.MaxStacks);
 
             float hpBefore = enemy1.Health;
             float expectedBleedNet = ric.Strength * d.BleedStrMultiplier * 4 * (1f - enemy1.MagicResistance);
             Assert.IsTrue(sim.Apply(enemy1, Order.Cast(0, Vector2.Zero)));
             Assert.AreEqual(2, bleed.Stacks, "Casting a skill reduces Bleed stacks by 2.");
             Assert.AreEqual(expectedBleedNet, hpBefore - enemy1.Health, 0.5f);
+
+            // Stacking past 10 reaches the 20-stack cap and clamps there.
+            d.ApplyBleed(sim, ric, enemy1, baseStacks: 25);
+            Assert.AreEqual(20, bleed.Stacks);
         }
 
         [Test]
@@ -384,7 +389,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(enemy.IsStunned, "Victim must not be stunned after W drive finishes.");
             Assert.IsNotNull(RicardoSlowModifier.Of(enemy));
             Assert.IsTrue(VespaBleedModifier.Of(enemy).ScaleWithStrength);
-            Assert.AreEqual(1, VespaBleedModifier.Of(enemy).Stacks);
+            Assert.AreEqual(2, VespaBleedModifier.Of(enemy).Stacks);
             Assert.AreEqual(RicardoWStage.None, w.Stage);
         }
 
@@ -572,7 +577,7 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(5000f - expected, enemy.Health, 1.5f);
                 Assert.GreaterOrEqual(peakStun, e.WallSlamStun - 0.05f);
                 Assert.Less(enemy.Position.X, wallEnemyPos.X - 20f);
-                Assert.AreEqual(2, VespaBleedModifier.Of(enemy).Stacks);
+                Assert.AreEqual(3, VespaBleedModifier.Of(enemy).Stacks);
             }
 
             // 3. 10-stack E (without Mark) still strikes twice and knocks enemy back, but does not stun without a wall.
@@ -905,7 +910,7 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(t.StunDuration, MaxStunRemaining(unmarked), 0.12f);
                 Assert.AreEqual(t.MarkedStunDuration, MaxStunRemaining(marked), 0.12f);
                 Assert.IsNull(RicardoVendettaModifier.Of(marked, ric));
-                Assert.AreEqual(2, VespaBleedModifier.Of(marked).Stacks);
+                Assert.AreEqual(3, VespaBleedModifier.Of(marked).Stacks);
 
                 // Direct stun (without piercing shield) now interrupts T cast immediately.
                 Run(sim, 0.60);

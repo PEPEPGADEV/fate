@@ -214,6 +214,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => level;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, level);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DashSlash;
         public override DamageKind DamageKindFor(Unit caster) =>
             ZenitsuTalents.HasLightningForm(caster) ? DamageKind.Adaptive : DamageKind.Magical;
         public override float RangeHint => RouteRange;

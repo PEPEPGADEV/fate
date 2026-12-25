@@ -349,7 +349,7 @@ namespace Fbt.Core
         }
 
         public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f,
-            bool isDirect = true, Ability source = null, bool passThroughTerrain = false, bool sweepEnemies = false)
+            bool isDirect = true, Ability source = null, bool passThroughTerrain = false, bool sweepEnemies = false, float startHeight = 0f)
         {
             if ((!IsAuthority && target != caster) || !CanAffect(caster, target, isDirect) || !(duration > 0f) || float.IsInfinity(duration)) return;
             if (target.IsAnchored || IsKnockbackBlocked(target, caster) || IsSkillControlIntercepted(caster, target, source)) return;
@@ -363,13 +363,15 @@ namespace Fbt.Core
             direction = SafeForwardOr(direction, target.Facing);
             float safeDist = distance > 0f && float.IsFinite(distance) ? distance : 0f;
             float safeHeight = height > 0f && float.IsFinite(height) ? height : 0f;
+            float safeStartHeight = startHeight > 0f && float.IsFinite(startHeight) ? Math.Min(startHeight, 1200f) : 0f;
             int sourceIdx = source != null && caster != null ? caster.abilities.IndexOf(source) : -1;
             byte startZone = 0;
             ushort startComp = 0;
             if (passThroughTerrain && Nav != null && Nav.IsLoaded)
                 Nav.ResolveZoneAndComponent(target.Position, out startZone, out startComp);
             target.Knockback = target.ObtainKnockback(target.Position, target.Position + direction * safeDist, duration,
-                caster?.Id ?? target.Id, 0f, safeHeight, sourceIdx, passThroughTerrain, startZone, startComp, sweepEnemies);
+                caster?.Id ?? target.Id, 0f, safeHeight, sourceIdx, passThroughTerrain, startZone, startComp, sweepEnemies,
+                startHeight: safeStartHeight);
         }
 
         internal bool IsCounterBlocked(Unit attacker, Unit target)
@@ -1321,7 +1323,7 @@ namespace Fbt.Core
 
         /// <summary>Applies shared skill-triggered Bleed stacks (Vespa / Ricardo) onto <paramref name="target"/>.</summary>
         public VespaBleedModifier ApplySkillBleed(Unit caster, Unit target, int stacks,
-            float duration = 9f, int maxStacks = 10, float statMultiplier = 0.15f,
+            float duration = 9f, int maxStacks = 20, float statMultiplier = 0.09f,
             int stackDecay = 2, bool scaleWithStrength = false, bool allowFriendly = false)
         {
             if (!IsAuthority || caster == null || target == null || stacks <= 0 || !target.IsAlive) return null;
@@ -2116,6 +2118,9 @@ namespace Fbt.Core
                         for (int i = attackerHero.modifiers.Count - 1; i >= 0; i--)
                             if (i < attackerHero.modifiers.Count)
                                 attackerHero.modifiers[i].OnParentDealtHeroDamage(this, attackerHero, hpUnit, dealt);
+                        for (int i = 0; attackerHero.IsAlive && hpUnit.IsAlive && i < attackerHero.abilities.Count; i++)
+                            if (attackerHero.abilities[i] is IOwnerHeroDamageListener dmgListener)
+                                dmgListener.OnOwnerDealtHeroDamage(this, attackerHero, hpUnit, dealt);
                     }
                     for (int i = 0; i < units.Count; i++)
                     {

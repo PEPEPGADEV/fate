@@ -112,9 +112,9 @@ namespace Fbt.Core
         internal override int HitLevel(Unit caster) => strikeLevel;
         public float UppercutWindupDuration { get; set; } = 0.28f;
         public float UppercutExitDuration { get; set; } = 0.72f;
-        public float UppercutRadius { get; set; } = 260f;
+        public float UppercutRadius { get; set; } = 210f;
         public float UppercutMaxAimOffset { get; set; } = 180f;
-        public float UppercutDamageMultiplier { get; set; } = 1.90f;
+        public float UppercutDamageMultiplier { get; set; } = 1.70f;
         public float UppercutKnockupHeight { get; set; } = 320f;
         public float UppercutKnockupDistance { get; set; } = 55f;
         public float UppercutKnockupDuration { get; set; } = 1.05f;
@@ -123,13 +123,13 @@ namespace Fbt.Core
         // E — Sticky Fingers Grab & pull-to-entry exit parameters.
         public int GrabCombatLevel { get; set; } = 1;
         public float GrabWindupDuration { get; set; } = 0.24f;
-        public float GrabRadius { get; set; } = 250f;
+        public float GrabRadius { get; set; } = 200f;
         public float GrabMaxAimOffset { get; set; } = 200f;
         public float GrabPullDuration { get; set; } = 0.36f;
         public float GrabTransitDuration { get; set; } = 0.22f;
         public float GrabEmergeDuration { get; set; } = 0.44f;
         public float GrabWhiffDuration { get; set; } = 0.52f;
-        public float GrabDamageMultiplier { get; set; } = 1.60f;
+        public float GrabDamageMultiplier { get; set; } = 1.45f;
         public float GrabPostStunDuration { get; set; } = 0.45f;
 
         public BrunoZipperExitQ ExitQ { get; internal set; }
@@ -193,22 +193,22 @@ namespace Fbt.Core
                 UppercutCombatLevel = Math.Max(0, (int)F("uppercut_combat_level", 1f)),
                 UppercutWindupDuration = Math.Max(0.06f, F("uppercut_windup", 0.28f)),
                 UppercutExitDuration = Math.Max(0.30f, F("uppercut_exit_duration", 0.72f)),
-                UppercutRadius = Math.Max(80f, F("uppercut_radius", 260f)),
+                UppercutRadius = Math.Max(80f, F("uppercut_radius", 210f)),
                 UppercutMaxAimOffset = Math.Max(0f, F("uppercut_max_aim_offset", 180f)),
-                UppercutDamageMultiplier = Math.Max(0f, F("uppercut_damage_multiplier", 1.90f)),
+                UppercutDamageMultiplier = Math.Max(0f, F("uppercut_damage_multiplier", 1.70f)),
                 UppercutKnockupHeight = Math.Max(40f, F("uppercut_knockup_height", 320f)),
                 UppercutKnockupDistance = Math.Max(0f, F("uppercut_knockup_distance", 55f)),
                 UppercutKnockupDuration = Math.Max(0.15f, F("uppercut_knockup_duration", 1.05f)),
                 UppercutStunDuration = Math.Max(0f, F("uppercut_stun_duration", 1.15f)),
                 GrabCombatLevel = Math.Max(0, (int)F("grab_combat_level", 1f)),
                 GrabWindupDuration = Math.Max(0.06f, F("grab_windup", 0.24f)),
-                GrabRadius = Math.Max(80f, F("grab_radius", 250f)),
+                GrabRadius = Math.Max(80f, F("grab_radius", 200f)),
                 GrabMaxAimOffset = Math.Max(0f, F("grab_max_aim_offset", 200f)),
                 GrabPullDuration = Math.Max(0.12f, F("grab_pull_duration", 0.36f)),
                 GrabTransitDuration = Math.Max(0.06f, F("grab_transit_duration", 0.22f)),
                 GrabEmergeDuration = Math.Max(0.20f, F("grab_emerge_duration", 0.44f)),
                 GrabWhiffDuration = Math.Max(0.20f, F("grab_whiff_duration", 0.52f)),
-                GrabDamageMultiplier = Math.Max(0f, F("grab_damage_multiplier", 1.60f)),
+                GrabDamageMultiplier = Math.Max(0f, F("grab_damage_multiplier", 1.45f)),
                 GrabPostStunDuration = Math.Max(0f, F("grab_post_stun_duration", 0.45f)),
             };
         }

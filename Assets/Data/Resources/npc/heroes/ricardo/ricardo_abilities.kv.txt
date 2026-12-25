@@ -12,8 +12,8 @@
 			"mark_duration" "10.0"
 			"max_stack_decay" "10.0"
 			"bleed_duration" "9.0"
-			"bleed_max_stacks" "10"
-			"bleed_str_multiplier" "0.15"
+			"bleed_max_stacks" "20"
+			"bleed_str_multiplier" "0.09"
 			"bleed_stack_decay" "2"
 			"marked_damage_bonus_pct" "5"
 		}

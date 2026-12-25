@@ -182,7 +182,7 @@ namespace Fbt.View
                     if (stage == 1)
                     {
                         // Snappy directional Blast 1 launching enemy cleanly.
-                        explosions?.SpawnExplosion(center, radiusMeters: 2.15f, KiraBlastTier.Medium, directionalDir: launchDir, grounded: true, durationScale: 0.88f);
+                        explosions?.SpawnExplosion(center, radiusMeters: 2.15f, KiraBlastTier.Medium, directionalDir: launchDir, grounded: false, durationScale: 0.88f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFire1, center, kira, 0.96f, pitchScale: 0.96f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFireHit, center, kira, 0.76f, pitchScale: 1.04f);
                         SpawnBlastKatakana(center, BrunoKatakanaVfx.Glyph.Do, 0.82f, -12f);
@@ -191,7 +191,7 @@ namespace Fbt.View
                     else
                     {
                         // Heavier, punchier directional Blast 2 escalating toward the finisher.
-                        explosions?.SpawnExplosion(center, radiusMeters: 2.55f, KiraBlastTier.Heavy, directionalDir: launchDir, grounded: true, durationScale: 0.94f);
+                        explosions?.SpawnExplosion(center, radiusMeters: 2.55f, KiraBlastTier.Heavy, directionalDir: launchDir, grounded: false, durationScale: 0.94f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFire3, center, kira, 1.00f, pitchScale: 0.92f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxShockwaveM, center, kira, 0.88f, pitchScale: 0.95f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFireHit, center, kira, 0.80f, pitchScale: 0.96f);
@@ -226,7 +226,7 @@ namespace Fbt.View
                     if (cuePosVisible)
                     {
                         // CLIMAX BLAST 3: Punchy Massive directional finisher sized for clear MOBA screen readability.
-                        explosions?.SpawnExplosion(center, radiusMeters: 2.95f, KiraBlastTier.Massive, directionalDir: launchDir, grounded: true, durationScale: 0.96f);
+                        explosions?.SpawnExplosion(center, radiusMeters: 2.95f, KiraBlastTier.Massive, directionalDir: launchDir, grounded: false, durationScale: 0.96f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxFireHit, center, kira, 1.00f, pitchScale: 0.85f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxShockwaveL, center, kira, 0.96f, pitchScale: 0.88f);
                         KiraAudioBank.PlayPositional(owner, KiraAudioBank.SfxGroundHit, center, kira, 0.88f, pitchScale: 0.86f);

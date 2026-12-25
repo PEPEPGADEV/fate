@@ -63,6 +63,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DashSlash;
         public override DamageKind DamageKindFor(Unit caster) =>
             IkkiTalents.HasBladeParry(caster) ? DamageKind.Pure : DamageKind.Magical;
         public float EffectiveDamageMultiplier(Unit caster) =>
@@ -228,6 +229,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DashSlash;
         public float EffectiveDashDistance(Unit caster) =>
             DashDistance + (IkkiTalents.HasPiercingLunge(caster) ? IkkiTalents.PiercingLungeWDashBonus : 0f);
         public float EffectiveDamageMultiplier(Unit caster) =>

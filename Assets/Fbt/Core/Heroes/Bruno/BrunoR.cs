@@ -67,10 +67,10 @@ namespace Fbt.Core
         public float CollisionRadius { get; set; } = 85f;
         public float BarrageDuration { get; set; } = 1.10f;
         public int BarrageHitCount { get; set; } = 12;
-        public float BarrageHitDamageMultiplier { get; set; } = 0.25f;
+        public float BarrageHitDamageMultiplier { get; set; } = 0.225f;
         public float BarragePushPerHit { get; set; } = 26f;
         public float FinisherWindupDuration { get; set; } = 0.18f;
-        public float FinisherDamageMultiplier { get; set; } = 1.50f;
+        public float FinisherDamageMultiplier { get; set; } = 1.35f;
         public float KnockupHeight { get; set; } = 330f;
         public float KnockupDistance { get; set; } = 120f;
         public float KnockupDuration { get; set; } = 0.95f;
@@ -109,10 +109,10 @@ namespace Fbt.Core
                 CollisionRadius = Math.Clamp(F("collision_radius", 85f), 40f, 200f),
                 BarrageDuration = Math.Clamp(F("barrage_duration", 1.10f), 0.40f, 4.00f),
                 BarrageHitCount = Math.Clamp((int)F("barrage_hit_count", 12f), 2, 32),
-                BarrageHitDamageMultiplier = Math.Max(0f, F("barrage_hit_damage_multiplier", 0.25f)),
+                BarrageHitDamageMultiplier = Math.Max(0f, F("barrage_hit_damage_multiplier", 0.225f)),
                 BarragePushPerHit = Math.Clamp(F("barrage_push_per_hit", 26f), 0f, 100f),
                 FinisherWindupDuration = Math.Clamp(F("finisher_windup_duration", 0.18f), 0.08f, 0.80f),
-                FinisherDamageMultiplier = Math.Max(0f, F("finisher_damage_multiplier", 1.50f)),
+                FinisherDamageMultiplier = Math.Max(0f, F("finisher_damage_multiplier", 1.35f)),
                 KnockupHeight = Math.Max(60f, F("knockup_height", 330f)),
                 KnockupDistance = Math.Max(0f, F("knockup_distance", 120f)),
                 KnockupDuration = Math.Clamp(F("knockup_duration", 0.95f), 0.20f, 2.50f),

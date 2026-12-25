@@ -349,7 +349,7 @@ namespace Fbt.Core
 
             FinishDuelOnRoundEnd(winner);
             if (Rounds.PepsimanRace.IsActive)
-                CleanupPepsimanRace(keepLastResult: false);
+                FinishPepsimanEventOnRoundEnd(winner);
             if (Rounds.TohnoMansionEvent.Active)
             {
                 NotifyMansionEventEnded(mansionOutcome);
@@ -597,10 +597,10 @@ namespace Fbt.Core
                 var u = units[i];
                 if (!IsRoundHero(u)) continue;
                 bool keepVoid = ShouldCarryVoidTrialAcrossRound(u);
-                for (int a = 0; a < u.abilities.Count; a++)
-                    u.abilities[a].OnRoundReset(this, u);
                 RestoreInventoryOrder(u);
                 u.modifiers.RemoveAll(m => !m.SurvivesRoundReset || m is DanteClockModifier || m is ContractModifier);
+                for (int a = 0; a < u.abilities.Count; a++)
+                    u.abilities[a].OnRoundReset(this, u);
                 u.RoundRevivePending = false;
                 u.BaseTimeScale = 1f;
                 u.ClearAllChannelMultipliers();
@@ -797,10 +797,7 @@ namespace Fbt.Core
             }
 
             if (Rounds.PepsimanRace.IsActive)
-            {
                 StepPepsimanRace(globalDt);
-                return;
-            }
 
             // Defeat confirmation windows (7 simulated seconds per team).
             if (Rounds.DefeatRemaining0 >= 0f && !IsTeamDefeated(0))

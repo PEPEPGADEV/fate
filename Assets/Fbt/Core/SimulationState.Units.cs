@@ -272,7 +272,10 @@ namespace Fbt.Core
                 if (k.PassThroughTerrain) kbFlags |= 1 << 0;
                 if (k.SweepEnemies) kbFlags |= 1 << 1;
                 if (k.SuppressImpactCallback) kbFlags |= 1 << 2;
+                if (k.StartHeight > 0f) kbFlags |= 1 << 3;
                 w.Write(kbFlags);
+                if (k.StartHeight > 0f)
+                    w.Write(k.StartHeight);
                 if (k.PassThroughTerrain)
                 {
                     w.Write(k.StartZone);
@@ -797,21 +800,22 @@ namespace Fbt.Core
                 float height = ReadFiniteNonNegative(r, "knockback height");
                 int sourceAbility = r.ReadSByte();
                 byte kbFlags = r.ReadByte();
-                if ((kbFlags & ~0x07) != 0) { u.Knockback = null; throw new InvalidDataException("Bad knockback flags."); }
+                if ((kbFlags & ~0x0F) != 0) { u.Knockback = null; throw new InvalidDataException("Bad knockback flags."); }
                 bool passThrough = (kbFlags & (1 << 0)) != 0;
                 bool sweepEnemies = (kbFlags & (1 << 1)) != 0;
                 bool suppressImpact = (kbFlags & (1 << 2)) != 0;
+                float startHeight = (kbFlags & (1 << 3)) != 0 ? ReadFiniteNonNegative(r, "knockback start height") : 0f;
                 byte kbZone = passThrough ? r.ReadByte() : (byte)0;
                 ushort kbComp = passThrough ? r.ReadUInt16() : (ushort)0;
                 var kbOwner = GetUnit(owner);
-                if (!(duration > 0f) || float.IsInfinity(duration) || height > 5000f
+                if (!(duration > 0f) || float.IsInfinity(duration) || height > 5000f || startHeight > 5000f
                     || kbOwner == null || sourceAbility < -1 || sourceAbility >= kbOwner.abilities.Count
                     || (passThrough && kbZone > MapNavGrid.MaxZoneId))
                 {
                     u.Knockback = null;
                     throw new InvalidDataException("Bad knockback.");
                 }
-                u.Knockback = u.ObtainKnockbackForSnapshot(start, end, duration, owner, elapsed, height, sourceAbility, passThrough, kbZone, kbComp, sweepEnemies, suppressImpact);
+                u.Knockback = u.ObtainKnockbackForSnapshot(start, end, duration, owner, elapsed, height, sourceAbility, passThrough, kbZone, kbComp, sweepEnemies, suppressImpact, startHeight);
             }
             else
             {
@@ -1347,6 +1351,7 @@ namespace Fbt.Core
             if ((kind != OrderKind.Move && kind != OrderKind.AttackMove && kind != OrderKind.Cast && kind != OrderKind.Interact)
                 || !IsFinite(point) || !float.IsFinite(angle)
                 || (kind == OrderKind.Cast && (ability < 0 || ability >= caster.Abilities.Count || (!allowPassiveCast && caster.Abilities[ability].IsPassiveFor(caster) && !caster.Abilities[ability].HasActiveForm)))
+                || (kind == OrderKind.Interact && (ability < Order.InteractAllyAbilityIndex || ability >= caster.Abilities.Count))
                 || (target != -1 && sim.GetUnit(target) == null))
                 throw new InvalidDataException(errMsg);
             return new Order(kind, point, ability, target, angle, isVector: isVector);

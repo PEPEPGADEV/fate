@@ -296,7 +296,7 @@ namespace Fbt.View
                 case ItemId.KiraRelic:
                     return DescribeRelic("Третья бомба: Bites the Dust (G)");
                 case ItemId.OkadaRelic:
-                    return DescribeRelic("Симацукэн: Затишье (G)");
+                    return DescribeRelic("Симацукэн: Приговор Хитокири (G)");
                 case ItemId.ZelretchSword:
                 {
                     var master = world?.GetMaster(hero);
@@ -470,7 +470,7 @@ namespace Fbt.View
                         .ToString();
                 case ItemId.DanteClock:
                     return DescriptionBlocks.Create()
-                        .Summary("Запоминает текущее здоровье (и уникальный ресурс: заряд Зеницу, Боевой дух, патроны Билли, чернила Рохана) и по окончании действия возвращает его, воскрешая героя на месте гибели.")
+                        .Summary("Запоминает текущее здоровье (и уникальный ресурс: заряд Зеницу, Боевой дух, патроны Билли, чернила Рохана, длительность «Убийцы людей» Окады) и по окончании действия возвращает его, воскрешая героя на месте гибели.")
                         .Stat("Длительность", DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.DanteClockDuration, "0.#")))
                         .Note("Снимается лёгким развеиванием; не воскрешает при принудительной смерти от эффекта бессмертия.")
                         .ToString();
@@ -513,7 +513,7 @@ namespace Fbt.View
                 case ItemId.CraftBeer:
                     return DescriptionBlocks.Create()
                         .Summary($"Мгновенно восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(ItemCatalog.CraftBeerRefillPercent, "0")}%")} уникального ресурса героя. После применения исчезает (перезарядка сохраняется на герое).")
-                        .Stat("Эффект", "Зеницу — +2.5/3 заряда · Веспа — +25% Син (+375) или прогресс выхода из Двойного Мэн · Ли Шувэнь — +25 Гармонии и/или Разрушения · Лэй Хэн — +2 патрона (обычные при пустом барабане) · Металлическая Бита — +25/37.5 Боевого духа · Билли — +2 патрона · Рикардо — +3 заряда пассивки · Рохан — +37.5 чернил (с талантом «Написать историю»)")
+                        .Stat("Эффект", "Зеницу — +2.5/3 заряда · Веспа — +25% Син (+375) или прогресс выхода из Двойного Мэн · Ли Шувэнь — +25 Гармонии и/или Разрушения · Лэй Хэн — +2 патрона (обычные при пустом барабане) · Металлическая Бита — +25/37.5 Боевого духа · Билли — +2 патрона · Рикардо — +3 заряда пассивки · Рохан — +37.5 чернил (с талантом «Написать историю») · Окада — +2.5 с «Убийцы людей»")
                         .Note("Мгновенное применение без прерывания подготовки · не тратит одноразовую перезарядку Лэй Хэна · у Икки, Хэя, Бруно и Рохана без таланта «Написать историю» нет уникального ресурса · нельзя скопировать Проекцией Широ.")
                         .ToString();
                 case ItemId.MegaPigShroom:
@@ -593,17 +593,19 @@ namespace Fbt.View
                         .ToString();
                 case ItemId.PepsiCan:
                     return DescriptionBlocks.Create()
-                        .Summary("Направленный бросок в союзного Пепсимена, резко ускоряющий его бег к целевому автомату.")
+                        .Summary("Направленный бросок в Пепсимена: он останавливается выпить банку, снимает с вас «Метку Колы» и полностью игнорирует вас 5 с.")
                         .Stat("Дальность броска", DescriptionBlocks.Val(DescriptionBlocks.Num(PepsimanRaceState.CanThrowRange, "0")))
-                        .Stat("Ускорение", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(PepsimanRaceState.CanSpeedDelta, "0")}")} к скорости на {DescriptionBlocks.Val(DescriptionBlocks.Sec(PepsimanRaceState.CanBuffDuration, "0.#"))} {DescriptionBlocks.Muted("(стаки продлевают длительность)")}")
-                        .Note($"Добывается из синих автоматов Пепси · общая перезарядка броска банок {DescriptionBlocks.Sec(PepsimanRaceState.CanThrowCooldown, "0.#")} · передаётся союзникам · исчезает в конце раунда.")
+                        .Stat("Пауза на глоток", DescriptionBlocks.Val(DescriptionBlocks.Sec(PepsimanRaceState.PepsiDrinkDuration, "0.#")))
+                        .Stat("Личный игнор", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(PepsimanRaceState.PepsiIgnoreDuration, "0.#"))} {DescriptionBlocks.Muted("(Пепсимен не берёт бросившего в цель и не таранит)")}")
+                        .Note($"Добывается из синих автоматов Пепси с 0-й секунды раунда · общая перезарядка броска банок {DescriptionBlocks.Sec(PepsimanRaceState.CanThrowCooldown, "0.#")} · передаётся союзникам · исчезает в конце раунда.")
                         .ToString();
                 case ItemId.ColaCan:
                     return DescriptionBlocks.Create()
-                        .Summary("Направленный бросок во вражеского Пепсимена, резко замедляющий его движение.")
+                        .Summary("Направленный бросок во вражеского героя: вешает «Метку Колы», раскрывает цель в тумане войны и натравливает Пепсимена в режиме ярости.")
                         .Stat("Дальность броска", DescriptionBlocks.Val(DescriptionBlocks.Num(PepsimanRaceState.CanThrowRange, "0")))
-                        .Stat("Замедление", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(PepsimanRaceState.CanSpeedDelta, "0")}")} к скорости на {DescriptionBlocks.Val(DescriptionBlocks.Sec(PepsimanRaceState.CanBuffDuration, "0.#"))} {DescriptionBlocks.Muted("(стаки продлевают длительность)")}")
-                        .Note($"Добывается из красных автоматов Колы · общая перезарядка броска банок {DescriptionBlocks.Sec(PepsimanRaceState.CanThrowCooldown, "0.#")} · передаётся союзникам · исчезает в конце раунда.")
+                        .Stat("Длительность метки", DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(PepsimanRaceState.ColaMarkDuration, "0.#")))
+                        .Stat("Ярость Пепсимена", $"{DescriptionBlocks.Val($"скорость {DescriptionBlocks.Num(PepsimanRaceState.EnragedSpeed, "0")}")} · {DescriptionBlocks.Damage(PepsimanRaceState.EnragedTackleDamage, null, isPure: true)} при таране")
+                        .Note($"Добывается из красных автоматов Колы с 0-й секунды раунда · общая перезарядка броска банок {DescriptionBlocks.Sec(PepsimanRaceState.CanThrowCooldown, "0.#")} · исчезает в конце раунда.")
                         .ToString();
                 case ItemId.BigPepsiCan:
                     return DescriptionBlocks.Create()
@@ -613,7 +615,7 @@ namespace Fbt.View
                         .Stat("Смена размера (W / E)", $"общее КД {DescriptionBlocks.Val(DescriptionBlocks.Sec(BigPepsiCanVehicleModifier.SizeToggleCooldown, "0"))} · малая форма {DescriptionBlocks.Val("×0,5 размер и урон")}, легче поворачивает и быстрее разгоняется")
                         .Stat("Переезд врага", $"{DescriptionBlocks.Damage(0, "скорость / 2", isPure: true)} чистого + отбрасывание · перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(BigPepsiCanVehicleModifier.RunOverPerUnitCooldown, "0"))} на цель")
                         .Stat("Взрыв (Q / гибель / таймер)", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(BigPepsiCanVehicleModifier.ExplodeRadius, "0"))} · {DescriptionBlocks.Damage(BigPepsiCanVehicleModifier.ExplodePureDamage, null, isPure: true)} всем вокруг, включая водителя")
-                        .Note("Одноразовая награда за победу в «Забеге Пепсименов» · можно передать союзнику · пока герой внутри, он неуязвим и не может выйти без взрыва.")
+                        .Note("Одноразовая награда лучшему игроку победившей команды в «Прорыве Пепсимена» · можно передать союзнику · пока герой внутри, он неуязвим и не может выйти без взрыва.")
                         .ToString();
                 default:
                     return "";

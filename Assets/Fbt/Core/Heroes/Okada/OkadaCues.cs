@@ -12,20 +12,21 @@ namespace Fbt.Core
         // Q — Reduced Earth (non-target reverse blink-pierce)
         public const int QBlink = 1;
         public const int QPierce = 2;
-        public const int QClonePierceLeft = 3;
-        public const int QClonePierceRight = 4;
         public const int QHit = 5;
+        public const int QBrakeSlash = 6;
 
         // W — Feint Backstep + Iaido Decoy Clone
         public const int WSlash = 10;
         public const int WCloneStart = 11;
         public const int WCloneSlash = 12;
         public const int WSwap = 13;
+        public const int WCloneSyncLunge = 14;
 
         // E — Iaido Stance (matches W decoy visually for mindgames; recasts or auto-intercepts into deadly lunge)
         public const int EIaidoStance = 20;
         public const int EIaidoDash = 24;
         public const int EIaidoHit = 25;
+        public const int EProjectileSlice = 26;
 
         // D — Manslayer & Blade Deflect Parry
         public const int DActivate = 30;
@@ -35,6 +36,9 @@ namespace Fbt.Core
         public const int DParryEvade = 34;
         public const int DParryLow = 35;
         public const int DParryPierced = 36;
+        public const int DMikiri = 37;
+        public const int DParryCounter = 38;
+        public const int DPostureBreak = 39;
 
         // F — Hitokiri Pincers (AoE 2/3-phantom pull + stun)
         public const int FCloneSpawn = 40;
@@ -47,15 +51,22 @@ namespace Fbt.Core
         public const int RLastStrikeHit = 53;
         public const int RBroken = 54;
 
-        // G — Shimatsuken: Calm
-        public const int GArmStart = 60;
-        public const int GStalkReady = 61;
+        // G — Shimatsuken: Hitokiri Verdict (FGO Standoff + NP)
+        public const int GDashStart = 60;
+        public const int GStandoffStart = 61;
+        public const int GStandoffBluff = 68;
+        public const int GCasterFlinch = 69;
+        public const int GStandoffFlash = 55;
+        public const int GSpringUp = 56;
         public const int GSlash1 = 62;
         public const int GSlash2 = 63;
         public const int GSlash3 = 64;
         public const int GPierce4 = 65;
         public const int GBloodFinisher = 66;
         public const int GFinisherWindup = 67;
+        public const int GLaughOutro = 57;
+        public const int GClashImpact = 58;
+        public const int GVictimDeflect = 59;
 
         // R — Hybrid Shimatsuken (parry-stolen mimicry)
         public const int ShimatsukenSteal = 70;
@@ -74,6 +85,8 @@ namespace Fbt.Core
         public const int ShimatsukenDelayedMark = 84;
         public const int ShimatsukenDelayedDetonate = 85;
         public const int ShimatsukenDelayedBoom = 86;
+        public const int DDeathblow = 87;
+        public const int DParryPerfect = 88;
     }
 
     /// <summary>Shared planar geometry and damage-scaling helpers for Okada Izo abilities.</summary>
@@ -112,6 +125,15 @@ namespace Fbt.Core
         public static bool HasManslayer(Unit caster) =>
             caster != null && caster.FindModifier<OkadaManslayerModifier>() != null;
 
+        public static bool IsHeroOrSharedStand(Unit unit) =>
+            unit != null && (unit.Kind == UnitKind.Hero || unit.SharesOwnerHealth);
+
+        public static Unit ResolveHeroOrUnit(Simulation sim, Unit unit) =>
+            unit != null && unit.SharesOwnerHealth ? (sim?.GetHero(unit) ?? unit) : unit;
+
+        public static int ResolveSharedHealthKey(Simulation sim, Unit unit) =>
+            ResolveHeroOrUnit(sim, unit)?.Id ?? -1;
+
         public static void RemoveModifiers<T>(Unit unit) where T : Modifier
         {
             if (unit == null) return;
@@ -119,13 +141,125 @@ namespace Fbt.Core
                 if (unit.modifiers[i] is T) unit.modifiers.RemoveAt(i);
         }
 
-        /// <summary>With Red 13 (Hitokiri of Tosa), deals bonus damage to stunned or rooted targets (synergizes with W/E/F/T).</summary>
-        public static float ApplyPreyBonus(Unit caster, Unit target, float rawDamage)
+        /// <summary>
+        /// Red 13 (SteelRhythm): if <paramref name="target"/> carries Okada's crimson Deathblow mark, consumes it
+        /// for bonus Pure Deathblow damage (no healing) and resets Q and W cooldowns.
+        /// </summary>
+        public static bool TryConsumeDeathblowProc(Simulation sim, Unit caster, Unit target, Ability source)
         {
-            if (rawDamage <= 0f) return 0f;
-            if (target != null && OkadaTalents.HasHitokiriOfTosa(caster) && (target.IsStunned || target.IsRooted))
-                return rawDamage * (1f + OkadaTalents.HitokiriPreyDamageAmpFraction);
-            return rawDamage;
+            if (sim == null || !sim.IsAuthority || caster == null || target == null || !target.IsAlive) return false;
+            if (!OkadaTalents.HasSteelRhythm(caster)) return false;
+            var postureHost = ResolveHeroOrUnit(sim, target);
+            if (postureHost == null || !postureHost.IsAlive) return false;
+            var posture = OkadaPostureModifier.Of(postureHost, caster);
+            if (posture == null || !posture.IsBroken) return false;
+
+            postureHost.modifiers.Remove(posture);
+            float missingHp = MathF.Max(0f, postureHost.MaxHealth - postureHost.Health);
+            float bonusPure = caster.Agility * OkadaTalents.SteelRhythmDeathblowProcAgiMult
+                + missingHp * OkadaTalents.SteelRhythmDeathblowProcMissingHpFraction;
+            var okD = OkadaD.Of(caster);
+            if (okD != null) okD.SuppressDamagePosture = true;
+            try { sim.ApplyDamage(caster, postureHost, bonusPure, isDirect: false); }
+            finally { if (okD != null) okD.SuppressDamagePosture = false; }
+            ResetDeathblowCooldowns(caster);
+            int abIdx = source != null ? caster.abilities.IndexOf(source) : -1;
+            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abIdx, secondaryId: OkadaCues.DDeathblow, position: target.Position);
+            return true;
+        }
+
+        public static void ResetDeathblowCooldowns(Unit caster)
+        {
+            if (caster == null) return;
+            var q = OkadaQ.Of(caster);
+            if (q != null) q.CooldownRemaining = 0f;
+            var w = OkadaW.Of(caster);
+            if (w != null) w.CooldownRemaining = 0f;
+        }
+
+        /// <summary>
+        /// Reduces current cooldowns of selected Okada basic abilities by <paramref name="seconds"/>
+        /// (also advances <see cref="OkadaW"/>'s charge timer when Red 12 <see cref="OkadaTalents.PhantomIaido"/> is active).
+        /// </summary>
+        public static void ReduceBasicCooldowns(Unit caster, float seconds, bool includeQ, bool includeW, bool includeE, bool includeF)
+        {
+            if (caster == null || seconds <= 0f) return;
+            if (includeQ)
+            {
+                var q = OkadaQ.Of(caster);
+                if (q != null && q.CooldownRemaining > 0f)
+                    q.CooldownRemaining = MathF.Max(0f, q.CooldownRemaining - seconds);
+            }
+            if (includeW)
+                OkadaW.Of(caster)?.ReduceCooldownBy(caster, seconds);
+            if (includeE)
+            {
+                var e = OkadaE.Of(caster);
+                if (e != null && e.CooldownRemaining > 0f)
+                    e.CooldownRemaining = MathF.Max(0f, e.CooldownRemaining - seconds);
+            }
+            if (includeF)
+            {
+                var f = OkadaF.Of(caster);
+                if (f != null && f.CooldownRemaining > 0f)
+                    f.CooldownRemaining = MathF.Max(0f, f.CooldownRemaining - seconds);
+            }
+        }
+
+        /// <summary>
+        /// Yellow 10 (<see cref="OkadaTalents.SheathPoise"/>): consumes any stored iaido sheath charge buff on
+        /// <paramref name="caster"/> and returns the damage multiplier (1.0 .. 1.40) for the current Q/W/F/R cast.
+        /// </summary>
+        public static float ConsumeSheathDamageMultiplier(Unit caster)
+        {
+            if (caster == null) return 1f;
+            var mod = OkadaSheathChargeModifier.Of(caster);
+            if (mod == null) return 1f;
+            float frac = Math.Clamp(mod.ChargeFraction, 0f, 1f);
+            caster.modifiers.Remove(mod);
+            return 1f + frac * OkadaTalents.SheathPoiseCarryMaxDamageBonus;
+        }
+
+        /// <summary>
+        /// Yellow 10 (<see cref="OkadaTalents.SheathPoise"/>): slices and destroys hostile non-combo projectiles
+        /// up to <paramref name="maxLevel"/> intersecting the slash segment <paramref name="a"/> → <paramref name="b"/>.
+        /// Respects runtime combat level boosts/caps and emits standard clash events.
+        /// </summary>
+        public static int SliceEnemyProjectilesAlongSegment(
+            Simulation sim, Unit caster, Vector2 a, Vector2 b, float halfWidth, int maxLevel, Ability source)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null || maxLevel <= 0) return 0;
+            int sliced = 0;
+            int abIdx = source != null ? caster.abilities.IndexOf(source) : -1;
+            int baseSliceLvl = Simulation.BoostCombatLevel(caster, maxLevel, out int sliceClampDelta);
+            var projs = sim.Projectiles;
+            for (int i = projs.Count - 1; i >= 0; i--)
+            {
+                var p = projs[i];
+                if (p == null || p.PendingEnd != null || !p.Params.HitUnits) continue;
+                if (!p.Params.CollideWithAttacks && p.Params.Level <= 0) continue;
+                if (!sim.IsProjectileHostileTo(p, caster)) continue;
+                var srcUnit = sim.GetUnit(p.SourceId);
+                if (p.SourceItem == ItemId.None && p.AbilityIndex >= 0
+                    && srcUnit != null && p.AbilityIndex < srcUnit.abilities.Count
+                    && srcUnit.abilities[p.AbilityIndex].IsComboFor(srcUnit))
+                    continue;
+                int projLvl = Simulation.EffectiveProjectileLevel(p, srcUnit, caster);
+                int sliceLvl = Simulation.BoostLevelAgainst(caster, srcUnit, baseSliceLvl, sliceClampDelta, minLevel: 1, isItem: false);
+                if (projLvl > sliceLvl) continue;
+                float projRad = p.EffectiveCollisionRadius;
+                bool hit = IsPointInLine(p.Position, a, b, halfWidth, projRad)
+                    || (p.From != p.Position && IsPointInLine(p.From, a, b, halfWidth, projRad))
+                    || (p.From != p.Position && IsPointInLine((p.From + p.Position) * 0.5f, a, b, halfWidth, projRad));
+                if (!hit) continue;
+
+                Vector2 hitPos = p.Position;
+                sim.DestroyProjectile(p, silent: false, reason: ProjectileEnd.Blocked);
+                sim.EmitEvent(p.SourceId, sliceLvl > projLvl ? SimEventKind.DefensePierced : SimEventKind.AttackClash, position: hitPos);
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abIdx, secondaryId: OkadaCues.EProjectileSlice, position: hitPos);
+                sliced++;
+            }
+            return sliced;
         }
     }
 }

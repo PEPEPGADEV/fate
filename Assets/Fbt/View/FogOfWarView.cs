@@ -404,24 +404,29 @@ namespace Fbt.View
             int ownTeam = ownUnit.Team;
             int ownUnitId = ownUnit.Id;
             bool isolated = world.IsVisionIsolated(ownUnit);
-            bool inSnow = nav.ZoneId(ownUnit.Position.X, ownUnit.Position.Y) == MapNavGrid.ZoneSnow
-                || (MapWorld.Current != null && MapWorld.Current.ShownZone == MapWorld.SnowZone);
+            bool inSnow = MapWorld.Current != null
+                ? MapWorld.Current.ShownZone == MapWorld.SnowZone
+                : (ownUnit.IsAlive && nav.ZoneId(ownUnit.Position.X, ownUnit.Position.Y) == MapNavGrid.ZoneSnow);
             int snowSlot = 0;
-            if (MapWorld.Current != null && MapWorld.Current.ShownZone == MapWorld.SnowZone)
-                snowSlot = MapWorld.Current.ShownSnowSlot;
-            else if (MapWorld.Current == null && inSnow)
+            if (inSnow)
             {
-                int unitSlot = MapNavGrid.SnowArenaSlotOf(ownUnit.Position.X, ownUnit.Position.Y);
-                if (unitSlot > 0) snowSlot = unitSlot;
+                if (MapWorld.Current != null)
+                    snowSlot = MapWorld.Current.ShownSnowSlot;
+                else
+                {
+                    int unitSlot = MapNavGrid.SnowArenaSlotOf(ownUnit.Position.X, ownUnit.Position.Y);
+                    if (unitSlot > 0) snowSlot = unitSlot;
+                }
             }
             int roundNumber = world.Rounds.Enabled ? world.Rounds.RoundNumber : 0;
             bool navChanged = nav != boundNav;
             bool navLayoutChanged = boundNav == null || nav.Width != boundNav.Width || nav.Height != boundNav.Height
                 || nav.OriginX != boundNav.OriginX || nav.OriginY != boundNav.OriginY || nav.Cell != boundNav.Cell;
+            bool snowZoneChanged = inSnow != boundInSnow;
             bool snowSlotChanged = snowSlot != boundSnowSlot;
             bool contextChanged = world != boundWorld || navLayoutChanged || ownTeam != boundTeam || roundNumber != boundRound;
-            bool viewerChanged = ownUnitId != boundOwnUnitId || isolated != boundIsolated || inSnow != boundInSnow || snowSlotChanged;
-            bool snap = !Application.isPlaying || !hasSnapped || contextChanged || snowSlotChanged;
+            bool viewerChanged = ownUnitId != boundOwnUnitId || isolated != boundIsolated || snowZoneChanged || snowSlotChanged;
+            bool snap = !Application.isPlaying || !hasSnapped || contextChanged || snowZoneChanged || snowSlotChanged;
 
             boundWorld = world;
             boundNav = nav;

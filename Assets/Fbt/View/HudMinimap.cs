@@ -74,8 +74,6 @@ namespace Fbt.View
         float mansionSafeRadius;
         readonly List<Num.Vector2> mansionGuideRoute = new List<Num.Vector2>(24);
         bool hasPepsimanRace;
-        readonly List<Num.Vector2> pepsimanRoute0 = new List<Num.Vector2>(32);
-        readonly List<Num.Vector2> pepsimanRoute1 = new List<Num.Vector2>(32);
 
         Texture2D fogTex;
         byte[] fogBytes;
@@ -309,10 +307,9 @@ namespace Fbt.View
                     if (u.Loadout == Loadouts.PepsiVending) objStyle = 1;
                     else if (u.Loadout == Loadouts.ColaVending) objStyle = 2;
                     else if (u.Loadout == Loadouts.Pepsiman) objStyle = 3;
-                    else if (u.Loadout == Loadouts.PepsimanTargetMachine) objStyle = 4;
                 }
                 bool sameOwnTeam = own != null && drawnWorld.AreAllies(u, own);
-                bool alwaysShowObjective = objStyle == 1 || objStyle == 2 || objStyle == 3 || objStyle == 4;
+                bool alwaysShowObjective = objStyle == 1 || objStyle == 2 || objStyle == 3;
                 if (own != null && !isOwn && !alwaysShowObjective)
                 {
                     if (sameOwnTeam)
@@ -448,18 +445,6 @@ namespace Fbt.View
 
             hasPepsimanRace = world.Rounds.Enabled && world.Rounds.PepsimanRace.IsActive
                 && string.Equals(activeZone, MapWorld.ArenaZone, StringComparison.Ordinal);
-            if (hasPepsimanRace)
-            {
-                var race = world.Rounds.PepsimanRace;
-                race.EnsureRoutes(world.Nav);
-                CopyRoutePoints(race.GetRoute(0), pepsimanRoute0);
-                CopyRoutePoints(race.GetRoute(1), pepsimanRoute1);
-            }
-            else
-            {
-                pepsimanRoute0.Clear();
-                pepsimanRoute1.Clear();
-            }
 
             ulong overlayHash = ComputeOverlayHash();
             if (!hasOverlayHash || overlayHash != lastOverlayHash)
@@ -1069,14 +1054,7 @@ namespace Fbt.View
                     DrawMinimapRoute(mansionGuideRoute, bounds, rect, new Color(1.00f, 0.80f, 0.28f, 0.82f));
             }
 
-            // 1.5. Pepsiman Race routes on the minimap.
-            if (hasPepsimanRace)
-            {
-                DrawMinimapRoute(pepsimanRoute0, bounds, rect, new Color(0.20f, 0.70f, 1f, 0.55f));
-                DrawMinimapRoute(pepsimanRoute1, bounds, rect, new Color(0.98f, 0.30f, 0.32f, 0.55f));
-            }
-
-            // 2. Alive units (draw regular units & vending first, then Pepsimen on top so they always stand out).
+            // 2. Alive units (draw regular units & vending first, then Pepsiman anomaly on top so he always stands out).
             for (int i = 0; i < markers.Count; i++)
             {
                 var m = markers[i];
@@ -1102,15 +1080,6 @@ namespace Fbt.View
                     overlayMesh.AddRectFilled(pt.x - 4.2f, pt.y - 4.2f, pt.x + 4.2f, pt.y + 4.2f, new Color(0.03f, 0.04f, 0.07f, 0.92f));
                     overlayMesh.AddRectFilled(pt.x - 3.0f, pt.y - 3.0f, pt.x + 3.0f, pt.y + 3.0f, vmCol);
                     overlayMesh.AddRectOutline(new Vector2(pt.x - 3.6f, pt.y - 3.6f), 7.2f, 7.2f, 1.0f, new Color(1f, 1f, 1f, 0.78f));
-                }
-                else if (m.ObjectiveStyle == 4)
-                {
-                    Color teamCol = m.Team == 0 ? new Color(0.20f, 0.72f, 1f, 1f) : new Color(0.98f, 0.28f, 0.30f, 1f);
-                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5f);
-                    overlayMesh.AddRing(pt, 8.2f + pulse * 1.4f, 1.5f, new Color(HudTheme.Gold.r, HudTheme.Gold.g, HudTheme.Gold.b, 0.82f), segments: 16);
-                    overlayMesh.AddDisc(pt, 5.6f, new Color(0.04f, 0.05f, 0.08f, 0.92f), segments: 4);
-                    overlayMesh.AddDisc(pt, 4.2f, teamCol, segments: 4);
-                    overlayMesh.AddDisc(pt, 1.9f, Color.white, segments: 8);
                 }
                 else if (m.IsHero)
                 {
@@ -1139,11 +1108,11 @@ namespace Fbt.View
                     var pt = ToView(m.SimPos, bounds, rect.size);
                     if (!rect.Contains(pt)) continue;
 
-                    Color teamMain = m.Team == 0 ? new Color(0.14f, 0.62f, 1f, 1f) : new Color(0.96f, 0.20f, 0.24f, 1f);
-                    Color teamTop = m.Team == 0 ? new Color(0.94f, 0.22f, 0.28f, 1f) : new Color(1f, 0.82f, 0.26f, 1f);
+                    Color teamMain = new Color(0.14f, 0.62f, 1f, 1f);
+                    Color teamTop = new Color(0.98f, 0.20f, 0.24f, 1f);
                     // Expanding radar pulse ring
-                    float pulseR = Mathf.Lerp(8.5f, 15.5f, pulseT);
-                    overlayMesh.AddRing(pt, pulseR, 1.8f, new Color(teamMain.r, teamMain.g, teamMain.b, (1f - pulseT) * 0.85f), segments: 20);
+                    float pulseR = Mathf.Lerp(8.5f, 16.5f, pulseT);
+                    overlayMesh.AddRing(pt, pulseR, 1.8f, new Color(teamTop.r, teamTop.g, teamTop.b, (1f - pulseT) * 0.90f), segments: 20);
                     // Direction arrow ahead of runner (note: minimap Y is inverted vs sim Y)
                     Vector2 dir = new Vector2(m.Facing.X, -m.Facing.Y);
                     if (dir.sqrMagnitude < 1e-4f) dir = Vector2.right;

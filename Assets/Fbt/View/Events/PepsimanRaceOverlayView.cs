@@ -6,32 +6,27 @@ using UnityEngine.UIElements;
 namespace Fbt.View
 {
     /// <summary>
-    /// World visuals (route guide lines, dropped spinning Pepsi/Cola ground cans, burst explosion/hit FX &amp; SFX)
-    /// plus UI Toolkit overlays:
-    /// - Top race card with animated running-Pepsiman progress tracks;
-    /// - Lobotomy Corporation style containment-breach alert on race start ("PEPSI MAN HAS BREACHED THE CONTAINMENT");
+    /// World visuals (dropped spinning Pepsi/Cola cans, flying can projectiles, Cola-mark danger ring, burst FX &amp; SFX)
+    /// plus UI Toolkit overlays for Round 12 Pepsiman Containment Breach:
+    /// - Compact top anomaly status strip (countdown, hunting, Cola rage target, drinking Pepsi, friendly team);
+    /// - Lobotomy Corporation style containment-breach alert ("PEPSI MAN HAS BREACHED THE CONTAINMENT");
     /// - Bottom Big Pepsi Can vehicle status strip.
     /// </summary>
     public sealed class PepsimanRaceOverlayView
     {
         const string PepsiCanModelPath = "Events/Pepsiman/PepsiCan/pepsi_can";
         const string ColaCanModelPath = "Events/Pepsiman/PepsiCan/cola_can";
-        const string BlueRunSheetPath = "Hud/pepsiman_run_blue";
-        const string RedRunSheetPath = "Hud/pepsiman_run_red";
 
         const string SfxCanPickup = "Audio/Events/Pepsiman/Sfx/pepsiman_can_pickup";
         const string SfxCanOpen = "Audio/Events/Pepsiman/Sfx/pepsiman_can_open";
         const string SfxShout = "Audio/Events/Pepsiman/Sfx/pepsiman_shout";
         const string SfxShoutStinger = "Audio/Events/Pepsiman/Sfx/pepsiman_shout_stinger";
         const string SfxBreachAlarm = "Audio/Events/Pepsiman/Sfx/pepsiman_breach_alarm";
-        const string SfxJingle = "Audio/Events/Pepsiman/Sfx/pepsiman_jingle";
         const string SfxHurt1 = "Audio/Events/Pepsiman/Sfx/pepsiman_hurt_1";
         const string SfxHurt2 = "Audio/Events/Pepsiman/Sfx/pepsiman_hurt_2";
         const string SfxBigCanDetonate = "Audio/Events/Pepsiman/Sfx/pepsiman_bigcan_q_detonate";
         const string SfxBigCanShrink = "Audio/Events/Pepsiman/Sfx/pepsiman_bigcan_w_shrink";
         const string SfxBigCanGrow = "Audio/Events/Pepsiman/Sfx/pepsiman_bigcan_e_grow";
-        const string MusicClear = "Audio/Events/Pepsiman/Music/pepsiman_ps1_stage_clear";
-        const string MusicGameOver = "Audio/Events/Pepsiman/Music/pepsiman_ps1_gameover";
 
         const float BreachTotalDuration = 4.4f;
         const float BreachOpenDuration = 0.22f;
@@ -42,17 +37,13 @@ namespace Fbt.View
         static readonly Dictionary<string, AudioClip> ClipCache = new Dictionary<string, AudioClip>(12);
         static bool pendingBreachAlertFromCue;
 
-        // HUD top race panel with animated running-Pepsiman tracks
-        readonly VisualElement raceCard;
-        readonly Label raceTitle;
-        readonly Label raceStatus;
-        readonly PepsimanTrackBar blueTrack;
-        readonly PepsimanTrackBar redTrack;
-        readonly Label bluePctLabel;
-        readonly Label redPctLabel;
-        readonly Label personalThrownLabel;
+        // HUD top anomaly status strip
+        readonly VisualElement statusCard;
+        readonly Label statusTitle;
+        readonly Label statusState;
+        readonly Label statusHint;
 
-        // Lobotomy Corporation style breach alert overlay
+        // Lobotomy Corporation style containment breach overlay
         readonly VisualElement breachVignette;
         readonly VisualElement breachBanner;
         readonly VisualElement breachBackdrop;
@@ -61,38 +52,32 @@ namespace Fbt.View
         readonly HudMeshBuilder vignetteMesh = new HudMeshBuilder(64, 192);
         readonly HudMeshBuilder breachMesh = new HudMeshBuilder(512, 1536);
         float breachAge = -1f;
-        bool breachShownThisRace;
-        bool prevRaceRunning;
+        bool breachShownThisRound;
+        bool prevBreached;
 
         // HUD bottom Big Pepsi Can banner
         readonly VisualElement bigCanCard;
         readonly Label bigCanStatsLabel;
 
-        // Cinematic victory cutscene letterbox & winner headline ("cartoon finish")
-        readonly VisualElement victoryTopBar;
-        readonly VisualElement victoryBottomBar;
-        readonly Label victoryEyebrow;
-        readonly Label victoryHeadline;
-        readonly Label victorySubline;
-        float victoryShowElapsed;
-        bool victoryWasActive;
-
-        // World route lines, ground cans & flying spinning can projectiles
+        // World ground cans, flying cans & Cola-marked target rings
         GameObject worldHost;
-        LineRenderer routeLine0;
-        LineRenderer routeLine1;
-        Material routeMat0;
-        Material routeMat1;
-        bool routesRendered;
         readonly Dictionary<int, GameObject> groundCanObjs = new Dictionary<int, GameObject>(16);
         readonly Dictionary<int, FlyingCanVisual> flyingCanObjs = new Dictionary<int, FlyingCanVisual>(16);
-        readonly List<int> staleCanIds = new List<int>(16);
+        readonly Dictionary<int, ColaMarkRingVisual> colaRingObjs = new Dictionary<int, ColaMarkRingVisual>(8);
+        readonly List<int> staleIds = new List<int>(16);
 
         struct FlyingCanVisual
         {
             public GameObject Root;
             public Material TrailMat;
             public float LaunchDist;
+        }
+
+        struct ColaMarkRingVisual
+        {
+            public GameObject Root;
+            public LineRenderer Ring;
+            public Material Mat;
         }
 
         struct ShockwaveRing
@@ -107,62 +92,59 @@ namespace Fbt.View
 
         public PepsimanRaceOverlayView(VisualElement root)
         {
-            // 1. Top-center Pepsiman Race progress panel with running-Pepsiman bars
-            raceCard = new VisualElement { name = "pepsiman-race-hud", pickingMode = PickingMode.Ignore };
-            raceCard.style.position = Position.Absolute;
-            raceCard.style.top = 64;
-            raceCard.style.left = Length.Percent(50);
-            raceCard.style.marginLeft = -215;
-            raceCard.style.width = 430;
-            raceCard.style.paddingLeft = 10;
-            raceCard.style.paddingRight = 10;
-            raceCard.style.paddingTop = 5;
-            raceCard.style.paddingBottom = 4;
-            raceCard.style.backgroundColor = new Color(0.04f, 0.06f, 0.11f, 0.90f);
-            raceCard.style.borderTopWidth = 2;
-            raceCard.style.borderBottomWidth = 2;
-            raceCard.style.borderLeftWidth = 2;
-            raceCard.style.borderRightWidth = 2;
-            var borderBlue = new Color(0.24f, 0.70f, 1f, 0.85f);
-            raceCard.style.borderTopColor = borderBlue;
-            raceCard.style.borderBottomColor = borderBlue;
-            raceCard.style.borderLeftColor = borderBlue;
-            raceCard.style.borderRightColor = borderBlue;
-            raceCard.style.borderTopLeftRadius = 8;
-            raceCard.style.borderTopRightRadius = 8;
-            raceCard.style.borderBottomLeftRadius = 8;
-            raceCard.style.borderBottomRightRadius = 8;
-            raceCard.style.display = DisplayStyle.None;
+            // 1. Compact top-center Containment Breach status strip
+            statusCard = new VisualElement { name = "pepsiman-race-hud", pickingMode = PickingMode.Ignore };
+            statusCard.style.position = Position.Absolute;
+            statusCard.style.top = 64;
+            statusCard.style.left = Length.Percent(50);
+            statusCard.style.marginLeft = -215;
+            statusCard.style.width = 430;
+            statusCard.style.paddingLeft = 12;
+            statusCard.style.paddingRight = 12;
+            statusCard.style.paddingTop = 6;
+            statusCard.style.paddingBottom = 6;
+            statusCard.style.backgroundColor = new Color(0.05f, 0.05f, 0.09f, 0.90f);
+            statusCard.style.borderTopWidth = 2;
+            statusCard.style.borderBottomWidth = 2;
+            statusCard.style.borderLeftWidth = 2;
+            statusCard.style.borderRightWidth = 2;
+            var borderCol = new Color(0.96f, 0.34f, 0.24f, 0.88f);
+            statusCard.style.borderTopColor = borderCol;
+            statusCard.style.borderBottomColor = borderCol;
+            statusCard.style.borderLeftColor = borderCol;
+            statusCard.style.borderRightColor = borderCol;
+            statusCard.style.borderTopLeftRadius = 8;
+            statusCard.style.borderTopRightRadius = 8;
+            statusCard.style.borderBottomLeftRadius = 8;
+            statusCard.style.borderBottomRightRadius = 8;
+            statusCard.style.display = DisplayStyle.None;
 
             var headerRow = new VisualElement { pickingMode = PickingMode.Ignore };
             headerRow.style.flexDirection = FlexDirection.Row;
             headerRow.style.justifyContent = Justify.SpaceBetween;
-            headerRow.style.marginBottom = 3;
+            headerRow.style.alignItems = Align.Center;
 
-            raceTitle = new Label("ЗАБЕГ ПЕПСИМЕНОВ");
-            raceTitle.style.color = new Color(0.45f, 0.86f, 1f, 1f);
-            raceTitle.style.fontSize = 12;
-            raceTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            statusTitle = new Label("ПРОРЫВ СОДЕРЖАНИЯ: ПЕПСИМЕН");
+            statusTitle.style.color = new Color(1f, 0.78f, 0.30f, 1f);
+            statusTitle.style.fontSize = 11;
+            statusTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
 
-            raceStatus = new Label("");
-            raceStatus.style.color = new Color(1f, 0.86f, 0.35f, 1f);
-            raceStatus.style.fontSize = 11;
-            raceStatus.style.unityFontStyleAndWeight = FontStyle.Bold;
+            statusState = new Label("");
+            statusState.style.color = Color.white;
+            statusState.style.fontSize = 11;
+            statusState.style.unityFontStyleAndWeight = FontStyle.Bold;
 
-            headerRow.Add(raceTitle);
-            headerRow.Add(raceStatus);
-            raceCard.Add(headerRow);
+            headerRow.Add(statusTitle);
+            headerRow.Add(statusState);
+            statusCard.Add(headerRow);
 
-            raceCard.Add(BuildRunnerRow("СИНИЕ", BlueRunSheetPath, new Color(0.18f, 0.68f, 1f, 1f), out blueTrack, out bluePctLabel));
-            raceCard.Add(BuildRunnerRow("КРАСНЫЕ", RedRunSheetPath, new Color(0.96f, 0.26f, 0.30f, 1f), out redTrack, out redPctLabel));
-
-            personalThrownLabel = new Label("ВАШИ БРОСКИ БАНОК: 0");
-            personalThrownLabel.style.color = new Color(0.76f, 0.84f, 0.94f, 0.92f);
-            personalThrownLabel.style.fontSize = 10;
-            personalThrownLabel.style.marginTop = 1;
-            personalThrownLabel.style.unityTextAlign = TextAnchor.MiddleRight;
-            raceCard.Add(personalThrownLabel);
-            root.Add(raceCard);
+            statusHint = new Label("КОЛА → НАТРАВИТЬ НА ВРАГА  ·  ПЕПСИ → УГОСТИТЬ ПЕПСИМЕНА");
+            statusHint.style.color = new Color(0.76f, 0.84f, 0.94f, 0.90f);
+            statusHint.style.fontSize = 10;
+            statusHint.style.marginTop = 2;
+            statusHint.style.unityTextAlign = TextAnchor.MiddleCenter;
+            statusCard.Add(statusHint);
+            root.Add(statusCard);
 
             // 2. Lobotomy Corporation style containment breach overlay (non-blocking)
             breachVignette = new VisualElement { name = "pepsiman-breach-vignette", pickingMode = PickingMode.Ignore };
@@ -222,7 +204,7 @@ namespace Fbt.View
                 color = new Color(1f, 0.08f, 0.12f, 0.98f),
             };
 
-            breachSubline = new Label("CODE: O-01-PEPSI   |   RISK LEVEL: HE   |   PROTOCOL: SECOND TRUMPET   |   ALL EMPLOYEES: INTERCEPT OR ESCORT")
+            breachSubline = new Label("CODE: O-01-PEPSI   |   RISK LEVEL: HE   |   PROTOCOL: SECOND TRUMPET   |   REDIRECT WITH COLA OR APPEASE WITH PEPSI")
             {
                 pickingMode = PickingMode.Ignore,
             };
@@ -280,89 +262,6 @@ namespace Fbt.View
             bigCanCard.Add(bigTitle);
             bigCanCard.Add(bigCanStatsLabel);
             root.Add(bigCanCard);
-
-            // 4. Cinematic victory cutscene letterbox bars + big cartoon winner title
-            victoryTopBar = new VisualElement { name = "pepsiman-victory-top", pickingMode = PickingMode.Ignore };
-            victoryTopBar.style.position = Position.Absolute;
-            victoryTopBar.style.left = 0;
-            victoryTopBar.style.right = 0;
-            victoryTopBar.style.top = 0;
-            victoryTopBar.style.height = 104;
-            victoryTopBar.style.backgroundColor = new Color(0.02f, 0.03f, 0.06f, 0.94f);
-            victoryTopBar.style.borderBottomWidth = 3;
-            victoryTopBar.style.justifyContent = Justify.Center;
-            victoryTopBar.style.alignItems = Align.Center;
-            victoryTopBar.style.display = DisplayStyle.None;
-
-            victoryEyebrow = new Label("★  ФИНИШ ЗАБЕГА ПЕПСИМЕНОВ  ★") { pickingMode = PickingMode.Ignore };
-            victoryEyebrow.style.fontSize = 12;
-            victoryEyebrow.style.unityFontStyleAndWeight = FontStyle.Bold;
-            victoryEyebrow.style.letterSpacing = 2.6f;
-            victoryEyebrow.style.color = new Color(1f, 0.85f, 0.30f, 1f);
-            victoryEyebrow.style.marginBottom = 2;
-
-            victoryHeadline = new Label("ПОБЕДА СИНЕГО ПЕПСИМЕНА!") { pickingMode = PickingMode.Ignore };
-            victoryHeadline.style.fontSize = 34;
-            victoryHeadline.style.unityFontStyleAndWeight = FontStyle.Bold;
-            victoryHeadline.style.letterSpacing = 2.2f;
-            victoryHeadline.style.color = Color.white;
-            victoryHeadline.style.unityTextAlign = TextAnchor.MiddleCenter;
-
-            victoryTopBar.Add(victoryEyebrow);
-            victoryTopBar.Add(victoryHeadline);
-            root.Add(victoryTopBar);
-
-            victoryBottomBar = new VisualElement { name = "pepsiman-victory-bottom", pickingMode = PickingMode.Ignore };
-            victoryBottomBar.style.position = Position.Absolute;
-            victoryBottomBar.style.left = 0;
-            victoryBottomBar.style.right = 0;
-            victoryBottomBar.style.bottom = 0;
-            victoryBottomBar.style.height = 68;
-            victoryBottomBar.style.backgroundColor = new Color(0.02f, 0.03f, 0.06f, 0.94f);
-            victoryBottomBar.style.borderTopWidth = 3;
-            victoryBottomBar.style.justifyContent = Justify.Center;
-            victoryBottomBar.style.alignItems = Align.Center;
-            victoryBottomBar.style.display = DisplayStyle.None;
-
-            victorySubline = new Label("") { pickingMode = PickingMode.Ignore };
-            victorySubline.style.fontSize = 14;
-            victorySubline.style.unityFontStyleAndWeight = FontStyle.Bold;
-            victorySubline.style.letterSpacing = 1.4f;
-            victorySubline.style.color = new Color(0.88f, 0.94f, 1f, 0.96f);
-            victorySubline.style.unityTextAlign = TextAnchor.MiddleCenter;
-            victoryBottomBar.Add(victorySubline);
-            root.Add(victoryBottomBar);
-        }
-
-        static VisualElement BuildRunnerRow(string label, string sheetResourcePath, Color mainCol, out PepsimanTrackBar trackBar, out Label pctEl)
-        {
-            var row = new VisualElement { pickingMode = PickingMode.Ignore };
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.alignItems = Align.Center;
-            row.style.marginBottom = 2;
-
-            var nameLbl = new Label(label);
-            nameLbl.style.width = 62;
-            nameLbl.style.fontSize = 11;
-            nameLbl.style.color = mainCol;
-            nameLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
-
-            trackBar = new PepsimanTrackBar(sheetResourcePath, mainCol);
-            trackBar.style.flexGrow = 1;
-            trackBar.style.height = 38;
-            trackBar.style.overflow = Overflow.Visible;
-
-            pctEl = new Label("0%");
-            pctEl.style.width = 52;
-            pctEl.style.fontSize = 11;
-            pctEl.style.color = Color.white;
-            pctEl.style.unityFontStyleAndWeight = FontStyle.Bold;
-            pctEl.style.unityTextAlign = TextAnchor.MiddleRight;
-
-            row.Add(nameLbl);
-            row.Add(trackBar);
-            row.Add(pctEl);
-            return row;
         }
 
         public void Update(Simulation world, Unit own, bool suppressHud)
@@ -372,79 +271,47 @@ namespace Fbt.View
 
             if (world == null)
             {
-                raceCard.style.display = DisplayStyle.None;
+                statusCard.style.display = DisplayStyle.None;
                 bigCanCard.style.display = DisplayStyle.None;
-                HideVictoryCutsceneBanner();
                 HideBreachAlert();
-                prevRaceRunning = false;
-                breachShownThisRace = false;
+                prevBreached = false;
+                breachShownThisRound = false;
                 pendingBreachAlertFromCue = false;
                 CleanupWorldObjects();
                 return;
             }
 
             var race = world.Rounds.PepsimanRace;
-            bool raceActive = world.Rounds.Enabled && race.IsActive;
-            if (!raceActive)
+            bool eventActive = world.Rounds.Enabled && race.IsActive;
+            if (!eventActive)
             {
-                raceCard.style.display = DisplayStyle.None;
-                HideVictoryCutsceneBanner();
-                prevRaceRunning = false;
-                breachShownThisRace = false;
+                statusCard.style.display = DisplayStyle.None;
+                prevBreached = false;
+                breachShownThisRound = false;
                 pendingBreachAlertFromCue = false;
                 CleanupWorldObjects();
             }
             else
             {
-                race.EnsureRoutes(world.Nav);
-                UpdateRouteLines(race, own);
                 UpdateGroundCans(race);
                 UpdateFlyingCans(world);
+                UpdateColaMarkRings(world);
 
-                if (race.IsVictoryCelebration)
+                if (!race.HasBreached)
                 {
-                    raceCard.style.display = DisplayStyle.None;
-                    HideBreachAlert();
-                    UpdateVictoryCutsceneBanner(race, Time.unscaledDeltaTime);
+                    breachShownThisRound = false;
                 }
-                else
+                else if (!breachShownThisRound && (!prevBreached || pendingBreachAlertFromCue))
                 {
-                    HideVictoryCutsceneBanner();
-                    if (!race.HasStartedRunning)
-                    {
-                        breachShownThisRace = false;
-                    }
-                    else if (!breachShownThisRace && (!prevRaceRunning || pendingBreachAlertFromCue))
-                    {
-                        breachShownThisRace = true;
-                        pendingBreachAlertFromCue = false;
-                        TriggerBreachAlert();
-                    }
-                    prevRaceRunning = race.HasStartedRunning;
-
-                    raceCard.style.display = suppressHud ? DisplayStyle.None : DisplayStyle.Flex;
-                    if (!suppressHud)
-                    {
-                        raceStatus.text = !race.HasStartedRunning
-                            ? $"СТАРТ ЧЕРЕЗ {Mathf.CeilToInt(race.StartDelayRemaining)} С"
-                            : race.WipeFastForwardActive
-                                ? "×3 УСКОРЕНИЕ (ВАЙП)"
-                                : $"ГОНКА · {Mathf.FloorToInt(race.ElapsedRaceSeconds)} С";
-
-                        float r0 = race.ProgressRatio(0);
-                        float r1 = race.ProgressRatio(1);
-                        blueTrack.SetState(r0, race.HasStartedRunning, race.EffectiveSpeedOf(0),
-                            race.PepsiRemaining0 > 0.01f, race.ColaRemaining0 > 0.01f, race.WipeFastForwardActive, dt);
-                        redTrack.SetState(r1, race.HasStartedRunning, race.EffectiveSpeedOf(1),
-                            race.PepsiRemaining1 > 0.01f, race.ColaRemaining1 > 0.01f, race.WipeFastForwardActive, dt);
-
-                        bluePctLabel.text = FormatRunnerLabel(r0 * 100f, race.PepsiRemaining0, race.ColaRemaining0);
-                        redPctLabel.text = FormatRunnerLabel(r1 * 100f, race.PepsiRemaining1, race.ColaRemaining1);
-
-                        int thrown = own != null ? race.GetCansThrown(own.Id) : 0;
-                        personalThrownLabel.text = $"ВАШИ БРОСКИ БАНОК: {thrown}";
-                    }
+                    breachShownThisRound = true;
+                    pendingBreachAlertFromCue = false;
+                    TriggerBreachAlert();
                 }
+                prevBreached = race.HasBreached;
+
+                statusCard.style.display = suppressHud ? DisplayStyle.None : DisplayStyle.Flex;
+                if (!suppressHud)
+                    UpdateStatusCard(world, race, own);
             }
 
             StepBreachAlert(Time.unscaledDeltaTime, suppressHud);
@@ -469,52 +336,58 @@ namespace Fbt.View
             }
         }
 
-        void UpdateVictoryCutsceneBanner(PepsimanRaceState race, float dt)
+        void UpdateStatusCard(Simulation world, PepsimanRaceState race, Unit own)
         {
-            if (!victoryWasActive)
+            Color border;
+            float ownIgnoreRem = own != null ? race.GetHeroIgnoreRemaining(own.Id) : 0f;
+            if (!race.HasBreached)
             {
-                victoryWasActive = true;
-                victoryShowElapsed = 0f;
+                border = new Color(0.24f, 0.78f, 1f, 0.92f);
+                statusState.text = $"ВЫЛЕЗЕТ ЧЕРЕЗ {Mathf.CeilToInt(Mathf.Max(0f, race.StartDelayRemaining))} С";
+                statusState.style.color = new Color(0.42f, 0.88f, 1f, 1f);
+                statusHint.text = "АВТОМАТЫ УЖЕ ДОСТУПНЫ — ЗАПАСАЙТЕ БАНКИ ПЕПСИ И КОЛЫ";
+            }
+            else if (race.IsDrinking)
+            {
+                border = new Color(0.24f, 0.86f, 1f, 0.92f);
+                statusState.text = $"ПЬЁТ ПЕПСИ · {race.DrinkRemaining:0.0} С";
+                statusState.style.color = new Color(0.35f, 0.92f, 1f, 1f);
+                statusHint.text = ownIgnoreRem > 0.05f
+                    ? $"ПЕПСИМЕН БУДЕТ ИГНОРИРОВАТЬ ВАС {ownIgnoreRem:0.0} С ПОСЛЕ ГЛОТКА"
+                    : $"КТО УГОСТИЛ ПЕПСИ — ИГНОРИРУЕТСЯ ПЕПСИМЕНОМ {PepsimanRaceState.PepsiIgnoreDuration:0} С";
+            }
+            else if (race.IsEnraged)
+            {
+                border = new Color(1f, 0.16f, 0.20f, 0.96f);
+                var prey = world.GetUnit(race.ChaseTargetUnitId);
+                var mark = PepsimanColaMarkModifier.Of(prey);
+                string preyName = prey != null ? (HeroVisual.For(prey)?.Name ?? "ЦЕЛЬ").ToUpperInvariant() : "ЦЕЛЬ";
+                float rem = mark != null ? mark.Remaining : 0f;
+                statusState.text = $"ЯРОСТЬ КОЛЫ · {rem:0.0} С";
+                statusState.style.color = new Color(1f, 0.34f, 0.36f, 1f);
+                statusHint.text = own != null && prey != null && prey.Id == own.Id
+                    ? "ПЕПСИМЕН ОХОТИТСЯ НА ВАС! КИНЬТЕ В НЕГО ПЕПСИ (ИГНОР 5 С)!"
+                    : $"ЦЕЛЬ ЯРОСТИ: {preyName} ({PepsimanRaceState.EnragedSpeed:0} СКОРОСТЬ · {PepsimanRaceState.EnragedTackleDamage:0} ЧИСТ. УРОНА)";
+            }
+            else if (ownIgnoreRem > 0.05f)
+            {
+                border = new Color(0.20f, 0.78f, 1f, 0.92f);
+                statusState.text = $"ИГНОРИРУЕТ ВАС · {ownIgnoreRem:0.0} С";
+                statusState.style.color = new Color(0.36f, 0.90f, 1f, 1f);
+                statusHint.text = "ВЫ УГОСТИЛИ ПЕПСИМЕНА — ОН НЕ БЕРЁТ ВАС В ЦЕЛЬ";
             }
             else
             {
-                victoryShowElapsed += dt;
+                border = new Color(1f, 0.45f, 0.18f, 0.90f);
+                statusState.text = $"ОХОТА · {Mathf.RoundToInt(PepsimanRaceState.BaseSpeed)}";
+                statusState.style.color = new Color(1f, 0.68f, 0.36f, 1f);
+                statusHint.text = "КОЛА → НАТРАВИТЬ НА ВРАГА  ·  ПЕПСИ → ИГНОР ВАС НА 5 С";
             }
 
-            bool blueWon = race.VictoryTeam == 0;
-            Color accent = blueWon ? new Color(0.20f, 0.72f, 1f, 1f) : new Color(0.98f, 0.24f, 0.28f, 1f);
-            victoryTopBar.style.display = DisplayStyle.Flex;
-            victoryBottomBar.style.display = DisplayStyle.Flex;
-            victoryTopBar.style.borderBottomColor = accent;
-            victoryBottomBar.style.borderTopColor = accent;
-
-            float slideIn = EaseOutCubic(Mathf.Clamp01(victoryShowElapsed / 0.28f));
-            float fadeOut = race.VictoryRemaining < 0.30f ? Mathf.Clamp01(race.VictoryRemaining / 0.30f) : 1f;
-            float env = slideIn * fadeOut;
-
-            victoryTopBar.style.height = Mathf.Lerp(4f, 104f, env);
-            victoryBottomBar.style.height = Mathf.Lerp(4f, 68f, env);
-            victoryTopBar.style.opacity = env;
-            victoryBottomBar.style.opacity = env;
-
-            victoryHeadline.text = blueWon ? "ПОБЕДА СИНЕГО ПЕПСИМЕНА!" : "ПОБЕДА КРАСНОГО ПЕПСИМЕНА!";
-            victoryHeadline.style.textShadow = new TextShadow
-            {
-                offset = Vector2.zero,
-                blurRadius = 12f,
-                color = accent,
-            };
-            victorySubline.text = blueWon
-                ? "СИНИЕ ВЫИГРЫВАЮТ РАУНД  ·  ЛУЧШИЙ БРОСАТЕЛЬ ПОЛУЧАЕТ «БОЛЬШУЮ БАНКУ ПЕПСИ»"
-                : "КРАСНЫЕ ВЫИГРЫВАЮТ РАУНД  ·  ЛУЧШИЙ БРОСАТЕЛЬ ПОЛУЧАЕТ «БОЛЬШУЮ БАНКУ ПЕПСИ»";
-        }
-
-        void HideVictoryCutsceneBanner()
-        {
-            victoryWasActive = false;
-            victoryShowElapsed = 0f;
-            victoryTopBar.style.display = DisplayStyle.None;
-            victoryBottomBar.style.display = DisplayStyle.None;
+            statusCard.style.borderTopColor = border;
+            statusCard.style.borderBottomColor = border;
+            statusCard.style.borderLeftColor = border;
+            statusCard.style.borderRightColor = border;
         }
 
         void TriggerBreachAlert()
@@ -525,6 +398,7 @@ namespace Fbt.View
             breachVignette.MarkDirtyRepaint();
             breachBackdrop.MarkDirtyRepaint();
             Play2D(SfxBreachAlarm, 0.95f);
+            Play2D(SfxShoutStinger, 0.85f);
         }
 
         void HideBreachAlert()
@@ -553,7 +427,6 @@ namespace Fbt.View
             breachBanner.style.height = Mathf.Max(2f, 128f * openFrac);
             breachBanner.style.opacity = Mathf.Clamp01(openFrac * 1.4f);
 
-            // Subtle emergency CRT glitch micro-jitter on the headline
             float pulse = 0.5f + 0.5f * Mathf.Sin(breachAge * 13f);
             float jitter = (Mathf.Sin(breachAge * 57f) > 0.92f) ? Mathf.Sin(breachAge * 193f) * 3.5f : 0f;
             breachHeadline.style.translate = new Translate(jitter, 0f);
@@ -587,13 +460,9 @@ namespace Fbt.View
             float bw = Mathf.Min(90f, rect.width * 0.08f);
             float bh = Mathf.Min(70f, rect.height * 0.09f);
             vignetteMesh.Clear();
-            // Top gradient bar
             vignetteMesh.AddQuad(new Vector2(0, 0), new Vector2(rect.width, 0), new Vector2(rect.width, bh), new Vector2(0, bh), edge, edge, clear, clear);
-            // Bottom gradient bar
             vignetteMesh.AddQuad(new Vector2(0, rect.height - bh), new Vector2(rect.width, rect.height - bh), new Vector2(rect.width, rect.height), new Vector2(0, rect.height), clear, clear, edge, edge);
-            // Left gradient bar
             vignetteMesh.AddQuad(new Vector2(0, 0), new Vector2(bw, 0), new Vector2(bw, rect.height), new Vector2(0, rect.height), edge, clear, clear, edge);
-            // Right gradient bar
             vignetteMesh.AddQuad(new Vector2(rect.width - bw, 0), new Vector2(rect.width, 0), new Vector2(rect.width, rect.height), new Vector2(rect.width - bw, rect.height), clear, edge, edge, clear);
             vignetteMesh.Flush(ctx);
         }
@@ -609,13 +478,11 @@ namespace Fbt.View
             float pulse = 0.5f + 0.5f * Mathf.Sin(breachAge * 10f);
             breachMesh.Clear();
 
-            // Main dark crimson-black industrial body
             Color bgDark = new Color(0.06f, 0.01f, 0.02f, 0.93f);
             Color bgMid = new Color(0.18f + 0.08f * pulse, 0.02f, 0.04f, 0.95f);
             breachMesh.AddQuad(new Vector2(0, 0), new Vector2(w * 0.5f, 0), new Vector2(w * 0.5f, h), new Vector2(0, h), bgDark, bgMid, bgMid, bgDark);
             breachMesh.AddQuad(new Vector2(w * 0.5f, 0), new Vector2(w, 0), new Vector2(w, h), new Vector2(w * 0.5f, h), bgMid, bgDark, bgDark, bgMid);
 
-            // Top & bottom animated Lobotomy Corp diagonal hazard stripes
             float stripeH = Mathf.Min(16f, h * 0.14f);
             Color stripeBg = new Color(0.05f, 0.03f, 0.03f, 0.98f);
             breachMesh.AddRectFilled(0f, 0f, w, stripeH, stripeBg);
@@ -628,12 +495,10 @@ namespace Fbt.View
             float scroll = (breachAge * 85f) % pitch;
             for (float x = -pitch * 2f + scroll; x < w + pitch; x += pitch)
             {
-                // Top tape (scrolling right)
                 breachMesh.AddQuad(
                     new Vector2(x, 0f), new Vector2(x + barW, 0f),
                     new Vector2(x + barW - stripeH, stripeH), new Vector2(x - stripeH, stripeH),
                     hazardRed, hazardRed, hazardGold, hazardGold);
-                // Bottom tape (scrolling left)
                 float bx = w - x;
                 breachMesh.AddQuad(
                     new Vector2(bx, h - stripeH), new Vector2(bx + barW, h - stripeH),
@@ -641,17 +506,14 @@ namespace Fbt.View
                     hazardGold, hazardGold, hazardRed, hazardRed);
             }
 
-            // Crisp glowing red separator borders
             Color neonRed = new Color(1f, 0.16f, 0.20f, 0.75f + 0.25f * pulse);
             breachMesh.AddRectFilled(0f, stripeH, w, stripeH + 2.2f, neonRed);
             breachMesh.AddRectFilled(0f, h - stripeH - 2.2f, w, h - stripeH, neonRed);
 
-            // Subtle CRT scanlines across the banner body
             Color scan = new Color(0f, 0f, 0f, 0.22f);
             for (float sy = stripeH + 4f; sy < h - stripeH - 3f; sy += 4f)
                 breachMesh.AddRectFilled(0f, sy, w, sy + 1.2f, scan);
 
-            // Left & right Lobotomy Corp warning triangles + ALEPH crimson diamonds
             if (h > 56f && w > 540f)
             {
                 float cy = h * 0.5f;
@@ -676,52 +538,72 @@ namespace Fbt.View
             mesh.AddLine(top, bl, 2.8f, rim);
             mesh.AddLine(bl, br, 2.8f, rim);
             mesh.AddLine(br, top, 2.8f, rim);
-            // Exclamation mark inside triangle
             mesh.AddRectFilled(c.x - 2.2f, c.y - r * 0.42f, c.x + 2.2f, c.y + r * 0.22f, excl);
             mesh.AddDisc(new Vector2(c.x, c.y + r * 0.48f), 2.5f, excl, segments: 8);
         }
 
-        static string FormatRunnerLabel(float pct, float pepsi, float cola)
-        {
-            string tag = pepsi > 0.01f && cola <= 0.01f ? " ▲"
-                : cola > 0.01f && pepsi <= 0.01f ? " ▼"
-                : "";
-            return $"{pct:0}%{tag}";
-        }
-
-        void UpdateRouteLines(PepsimanRaceState race, Unit own)
+        void UpdateColaMarkRings(Simulation world)
         {
             if (worldHost == null)
                 worldHost = new GameObject("PepsimanRaceWorldVisuals");
 
-            if (!routesRendered)
+            staleIds.Clear();
+            foreach (var kv in colaRingObjs)
             {
-                routeLine0 = CreateRouteLine("PepsimanRoute0", race.GetRoute(0), new Color(0.18f, 0.66f, 1f, 0.65f), out routeMat0);
-                routeLine1 = CreateRouteLine("PepsimanRoute1", race.GetRoute(1), new Color(0.96f, 0.28f, 0.28f, 0.65f), out routeMat1);
-                routesRendered = true;
+                var u = world.GetUnit(kv.Key);
+                if (u == null || !u.IsAlive || u.IsHiddenFromMap || PepsimanColaMarkModifier.Of(u) == null)
+                    staleIds.Add(kv.Key);
             }
-        }
+            for (int i = 0; i < staleIds.Count; i++)
+            {
+                int id = staleIds[i];
+                if (colaRingObjs.TryGetValue(id, out var rv))
+                {
+                    if (rv.Root != null) Object.Destroy(rv.Root);
+                    if (rv.Mat != null) Object.Destroy(rv.Mat);
+                }
+                colaRingObjs.Remove(id);
+            }
 
-        LineRenderer CreateRouteLine(string name, IReadOnlyList<System.Numerics.Vector2> pts, Color color, out Material mat)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(worldHost.transform, false);
-            var lr = go.AddComponent<LineRenderer>();
-            lr.useWorldSpace = true;
-            lr.startWidth = 0.22f;
-            lr.endWidth = 0.22f;
-            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            mat = new Material(shader) { color = color };
-            lr.sharedMaterial = mat;
-            lr.positionCount = pts.Count;
-            for (int i = 0; i < pts.Count; i++)
+            float t = Time.time;
+            var allUnits = world.Units;
+            for (int i = 0; i < allUnits.Count; i++)
             {
-                Vector3 wp = WorldScale.ToWorld(pts[i]);
-                wp.y += 0.16f;
-                lr.SetPosition(i, wp);
+                var u = allUnits[i];
+                if (!u.IsAlive || u.IsHiddenFromMap || u.Kind != UnitKind.Hero) continue;
+                var mark = PepsimanColaMarkModifier.Of(u);
+                if (mark == null) continue;
+
+                if (!colaRingObjs.TryGetValue(u.Id, out var rv) || rv.Root == null)
+                {
+                    var go = new GameObject($"ColaMarkRing_{u.Id}");
+                    go.transform.SetParent(worldHost.transform, false);
+                    var lr = go.AddComponent<LineRenderer>();
+                    lr.useWorldSpace = false;
+                    lr.loop = true;
+                    lr.positionCount = 32;
+                    lr.startWidth = 0.20f;
+                    lr.endWidth = 0.20f;
+                    lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+                    var mat = new Material(shader) { color = new Color(1f, 0.14f, 0.18f, 0.92f) };
+                    lr.sharedMaterial = mat;
+                    rv = new ColaMarkRingVisual { Root = go, Ring = lr, Mat = mat };
+                    colaRingObjs[u.Id] = rv;
+                }
+
+                Vector3 wp = WorldScale.ToWorld(u.Position);
+                wp.y += 0.24f;
+                rv.Root.transform.position = wp;
+                float rad = 1.15f + 0.14f * Mathf.Sin(t * 11f);
+                for (int k = 0; k < 32; k++)
+                {
+                    float a = k / 32f * Mathf.PI * 2f + t * 2.5f;
+                    rv.Ring.SetPosition(k, new Vector3(Mathf.Cos(a) * rad, 0f, Mathf.Sin(a) * rad));
+                }
+                float alpha = 0.72f + 0.26f * (0.5f + 0.5f * Mathf.Sin(t * 12f));
+                rv.Mat.color = new Color(1f, 0.14f, 0.18f, alpha);
             }
-            return lr;
         }
 
         void UpdateGroundCans(PepsimanRaceState race)
@@ -729,17 +611,17 @@ namespace Fbt.View
             if (worldHost == null)
                 worldHost = new GameObject("PepsimanRaceWorldVisuals");
 
-            staleCanIds.Clear();
+            staleIds.Clear();
             foreach (var kv in groundCanObjs)
             {
                 bool found = false;
                 for (int i = 0; i < race.GroundCans.Count; i++)
                     if (race.GroundCans[i].Id == kv.Key) { found = true; break; }
-                if (!found) staleCanIds.Add(kv.Key);
+                if (!found) staleIds.Add(kv.Key);
             }
-            for (int i = 0; i < staleCanIds.Count; i++)
+            for (int i = 0; i < staleIds.Count; i++)
             {
-                int id = staleCanIds[i];
+                int id = staleIds[i];
                 if (groundCanObjs.TryGetValue(id, out var go) && go != null) Object.Destroy(go);
                 groundCanObjs.Remove(id);
             }
@@ -771,7 +653,7 @@ namespace Fbt.View
                 worldHost = new GameObject("PepsimanRaceWorldVisuals");
 
             var projs = world.Projectiles;
-            staleCanIds.Clear();
+            staleIds.Clear();
             foreach (var kv in flyingCanObjs)
             {
                 bool found = false;
@@ -781,11 +663,11 @@ namespace Fbt.View
                     if (p.Id == kv.Key && (p.SourceItem == ItemId.PepsiCan || p.SourceItem == ItemId.ColaCan))
                     { found = true; break; }
                 }
-                if (!found) staleCanIds.Add(kv.Key);
+                if (!found) staleIds.Add(kv.Key);
             }
-            for (int i = 0; i < staleCanIds.Count; i++)
+            for (int i = 0; i < staleIds.Count; i++)
             {
-                int id = staleCanIds[i];
+                int id = staleIds[i];
                 if (flyingCanObjs.TryGetValue(id, out var fv))
                 {
                     if (fv.Root != null) Object.Destroy(fv.Root);
@@ -833,7 +715,6 @@ namespace Fbt.View
                     flyingCanObjs[p.Id] = fv;
                 }
 
-                // Parabolic arc height + energetic multi-axis spinning tumble in flight!
                 var target = world.GetUnit(p.TargetUnitId);
                 float remDist = target != null ? System.Numerics.Vector2.Distance(p.Position, target.Position) : 0f;
                 float totalDist = Mathf.Max(fv.LaunchDist, p.Traveled + remDist);
@@ -855,14 +736,13 @@ namespace Fbt.View
         void CleanupWorldObjects()
         {
             if (worldHost != null) { Object.Destroy(worldHost); worldHost = null; }
-            if (routeMat0 != null) { Object.Destroy(routeMat0); routeMat0 = null; }
-            if (routeMat1 != null) { Object.Destroy(routeMat1); routeMat1 = null; }
             foreach (var kv in flyingCanObjs)
                 if (kv.Value.TrailMat != null) Object.Destroy(kv.Value.TrailMat);
-            routeLine0 = routeLine1 = null;
-            routesRendered = false;
+            foreach (var kv in colaRingObjs)
+                if (kv.Value.Mat != null) Object.Destroy(kv.Value.Mat);
             groundCanObjs.Clear();
             flyingCanObjs.Clear();
+            colaRingObjs.Clear();
         }
 
         /// <summary>Static cue dispatcher invoked by <see cref="UnitViews"/> when <see cref="SimEventKind.PepsimanCue"/> arrives.</summary>
@@ -872,8 +752,12 @@ namespace Fbt.View
             Vector3 worldPos = WorldScale.ToWorld(ev.Position);
             switch (cue)
             {
-                case PepsimanCueKind.RaceStart:
+                case PepsimanCueKind.BreachStart:
                     pendingBreachAlertFromCue = true;
+                    SpawnTransientRing(worldPos, 5.4f, 0.75f, new Color(0.20f, 0.80f, 1f, 0.96f));
+                    SpawnTransientRing(worldPos, 4.2f, 0.58f, new Color(1f, 0.18f, 0.22f, 0.96f));
+                    SpawnFizzyBurst(worldPos + Vector3.up * 0.6f, new Color(0.20f, 0.80f, 1f, 0.98f), new Color(1f, 0.22f, 0.24f, 0.98f),
+                        count: 58, minSpeed: 4.5f, maxSpeed: 12.0f, minSize: 0.35f, maxSize: 1.05f, lifetime: 0.72f, radius: 1.2f);
                     break;
                 case PepsimanCueKind.VendingDispense:
                     Play3D(SfxCanOpen, worldPos, 0.9f);
@@ -881,27 +765,28 @@ namespace Fbt.View
                 case PepsimanCueKind.CanPickup:
                     Play3D(SfxCanPickup, worldPos, 0.9f);
                     break;
-                case PepsimanCueKind.PepsiHit:
+                case PepsimanCueKind.PepsiDrink:
                     Play3D(SfxCanPickup, worldPos, 1f);
                     Play3D(SfxShout, worldPos, 0.85f);
-                    SpawnTransientRing(worldPos, 2.2f, 0.45f, new Color(0.18f, 0.72f, 1f, 0.95f));
+                    SpawnTransientRing(worldPos, 2.8f, 0.50f, new Color(0.18f, 0.82f, 1f, 0.95f));
+                    SpawnFizzyBurst(worldPos + Vector3.up * 1.0f, new Color(0.20f, 0.82f, 1f, 0.95f), new Color(0.95f, 0.99f, 1f, 0.95f),
+                        count: 26, minSpeed: 2.8f, maxSpeed: 6.5f, minSize: 0.24f, maxSize: 0.62f, lifetime: 0.45f, radius: 0.65f);
                     break;
-                case PepsimanCueKind.ColaHit:
+                case PepsimanCueKind.ColaMark:
                     Play3D(SfxCanOpen, worldPos, 1f);
-                    Play3D((ev.Tick & 1) == 0 ? SfxHurt1 : SfxHurt2, worldPos, 0.95f);
-                    SpawnTransientRing(worldPos, 2.2f, 0.45f, new Color(0.98f, 0.22f, 0.24f, 0.95f));
+                    Play3D((ev.Tick & 1) == 0 ? SfxHurt1 : SfxHurt2, worldPos, 1f);
+                    SpawnTransientRing(worldPos, 2.8f, 0.48f, new Color(1f, 0.16f, 0.20f, 0.98f));
+                    SpawnFizzyBurst(worldPos + Vector3.up * 0.9f, new Color(0.98f, 0.16f, 0.18f, 0.98f), new Color(0.32f, 0.08f, 0.06f, 0.95f),
+                        count: 30, minSpeed: 3.0f, maxSpeed: 7.5f, minSize: 0.26f, maxSize: 0.68f, lifetime: 0.48f, radius: 0.65f);
                     break;
-                case PepsimanCueKind.WipeFastForward:
-                    Play2D(SfxJingle, 0.8f);
-                    break;
-                case PepsimanCueKind.RaceWin:
-                {
-                    bool ownWon = ownUnit != null && unit != null && unit.Team == ownUnit.Team;
-                    Play2D(ownWon ? MusicClear : MusicGameOver, 0.42f);
-                    break;
-                }
-                case PepsimanCueKind.RaceDraw:
-                    Play2D(SfxJingle, 0.85f);
+                case PepsimanCueKind.AnomalyTackle:
+                    Play3D(SfxShout, worldPos, 0.90f);
+                    Play3D(SfxCanPickup, worldPos, 0.95f);
+                    SpawnTransientRing(worldPos, 2.6f, 0.38f, new Color(1f, 0.48f, 0.18f, 0.98f));
+                    SpawnFizzyBurst(worldPos + Vector3.up * 0.8f, new Color(1f, 0.36f, 0.18f, 1f), new Color(1f, 0.88f, 0.34f, 0.95f),
+                        count: 32, minSpeed: 4.0f, maxSpeed: 9.8f, minSize: 0.28f, maxSize: 0.72f, lifetime: 0.45f, radius: 0.55f);
+                    if (ownUnit != null && System.Numerics.Vector2.DistanceSquared(ownUnit.Position, ev.Position) <= 550f * 550f)
+                        FollowCamera.Shake(20f, 0.20f);
                     break;
                 case PepsimanCueKind.BigCanMount:
                     Play3D(SfxShoutStinger, worldPos, 1f);
@@ -1079,7 +964,7 @@ namespace Fbt.View
             Object.Destroy(go, clip.length + 0.15f);
         }
 
-        static void Play3D(string path, Vector3 worldPos, float vol)
+        internal static void Play3D(string path, Vector3 worldPos, float vol)
         {
             var clip = LoadClip(path);
             if (clip == null) return;
@@ -1100,199 +985,6 @@ namespace Fbt.View
                 if (GlobalRings[i].Mat != null) Object.Destroy(GlobalRings[i].Mat);
             }
             GlobalRings.Clear();
-        }
-
-        /// <summary>
-        /// Custom UI Toolkit progress track featuring a sleek glowing lane, checkered finish ribbon,
-        /// speedlines on boost, and a 3D-rendered 8-frame running Pepsiman sprite advancing in real time.
-        /// </summary>
-        sealed class PepsimanTrackBar : VisualElement
-        {
-            const int FrameCount = 8;
-            static readonly Dictionary<string, Sprite[]> SpriteCache = new Dictionary<string, Sprite[]>(2);
-
-            readonly string sheetPath;
-            readonly Color mainColor;
-            readonly HudMeshBuilder mesh = new HudMeshBuilder(256, 768);
-            readonly VisualElement runnerSpriteEl;
-
-            Sprite[] frames;
-            bool spritesLoaded;
-            int lastFrameIndex = -1;
-            float progress;
-            bool running;
-            bool boosted;
-            bool slowed;
-            bool fastForward;
-            float runPhase;
-
-            public PepsimanTrackBar(string sheetPath, Color mainColor)
-            {
-                this.sheetPath = sheetPath;
-                this.mainColor = mainColor;
-                pickingMode = PickingMode.Ignore;
-                generateVisualContent += OnGenerate;
-
-                runnerSpriteEl = new VisualElement { pickingMode = PickingMode.Ignore };
-                runnerSpriteEl.style.position = Position.Absolute;
-                runnerSpriteEl.style.width = 40;
-                runnerSpriteEl.style.height = 40;
-                runnerSpriteEl.style.top = -2;
-                runnerSpriteEl.style.left = 0;
-                runnerSpriteEl.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain);
-                Add(runnerSpriteEl);
-            }
-
-            void EnsureSprites()
-            {
-                if (spritesLoaded) return;
-                spritesLoaded = true;
-                if (SpriteCache.TryGetValue(sheetPath, out var cached) && cached != null && cached.Length == FrameCount && cached[0] != null)
-                {
-                    frames = cached;
-                    return;
-                }
-                var tex = Resources.Load<Texture2D>(sheetPath);
-                if (tex == null || tex.width < FrameCount || tex.height < 8) return;
-                tex.filterMode = FilterMode.Bilinear;
-                int fw = tex.width / FrameCount;
-                int fh = tex.height;
-                frames = new Sprite[FrameCount];
-                for (int i = 0; i < FrameCount; i++)
-                {
-                    frames[i] = Sprite.Create(
-                        tex,
-                        new Rect(i * fw, 0, fw, fh),
-                        new Vector2(0.5f, 0.5f),
-                        100f);
-                }
-                SpriteCache[sheetPath] = frames;
-            }
-
-            public void SetState(float progress01, bool isRunning, float liveSpeed, bool isBoosted, bool isSlowed, bool isFastForward, float dt)
-            {
-                EnsureSprites();
-                progress = Mathf.Clamp01(progress01);
-                running = isRunning;
-                boosted = isBoosted;
-                slowed = isSlowed;
-                fastForward = isFastForward;
-                if (running)
-                {
-                    float rate = Mathf.Clamp(liveSpeed / PepsimanRaceState.BaseSpeed, 0.35f, 3.2f);
-                    runPhase = (runPhase + dt * rate * 14f) % FrameCount;
-                }
-
-                float w = contentRect.width;
-                if (w > 24f)
-                {
-                    float finishW = 10f;
-                    float trackStart = 4f;
-                    float trackEnd = w - finishW - 4f;
-                    float runnerX = Mathf.Lerp(trackStart + 16f, trackEnd - 12f, progress);
-                    runnerSpriteEl.style.left = runnerX - 20f;
-                    float tilt = !running ? 0f : (boosted || fastForward) ? 10f : slowed ? -4f : 4f;
-                    runnerSpriteEl.style.rotate = new Rotate(Angle.Degrees(tilt));
-                }
-
-                if (frames != null)
-                {
-                    int idx = running ? ((int)runPhase % FrameCount) : 0;
-                    if (idx != lastFrameIndex)
-                    {
-                        lastFrameIndex = idx;
-                        runnerSpriteEl.style.backgroundImage = new StyleBackground(frames[idx]);
-                    }
-                }
-                MarkDirtyRepaint();
-            }
-
-            void OnGenerate(MeshGenerationContext ctx)
-            {
-                var r = contentRect;
-                float w = r.width;
-                float h = r.height;
-                if (w < 24f || h < 12f) return;
-
-                mesh.Clear();
-
-                float laneTop = 14f;
-                float laneBot = h - 5f;
-                float laneH = laneBot - laneTop;
-                float finishW = 10f;
-                float trackStart = 4f;
-                float trackEnd = w - finishW - 4f;
-                float runnerX = Mathf.Lerp(trackStart + 16f, trackEnd - 12f, progress);
-
-                // Sleek dark metallic track bed with soft upper sheen
-                mesh.AddRectFilled(trackStart, laneTop, w - 3f, laneBot, new Color(0.07f, 0.09f, 0.15f, 0.96f));
-                mesh.AddRectFilled(trackStart + 1f, laneTop + 1f, w - 4f, laneTop + 3f, new Color(1f, 1f, 1f, 0.08f));
-                mesh.AddRectOutline(new Vector2(trackStart, laneTop), w - trackStart - 3f, laneH, 1.0f, new Color(0.30f, 0.40f, 0.56f, 0.72f));
-
-                // Dashed center lane markings
-                float midY = (laneTop + laneBot) * 0.5f;
-                Color dashCol = new Color(0.55f, 0.66f, 0.80f, 0.28f);
-                for (float dx = trackStart + 8f; dx < trackEnd - 4f; dx += 15f)
-                    mesh.AddRectFilled(dx, midY - 0.8f, Mathf.Min(dx + 8f, trackEnd - 2f), midY + 0.8f, dashCol);
-
-                // Glowing progress trail behind Pepsiman
-                Color trailBase = fastForward ? new Color(1f, 0.78f, 0.22f, 0.92f)
-                    : boosted && !slowed ? new Color(0.22f, 0.90f, 1f, 0.94f)
-                    : slowed && !boosted ? new Color(0.76f, 0.20f, 0.24f, 0.86f)
-                    : mainColor;
-                Color trailFade = new Color(trailBase.r, trailBase.g, trailBase.b, 0.22f);
-                if (runnerX > trackStart + 2f)
-                {
-                    mesh.AddQuad(
-                        new Vector2(trackStart + 1f, laneTop + 1.5f), new Vector2(runnerX, laneTop + 1.5f),
-                        new Vector2(runnerX, laneBot - 1.5f), new Vector2(trackStart + 1f, laneBot - 1.5f),
-                        trailFade, trailBase, trailBase, trailFade);
-                    // Bright neon highlight strip along top of filled trail
-                    mesh.AddRectFilled(trackStart + 1f, laneTop + 1.5f, runnerX, laneTop + 3.5f, new Color(1f, 1f, 1f, 0.32f));
-                }
-
-                // Soft glowing shadow oval right beneath Pepsiman's feet
-                mesh.AddDisc(new Vector2(runnerX, laneBot - 2.5f), 9.5f, new Color(trailBase.r, trailBase.g, trailBase.b, 0.36f), segments: 12);
-
-                // Speedlines trailing behind Pepsiman when running (extra intense on Pepsi boost / x3!)
-                if (running)
-                {
-                    int streakCount = (boosted || fastForward) ? 4 : 2;
-                    float streakLen = (boosted || fastForward) ? 24f : 13f;
-                    Color streakCol = fastForward ? new Color(1f, 0.94f, 0.52f, 0.90f)
-                        : boosted ? new Color(0.75f, 0.98f, 1f, 0.92f)
-                        : new Color(1f, 1f, 1f, 0.48f);
-                    for (int s = 0; s < streakCount; s++)
-                    {
-                        float phase = ((runPhase * 0.22f + s * 0.29f) % 1f);
-                        float sx1 = runnerX - 11f - phase * 14f;
-                        float sx0 = Mathf.Max(trackStart + 2f, sx1 - streakLen * (1f - phase * 0.5f));
-                        if (sx1 <= sx0 + 1f) continue;
-                        float sy = laneTop + 2.5f + (s + 0.5f) * (laneH - 5f) / streakCount;
-                        mesh.AddLine(new Vector2(sx0, sy), new Vector2(sx1, sy), 1.4f, streakCol);
-                    }
-                }
-
-                // Checkered finish ribbon on the right
-                float fx = w - finishW - 3f;
-                int rows = 4;
-                int cols = 2;
-                float cw = finishW / cols;
-                float ch = laneH / rows;
-                for (int ry = 0; ry < rows; ry++)
-                {
-                    for (int cx = 0; cx < cols; cx++)
-                    {
-                        bool whiteCell = ((ry + cx) & 1) == 0;
-                        mesh.AddRectFilled(
-                            fx + cx * cw, laneTop + ry * ch,
-                            fx + (cx + 1) * cw, laneTop + (ry + 1) * ch,
-                            whiteCell ? new Color(0.96f, 0.97f, 1f, 0.94f) : new Color(0.08f, 0.09f, 0.12f, 0.96f));
-                    }
-                }
-
-                mesh.Flush(ctx);
-            }
         }
     }
 }

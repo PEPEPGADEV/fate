@@ -793,12 +793,12 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Подбрасывание {bq.KnockupDuration:0.##} с · через портал F ({bq.PortalReachRadius:0})", CodexTagKind.Synergy));
                     break;
                 case BrunoW bw:
-                    node.Tags.Add(new CodexTag($"Длина {bw.TrackLength:0} · стоит {bw.TrackDuration:0.#} с · рывок {bw.DashSpeed:0}", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag($"В рывке: Q пинок (оглушение {bw.KickMicroStunDuration:0.##} с + подбрасывание) · W разворот", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag($"Длина {bw.TrackLength:0} · до {bw.TrackDuration:0.#} с · {bw.MaxRides} проезда · рывок {bw.DashSpeed:0}", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("В рывке: Q пинок (подбрасывание) · W разворот", CodexTagKind.Neutral));
                     if (bw.RideKickForm != null)
                     {
                         var kn = CreateNode(bw.RideKickForm, unit, -1, "W → Q", "В РЫВКЕ · пинок", CodexLinkKind.StanceForm);
-                        kn.Tags.Add(new CodexTag($"Подбрасывание + оглушение {bw.KickMicroStunDuration:0.##} с + обездвиживание {bw.KickStunDuration:0.##} с", CodexTagKind.Combo));
+                        kn.Tags.Add(new CodexTag($"Подбрасывание + обездвиживание {bw.KickStunDuration:0.##} с (без оглушения)", CodexTagKind.Combo));
                         node.Children.Add(kn);
                     }
                     if (bw.RideReverseForm != null)
@@ -978,10 +978,10 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Веерный разрез + отскок · клон в иайдо-стойке (1-в-1 с E) копит урон до +{ow.MaxChargeBonusPercent:0}% для авто-капкана и рекаст-свапа", CodexTagKind.Synergy));
                     break;
                 case OkadaE oe:
-                    node.Tags.Add(new CodexTag($"Иайдо-стойка ({oe.TriggerRadius:0}, −{oe.DamageReductionPercent:0}% урона): заряд урона до +{oe.MaxChargeBonusPercent:0}% · авто-перехват со станом {oe.TrapStunDuration:0.##} с или рекаст-выпад", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Иайдо-стойка ({oe.TriggerRadius:0}, −{oe.DamageReductionPercent:0}% урона): заряд урона до +{oe.MaxChargeBonusPercent:0}% · авто-перехват ({oe.TrapRootDuration:0.##} с обездвиживания), повторный выпад или авто-выпад на полном заряде", CodexTagKind.Synergy));
                     break;
                 case OkadaD od:
-                    node.Tags.Add(new CodexTag($"Парирование LVL {od.ParryLevel} ({od.ParryDuration:0.##} с, стойка на месте) → крадёт приём в R · КД D {od.ParrySuccessCooldown:0.#} с / {od.Cooldown:0.#} с", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Парирование LVL {od.ParryLevel} ({od.ParryDuration:0.##} с): обычное пропускает {OkadaD.ParryChipDamageFraction * 100f:0}% урона, Perfect ({OkadaD.PerfectParryWindow:0.##} с) блокирует 100% → крадёт приём в R · КД {od.ParrySuccessCooldown:0.#} / {od.Cooldown:0.#} с", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag($"Активно {od.ActiveDuration:0.#} с · пассивно {od.PassiveDuration:0.#} с за убийство или смерть рядом ({od.PassiveRadius:0})", CodexTagKind.Passive));
                     break;
                 case OkadaF of:
@@ -999,7 +999,7 @@ namespace Fbt.View
                     node.RequiresRelic = true;
                     node.IsOncePerRound = true;
                     node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
-                    node.Tags.Add(new CodexTag($"{oc.ActivationDelay:0.#} с истинной невидимости → скрытная охота ({oc.ActivationRadius:0}) → 4 разреза, неразвеиваемое оглушение и кровавый финал", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Рывок LVL 3 ({oc.DashRange:0}) → дуэль на реакцию с блефами ({oc.FlashMinDelay:0.##}–{oc.FlashMaxDelay:0.##} с) → полная чистая серия FGO, клэш ({oc.ClashDamagePercent:0}%) или отбив с кражей приёма в R", CodexTagKind.Combo));
                     break;
                 case TohnoShikiQ tq:
                     node.Tags.Add(new CodexTag($"С глазами: LVL {tq.CombatLevel + 1}", CodexTagKind.Synergy));

@@ -70,6 +70,9 @@ namespace Fbt.View
             public SceneModelObject ParticleModel;
             public AudioSource Audio, VoiceAudio, ComboMusic, StrashilkaWaitAudio;
             public AudioLowPassFilter AudioLowPass;
+            public readonly AudioClip[] RecentClips = new AudioClip[8];
+            public readonly float[] RecentClipTimes = new float[8];
+            public int RecentClipCursor;
 
             public string Loadout, Clip, ScaledAnimClip;
             public IUnitLoadoutView LoadoutView;
@@ -289,7 +292,8 @@ namespace Fbt.View
             }
             if (hoveredUnitId < 0 || hoveredUnitId >= entries.Count) { HoverOutlineRenderFeature.Clear(); return; }
             var e = entries[hoveredUnitId];
-            if (e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.UntargetableForHud || e.MeshHidden)
+            if (e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.UntargetableForHud || e.MeshHidden
+                || cinematicHiddenOutlineUnits.Contains(hoveredUnitId))
             {
                 HoverOutlineRenderFeature.Clear();
                 return;
@@ -498,7 +502,11 @@ namespace Fbt.View
             if (world == null || boundClient.OwnUnitId < 0) return false;
             var viewer = world.GetUnit(boundClient.OwnUnitId);
             if (viewer == null || viewer.Id == caster.Id) return false;
-            if (!LenSnowstorm.AreInSameArena(world, viewer, caster)) return true;
+            int casterSnowSlot = LenSnowstorm.SnowstormSlotOfUnit(world, caster.Id);
+            int viewerSnowSlot = !viewer.IsAlive && MapWorld.Current != null
+                ? (MapWorld.Current.ShownZone == MapWorld.SnowZone ? MapWorld.Current.ShownSnowSlot : -1)
+                : LenSnowstorm.SnowstormSlotOfUnit(world, viewer.Id);
+            if (viewerSnowSlot != casterSnowSlot) return true;
             if (hidden && world.Rounds.TohnoMansionEvent.Active) return true;
             return hidden && viewer.IsHostile(caster) && world.HasLenStealth(caster);
         }
@@ -788,7 +796,7 @@ namespace Fbt.View
                 Loadouts.Squash => ResolveSquashPrefab() ?? unitModel,
                 Loadouts.HitogamiRat => null,
                 Loadouts.Pepsiman => Resources.Load<GameObject>("Events/Pepsiman/pepsiman") ?? unitModel,
-                Loadouts.PepsiVending or Loadouts.PepsimanTargetMachine => Resources.Load<GameObject>("Events/Pepsiman/Vending/pepsi_vending") ?? unitModel,
+                Loadouts.PepsiVending => Resources.Load<GameObject>("Events/Pepsiman/Vending/pepsi_vending") ?? unitModel,
                 Loadouts.ColaVending => Resources.Load<GameObject>("Events/Pepsiman/Vending/cola_vending") ?? unitModel,
                 Loadouts.BigPepsiCanVehicle => BigPepsiCanView.LoadPrefab() ?? unitModel,
                 _ => unitModel,

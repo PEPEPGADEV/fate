@@ -278,7 +278,7 @@ namespace Fbt.View
             float kickMult = q.KickDamageMultiplier + bonusMult;
             float wallMult = q.WallSlamDamageMultiplier * (crushing ? 1f + RicardoTalents.CrushingImpactWallDamagePct / 100f : 1f);
             float wallStun = q.WallSlamStun + (crushing ? RicardoTalents.CrushingImpactWallStunBonus : 0f);
-            int kickBleed = RicBleedStacks(u, 1);
+            int kickBleed = RicBleedStacks(u, 2);
 
             string chainCount = dontResist
                 ? $"{DescriptionBlocks.Val($"{RicardoTalents.DontResistBaseHits} / {RicardoTalents.DontResistMidHits} / {RicardoTalents.DontResistMaxHits} ударов")} {DescriptionBlocks.Muted("(при 0–4 / 5–9 / 10 зарядах Мести)")}"
@@ -319,7 +319,7 @@ namespace Fbt.View
             float hit3 = w.Hit3DamageMultiplier + bonusMult;
             float total = hit12 * 2f + hit3;
             float empFinisherStun = w.Hit3Stun + w.EmpoweredBonusStun;
-            int bleed = RicBleedStacks(u, 1);
+            int bleed = RicBleedStacks(u, 2);
             int lvl = w.EffectiveCombatLevel(u);
             string wControl = w.Hit3Stun > 1e-4f
                 ? $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.HitStun, "0.##"))} / {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.Hit3Stun, "0.##"))}, отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(w.KnockbackDistance, "0"))}, замедление {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(w.SlowPct, "0")}%")} на {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.SlowDuration, "0.#"))} и кровотечение {DescriptionBlocks.Val(bleed.ToString())}"
@@ -348,12 +348,13 @@ namespace Fbt.View
             bool crushing = RicardoTalents.HasCrushingImpact(u);
             float wallMult = e.WallSlamDamageMultiplier * (crushing ? 1f + RicardoTalents.CrushingImpactWallDamagePct / 100f : 1f);
             float wallStun = e.WallSlamStun + (crushing ? RicardoTalents.CrushingImpactWallStunBonus : 0f);
-            int bleed = RicBleedStacks(u, 1);
+            int bleed1 = RicBleedStacks(u, 2);
+            int bleed2 = RicBleedStacks(u, 1);
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Рикардо совершает рывок сквозь препятствия за спину выбранного врага и сразу атакует. Против отмеченной цели или при 10 зарядах Мести наносит второй удар с отбрасыванием, который оглушает и наносит дополнительный урон при столкновении со стеной.")
-                .Stat("Первый удар", $"{DescriptionBlocks.Damage(RicStrDmg(u, e.Hit1DamageMultiplier), RicStrFormula(e.Hit1DamageMultiplier), isPure: false)} · кровотечение {DescriptionBlocks.Val(bleed.ToString())}")
-                .Stat("Усиленный 2-й удар", $"{DescriptionBlocks.Damage(RicStrDmg(u, e.Hit2DamageMultiplier), RicStrFormula(e.Hit2DamageMultiplier), isPure: false)} · отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(e.Hit2PushDistance, "0"))} · кровотечение {DescriptionBlocks.Val(bleed.ToString())}")
+                .Stat("Первый удар", $"{DescriptionBlocks.Damage(RicStrDmg(u, e.Hit1DamageMultiplier), RicStrFormula(e.Hit1DamageMultiplier), isPure: false)} · кровотечение {DescriptionBlocks.Val(bleed1.ToString())}")
+                .Stat("Усиленный 2-й удар", $"{DescriptionBlocks.Damage(RicStrDmg(u, e.Hit2DamageMultiplier), RicStrFormula(e.Hit2DamageMultiplier), isPure: false)} · отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(e.Hit2PushDistance, "0"))} · кровотечение {DescriptionBlocks.Val(bleed2.ToString())}")
                 .Stat("Удар о стену", $"{DescriptionBlocks.Damage(RicStrDmg(u, wallMult), RicStrFormula(wallMult), isPure: false)} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(wallStun, "0.##"))}")
                 .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(e.CastRange, "0")));
 
@@ -395,7 +396,7 @@ namespace Fbt.View
             float empPrimary = r.PrimaryDamageMultiplier + r.MarkedPrimaryBonusMultiplier;
             float empSplash = r.SplashDamageMultiplier + r.MarkedSplashBonusMultiplier;
             float empStun = r.PrimaryStun + r.MarkedBonusStun;
-            int mainBleed = RicBleedStacks(u, 2);
+            int mainBleed = RicBleedStacks(u, 3);
             int splashBleed = RicBleedStacks(u, 1);
 
             return DescriptionBlocks.Create()
@@ -415,7 +416,7 @@ namespace Fbt.View
             int defLvl = t.EffectiveDefenseLevel(u);
             int fullDefLvl = Simulation.BoostDefenseLevel(u, t.FullStacksDefenseLevel);
             float empMult = t.DamageMultiplier + t.MarkedBonusDamageMultiplier;
-            int bleed = RicBleedStacks(u, 2);
+            int bleed = RicBleedStacks(u, 3);
 
             return DescriptionBlocks.Create()
                 .Summary("Накапливает ярость под круговой защитой и обрушивает удар по земле, сотрясая обширную область вокруг себя, отбрасывая врагов и накладывая кровотечение.")
@@ -433,9 +434,9 @@ namespace Fbt.View
             float wallMult = c.WallSlamDamageMultiplier * (crushing ? 1f + RicardoTalents.CrushingImpactWallDamagePct / 100f : 1f);
             float wallStun = c.WallSlamStun + (crushing ? RicardoTalents.CrushingImpactWallStunBonus : 0f);
             float empPrimary = c.LandingPrimaryDamageMultiplier + c.MarkedBonusDamageMultiplier;
-            int mainBleed = RicBleedStacks(u, 3);
-            int splashBleed = RicBleedStacks(u, 2);
-            int throwBleed = RicBleedStacks(u, 1);
+            int mainBleed = RicBleedStacks(u, 4);
+            int splashBleed = RicBleedStacks(u, 3);
+            int throwBleed = RicBleedStacks(u, 2);
 
             var desc = DescriptionBlocks.Create()
                 .Summary("С реликвией «Книга мести» раз за раунд Рикардо может захватить вражеского героя или Мастера управляемым рывком. После броска он накапливает энергию на земле и прыгает к месту падения жертвы.")

@@ -1530,18 +1530,18 @@ namespace Fbt.Core
 
         internal KnockbackState ObtainKnockback(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f,
             int sourceAbilityIndex = -1, bool passThroughTerrain = false, byte startZone = 0, ushort startComponent = 0,
-            bool sweepEnemies = false, bool suppressImpactCallback = false)
+            bool sweepEnemies = false, bool suppressImpactCallback = false, float startHeight = 0f)
         {
             if (cachedKnockback == null)
-                cachedKnockback = new KnockbackState(start, end, duration, clockOwnerId, elapsed, height, sourceAbilityIndex, passThroughTerrain, startZone, startComponent, sweepEnemies, suppressImpactCallback);
+                cachedKnockback = new KnockbackState(start, end, duration, clockOwnerId, elapsed, height, sourceAbilityIndex, passThroughTerrain, startZone, startComponent, sweepEnemies, suppressImpactCallback, startHeight);
             else
-                cachedKnockback.Reset(start, end, duration, clockOwnerId, elapsed, height, sourceAbilityIndex, passThroughTerrain, startZone, startComponent, sweepEnemies, suppressImpactCallback);
+                cachedKnockback.Reset(start, end, duration, clockOwnerId, elapsed, height, sourceAbilityIndex, passThroughTerrain, startZone, startComponent, sweepEnemies, suppressImpactCallback, startHeight);
             return cachedKnockback;
         }
 
         internal KnockbackState ObtainKnockbackForSnapshot(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed, float height,
-            int sourceAbilityIndex, bool passThroughTerrain, byte startZone, ushort startComponent, bool sweepEnemies, bool suppressImpactCallback) =>
-            ObtainKnockback(start, end, duration, clockOwnerId, elapsed, height, sourceAbilityIndex, passThroughTerrain, startZone, startComponent, sweepEnemies, suppressImpactCallback);
+            int sourceAbilityIndex, bool passThroughTerrain, byte startZone, ushort startComponent, bool sweepEnemies, bool suppressImpactCallback, float startHeight = 0f) =>
+            ObtainKnockback(start, end, duration, clockOwnerId, elapsed, height, sourceAbilityIndex, passThroughTerrain, startZone, startComponent, sweepEnemies, suppressImpactCallback, startHeight);
 
         internal Modifier RentPooledModifier(int modTypeId) => ownerSim?.RentPooledModifier(modTypeId);
 

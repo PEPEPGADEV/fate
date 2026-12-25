@@ -29,6 +29,7 @@ namespace Fbt.Core
         public override float BaseShopDiscountPercent => ShopDiscountPct;
         public override int CombatLevelBonus => LevelBonus;
         public override int DefenseLevelBonus => 0;
+        public override bool CanLowerLevelToZero => LevelBonus < 0;
         public override bool CombatLevelAppliesToItems => false;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 

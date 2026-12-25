@@ -10,10 +10,11 @@ namespace Fbt.Core
     /// Non-targeted point blink-dash: Okada blinks behind the chosen point and dashes rapidly back through it.
     /// If the dash hits an enemy, Okada slices cleanly through them, deals magical damage, and brakes early just past
     /// them (in front of the enemy relative to Okada's cast direction).
-    /// Under Manslayer (or Red 12 Sword Genius), two flanking clones pierce the same point simultaneously.
-    /// With Yellow 11 (Money-maker Dream), strikes also Root hit enemies for 0.65 s.
+    /// Under Manslayer, two flanking clones pierce the same point simultaneously.
+    /// With Yellow 9 (<see cref="OkadaTalents.CompressedStep"/>): recasting Q mid-dash brakes in place with a 250 u
+    /// circle slash, Q hits Root for 0.60 s, and passing through charging F Pincers snaps F immediately.
     /// </summary>
-    public sealed class OkadaQ : Ability
+    public sealed class OkadaQ : Ability, ISlotHighlightAbility
     {
         public const string Name = "okada_reduced_earth";
         const float CloneLifetime = 0.34f;
@@ -37,6 +38,8 @@ namespace Fbt.Core
         public bool BrakeArmed { get; private set; }
         public float BrakeRemainingDist { get; private set; }
         public Vector2 LastDashPos { get; private set; }
+        public float DashDamageMult { get; private set; } = 1f;
+        bool cdReducedThisCast;
 
         public bool ClonesActive { get; private set; }
         public bool ClonesStruck { get; private set; }
@@ -79,22 +82,92 @@ namespace Fbt.Core
         public static OkadaQ Of(Unit u) => u?.FindAbility<OkadaQ>();
 
         public float EffectiveCastRange(Unit caster) =>
-            CastRange + (OkadaTalents.HasReducedStep(caster) ? OkadaTalents.ReducedStepBonusQRange : 0f);
+            CastRange + (OkadaTalents.HasCompressedStride(caster) ? OkadaTalents.CompressedStrideBonusQRange : 0f);
 
         public override float RangeHintFor(Unit caster) => EffectiveCastRange(caster);
 
-        public float EffectiveAgiMultiplier(Unit caster) =>
-            AgiMultiplier + (OkadaTalents.HasReducedStep(caster) ? OkadaTalents.ReducedStepBonusQAgiMult : 0f);
+        public float EffectiveAgiMultiplier(Unit caster) => AgiMultiplier;
 
-        public override int EffectiveCombatLevel(Unit caster)
+        void TryReduceWECooldowns(Unit caster, Unit hitTarget)
         {
-            int lvl = BaseCombatLevel;
-            if (OkadaTalents.HasSwordGenius(caster) && OkadaCommon.HasManslayer(caster)) lvl++;
-            return Simulation.BoostCombatLevel(caster, lvl);
+            if (cdReducedThisCast || !OkadaCommon.IsHeroOrSharedStand(hitTarget)) return;
+            if (!OkadaTalents.HasCompressedStride(caster)) return;
+            cdReducedThisCast = true;
+            OkadaCommon.ReduceBasicCooldowns(caster, OkadaTalents.CompressedStrideWECooldownReduction,
+                includeQ: false, includeW: true, includeE: true, includeF: false);
         }
+
+        public override int EffectiveCombatLevel(Unit caster) =>
+            Simulation.BoostCombatLevel(caster, BaseCombatLevel);
+
+        public bool IsSlotHighlighted(Simulation sim, Unit caster) =>
+            DashActive && OkadaTalents.HasCompressedStep(caster);
+
+        public override string SlotBadgeText(Unit caster) =>
+            DashActive && OkadaTalents.HasCompressedStep(caster) ? "СТОП" : null;
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             !caster.IsTeleportLocked && !caster.IsRooted;
+
+        bool CanBrakeRecast(Unit caster) =>
+            DashActive && caster != null && caster.Dash != null
+            && OkadaTalents.HasCompressedStep(caster)
+            && caster.IsAlive && !caster.IsStunned && !caster.IsSilenced
+            && !caster.HasModifierActionBlocker && !caster.IsComboAnchored;
+
+        internal override bool CanInterceptCast(Simulation sim, Unit caster) => CanBrakeRecast(caster);
+
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            handled = false;
+            if (!CanBrakeRecast(caster)) return false;
+
+            handled = true;
+            Vector2 prevPos = LastDashPos;
+            float dmgMult = DashDamageMult > 0.1f ? DashDamageMult : 1f;
+
+            DashActive = false;
+            BrakeArmed = false;
+            BrakeRemainingDist = 0f;
+            if (caster.Dash != null)
+                sim.EndDash(caster, DashEnd.Interrupted);
+            caster.Position = sim.FindClearSpace(caster, caster.Position);
+            Simulation.Face(caster, OkadaCommon.SafeDir(target.Point - caster.Position, caster.Facing), instant: true);
+
+            EmitCue(sim, caster, OkadaCues.QBrakeSlash, caster.Position);
+            OkadaF.Of(caster)?.TrySnapFromDash(sim, caster, prevPos, caster.Position, OkadaTalents.CompressedStepBrakeSlashRadius);
+
+            if (sim.IsAuthority)
+            {
+                int lvl = EffectiveCombatLevel(caster);
+                float raw = caster.Agility * OkadaTalents.CompressedStepBrakeSlashAgiMult * dmgMult;
+                float rad = OkadaTalents.CompressedStepBrakeSlashRadius;
+                for (int i = 0; i < sim.Units.Count; i++)
+                {
+                    var enemy = sim.Units[i];
+                    if (!sim.CanHitEnemy(caster, enemy, isDirect: false)) continue;
+                    float reach = rad + enemy.HullRadius;
+                    if (Vector2.DistanceSquared(caster.Position, enemy.Position) > reach * reach) continue;
+
+                    Vector2 hitDir = OkadaCommon.SafeDir(enemy.Position - caster.Position, caster.Facing);
+                    var def = sim.ResolveDefense(enemy, lvl, hitDir, caster.Position, canParry: false, out _,
+                        blockedDamage: raw, attackerAbility: this, attacker: caster);
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+
+                    float dealt = sim.ApplyMagicalDamage(caster, enemy, raw, isDirect: false);
+                    if (dealt > 0f)
+                    {
+                        if (!enemy.IsComboProtected && !Simulation.IsProtectedByActiveDash(caster, enemy, lvl)
+                            && !sim.IsSkillControlIntercepted(caster, enemy, this))
+                            sim.ApplyModifier<RootModifier>(enemy, caster, OkadaTalents.CompressedStepQRootDuration, isDirect: false);
+                        EmitCue(sim, caster, OkadaCues.QHit, enemy.Position);
+                        TryReduceWECooldowns(caster, enemy);
+                        OkadaCommon.TryConsumeDeathblowProc(sim, caster, enemy, this);
+                    }
+                }
+            }
+            return true;
+        }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -121,6 +194,8 @@ namespace Fbt.Core
             BrakeArmed = false;
             BrakeRemainingDist = 0f;
             LastDashPos = behindPos;
+            DashDamageMult = OkadaCommon.ConsumeSheathDamageMultiplier(caster);
+            cdReducedThisCast = false;
             hitIds.Clear();
 
             caster.SnapPosition(behindPos, sim.Tick);
@@ -128,9 +203,10 @@ namespace Fbt.Core
             sim.EmitEvent(caster.Id, SimEventKind.Blink, caster.abilities.IndexOf(this), position: behindPos);
             EmitCue(sim, caster, OkadaCues.QBlink, behindPos);
 
-            int lvl = EffectiveCombatLevel(caster);
+            int lvl = Simulation.BoostCombatLevel(caster, BaseCombatLevel, out int clampDelta);
             var dp = DashParams.Default(StrikeWidth * 0.5f);
             dp.Level = lvl;
+            dp.LevelClampDelta = (sbyte)clampDelta;
             dp.NoUnitHits = false;
             dp.CollisionRadius = CollisionRadius;
             dp.TerrainMode = DashTerrainMode.PassThroughAndSettle;
@@ -138,9 +214,12 @@ namespace Fbt.Core
             sim.StartDash(caster, this, dashEnd, DashSpeed, dp);
             EmitCue(sim, caster, OkadaCues.QPierce, behindPos);
 
+            // Red 12 (PhantomIaido): blinking away with Q plants a persistent W-style iaido decoy at the cast origin!
+            if (OkadaTalents.HasPhantomIaido(caster))
+                OkadaW.Of(caster)?.PlantDecoy(sim, caster, origin, approachDir, DashManslayer);
+
             bool manslayer = DashManslayer;
-            bool swordGenius = OkadaTalents.HasSwordGenius(caster);
-            if (manslayer || swordGenius)
+            if (manslayer)
             {
                 Vector2 right = OkadaCommon.RightOf(strikeDir);
                 CloneLeftStart = behindPos + right * CloneSideOffset;
@@ -150,12 +229,16 @@ namespace Fbt.Core
                 ClonesActive = true;
                 ClonesStruck = false;
                 ClonesRemaining = CloneLifetime;
-                ClonesManslayer = manslayer;
-                float pct = swordGenius ? OkadaTalents.SwordGeniusQECloneDamagePct : ClonesDamagePercent;
-                float ratio = pct / 100f;
-                if (swordGenius && manslayer) ratio *= 1f + OkadaTalents.SwordGeniusManslayerCloneBonusFraction;
-                ClonesDamageRatio = ratio;
+                ClonesManslayer = true;
+                ClonesDamageRatio = ClonesDamagePercent / 100f;
             }
+        }
+
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
+        {
+            if (sim == null || caster == null || target == null) return 0f;
+            float raw = caster.Agility * EffectiveAgiMultiplier(caster) * (DashDamageMult > 0.1f ? DashDamageMult : 1f);
+            return sim.EstimateHitDamage(caster, target, raw, magical: true);
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
@@ -164,18 +247,16 @@ namespace Fbt.Core
             if (!hitIds.Add(target.Id)) return;
             if (!sim.CanHitEnemy(caster, target, isDirect: false)) return;
 
-            int lvl = EffectiveCombatLevel(caster);
-            float baseRaw = caster.Agility * EffectiveAgiMultiplier(caster);
-            float raw = OkadaCommon.ApplyPreyBonus(caster, target, baseRaw);
-            var def = sim.ResolveDefense(target, lvl, DashDirection, caster.Position, canParry: false, out _, blockedDamage: raw, attackerAbility: this, attacker: caster);
-            if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
-
+            float raw = caster.Agility * EffectiveAgiMultiplier(caster) * (DashDamageMult > 0.1f ? DashDamageMult : 1f);
             float dealt = sim.ApplyMagicalDamage(caster, target, raw, isDirect: false);
             if (dealt > 0f)
             {
-                if (OkadaTalents.HasMoneyMakerDream(caster) && !target.IsComboProtected)
-                    sim.ApplyModifier<RootModifier>(target, caster, SaDebuffDuration, isDirect: false);
+                if (OkadaTalents.HasCompressedStep(caster) && !target.IsComboProtected
+                    && !sim.IsSkillControlIntercepted(caster, target, this))
+                    sim.ApplyModifier<RootModifier>(target, caster, OkadaTalents.CompressedStepQRootDuration, isDirect: false);
                 EmitCue(sim, caster, OkadaCues.QHit, target.Position);
+                TryReduceWECooldowns(caster, target);
+                OkadaCommon.TryConsumeDeathblowProc(sim, caster, target, this);
 
                 // Slice cleanly through the enemy and travel noticeably further past them (StopAfterHit = 360 u).
                 // Extend the active dash if the enemy was closer to BlinkStartOrigin than StopAfterHit.
@@ -216,8 +297,11 @@ namespace Fbt.Core
                 }
                 else
                 {
-                    float moved = Vector2.Distance(caster.Position, LastDashPos);
+                    Vector2 prevPos = LastDashPos;
+                    float moved = Vector2.Distance(caster.Position, prevPos);
                     LastDashPos = caster.Position;
+                    if (OkadaTalents.HasCompressedStep(caster))
+                        OkadaF.Of(caster)?.TrySnapFromDash(sim, caster, prevPos, caster.Position, StrikeWidth * 0.5f);
                     if (BrakeArmed)
                     {
                         BrakeRemainingDist -= moved;
@@ -226,7 +310,8 @@ namespace Fbt.Core
                             DashActive = false;
                             BrakeArmed = false;
                             BrakeRemainingDist = 0f;
-                            caster.Dash = null;
+                            if (caster.Dash != null)
+                                sim.EndDash(caster, DashEnd.Completed);
                             caster.Position = sim.FindClearSpace(caster, caster.Position);
                         }
                     }
@@ -239,12 +324,10 @@ namespace Fbt.Core
                 if (!ClonesStruck && ClonesRemaining <= CloneLifetime - 0.12f)
                 {
                     ClonesStruck = true;
-                    EmitCue(sim, caster, OkadaCues.QClonePierceLeft, CloneLeftStart);
-                    EmitCue(sim, caster, OkadaCues.QClonePierceRight, CloneRightStart);
                     if (sim.IsAuthority && caster.IsAlive)
                     {
                         int cloneLvl = EffectiveCombatLevel(caster);
-                        float cloneBase = caster.Agility * EffectiveAgiMultiplier(caster) * ClonesDamageRatio;
+                        float cloneBase = caster.Agility * EffectiveAgiMultiplier(caster) * ClonesDamageRatio * (DashDamageMult > 0.1f ? DashDamageMult : 1f);
                         DealLinePierce(sim, caster, CloneLeftStart, CloneLeftEnd, cloneBase, cloneLvl);
                         DealLinePierce(sim, caster, CloneRightStart, CloneRightEnd, cloneBase, cloneLvl);
                     }
@@ -260,20 +343,27 @@ namespace Fbt.Core
         void DealLinePierce(Simulation sim, Unit caster, Vector2 start, Vector2 end, float baseRaw, int lvl)
         {
             Vector2 dir = OkadaCommon.SafeDir(end - start, caster.Facing);
-            bool hasSa4 = OkadaTalents.HasMoneyMakerDream(caster);
+            bool hasCompressed = OkadaTalents.HasCompressedStep(caster);
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var enemy = sim.Units[i];
                 if (!sim.CanHitEnemy(caster, enemy, isDirect: false)) continue;
                 if (!OkadaCommon.IsPointInLine(enemy.Position, start, end, StrikeWidth * 0.45f, enemy.HullRadius)) continue;
 
-                float raw = OkadaCommon.ApplyPreyBonus(caster, enemy, baseRaw);
+                float raw = baseRaw;
                 var def = sim.ResolveDefense(enemy, lvl, dir, start, canParry: false, out _, blockedDamage: raw, attackerAbility: this, attacker: caster);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                 float dealt = sim.ApplyMagicalDamage(caster, enemy, raw, isDirect: false);
-                if (dealt > 0f && hasSa4 && !enemy.IsComboProtected)
-                    sim.ApplyModifier<RootModifier>(enemy, caster, SaDebuffDuration, isDirect: false);
+                if (dealt > 0f)
+                {
+                    if (hasCompressed && !enemy.IsComboProtected && !Simulation.IsProtectedByActiveDash(caster, enemy, lvl)
+                        && !sim.IsSkillControlIntercepted(caster, enemy, this))
+                        sim.ApplyModifier<RootModifier>(enemy, caster, OkadaTalents.CompressedStepQRootDuration, isDirect: false);
+                    EmitCue(sim, caster, OkadaCues.QHit, enemy.Position);
+                    TryReduceWECooldowns(caster, enemy);
+                    OkadaCommon.TryConsumeDeathblowProc(sim, caster, enemy, this);
+                }
             }
         }
 
@@ -293,6 +383,8 @@ namespace Fbt.Core
             DashActive = false;
             BrakeArmed = false;
             BrakeRemainingDist = 0f;
+            DashDamageMult = 1f;
+            cdReducedThisCast = false;
             ClonesActive = false;
             ClonesStruck = false;
             ClonesRemaining = 0f;
@@ -308,6 +400,8 @@ namespace Fbt.Core
             w.Write(BrakeArmed);
             w.Write(BrakeRemainingDist);
             w.Write(LastDashPos.X); w.Write(LastDashPos.Y);
+            w.Write(DashDamageMult);
+            w.Write(cdReducedThisCast);
 
             w.Write(ClonesActive);
             if (ClonesActive)
@@ -332,6 +426,10 @@ namespace Fbt.Core
             BrakeArmed = r.ReadBoolean();
             BrakeRemainingDist = r.ReadSingle();
             LastDashPos = new Vector2(r.ReadSingle(), r.ReadSingle());
+            DashDamageMult = r.ReadSingle();
+            cdReducedThisCast = r.ReadBoolean();
+            if (!(DashDamageMult >= 0.1f && DashDamageMult <= 5f))
+                throw new InvalidDataException("Bad OkadaQ dash multiplier.");
 
             ClonesActive = r.ReadBoolean();
             if (ClonesActive)
@@ -360,6 +458,8 @@ namespace Fbt.Core
             DashActive = false;
             BrakeArmed = false;
             BrakeRemainingDist = 0f;
+            DashDamageMult = 1f;
+            cdReducedThisCast = false;
             ClonesActive = false;
             ClonesStruck = false;
             ClonesRemaining = 0f;

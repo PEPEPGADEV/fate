@@ -4,8 +4,8 @@ using UnityEngine;
 namespace Fbt.View
 {
     /// <summary>
-    /// Presentation for Pepsiman Race vending machines (8 Pepsi/Cola neutral dispensers + 2 finish-line target machines).
-    /// Machine positions remain visible through fog of war, while the 15 s cooldown bar above each dispenser
+    /// Presentation for Round 12 Pepsi/Cola vending machines around the active capture zone.
+    /// Machine positions remain visible through fog of war, while the 12 s cooldown bar above each dispenser
     /// is shown strictly when the local player's team currently has direct vision of that machine.
     /// </summary>
     internal sealed class PepsimanVendingView : UnitViews.IUnitLoadoutView
@@ -20,8 +20,6 @@ namespace Fbt.View
         Transform cdFill;
         Material cdBgMat;
         Material cdFillMat;
-        GameObject beaconPillar;
-        Material beaconMat;
         float lastKnownCd;
         float shakeRemaining;
 
@@ -45,12 +43,6 @@ namespace Fbt.View
             if (unit == null || !unit.IsAlive || e?.Transform == null)
             {
                 HideOverlays();
-                return false;
-            }
-
-            if (unit.Loadout == Loadouts.PepsimanTargetMachine)
-            {
-                UpdateFinishBeacon(e, unit, ownUnit);
                 return false;
             }
 
@@ -87,32 +79,6 @@ namespace Fbt.View
             bool hasDirectVision = viewerTeam < 0 || drawnWorld.HasDirectTeamVisionOfPoint(unit.Position, viewerTeam);
             UpdateCooldownBar(e, vmMod, hasDirectVision);
             return false;
-        }
-
-        void UpdateFinishBeacon(UnitViews.Entry e, Unit unit, Unit ownUnit)
-        {
-            if (beaconPillar == null)
-            {
-                beaconPillar = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                beaconPillar.name = "PepsimanFinishBeacon";
-                Object.Destroy(beaconPillar.GetComponent<Collider>());
-                beaconPillar.transform.SetParent(e.Transform, false);
-                beaconPillar.transform.localPosition = new Vector3(0f, 3.8f, 0f);
-                beaconPillar.transform.localScale = new Vector3(0.55f, 3.8f, 0.55f);
-                var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-                beaconMat = new Material(shader);
-                var r = beaconPillar.GetComponent<Renderer>();
-                r.sharedMaterial = beaconMat;
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            }
-            beaconPillar.SetActive(true);
-            int localTeam = ownUnit != null ? ownUnit.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
-            bool isAllied = unit.Team == localTeam;
-            float pulse = 0.75f + 0.25f * Mathf.Sin(Time.time * 4f);
-            beaconMat.color = isAllied
-                ? new Color(0.15f * pulse, 0.72f * pulse, 1f * pulse, 0.55f)
-                : new Color(1f * pulse, 0.28f * pulse, 0.22f * pulse, 0.55f);
-            beaconPillar.transform.localScale = new Vector3(0.45f + 0.1f * pulse, 3.8f, 0.45f + 0.1f * pulse);
         }
 
         void UpdateCooldownBar(UnitViews.Entry e, PepsimanVendingModifier vmMod, bool hasDirectVision)
@@ -165,7 +131,6 @@ namespace Fbt.View
         void HideOverlays()
         {
             if (cdRoot != null) cdRoot.SetActive(false);
-            if (beaconPillar != null) beaconPillar.SetActive(false);
         }
 
         public void Cleanup(UnitViews owner, UnitViews.Entry e, int entryIndex, bool dropTimed)
@@ -173,8 +138,6 @@ namespace Fbt.View
             if (cdRoot != null) { Object.Destroy(cdRoot); cdRoot = null; }
             if (cdBgMat != null) { Object.Destroy(cdBgMat); cdBgMat = null; }
             if (cdFillMat != null) { Object.Destroy(cdFillMat); cdFillMat = null; }
-            if (beaconPillar != null) { Object.Destroy(beaconPillar); beaconPillar = null; }
-            if (beaconMat != null) { Object.Destroy(beaconMat); beaconMat = null; }
         }
     }
 }

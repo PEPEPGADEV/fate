@@ -264,7 +264,7 @@ namespace Fbt.Core
         public float DashSpeed { get; set; } = 1350f;
         public float HitRadius { get; set; } = 82f;
         public float DefenseDuration { get; set; } = 0.30f;
-        public float PassDamageMultiplier { get; set; } = 1.00f;
+        public float PassDamageMultiplier { get; set; } = 0.90f;
         public float EvadeMarkRadius { get; set; } = 320f;
         public float EvadeCooldownRefund { get; set; } = 2.5f;
         public float EvadeBarrierRestorePercent { get; set; } = 20f;
@@ -275,7 +275,7 @@ namespace Fbt.Core
         public float UnzipRange { get; set; } = 1050f;
         public int RipCount { get; set; } = 3;
         public float RipInterval { get; set; } = 0.20f;
-        public float RipDamageMultiplier { get; set; } = 1.80f;
+        public float RipDamageMultiplier { get; set; } = 1.62f;
         public float RipSlowDuration { get; set; } = 1.6f;
         public float RipMoveSlowPercent { get; set; } = 40f;
         public float RipDashSlowPercent { get; set; } = 45f;
@@ -307,7 +307,7 @@ namespace Fbt.Core
                 DashSpeed = Math.Clamp(F("dash_speed", 1350f), 500f, 3500f),
                 HitRadius = Math.Clamp(F("hit_radius", 82f), 40f, 180f),
                 DefenseDuration = Math.Clamp(F("defense_duration", 0.30f), 0.10f, 1.00f),
-                PassDamageMultiplier = Math.Max(0f, F("pass_damage_multiplier", 1.00f)),
+                PassDamageMultiplier = Math.Max(0f, F("pass_damage_multiplier", 0.90f)),
                 EvadeMarkRadius = Math.Clamp(F("evade_mark_radius", 320f), 100f, 700f),
                 EvadeCooldownRefund = Math.Max(0f, F("evade_cooldown_refund", 2.5f)),
                 EvadeBarrierRestorePercent = Math.Clamp(F("evade_barrier_restore_percent", 20f), 0f, 100f),
@@ -318,7 +318,7 @@ namespace Fbt.Core
                 UnzipRange = Math.Clamp(F("unzip_range", 1050f), 250f, 2500f),
                 RipCount = Math.Clamp((int)MathF.Round(F("rip_count", 3f)), 1, 8),
                 RipInterval = Math.Clamp(F("rip_interval", 0.20f), 0.02f, 0.50f),
-                RipDamageMultiplier = Math.Max(0f, F("rip_damage_multiplier", 1.80f)),
+                RipDamageMultiplier = Math.Max(0f, F("rip_damage_multiplier", 1.62f)),
                 RipSlowDuration = Math.Clamp(F("rip_slow_duration", 1.6f), 0.2f, 6.0f),
                 RipMoveSlowPercent = Math.Clamp(F("rip_move_slow_percent", 40f), 0f, 90f),
                 RipDashSlowPercent = Math.Clamp(F("rip_dash_slow_percent", 45f), 0f, 90f),

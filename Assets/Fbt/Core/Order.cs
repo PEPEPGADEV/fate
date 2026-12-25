@@ -74,8 +74,9 @@ namespace Fbt.Core
         public static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1) =>
             new Order(OrderKind.UseItem, point, slot, targetUnitId);
         public static Order Stop() => new Order(OrderKind.Stop, default, -1);
+        public const int InteractAllyAbilityIndex = -2;
         public static Order Aim(Vector2 point) => new Order(OrderKind.Aim, point, -1);
-        public static Order Interact(Vector2 point) => new Order(OrderKind.Interact, point, -1);
+        public static Order Interact(Vector2 point, int abilityIndex = -1) => new Order(OrderKind.Interact, point, abilityIndex);
         public static Order ReleaseCast(int abilityIndex, Vector2 point) => new Order(OrderKind.ReleaseCast, point, abilityIndex);
         /// <summary>Switches first-person weapon (mode: 0 = toggle, 1 = primary/revolver, 2 = secondary/knife).</summary>
         public static Order WeaponSwitch(int mode = 0) => new Order(OrderKind.WeaponSwitch, default, mode);

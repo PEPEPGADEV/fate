@@ -489,7 +489,7 @@ namespace Fbt.View
             int comboVal = 0;
             float comboFloat = 0f;
             if (inspectedSkillsFogged) comboKind = 0;
-            else if (blockedInDuel) comboKind = world.Rounds.PepsimanRace.IsActive ? 11 : world.Rounds.TohnoMansionEvent.Active ? 12 : 9;
+            else if (blockedInDuel) comboKind = world.Rounds.TohnoMansionEvent.Active ? 12 : 9;
             else if (lockedByRelic) comboKind = 1;
             else if (active)
             {
@@ -526,7 +526,6 @@ namespace Fbt.View
                     7 => "комбо",
                     9 => "не в дуэли",
                     10 => "не открыто",
-                    11 => "не в забеге",
                     12 => "не в поместье",
                     _ => unavailText,
                 };

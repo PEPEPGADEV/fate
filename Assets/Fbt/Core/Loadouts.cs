@@ -81,14 +81,13 @@ namespace Fbt.Core
         public const string Pepsiman = "pepsiman";
         public const string PepsiVending = "pepsi_vending";
         public const string ColaVending = "cola_vending";
-        public const string PepsimanTargetMachine = "pepsiman_target_machine";
         public const string BigPepsiCanVehicle = "big_pepsi_can_vehicle";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada };
         public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
-        public static bool IsSandboxOnly(string loadout) => loadout == Okada;
+        public static bool IsSandboxOnly(string loadout) => false;
 
         public static bool IsMaster(string loadout) =>
             loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len || loadout == Shiro;
@@ -100,7 +99,7 @@ namespace Fbt.Core
             || loadout == WardObserver || loadout == WardSentry
             || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash || loadout == HitogamiRat
             || loadout == Pepsiman || loadout == PepsiVending || loadout == ColaVending
-            || loadout == PepsimanTargetMachine || loadout == BigPepsiCanVehicle;
+            || loadout == BigPepsiCanVehicle;
 
         internal const byte WireIdEmpty = 0;
         internal const byte WireIdCustomString = 255;
@@ -826,7 +825,6 @@ namespace Fbt.Core
                     unit.AddAbility(new HitogamiRatAbility());
                     return;
                 case Pepsiman:
-                case PepsimanTargetMachine:
                     return;
                 case BigPepsiCanVehicle:
                     unit.AddAbility(new BigPepsiCanDetonateAbility());

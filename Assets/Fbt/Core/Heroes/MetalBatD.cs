@@ -49,13 +49,13 @@ namespace Fbt.Core
         public float SpiritStrengthPer10 { get; private set; } = 1.5f;
         public float MaxSpiritMoveSpeed { get; private set; } = 56f;
         public float MaxSpiritCastSpeedPct { get; private set; } = 15f;
-        public float WallSlamDamageMult { get; private set; } = 0.75f;
+        public float WallSlamDamageMult { get; private set; } = 0.86f;
         public float WallSlamStun { get; private set; } = 0.50f;
-        public float UnitCollisionDamageMult { get; private set; } = 0.75f;
+        public float UnitCollisionDamageMult { get; private set; } = 0.86f;
         public float UnitCollisionStun { get; private set; } = 0.50f;
         public float UnitCollisionBumpDist { get; private set; } = 200f;
         public float UnitCollisionBumpDur { get; private set; } = 0.20f;
-        public float PropCollisionDamageMult { get; private set; } = 0.75f;
+        public float PropCollisionDamageMult { get; private set; } = 0.86f;
         public float PropCollisionStun { get; private set; } = 0.50f;
 
         public MetalBatDHeavyBall HeavyBallActive { get; internal set; }
@@ -88,13 +88,13 @@ namespace Fbt.Core
                 SpiritStrengthPer10 = Math.Max(0f, Kv1.Float(v, "spirit_strength_per_10", 1.5f)),
                 MaxSpiritMoveSpeed = Math.Max(0f, Kv1.Float(v, "max_spirit_move_speed", 56f)),
                 MaxSpiritCastSpeedPct = Math.Clamp(Kv1.Float(v, "max_spirit_cast_speed_pct", 15f), 0f, 20f),
-                WallSlamDamageMult = Math.Max(0f, Kv1.Float(v, "wall_slam_damage_mult", 0.75f)),
+                WallSlamDamageMult = Math.Max(0f, Kv1.Float(v, "wall_slam_damage_mult", 0.86f)),
                 WallSlamStun = Math.Max(0f, Kv1.Float(v, "wall_slam_stun", 0.50f)),
-                UnitCollisionDamageMult = Math.Max(0f, Kv1.Float(v, "unit_collision_damage_mult", 0.75f)),
+                UnitCollisionDamageMult = Math.Max(0f, Kv1.Float(v, "unit_collision_damage_mult", 0.86f)),
                 UnitCollisionStun = Math.Max(0f, Kv1.Float(v, "unit_collision_stun", 0.50f)),
                 UnitCollisionBumpDist = Math.Max(0f, Kv1.Float(v, "unit_collision_bump_dist", 200f)),
                 UnitCollisionBumpDur = Math.Max(0.05f, Kv1.Float(v, "unit_collision_bump_dur", 0.20f)),
-                PropCollisionDamageMult = Math.Max(0f, Kv1.Float(v, "prop_collision_damage_mult", 0.75f)),
+                PropCollisionDamageMult = Math.Max(0f, Kv1.Float(v, "prop_collision_damage_mult", 0.86f)),
                 PropCollisionStun = Math.Max(0f, Kv1.Float(v, "prop_collision_stun", 0.50f)),
             };
         }

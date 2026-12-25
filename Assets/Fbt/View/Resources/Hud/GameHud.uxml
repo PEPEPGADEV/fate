@@ -578,20 +578,20 @@
                             </ui:VisualElement>
                             <ui:VisualElement class="drawer-card">
                                 <ui:VisualElement class="drawer-card-head">
-                                    <ui:Label text="РАУНД 12 · ЗАБЕГ ПЕПСИМЕНОВ (ОТКЛЮЧЁН)" class="drawer-title" />
-                                    <ui:Label name="event-pepsi-status" text="НЕ АКТИВЕН" class="drawer-meta-pill" tooltip="Текущая стадия забега Пепсименов" />
+                                    <ui:Label text="РАУНД 12 · ПРОРЫВ ПЕПСИМЕНА" class="drawer-title" />
+                                    <ui:Label name="event-pepsi-status" text="НЕ АКТИВЕН" class="drawer-meta-pill" tooltip="Текущая стадия ивента «Прорыв Пепсимена»" />
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row">
-                                    <ui:Button name="event-pepsi-start-btn" text="С БРИФИНГОМ" class="drawer-accent" tooltip="Запустить забег Пепсименов (12 раунд) с экраном брифинга" />
-                                    <ui:Button name="event-pepsi-quick-btn" text="БЫСТРЫЙ СТАРТ" tooltip="Запустить забег Пепсименов сразу без брифинга" />
+                                    <ui:Button name="event-pepsi-start-btn" text="С БРИФИНГОМ" class="drawer-accent" tooltip="Запустить «Прорыв Пепсимена» (12 раунд) с экраном брифинга" />
+                                    <ui:Button name="event-pepsi-quick-btn" text="БЫСТРЫЙ СТАРТ" tooltip="Запустить «Прорыв Пепсимена» сразу без брифинга" />
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row">
-                                    <ui:Button name="event-pepsi-skip-btn" text="ПРОП. 10 С" tooltip="Пропустить 10-секундную задержку старта Пепсименов" />
+                                    <ui:Button name="event-pepsi-skip-btn" text="ПРОП. 30 С" tooltip="Пропустить 30-секундный отсчёт до выхода Пепсимена" />
                                     <ui:Button name="event-pepsi-bigcan-btn" text="БОЛЬШАЯ БАНКА" tooltip="Выдать предмет «Большая банка Пепси» выбранному герою" />
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
-                                    <ui:Button name="event-pepsi-briefing-btn" text="БРИФИНГ" tooltip="Показать брифинг забега Пепсименов без паузы" />
-                                    <ui:Button name="event-pepsi-encyclopedia-btn" text="ЭНЦИКЛОПЕДИЯ" tooltip="Открыть забег Пепсименов в энциклопедии ивентов" />
+                                    <ui:Button name="event-pepsi-briefing-btn" text="БРИФИНГ" tooltip="Показать брифинг «Прорыва Пепсимена» без паузы" />
+                                    <ui:Button name="event-pepsi-encyclopedia-btn" text="ЭНЦИКЛОПЕДИЯ" tooltip="Открыть «Прорыв Пепсимена» в энциклопедии ивентов" />
                                 </ui:VisualElement>
                             </ui:VisualElement>
                             <ui:VisualElement name="event-mansion-card" class="drawer-card">

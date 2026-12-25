@@ -34,6 +34,7 @@ namespace Fbt.Core
             OrderKind.Cast => o.IsVector,
             OrderKind.Move => o.AbilityIndex != -1 || o.Angle != 0f,
             OrderKind.AttackMove => o.TargetUnitId != -1 || o.AbilityIndex != -1,
+            OrderKind.Interact => o.AbilityIndex != -1,
             _ => false,
         };
 
@@ -41,7 +42,8 @@ namespace Fbt.Core
         {
             OrderKind.None or OrderKind.Stop => 4 + 1 + 4, // 9 B
             OrderKind.WeaponSwitch or OrderKind.QteInput => 4 + 1 + 1 + 4, // 10 B
-            OrderKind.Aim or OrderKind.Interact or OrderKind.RemoveZone => 4 + 1 + 8 + 4, // 17 B
+            OrderKind.Aim or OrderKind.RemoveZone => 4 + 1 + 8 + 4, // 17 B
+            OrderKind.Interact => HasExtraFields(o) ? (4 + 1 + 8 + 1 + 4) : (4 + 1 + 8 + 4), // 18 B / 17 B
             OrderKind.Move => HasExtraFields(o) ? (4 + 1 + 8 + 1 + 4 + 4) : (4 + 1 + 8 + 4), // 22 B / 17 B
             OrderKind.AttackMove => HasExtraFields(o) ? (4 + 1 + 8 + 1 + 2 + 4) : (4 + 1 + 8 + 4), // 20 B / 17 B
             OrderKind.ReleaseCast or OrderKind.DrawStroke => 4 + 1 + 8 + 1 + 4, // 18 B
@@ -243,10 +245,15 @@ namespace Fbt.Core
                     span[at++] = (byte)(sbyte)o.AbilityIndex;
                     break;
                 case OrderKind.Aim:
-                case OrderKind.Interact:
                 case OrderKind.RemoveZone:
                     BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.X)); at += 4;
                     BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.Y)); at += 4;
+                    break;
+                case OrderKind.Interact:
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.X)); at += 4;
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.Y)); at += 4;
+                    if (extra)
+                        span[at++] = (byte)(sbyte)o.AbilityIndex;
                     break;
                 case OrderKind.Move:
                     BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.X)); at += 4;
@@ -311,7 +318,7 @@ namespace Fbt.Core
                 bool noCancel = (rawKind & NoCancelFlag) != 0;
                 bool extra = (rawKind & ExtraFlag) != 0;
                 var kind = (OrderKind)(rawKind & KindMask);
-                bool extraAllowed = kind == OrderKind.Cast || kind == OrderKind.Move || kind == OrderKind.AttackMove;
+                bool extraAllowed = kind == OrderKind.Cast || kind == OrderKind.Move || kind == OrderKind.AttackMove || kind == OrderKind.Interact;
                 if (kind > OrderKind.RemoveZone || (kind == OrderKind.None && (forMaster || noCancel || extra))
                     || (kind == OrderKind.Stop && noCancel) || (extra && !extraAllowed))
                 {
@@ -333,11 +340,17 @@ namespace Fbt.Core
                         ability = (sbyte)span[at++];
                         break;
                     case OrderKind.Aim:
-                    case OrderKind.Interact:
                     case OrderKind.RemoveZone:
                         if (at + 8 > span.Length) { into.Clear(); return false; }
                         px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
                         py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        break;
+                    case OrderKind.Interact:
+                        if (at + (extra ? 9 : 8) > span.Length) { into.Clear(); return false; }
+                        px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        if (extra)
+                            ability = (sbyte)span[at++];
                         break;
                     case OrderKind.Move:
                         if (at + (extra ? 13 : 8) > span.Length) { into.Clear(); return false; }

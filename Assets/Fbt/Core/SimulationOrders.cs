@@ -111,10 +111,10 @@ namespace Fbt.Core
             return false;
         }
 
-        /// <summary>True when hero Combo (G) is blocked by an active round event (Duel, Round 10 Tohno Mansion, or Round 12 Pepsiman Race).</summary>
+        /// <summary>True when hero Combo (G) is blocked by an active round event (Duel or Round 10 Tohno Mansion).</summary>
         public bool IsAbilityBlockedInDuel(Unit unit, Ability ability) =>
             ability != null && ability.IsComboFor(unit) && unit != null
-            && (Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null || Rounds.PepsimanRace.IsActive || Rounds.TohnoMansionEvent.Active)
+            && (Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null || Rounds.TohnoMansionEvent.Active)
             && !AllowsAbilityInVoidTrial(unit, ability);
 
         public bool IsInVoidTrial(Unit unit)
@@ -224,6 +224,12 @@ namespace Fbt.Core
                 var qteKey = (QteKey)order.AbilityIndex;
                 for (int i = 0; i < unit.abilities.Count; i++)
                     if (unit.abilities[i] is IQteTrialAbility qte && qte.TryHandleQteInput(this, unit, qteKey))
+                        return true;
+                for (int i = 0; i < unit.abilities.Count; i++)
+                    if (unit.abilities[i] is IStandoffDuelProvider standoff && standoff.TryHandleStandoffInput(this, unit, qteKey))
+                        return true;
+                for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+                    if (i < unit.modifiers.Count && unit.modifiers[i] is IStandoffDuelProvider standoffMod && standoffMod.TryHandleStandoffInput(this, unit, qteKey))
                         return true;
                 for (int i = 0; i < unit.abilities.Count; i++)
                     if (unit.abilities[i] is ILocalIllusionAbility ill && ill.TryHandleFieldQteInput(this, unit, qteKey))
@@ -366,14 +372,26 @@ namespace Fbt.Core
                         }
                         CancelDashOnOrder(unit);
                     }
-                    return TryApplyGroundZoneInteract(unit, order.Point);
+                    return TryApplyGroundZoneInteract(unit, order.Point, order.AbilityIndex);
                 default:
                     return false;
             }
         }
 
-        bool TryApplyGroundZoneInteract(Unit unit, Vector2 point)
+        bool TryApplyGroundZoneInteract(Unit unit, Vector2 point, int abilityIndex = -1)
         {
+            if (abilityIndex == Order.InteractAllyAbilityIndex)
+                return TryApplyAllyGroundZoneInteract(unit, point);
+            if (abilityIndex >= 0)
+            {
+                if (abilityIndex >= unit.abilities.Count || !(unit.abilities[abilityIndex] is IGroundZoneInteractAbility targeted))
+                    return false;
+                using (BeginAbilityDamageScope(unit, abilityIndex))
+                    return targeted.TryInteractGroundZone(this, unit, point);
+            }
+            if (abilityIndex != -1)
+                return false;
+
             int bestIdx = -1;
             float bestDistSq = float.PositiveInfinity;
             for (int i = 0; i < unit.abilities.Count; i++)

@@ -289,6 +289,30 @@ namespace Fbt.View
             }
         }
 
+        internal void ClickTopBarUnit(int unitId)
+        {
+            InspectUnit(unitId);
+            if (followCam == null) followCam = FindFirstObjectByType<FollowCamera>();
+            if (followCam == null) return;
+            var world = net != null ? net.Client?.World : null;
+            var own = net != null ? net.Client?.OwnUnit : null;
+            if (world == null || own == null || own.IsAlive) return;
+            if (unitId == own.Id)
+            {
+                followCam.ClearSpectateUnit();
+                return;
+            }
+            var target = world.GetUnit(unitId);
+            if (target == null || target.Kind != UnitKind.Hero || !target.IsAlive
+                || !world.AreAllies(target, own) || target.IsHiddenFromMap)
+                return;
+            if (world.HidesOutOfSightAllies(own) && !world.IsVisibleTo(target, own))
+                return;
+            var tr = views != null ? views.Drawn(target.Id, out _) : null;
+            var pos = tr != null ? tr.position : WorldScale.ToWorld(target.Position);
+            followCam.SpectateUnit(target.Id, pos);
+        }
+
         public bool TryClearInspect()
         {
             if (inspectedUnitId < 0) return false;
@@ -592,6 +616,21 @@ namespace Fbt.View
                     var qteKey = ReadPressedQteKey(settings, keyboard, mouse, expectedKey);
                     if (qteKey != QteKey.None)
                         QueueCommandOrder(Order.QteInput(qteKey));
+                }
+                return;
+            }
+
+            if (combatActive && !forMaster && StandoffDuelOverlay.TryFindActiveState(world, commandHero, out var standoffState)
+                && (standoffState.Phase == StandoffDuelPhase.Waiting || standoffState.Phase == StandoffDuelPhase.Flash))
+            {
+                ClearAimAndHoverState();
+                ClearHoldChargeState();
+                ResetFirstPersonMoveState();
+                if (Application.isFocused && standoffState.InputGraceRemaining <= 1e-4f)
+                {
+                    var standoffKey = ReadPressedStandoffKey(settings, keyboard, mouse, standoffState.IsCaster, standoffState.Phase == StandoffDuelPhase.Flash);
+                    if (standoffKey != QteKey.None)
+                        QueueCommandOrder(Order.QteInput(standoffKey));
                 }
                 return;
             }
@@ -1386,6 +1425,64 @@ namespace Fbt.View
             return false;
         }
 
+        static QteKey ReadPressedStandoffKey(GameSettings settings, Keyboard keyboard, Mouse mouse, bool isCaster, bool isFlashPhase)
+        {
+            bool lmb = mouse != null && mouse.leftButton.wasPressedThisFrame;
+            bool rmb = mouse != null && mouse.rightButton.wasPressedThisFrame;
+            bool space = keyboard != null && keyboard.spaceKey.wasPressedThisFrame;
+
+            if (isCaster)
+            {
+                // Caster bluff: RMB, W (slot 1), or E (slot 2)
+                if (rmb
+                    || (settings != null && (settings.GetSlotBind(1).WasPressedThisFrame(keyboard, mouse) || settings.GetSlotBind(2).WasPressedThisFrame(keyboard, mouse)))
+                    || (keyboard != null && (keyboard.wKey.wasPressedThisFrame || keyboard.eKey.wasPressedThisFrame)))
+                    return QteKey.W;
+
+                // Caster draw/strike: LMB, Space, G (slot 6), Q (slot 0), D/F/R/T
+                if (lmb || space) return QteKey.Space;
+                if (settings != null)
+                {
+                    for (int s = 0; s < 7; s++)
+                    {
+                        if (s == 1 || s == 2) continue;
+                        if (settings.GetSlotBind(s).WasPressedThisFrame(keyboard, mouse))
+                            return QteKey.Space;
+                    }
+                }
+                else if (keyboard != null && (keyboard.gKey.wasPressedThisFrame || keyboard.qKey.wasPressedThisFrame
+                    || keyboard.rKey.wasPressedThisFrame || keyboard.fKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame))
+                {
+                    return QteKey.Space;
+                }
+                return QteKey.None;
+            }
+
+            // Victim: Space is ALWAYS the valid deflect key (during Waiting -> false start, during Flash -> deflect).
+            if (space) return QteKey.Space;
+
+            // During Waiting: ignore stray LMB/RMB and combat skill keys so mid-fight clicks never cause random false starts.
+            if (!isFlashPhase) return QteKey.None;
+
+            // During Flash: smashing a WRONG combat button (LMB or Q/W/E/R/D/F/G instead of Space) sends QteKey.Q -> wrong-key punish!
+            if (lmb) return QteKey.Q;
+            if (settings != null)
+            {
+                for (int s = 0; s < 7; s++)
+                {
+                    if (settings.GetSlotBind(s).WasPressedThisFrame(keyboard, mouse))
+                        return QteKey.Q;
+                }
+            }
+            else if (keyboard != null && (keyboard.qKey.wasPressedThisFrame || keyboard.wKey.wasPressedThisFrame
+                || keyboard.eKey.wasPressedThisFrame || keyboard.rKey.wasPressedThisFrame
+                || keyboard.dKey.wasPressedThisFrame || keyboard.fKey.wasPressedThisFrame || keyboard.gKey.wasPressedThisFrame))
+            {
+                return QteKey.Q;
+            }
+            return QteKey.None;
+        }
+
         static QteKey ReadPressedQteKey(GameSettings settings, Keyboard keyboard, Mouse mouse, QteKey expectedKey = QteKey.None)
         {
             if (expectedKey == QteKey.Space)
@@ -1763,24 +1860,28 @@ namespace Fbt.View
                     NotifyRejected(-1, "НЕТ ПЕПСИМЕНА");
                     return;
                 }
-                int expectedTeam = item.Id == ItemId.PepsiCan ? commandHero.Team : 1 - commandHero.Team;
-                int runnerId = world.Rounds.PepsimanRace.RunnerOf(expectedTeam);
-                var runner = runnerId >= 0 ? world.GetUnit(runnerId) : null;
-                if (runner == null || !runner.IsAlive)
+                if (!world.Rounds.PepsimanRace.HasBreached)
                 {
-                    NotifyRejected(-1, "НЕТ ЦЕЛИ");
+                    NotifyRejected(-1, "ПЕПСИМЕН ЕЩЁ НЕ ВЫЛЕЗ");
                     return;
                 }
-                // Check click proximity to target Pepsiman (or direct cursor hit).
+                int anomalyId = world.Rounds.PepsimanRace.AnomalyUnitId;
+                var anomaly = anomalyId >= 0 ? world.GetUnit(anomalyId) : null;
+                if (anomaly == null || !anomaly.IsAlive)
+                {
+                    NotifyRejected(-1, "НЕТ ПЕПСИМЕНА");
+                    return;
+                }
+                // Check click proximity to the Pepsiman anomaly (or direct cursor hit).
                 int hovered = HoverUnitUnderCursor(world, commandHero, mousePos);
-                float clickDistSq = System.Numerics.Vector2.DistanceSquared(point, runner.Position);
-                if (hovered != runnerId && clickDistSq > 260f * 260f)
+                float clickDistSq = System.Numerics.Vector2.DistanceSquared(point, anomaly.Position);
+                if (hovered != anomalyId && clickDistSq > 260f * 260f)
                 {
-                    NotifyRejected(-1, item.Id == ItemId.PepsiCan ? "НАВЕДИТЕ НА СВОЕГО ПЕПСИМЕНА" : "НАВЕДИТЕ НА ВРАЖЕСКОГО ПЕПСИМЕНА");
+                    NotifyRejected(-1, "НАВЕДИТЕ НА ПЕПСИМЕНА");
                     return;
                 }
-                QueueCommandOrder(Order.UseItem(slot, runner.Position, runnerId));
-                if (views != null) views.FlashOrderRing(runnerId, isEnemy: item.Id == ItemId.ColaCan);
+                QueueCommandOrder(Order.UseItem(slot, anomaly.Position, anomalyId));
+                if (views != null) views.FlashOrderRing(anomalyId, isEnemy: false);
                 return;
             }
             if (targetKind == ItemTargetKind.Building)
@@ -1970,6 +2071,7 @@ namespace Fbt.View
                 ? caster
                 : (anchorHero ?? caster);
             var selfPoint = selfOriginUnit != null ? selfOriginUnit.Position : caster.Position;
+            var cursorPoint = point;
             if (selfCast) point = selfPoint;
 
             if (!forMaster && comboFlight && slot == 0)
@@ -2192,7 +2294,8 @@ namespace Fbt.View
                             NotifyRejected(slot, targetReason);
                             return false;
                         }
-                        QueueCommandOrder(Order.CastOn(index, unitTarget.Id, unitTarget.Position).WithMaster(forMaster));
+                        var selfTargetPoint = active.PreservesCursorPointOnSelfCast(caster) ? cursorPoint : unitTarget.Position;
+                        QueueCommandOrder(Order.CastOn(index, unitTarget.Id, selfTargetPoint).WithMaster(forMaster));
                         if (views != null) views.FlashOrderRing(unitTarget.Id, isEnemy: false);
                         return true;
                     }

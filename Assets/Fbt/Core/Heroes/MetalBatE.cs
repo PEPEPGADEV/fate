@@ -76,6 +76,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DashSlash;
         public override float RangeHint => DashDistance;
         public override float RangeHintFor(Unit caster) => EffectiveDashDistance(caster);
         public override bool AimOnHudClick => true;

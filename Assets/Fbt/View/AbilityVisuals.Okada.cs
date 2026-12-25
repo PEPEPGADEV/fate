@@ -39,7 +39,13 @@ namespace Fbt.View
 
         internal static AbilityVisual ResolveOkadaShimatsukenSlot(Simulation world, Unit caster, OkadaShimatsuken shim)
         {
-            if (shim == null || (!shim.HasStolenMove && !shim.CanDetonateDelayedCut))
+            if (shim == null)
+                return OkadaShimatsukenVis;
+
+            if (shim.HasDeathblowTargetInRange(caster))
+                return OkadaDeathblowVis;
+
+            if (!shim.HasStolenMove && !shim.CanDetonateDelayedCut)
                 return OkadaShimatsukenVis;
 
             string iconPath = OkadaShimatsukenVis.Icon;
@@ -107,20 +113,19 @@ namespace Fbt.View
             float range = q != null ? q.EffectiveCastRange(u) : OkadaKv(OkadaQ.Name, "cast_range", 700f);
             float mult = q != null ? q.EffectiveAgiMultiplier(u) : OkadaKv(OkadaQ.Name, "agi_mult", 2.60f);
             float width = q?.StrikeWidth ?? OkadaKv(OkadaQ.Name, "strike_width", 190f);
-            float clonePct = OkadaTalents.HasSwordGenius(u) ? OkadaTalents.SwordGeniusQECloneDamagePct
-                : (q?.ClonesDamagePercent ?? OkadaKv(OkadaQ.Name, "clones_damage_pct", 30f));
+            float clonePct = q?.ClonesDamagePercent ?? OkadaKv(OkadaQ.Name, "clones_damage_pct", 30f);
             float saDur = q?.SaDebuffDuration ?? OkadaKv(OkadaQ.Name, "sa_debuff_duration", 0.65f);
 
             var desc = DescriptionBlocks.Create()
-                .Summary("Нетаргетный рывок: Окада мгновенно переносится за указанную точку и проносится сквозь неё обратно к точке старта. Задев врага, глубоко прорезает его насквозь (360 ед.) и останавливается спереди цели.")
+                .Summary("Ненаправленный рывок: Окада мгновенно переносится за указанную точку и проносится сквозь неё обратно к точке старта. Задев врага, глубоко прорезает его насквозь и останавливается спереди цели.")
                 .Stat("Урон пронзания", DescriptionBlocks.Damage(OkadaAgiDmg(u, mult), $"{DescriptionBlocks.Num(mult, "0.##")} × ЛОВ", isPure: false))
                 .Stat("Дальность и ширина", $"точка до {DescriptionBlocks.Val(DescriptionBlocks.Num(range, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(width, "0"))}")
                 .Stat("Убийца людей (D)", $"2 фланговых клона пронзают точку одновременно за {DescriptionBlocks.Val($"{DescriptionBlocks.Num(clonePct, "0")}%")} урона каждый");
 
-            if (OkadaTalents.HasMoneyMakerDream(u))
-                desc.Talent("yellow", "Мечта наёмника", $"Попадание накладывает обездвиживание на {DescriptionBlocks.Sec(saDur, "0.##")}.");
-            if (OkadaTalents.HasSwordGenius(u))
-                desc.Talent("red", "Бесконечный гений меча", "Клоны появляются даже без D; с активным «Убийцей людей» получают +15% урона и +1 LVL.");
+            if (OkadaTalents.HasCompressedStep(u))
+                desc.Talent("yellow", "Сжатый шаг · Ловушка", $"Повторное нажатие Q во время рывка останавливает Окаду в текущей точке с круговым взмахом ({OkadaTalents.CompressedStepBrakeSlashRadius:0}, {DescriptionBlocks.Num(OkadaTalents.CompressedStepBrakeSlashAgiMult, "0.#")} × ЛОВ). Попадание Q обездвиживает на {DescriptionBlocks.Sec(OkadaTalents.CompressedStepQRootDuration, "0.##")}; прорез сквозь готовящиеся Клещи (F) мгновенно захлопывает их и даёт «Убийцу людей» на {DescriptionBlocks.Sec(OkadaTalents.CompressedStepFManslayerDuration, "0.#")}.");
+            if (OkadaTalents.HasPhantomIaido(u))
+                desc.Talent("red", "Театр теней Тосы", "При переносе оставляет в точке старта живого иайдо-клона (как от W).");
 
             return desc.ToString();
         }
@@ -142,18 +147,21 @@ namespace Fbt.View
             float cloneMult = w?.CloneAgiMultiplier ?? OkadaKv(OkadaW.Name, "clone_agi_mult", 2.00f);
             float maxChargePct = w?.MaxChargeBonusPercent ?? OkadaKv(OkadaW.Name, "max_charge_bonus_pct", 75f);
             float maxCloneMult = cloneMult * (1f + maxChargePct / 100f);
-            float dur = w?.CloneDuration ?? OkadaKv(OkadaW.Name, "clone_duration", 2.6f);
+            float dur = w != null ? w.EffectiveDecoyDuration(u) : OkadaKv(OkadaW.Name, "clone_duration", 2.6f);
             float rootDur = w?.CloneRootDuration ?? OkadaKv(OkadaW.Name, "clone_root_duration", 0.65f);
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Окада рубит широким веерным полумесяцем в сторону курсора и отскакивает назад, оставляя на месте старта клона-приманку в стойке иайдо (визуально 1-в-1 с E).")
-                .Stat("Веерный разрез", $"{DescriptionBlocks.Damage(OkadaAgiDmg(u, mult), $"{DescriptionBlocks.Num(mult, "0.##")} × ЛОВ", isPure: false)} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(rad, "0"))} · отскок {DescriptionBlocks.Val(DescriptionBlocks.Num(dist, "0"))}")
-                .Stat("Клон-приманка и заряд", $"стоит {DescriptionBlocks.Sec(dur, "0.#")}, накапливая заряд урона до +{maxChargePct:0}% ({DescriptionBlocks.Damage(OkadaAgiDmg(u, cloneMult), $"{DescriptionBlocks.Num(cloneMult, "0.##")} × ЛОВ", isPure: false)} → {DescriptionBlocks.Damage(OkadaAgiDmg(u, maxCloneMult), $"{DescriptionBlocks.Num(maxCloneMult, "0.##")} × ЛОВ", isPure: false)}) и {DescriptionBlocks.Ctrl($"рут {DescriptionBlocks.Sec(rootDur, "0.##")}")} при приближении врага")
-                .Stat("Повторное W", "Окада мгновенно меняется местами с клоном и бьёт заряженным контр-разрезом в сторону курсора")
+                .Stat("Веерный разрез", $"{DescriptionBlocks.Damage(OkadaAgiDmg(u, mult), $"{DescriptionBlocks.Num(mult, "0.##")} × ЛОВ", isPure: false)} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(rad, "0"))} · отскок назад {DescriptionBlocks.Val(DescriptionBlocks.Num(dist, "0"))}")
+                .Stat("Клон-приманка и заряд", $"стоит {DescriptionBlocks.Sec(dur, "0.#")}, накапливая заряд урона до +{maxChargePct:0}% ({DescriptionBlocks.Damage(OkadaAgiDmg(u, cloneMult), $"{DescriptionBlocks.Num(cloneMult, "0.##")} × ЛОВ", isPure: false)} → {DescriptionBlocks.Damage(OkadaAgiDmg(u, maxCloneMult), $"{DescriptionBlocks.Num(maxCloneMult, "0.##")} × ЛОВ", isPure: false)}) и {DescriptionBlocks.Ctrl($"обездвиживание {DescriptionBlocks.Sec(rootDur, "0.##")}")} при приближении врага")
                 .Stat("Убийца людей (D)", "Отскок быстрее и проходит сквозь преграды");
 
-            if (OkadaTalents.HasSwordGenius(u))
-                desc.Talent("red", "Бесконечный гений меча", $"Попадание по герою под «Убийцей людей» сокращает КД Q, E и F на {DescriptionBlocks.Sec(OkadaTalents.SwordGeniusWRefundSeconds, "0.#")}.");
+            if (OkadaTalents.HasSheathPoise(u))
+                desc.Talent("yellow", "Выдержка ножен", $"Клоны-приманки заряжаются на {(OkadaTalents.SheathPoiseChargeRateMult - 1f) * 100f:0}% быстрее; контр-разрезы с зарядом от 50% разрубают вражеские снаряды до 1-го уровня (при 100% — до 2-го уровня).");
+            if (OkadaTalents.HasPhantomIaido(u))
+                desc.Talent("red", "Театр теней Тосы", $"{OkadaTalents.PhantomIaidoWCharges} заряда, до {OkadaTalents.PhantomIaidoMaxDecoys} клонов одновременно ({DescriptionBlocks.Sec(OkadaTalents.PhantomIaidoDecoyDuration, "0.#")}). Нажатие W по клону (или в любую точку при 0 зарядах W, перезарядка {DescriptionBlocks.Sec(OkadaTalents.PhantomIaidoSwapCooldown, "0.#")}) мгновенно меняет с ним местами, оставляя клона позади.");
+            else
+                desc.Stat("Повторное W", "Окада мгновенно меняется местами с клоном и бьёт заряженным контр-разрезом в сторону курсора");
 
             return desc.ToString();
         }
@@ -176,19 +184,24 @@ namespace Fbt.View
             float mult = e != null ? e.EffectiveAgiMultiplier(u) : OkadaKv(OkadaE.Name, "agi_mult", 3.20f);
             float maxChargePct = e?.MaxChargeBonusPercent ?? OkadaKv(OkadaE.Name, "max_charge_bonus_pct", 75f);
             float maxMult = mult * (1f + maxChargePct / 100f);
-            float rootDur = e?.RootDuration ?? OkadaKv(OkadaE.Name, "root_duration", 0.70f);
-            float stunDur = e != null ? e.EffectiveCounterStun(u) : OkadaKv(OkadaE.Name, "trap_stun_duration", 0.55f);
+            float rootDur = e != null ? e.EffectiveManualRoot(u) : OkadaKv(OkadaE.Name, "root_duration", 0.70f);
+            float counterRootDur = e != null ? e.EffectiveCounterRoot(u) : OkadaKv(OkadaE.Name, "trap_root_duration", 0.85f);
+            float refundPct = (e != null ? e.EffectiveCancelRefundFraction(u) : 0.50f) * 100f;
             float reduct = e?.DamageReductionPercent ?? OkadaKv(OkadaE.Name, "dmg_reduct", 35f);
 
             var desc = DescriptionBlocks.Create()
-                .Summary("Окада садится в иайдо-стойку (визуально неотличимую от клона-приманки W), накапливая концентрацию: чем дольше держится стойка, тем сильнее урон выпада.")
+                .Summary("Окада садится в иайдо-стойку (визуально неотличимую от клона-приманки W), накапливая концентрацию: чем дольше держится стойка, тем сильнее урон выпада. По достижении полного заряда без оглушения он автоматически срывается в выпад вперёд.")
                 .Stat("Стойка и заряд", $"{DescriptionBlocks.Guard($"−{reduct:0}% урона")} до {DescriptionBlocks.Sec(dur, "0.#")} · урон растёт от {DescriptionBlocks.Damage(OkadaAgiDmg(u, mult), $"{DescriptionBlocks.Num(mult, "0.##")} × ЛОВ", isPure: false)} до {DescriptionBlocks.Damage(OkadaAgiDmg(u, maxMult), $"{DescriptionBlocks.Num(maxMult, "0.##")} × ЛОВ (+{maxChargePct:0}%)", isPure: false)}")
-                .Stat("Авто-перехват", $"если враг входит в радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(rad, "0"))}, Окада сам пронзает его на {DescriptionBlocks.Val(DescriptionBlocks.Num(dist, "0"))} с {DescriptionBlocks.Ctrl($"оглушением {DescriptionBlocks.Sec(stunDur, "0.##")}")}")
-                .Stat("Повторное E", $"мгновенный выпад к курсору с {DescriptionBlocks.Ctrl($"рутом {DescriptionBlocks.Sec(rootDur, "0.##")}")} · отмена движением или другим скилом возвращает 50% КД")
+                .Stat("Авто-перехват", $"если враг входит в радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(rad, "0"))}, Окада сам пронзает его на {DescriptionBlocks.Val(DescriptionBlocks.Num(dist, "0"))} с {DescriptionBlocks.Ctrl($"обездвиживанием {DescriptionBlocks.Sec(counterRootDur, "0.##")}")}")
+                .Stat("Повторное E", $"мгновенный выпад к курсору с {DescriptionBlocks.Ctrl($"обездвиживанием {DescriptionBlocks.Sec(rootDur, "0.##")}")} · отмена движением или другой способностью возвращает {DescriptionBlocks.Guard($"{refundPct:0}%")} перезарядки")
                 .Stat("Убийца людей (D)", "Дальность выпада увеличена, полоса разреза шире, +15% урона");
 
-            if (OkadaTalents.HasSwordGenius(u) || OkadaTalents.HasHitokiriOfTosa(u))
-                desc.Talent("red", OkadaTalents.HasSwordGenius(u) ? "Бесконечный гений меча" : "Хитокири Тосы", "Под действием «Убийцы людей» иайдо-выпад получает +1 LVL.");
+            if (OkadaTalents.HasSheathPoise(u))
+                desc.Talent("yellow", "Выдержка ножен", $"Заряд копится на {(OkadaTalents.SheathPoiseChargeRateMult - 1f) * 100f:0}% быстрее; отмена E сохраняет заряд на {DescriptionBlocks.Sec(OkadaTalents.SheathPoiseCarryDuration, "0.#")} для следующего удара Q, W, F или R (до +{OkadaTalents.SheathPoiseCarryMaxDamageBonus * 100f:0}%). Выпад при заряде ≥ 50% разрубает снаряды до 1-го уровня (при 100% — до 2-го уровня и +{OkadaTalents.SheathPoiseFullChargeDamageBonus * 100f:0}% урона).");
+            if (OkadaTalents.HasCompressedStep(u))
+                desc.Talent("yellow", "Сжатый шаг · Ловушка", $"Прорез выпадом E сквозь готовящиеся Клещи (F) мгновенно захлопывает их и даёт «Убийцу людей» на {DescriptionBlocks.Sec(OkadaTalents.CompressedStepFManslayerDuration, "0.#")}.");
+            if (OkadaTalents.HasPhantomIaido(u))
+                desc.Talent("red", "Театр теней Тосы", $"Вход в стойку смещает Окаду на {OkadaTalents.PhantomIaidoESidestepDistance:0} вбок, оставляя клона-двойника; выпад E заставляет всех живых клонов одновременно сорваться к цели.");
 
             return desc.ToString();
         }
@@ -205,24 +218,28 @@ namespace Fbt.View
         {
             var d = a as OkadaD;
             float actDur = d != null ? d.EffectiveActiveDuration(u) : OkadaKv(OkadaD.Name, "active_duration", 4.5f);
-            float pasDur = d != null ? d.EffectivePassiveDuration(u) : OkadaKv(OkadaD.Name, "passive_duration", 7.0f);
+            float pasDur = d != null ? d.EffectivePassiveDuration(u) : OkadaKv(OkadaD.Name, "passive_duration", 10.0f);
             float pasRad = d != null ? d.EffectivePassiveRadius(u) : OkadaKv(OkadaD.Name, "passive_radius", 350f);
-            float parryDur = d != null ? d.EffectiveParryDuration(u) : OkadaKv(OkadaD.Name, "parry_duration", 0.60f);
+            float parryDur = d != null ? d.EffectiveParryDuration(u) : OkadaKv(OkadaD.Name, "parry_duration", 0.48f);
             int parryLvl = d != null ? d.EffectiveParryLevel(u) : (int)OkadaKv(OkadaD.Name, "parry_level", 2f);
+
+            float parrySuccessCd = d?.ParrySuccessCooldown ?? OkadaKv(OkadaD.Name, "parry_success_cooldown", 4.5f);
+            float baseCd = d?.Cooldown ?? OkadaKv(OkadaD.Name, "custom_cooldown", 13.0f);
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Пассивно: при убийстве вражеского героя или его гибели рядом Окада входит в состояние «Убийцы людей».")
                 .Summary("Активно: мгновенно входит в «Убийцу людей» и открывает круговую стойку парирования, отражающую вражеские удары и ворующую их приём в «Симацукэн» (R).")
-                .Stat("Парирование", $"{DescriptionBlocks.Guard($"LVL {parryLvl} на {DescriptionBlocks.Sec(parryDur, "0.##")}")} · Окада фиксируется в стойке; прерывает рывки, отражает снаряды обратно, сбивает таргетные касты и сбивает ближние серии/каналы коротким стаггером ({DescriptionBlocks.Sec(OkadaD.ParryStaggerDuration, "0.##")}). Успешный отвод крадёт приём в R, сбрасывает КД R, ставит КД D на 3 с (вместо 10 с) и продлевает «Убийцу людей»")
+                .Stat("Парирование", $"{DescriptionBlocks.Guard($"LVL {parryLvl} на {DescriptionBlocks.Sec(parryDur, "0.##")}")} · Окада фиксируется в стойке; прерывает рывки, отражает снаряды обратно, сбивает таргетные касты и ближние серии ({DescriptionBlocks.Sec(OkadaD.ParryStaggerDuration, "0.##")} стаггера). Обычное парирование пропускает {OkadaD.ParryChipDamageFraction * 100f:0}% урона удара по Окаде; идеальное парирование (первые {DescriptionBlocks.Sec(OkadaD.PerfectParryWindow, "0.##")}) блокирует 100% урона. Успешный отвод крадёт приём в R, сбрасывает КД R, ставит КД D на {DescriptionBlocks.Sec(parrySuccessCd, "0.#")} (вместо {DescriptionBlocks.Sec(baseCd, "0.#")}) и продлевает «Убийцу людей»")
                 .Stat("Активная длительность", DescriptionBlocks.Val(DescriptionBlocks.Sec(actDur, "0.#")))
-                .Stat("Пассивная длительность", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(pasDur, "0.#"))} {DescriptionBlocks.Muted($"(радиус {DescriptionBlocks.Num(pasRad, "0")})")}");
+                .Stat("Пассивная длительность", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(pasDur, "0.#"))} {DescriptionBlocks.Muted($"(радиус {DescriptionBlocks.Num(pasRad, "0")})")}")
+                .Note("Длительность «Убийцы людей» работает как уникальный ресурс героя: продлевается благословением Иллии (F), Пивом (+2,5 с) и восстанавливается Часами Данте.");
 
             if (OkadaTalents.HasSkyOnThatDay(u))
-                desc.Talent("yellow", "Небо того дня", "Пассивное срабатывание обновляет перезарядку D, Q и W, восстанавливает 25% здоровья и раскрывает врагов в радиусе 2000 на 5 с.");
-            if (OkadaTalents.HasMoneyMakerDream(u))
-                desc.Talent("yellow", "Мечта наёмника", "+50% бонусного золота за убийства и помощь · перезарядка всех предметов снижена на 25%.");
-            if (OkadaTalents.HasHitokiriOfTosa(u))
-                desc.Talent("red", "Хитокири Тосы", $"Состояние неразвеиваемо, даёт +20 Ловкости и +80 скорости, а окно парирования продлено на +{DescriptionBlocks.Sec(OkadaTalents.HitokiriParryDurationBonus, "0.##")}.");
+                desc.Talent("yellow", "Небо того дня", $"Пока активен «Убийца людей», урон по вражеским героям продлевает форму (+{DescriptionBlocks.Sec(OkadaTalents.SkyManslayerExtendPerHit, "0.##")} раз в {DescriptionBlocks.Sec(OkadaTalents.SkyManslayerExtendInternalCd, "0.##")}, до {DescriptionBlocks.Sec(OkadaTalents.SkyManslayerExtendCap, "0.#")}). Пассивное срабатывание даёт +{OkadaTalents.SkyHastePercent:0}% скорости на {DescriptionBlocks.Sec(OkadaTalents.SkyHasteDuration, "0.#")} и раскрывает врагов в радиусе {OkadaTalents.SkyVisionRadius:0} на {DescriptionBlocks.Sec(OkadaTalents.SkyVisionDuration, "0.#")}.");
+            if (OkadaTalents.HasGeniusEye(u))
+                desc.Talent("yellow", "Взгляд гения", $"Приёмы, украденные парированием D, всегда усилены «Убийцей людей» и наносят +{OkadaTalents.GeniusEyeParryDamageBonus * 100f:0}% урона.");
+            if (OkadaTalents.HasSteelRhythm(u))
+                desc.Talent("red", "Колебание — поражение", $"Успешное парирование мгновенно сбрасывает перезарядку D в 0 с, накапливает серию (окно сужается с каждым парированием до {DescriptionBlocks.Sec(OkadaTalents.SteelRhythmMinParryDuration, "0.##")}), позволяет отменять рывки и подготовку в D, ломает Концентрацию врагов и открывает «Смертельный удар» на R. Идеальное парирование (Perfect Parry, первые {DescriptionBlocks.Sec(OkadaD.PerfectParryWindow, "0.##")}): блокирует 100% урона, отбивает способности вплоть до 3-го уровня (повышая украденный R до 3-го) и набивает на +{(OkadaTalents.SteelRhythmPerfectPostureMult - 1f) * 100f:0}% больше Концентрации.");
 
             return desc.ToString();
         }
@@ -241,7 +258,7 @@ namespace Fbt.View
             float range = f != null ? f.EffectiveRange(u) : OkadaKv(OkadaF.Name, "range", 650f);
             float rad = f != null ? f.EffectiveRadius(u) : OkadaKv(OkadaF.Name, "radius", 320f);
             float mult = f != null ? f.EffectiveAgiMultiplier(u) : OkadaKv(OkadaF.Name, "agi_mult", 3.80f);
-            float delay = f?.ClonesDelay ?? OkadaKv(OkadaF.Name, "clones_delay", 0.36f);
+            float delay = f != null ? f.EffectiveClonesDelay(u) : OkadaKv(OkadaF.Name, "clones_delay", 0.36f);
             float stun = f != null ? f.EffectiveStunDuration(u) : OkadaKv(OkadaF.Name, "stun_duration", 0.50f);
 
             var desc = DescriptionBlocks.Create()
@@ -251,17 +268,31 @@ namespace Fbt.View
                 .Stat("Контроль", $"{DescriptionBlocks.Ctrl($"Стягивание к центру + оглушение {DescriptionBlocks.Sec(stun, "0.##")}")}")
                 .Stat("Убийца людей (D)", "Появляются 3 фантома треугольником, увеличивая урон схлопывания");
 
-            if (OkadaTalents.HasContractor(u))
-                desc.Talent("yellow", "Контрактор", $"Применение даёт Окаде «Убийцу людей» на {DescriptionBlocks.Sec(OkadaTalents.ContractorFMarkManslayerDuration, "0.#")}.");
-            if (OkadaTalents.HasSwordGenius(u))
-                desc.Talent("red", "Бесконечный гений меча", "3 фантома появляются и без D; под «Убийцей людей» получают ещё +15% урона и +1 LVL.");
+            if (OkadaTalents.HasCompressedStep(u))
+                desc.Talent("yellow", "Сжатый шаг · Ловушка", $"Прорез Q или E сквозь готовящиеся Клещи мгновенно захлопывает их с усиленным стягиванием (+{OkadaTalents.CompressedStepFExtraPull:0}) и даёт Окаде «Убийцу людей» на {DescriptionBlocks.Sec(OkadaTalents.CompressedStepFManslayerDuration, "0.#")}.");
 
             return desc.ToString();
         }
 
+        static readonly AbilityVisual OkadaDeathblowVis = new AbilityVisual
+        {
+            Icon = "Hud/okada_g",
+            Title = "Смертельный удар",
+            Describe = a => DescribeOkadaDeathblow(null),
+            DescribeWithUnit = (a, u) => DescribeOkadaDeathblow(u),
+            DescribeWithWorld = (a, w, u) => DescribeOkadaDeathblow(u),
+        };
+
+        static string DescribeOkadaDeathblow(Unit u) => DescriptionBlocks.Create()
+            .Summary("Мгновенный прорыв сквозь врага со сломанной Концентрацией: наносит чистый урон (LVL 3), снимает метку и сбрасывает перезарядку Q и W.")
+            .Stat("Чистый урон", $"{DescriptionBlocks.Damage(OkadaAgiDmg(u, OkadaTalents.SteelRhythmDeathblowActiveAgiMult), $"{DescriptionBlocks.Num(OkadaTalents.SteelRhythmDeathblowActiveAgiMult, "0.#")} × ЛОВ", isPure: true)} + {OkadaTalents.SteelRhythmDeathblowActiveMissingHpFraction * 100f:0}% от недостающего здоровья цели")
+            .Stat("Дальность рывка", DescriptionBlocks.Val(DescriptionBlocks.Num(OkadaTalents.SteelRhythmDeathblowDashRange, "0")))
+            .Note("Не расходует украденный приём «Симацукэн» и не даёт лечения.")
+            .ToString();
+
         static readonly AbilityVisual OkadaShimatsukenVis = new AbilityVisual
         {
-            Icon = "Hud/okada_r",
+            Icon = "Hud/okada_shimatsuken",
             Title = "Симацукэн: Подражание",
             ProjectileHeight = 105f,
             DrawProjectile = (pos, rot, elapsed) => OkadaVfxEngine.DrawWindWaveProjectile(pos, rot, elapsed, crimson: false),
@@ -295,15 +326,16 @@ namespace Fbt.View
                 bool pure = s.DamageKindFor(u) == DamageKind.Pure;
                 bool pierces = (s.StolenTraits & OkadaStolenTraits.PiercesTerrain) != 0;
                 bool heavy = (s.StolenTraits & OkadaStolenTraits.HeavyImpact) != 0;
+                bool parryMastered = (s.StolenTraits & OkadaStolenTraits.ParryMastered) != 0;
                 string formName = FormatShimatsukenFormTitle(s.StolenForm);
 
                 string formSummary = s.StolenForm switch
                 {
                     OkadaShimatsukenForm.DashSlash => "Стремительный рывок с перенятой скоростью и дальностью, рассекающий врагов вдоль пути (под D клон повторяет разрез).",
-                    OkadaShimatsukenForm.WindBlade => "Мощная пробивающая стены волна меча (3,85 × ЛОВ): сдвигает врагов вдоль полёта (под D — веер из 3 волн).",
+                    OkadaShimatsukenForm.WindBlade => $"Мощная пробивающая стены волна меча ({DescriptionBlocks.Num(s.WindAgiMult, "0.##")} × ЛОВ): сдвигает врагов вдоль полёта (под D — веер из 3 волн).",
                     OkadaShimatsukenForm.ShadowAmbush => "Таргетный блинк мгновенно переносит Окаду за спину выбранного врага и наносит критический удар с оглушением.",
                     OkadaShimatsukenForm.CrossCleaver => "Прыжок по дуге через стены в выбранную область с тяжёлым круговым X-ударом (радиус 340) и отбрасыванием (под D — повторный X-удар клонов).",
-                    OkadaShimatsukenForm.FlurryCounter => "Мгновенный 360° Вихрь клинков на ходу: сильное очищение себя, щит LVL 2, 3 круговых чистых разреза с подтягиванием и финальный 360° взрыв.",
+                    OkadaShimatsukenForm.FlurryCounter => $"Мгновенный 360° Вихрь клинков на ходу: сильное очищение себя, щит LVL {Simulation.BoostDefenseLevel(u, System.Math.Clamp(s.EffectiveCombatLevel(u), 1, 3))}, 3 круговых чистых разреза с подтягиванием и финальный 360° взрыв.",
                     OkadaShimatsukenForm.DelayedCut => "Рассекающий порез накладывает «Кровавую зарубку» на 4 с; повторное нажатие R взрывает раны чистым уроном и оглушением.",
                     _ => "Украденный приём стиля Симацукэн.",
                 };
@@ -318,21 +350,33 @@ namespace Fbt.View
                     OkadaShimatsukenForm.DelayedCut => s.DelayedMarkAgiMult + s.DelayedBoomAgiMult,
                     _ => 0f,
                 };
-                if (OkadaTalents.HasSwordGenius(u))
-                    mult *= 1f + OkadaTalents.SwordGeniusShimatsukenBonusFraction;
+
+                if (parryMastered)
+                    mult *= 1f + OkadaTalents.GeniusEyeParryDamageBonus;
+                mult *= s.EffectiveStolenDamageMultiplier(u);
 
                 var desc = DescriptionBlocks.Create()
                     .Summary(formSummary)
                     .Stat("Форма Симацукэна", $"{DescriptionBlocks.Val(formName)}" + (!string.IsNullOrEmpty(srcName) ? $" {DescriptionBlocks.Muted($"(украдено: «{srcName}»)")}" : ""))
                     .Stat("Урон", DescriptionBlocks.Damage(OkadaAgiDmg(u, mult), $"{DescriptionBlocks.Num(mult, "0.##")} × ЛОВ", isPure: pure))
-                    .Stat("Дальность и таймер", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(s.StolenRange, "0"))} · осталось {DescriptionBlocks.Sec(s.StolenRemaining, "0.#")}");
+                    .Stat("Дальность и таймер", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(s.EffectiveStolenRange(u), "0"))} · осталось {DescriptionBlocks.Sec(s.StolenRemaining, "0.#")}");
 
-                if (pierces || heavy)
+                if (pierces || heavy || parryMastered)
                 {
-                    string traits = (pierces ? "проходит сквозь стены" : "")
-                        + (pierces && heavy ? " · " : "")
-                        + (heavy ? "тяжёлый удар (доп. контроль)" : "");
-                    desc.Stat("Перенятые свойства", DescriptionBlocks.Ctrl(traits));
+                    var parts = new List<string>(3);
+                    if (parryMastered) parts.Add($"превзойти оригинал (+{OkadaTalents.GeniusEyeParryDamageBonus * 100f:0}%, усиление D)");
+                    if (pierces) parts.Add("проходит сквозь стены");
+                    if (heavy) parts.Add("тяжёлый удар (доп. контроль)");
+                    desc.Stat("Перенятые свойства", DescriptionBlocks.Ctrl(string.Join(" · ", parts)));
+                }
+                if (s.HasObservedReserve)
+                {
+                    string obsTitle = null;
+                    if (s.TryResolveObservedReserveSource(world, out var obsOwner, out var obsAb))
+                        obsTitle = For(obsAb, obsOwner, isOwnerViewer: false)?.Title;
+                    string obsForm = FormatShimatsukenFormTitle(s.ObservedForm);
+                    string obsLabel = !string.IsNullOrEmpty(obsTitle) ? $"{obsForm} («{obsTitle}»)" : obsForm;
+                    desc.Stat("Запас (Взгляд гения)", $"{DescriptionBlocks.Val(obsLabel)} · LVL 1 · {DescriptionBlocks.Sec(s.ObservedRemaining, "0.#")}");
                 }
                 return desc.ToString();
             }
@@ -341,10 +385,10 @@ namespace Fbt.View
                 .Summary("Недоступно без украденного приёма. Парируйте вражескую способность через «Отвод клинка» (D), чтобы мгновенно скопировать её в этот слот на 25 с и применить техникой меча Окады (перезарядка 1 с).")
                 .Stat("Формы подражания", "Рывок · Лезвие ветра · Таргетный блинк за спину · Прыжок-крест по области · 360° Вихрь на ходу · Кровавая зарубка");
 
-            if (OkadaTalents.HasSwordGenius(u))
-                baseDesc.Talent("red", "Бесконечный гений меча", "Украденные приёмы R наносят +20% урона и всегда получают усиление клонами.");
-            if (OkadaTalents.HasHitokiriOfTosa(u))
-                baseDesc.Talent("red", "Хитокири Тосы", "Украденный приём R получает +1 LVL (до LVL 3).");
+            if (OkadaTalents.HasGeniusEye(u))
+                baseDesc.Talent("yellow", "Взгляд гения", $"Подсматривание в отдельный запас: если вражеский герой применяет способность в радиусе {OkadaTalents.GeniusEyeObserveRadius:0} (или {OkadaTalents.GeniusEyeDecoyObserveRadius:0} от клона W), форма копируется на 1-м уровне (перезарядка {DescriptionBlocks.Sec(OkadaTalents.GeniusEyeObserveCooldown, "0.#")}). При парировании D подсмотренный приём уходит в запас и сам возвращается в R сразу после расхода отпарированного. Украденное парированием D всегда усилено и бьёт на +{OkadaTalents.GeniusEyeParryDamageBonus * 100f:0}% сильнее.");
+            if (OkadaTalents.HasSteelRhythm(u))
+                baseDesc.Talent("red", "Колебание — поражение", $"Идеальное парирование (первые {DescriptionBlocks.Sec(OkadaTalents.SteelRhythmPerfectParryWindow, "0.##")} стойки D) повышает уровень украденного приёма на +1 LVL (до LVL 3). Против врага со сломанной Концентрацией в радиусе {OkadaTalents.SteelRhythmDeathblowDashRange:0} слот R превращается в «Смертельный удар».");
 
             return baseDesc.ToString();
         }
@@ -360,22 +404,27 @@ namespace Fbt.View
         static string DescribeOkadaR(Ability a, Unit u)
         {
             var r = a as OkadaR;
-            float radius = r != null ? r.EffectiveDomainRadius(u) : OkadaKv(OkadaR.Name, "domain_radius", 550f);
+            float radius = r != null ? r.EffectiveDomainRadius(u) : OkadaKv(OkadaR.Name, "domain_radius", 380f);
             float dur = r?.DomainDuration ?? OkadaKv(OkadaR.Name, "domain_duration", 1.80f);
             float hitMult = r != null ? r.EffectiveStrikeAgiMult(u) : OkadaKv(OkadaR.Name, "strike_agi_mult", 0.55f);
             float lastMult = r != null ? r.EffectiveLastAgiMult(u) : OkadaKv(OkadaR.Name, "last_strike_agi_mult", 3.60f);
             float stun = r?.FinisherStun ?? OkadaKv(OkadaR.Name, "finisher_stun", 0.65f);
             float dr = r != null ? r.EffectiveDamageReduction(u) : OkadaKv(OkadaR.Name, "dmg_reduct", 45f);
 
+            float strikeInt = r?.StrikeInterval ?? OkadaKv(OkadaR.Name, "strike_interval", 0.22f);
+            float msStrikeInt = r?.ManslayerStrikeInterval ?? OkadaKv(OkadaR.Name, "manslayer_strike_interval", 0.15f);
+
             var desc = DescriptionBlocks.Create()
                 .Summary("Окада очерчивает вокруг себя Домен тишины и уходит в невидимость, оставляя в зоне серию пространственных разрезов. Если он не покинул радиус и не был оглушён, в финале он выныривает за спиной ближайшего врага с сокрушительным взрывом швов и сильным очищением.")
-                .Stat("Разрезы домена", $"{DescriptionBlocks.Damage(OkadaAgiDmg(u, hitMult), $"{DescriptionBlocks.Num(hitMult, "0.##")} × ЛОВ", isPure: true)} каждые 0,24 с (0,16 с под D)")
+                .Stat("Разрезы домена", $"{DescriptionBlocks.Damage(OkadaAgiDmg(u, hitMult), $"{DescriptionBlocks.Num(hitMult, "0.##")} × ЛОВ", isPure: true)} каждые {DescriptionBlocks.Sec(strikeInt, "0.##")} ({DescriptionBlocks.Sec(msStrikeInt, "0.##")} под D)")
                 .Stat("Выныривание-финал", $"{DescriptionBlocks.Damage(OkadaAgiDmg(u, lastMult), $"{DescriptionBlocks.Num(lastMult, "0.##")} × ЛОВ", isPure: true)} · {DescriptionBlocks.Ctrl($"оглушение {DescriptionBlocks.Sec(stun, "0.##")}")} · сильное очищение себя")
                 .Stat("Зона и защита", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(radius, "0"))} · длительность {DescriptionBlocks.Sec(dur, "0.#")} · {DescriptionBlocks.Guard($"невидимость, +70 МС и −{DescriptionBlocks.Num(dr, "0")}% урона")}")
-                .Note("Оглушение Окады или выход за границу круга немедленно прекращают домен без финального выныривания.");
+                .Note("Оглушение Окады, выход за границу круга или применение комбо (G) немедленно прекращают домен без финального выныривания.");
 
-            if (OkadaTalents.HasHitokiriOfTosa(u))
-                desc.Talent("red", "Хитокири Тосы", "Повторное нажатие T внутри домена позволяет досрочно вынырнуть и подорвать швы; под D получает +1 LVL.");
+            if (OkadaTalents.HasSkyOnThatDay(u))
+                desc.Talent("yellow", "Небо того дня", $"Спустя {DescriptionBlocks.Sec(OkadaTalents.SkyDomainEarlyRecastMinElapsed, "0.##")} повторное нажатие T досрочно выводит Окаду за спиной ближайшего к курсору врага ({OkadaTalents.SkyDomainMinFinisherScale * 100f:0}–100% урона финала). Враг с ≥ {OkadaTalents.SkyBloodThreadMinHits} разрезами домена ещё {DescriptionBlocks.Sec(OkadaTalents.SkyBloodThreadGraceDuration, "0.#")} досягаем на +{OkadaTalents.SkyBloodThreadExtraRange:0} за границей круга.");
+            if (OkadaTalents.HasPhantomIaido(u))
+                desc.Talent("red", "Театр теней Тосы", "Иайдо-клоны внутри домена не исчезают до его окончания и синхронно выныривают с финальным разрезом; в точке выхода остаётся свежий клон.");
 
             return desc.ToString();
         }
@@ -383,7 +432,7 @@ namespace Fbt.View
         static readonly AbilityVisual OkadaComboVis = new AbilityVisual
         {
             Icon = "Hud/okada_g",
-            Title = "Симацукэн: Затишье",
+            Title = "Симацукэн: Приговор Хитокири",
             Describe = a => DescribeOkadaCombo(a, null),
             DescribeWithUnit = DescribeOkadaCombo,
         };
@@ -391,23 +440,27 @@ namespace Fbt.View
         static string DescribeOkadaCombo(Ability a, Unit u)
         {
             var g = a as OkadaCombo;
-            float maxDur = g?.MaxInvisDuration ?? OkadaKv(OkadaCombo.Name, "max_invis_duration", 10f);
-            float delay = g?.ActivationDelay ?? OkadaKv(OkadaCombo.Name, "invis_activation_delay", 3f);
-            float rad = g?.ActivationRadius ?? OkadaKv(OkadaCombo.Name, "invis_activation_radius", 550f);
+            float dashRange = g?.DashRange ?? OkadaKv(OkadaCombo.Name, "dash_range", 750f);
+            float minDelay = g?.FlashMinDelay ?? OkadaKv(OkadaCombo.Name, "flash_min_delay", 2.20f);
+            float maxDelay = g?.FlashMaxDelay ?? OkadaKv(OkadaCombo.Name, "flash_max_delay", 4.20f);
+            float reactWin = g?.ReactionWindow ?? OkadaKv(OkadaCombo.Name, "reaction_window", 0.65f);
             float dr = g?.DamageReductionPercent ?? OkadaKv(OkadaCombo.Name, "dmg_reduct", 50f);
             float slashMult = g?.SlashAgiMult ?? OkadaKv(OkadaCombo.Name, "slash_agi_mult", 2.20f);
             float lastMult = g?.LastTotalAgiMult ?? OkadaKv(OkadaCombo.Name, "last_total_agi_mult", 7.20f);
             float totalMult = 4f * slashMult + lastMult;
-            float stun = g?.HoldStunDuration ?? OkadaKv(OkadaCombo.Name, "hold_stun_duration", 1.30f);
+            float falseStartBonus = g?.FalseStartBonusPercent ?? OkadaKv(OkadaCombo.Name, "false_start_bonus_pct", 15f);
+            float falseStartMult = totalMult * (1f + falseStartBonus * 0.01f);
+            float clashPct = g?.ClashDamagePercent ?? OkadaKv(OkadaCombo.Name, "clash_damage_pct", 65f);
+            float deflectPct = g?.DeflectDamagePercent ?? OkadaKv(OkadaCombo.Name, "deflect_damage_pct", 50f);
+            int maxBluffs = g?.MaxBluffs ?? (int)OkadaKv(OkadaCombo.Name, "max_bluffs", 3f);
 
             return DescriptionBlocks.Create()
-                .Summary("Затаившись в истинной невидимости, Окада выжидает добычу и мгновенно разрубает первого приблизившегося вражеского героя неудержимой серией чистых ударов.")
-                .Stat("Затаивание", $"{DescriptionBlocks.Sec(delay, "0.#")} истинной невидимости (не раскрывается обзором) · затем охота до {DescriptionBlocks.Sec(maxDur, "0.#")} в обычной невидимости · {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(dr, "0")}% урона")}")
-                .Stat("Срабатывание", $"ближайший вражеский герой в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(rad, "0"))} (прерывает вражеское комбо)")
-                .Stat("Серия ударов", $"4 × {DescriptionBlocks.Damage(OkadaAgiDmg(u, slashMult), $"{DescriptionBlocks.Num(slashMult, "0.##")} × ЛОВ", isPure: true)} + финал {DescriptionBlocks.Damage(OkadaAgiDmg(u, lastMult), $"{DescriptionBlocks.Num(lastMult, "0.##")} × ЛОВ", isPure: true)}")
-                .Stat("Суммарный урон", DescriptionBlocks.Damage(OkadaAgiDmg(u, totalMult), $"{DescriptionBlocks.Num(totalMult, "0.##")} × ЛОВ", isPure: true))
-                .Stat("Фиксация", $"{DescriptionBlocks.Ctrl($"Неразвеиваемое оглушение {DescriptionBlocks.Sec(stun, "0.#")}")}")
-                .Note("Требует личную реликвию · 1 раз за раунд. Любая атака, применение предмета или способности (кроме D) в фазе охоты отменяет засаду.")
+                .Summary("Стремительным рывком Окада захватывает вражеского героя в смертельное противостояние на реакцию и нервы: приседает напротив цели, провоцирует её ложными выпадами и с алой вспышкой резко вскакивает в сокрушительную серию «Симацукэна».")
+                .Stat("Захват рывком", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(dashRange, "0"))} (прерывает вражеское комбо) · на время дуэли оба получают {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(dr, "0")}% урона со стороны")}")
+                .Stat("Противостояние и блеф", $"вспышка через {DescriptionBlocks.Sec(minDelay, "0.##")}–{DescriptionBlocks.Sec(maxDelay, "0.##")} · до {DescriptionBlocks.Val(maxBluffs.ToString())} белых блефов (ПКМ / W / E) · цель отбивает только [Пробелом], окно реакции {DescriptionBlocks.Sec(reactWin, "0.##")} (неверная клавиша на вспышке = мгновенный паниш; повторная ошибка Окады = отбив)")
+                .Stat("Победа Окады / Фальстарт", $"{DescriptionBlocks.Damage(OkadaAgiDmg(u, totalMult), $"{DescriptionBlocks.Num(totalMult, "0.##")} × ЛОВ", isPure: true)} (или {DescriptionBlocks.Damage(OkadaAgiDmg(u, falseStartMult), $"{DescriptionBlocks.Num(falseStartMult, "0.##")} × ЛОВ (+{falseStartBonus:0}%)", isPure: true)} при фальстарте врага) · неразвеиваемое оглушение и активация «Убийцы людей»")
+                .Stat("Клэш / Отбив врага", $"равная реакция — {DescriptionBlocks.Val($"{clashPct:0}%")} урона и короткое оглушение 0,5 с · если враг переиграл по реакции — скользящий разрез за {DescriptionBlocks.Val($"{deflectPct:0}%")} урона без оглушения, но Окада автоматически крадёт один из приёмов цели в R")
+                .Note("Требует личную реликвию · 1 раз за раунд.")
                 .ToString();
         }
     }

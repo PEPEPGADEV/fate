@@ -228,7 +228,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(9, reverb.Stacks, "Split 3-part burst must accumulate full 9-stack Waspsting Reverb.");
             var bleed = VespaBleedModifier.Of(dummy);
             Assert.IsNotNull(bleed);
-            Assert.AreEqual(4, bleed.Stacks, "Split 3-part burst must yield Floor(9 * 0.5) = 4 Beesting Bleed without per-part truncation loss.");
+            Assert.AreEqual(6, bleed.Stacks, "Split 3-part burst must yield Floor(9 * 0.75) = 6 Beesting Bleed without per-part truncation loss.");
 
             // Small stack count (< part count) starts with 0 removed on part 0 and must reset cleanly without leaking the previous 9.
             dummy.modifiers.RemoveAll(m => m is VespaBleedModifier || m is TremorReverbDebuffModifier);

@@ -101,6 +101,7 @@ namespace Fbt.View
         FirstPersonAimOverlay firstPersonOverlay;
         CutInOverlay cutInOverlay;
         QteTrialOverlay qteTrialOverlay;
+        StandoffDuelOverlay standoffDuelOverlay;
         PepsimanRaceOverlayView pepsimanOverlay;
         LocalIllusionOverlay localIllusionOverlay;
         MansionHeartbeatEdgeOverlay mansionHeartbeatEdgeOverlay;
@@ -445,6 +446,7 @@ namespace Fbt.View
             firstPersonOverlay = new FirstPersonAimOverlay(root);
             BuildStoryDrawBanner();
             qteTrialOverlay = new QteTrialOverlay(root, settings);
+            standoffDuelOverlay = new StandoffDuelOverlay(root);
             pepsimanOverlay = new PepsimanRaceOverlayView(root);
             localIllusionOverlay = new LocalIllusionOverlay(root, settings);
             mansionHeartbeatEdgeOverlay = new MansionHeartbeatEdgeOverlay(root);
@@ -647,6 +649,8 @@ namespace Fbt.View
             podiumOverlay?.Dispose(HudChrome.MainCamera);
             qteTrialOverlay?.Dispose();
             qteTrialOverlay = null;
+            standoffDuelOverlay?.Dispose();
+            standoffDuelOverlay = null;
             pepsimanOverlay?.Dispose();
             pepsimanOverlay = null;
             localIllusionOverlay?.Dispose();
@@ -1371,6 +1375,7 @@ namespace Fbt.View
             podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
             pepsimanOverlay?.Update(world, own, suppressHud: LobbyBlocking || hideHudChrome || victoryShown);
             qteTrialOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown);
+            standoffDuelOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown || qteTrialOverlay?.IsActive == true);
             localIllusionOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown || sideCamHideHud || qteTrialOverlay?.IsActive == true);
             mansionHeartbeatEdgeOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown || sideCamHideHud || qteTrialOverlay?.IsActive == true);
             if (qteTrialOverlay?.IsActive == true)

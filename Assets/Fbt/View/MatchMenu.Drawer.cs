@@ -621,15 +621,16 @@ namespace Fbt.View
             var pepsi = rounds.PepsimanRace;
             string pepsiStatus = !rounds.Enabled ? "РАУНДЫ ВЫКЛ."
                 : !pepsi.IsActive ? "НЕ АКТИВЕН"
-                : !pepsi.HasStartedRunning ? $"СТАРТ · {Mathf.CeilToInt(Mathf.Max(0f, pepsi.StartDelayRemaining))} С"
-                : pepsi.WipeFastForwardActive ? "ЗАБЕГ · ×3"
-                : $"СИН {pepsi.ProgressRatio(0) * 100f:0}% / КРС {pepsi.ProgressRatio(1) * 100f:0}%";
+                : !pepsi.HasBreached ? $"ВЫХОД · {Mathf.CeilToInt(Mathf.Max(0f, pepsi.StartDelayRemaining))} С"
+                : pepsi.IsDrinking ? $"ПЬЁТ · {pepsi.DrinkRemaining:0.0} С"
+                : pepsi.IsEnraged ? "ЯРОСТЬ КОЛЫ"
+                : "ОХОТА";
             if (pepsiStatus != shownEventPepsiStatus)
             {
                 shownEventPepsiStatus = pepsiStatus;
                 if (eventPepsiStatusLabel != null) eventPepsiStatusLabel.text = pepsiStatus;
             }
-            int canSkipPepsi = rounds.Enabled && pepsi.IsActive && !pepsi.HasStartedRunning ? 1 : 0;
+            int canSkipPepsi = rounds.Enabled && pepsi.IsActive && !pepsi.HasBreached ? 1 : 0;
             if (canSkipPepsi != shownEventPepsiSkipEnabled)
             {
                 shownEventPepsiSkipEnabled = canSkipPepsi;

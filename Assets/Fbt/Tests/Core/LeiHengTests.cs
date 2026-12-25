@@ -1057,14 +1057,38 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, LeiHengOverheatModifier.Of(lh).Stacks);
             Assert.IsNull(enemy.FindModifier<DefenseModifier>(), "R slam fueled by spent Savage bullet must pierce LVL 2 shield at LVL 3.");
 
-            // Spend remaining 4 rounds -> Ammo=0, Overheat=6 -> all levels drop to -1 (E 2->1 / hit3 3->2, R 2->1, W stays clamped at 1)
+            // Spend remaining 4 rounds -> Ammo=0, Overheat=6 -> all levels drop by -1 (Q/Q2/W/W2 1->0, E 2->1 / hit3 3->2, R 2->1)
             while (d.Ammo > 0) d.ConsumeOneRound(sim, lh);
             Assert.AreEqual(0, d.Ammo);
             Assert.AreEqual(6, LeiHengOverheatModifier.Of(lh).Stacks);
-            Assert.AreEqual(1, LeiHengW.Of(lh).EffectiveCombatLevel(lh), "LVL 1 skills stay clamped at LVL 1 without bullets.");
+            Assert.AreEqual(0, LeiHengQ.Of(lh).EffectiveCombatLevel(lh), "Without bullets, Q must drop from LVL 1 to LVL 0.");
+            Assert.AreEqual(0, LeiHengQRecast.Of(lh).EffectiveCombatLevel(lh), "Without bullets, Q2 must drop from LVL 1 to LVL 0.");
+            Assert.AreEqual(0, LeiHengW.Of(lh).EffectiveCombatLevel(lh), "Without bullets, W must drop from LVL 1 to LVL 0.");
+            Assert.AreEqual(0, LeiHengWRecast.Of(lh).EffectiveCombatLevel(lh), "Without bullets, W2 must drop from LVL 1 to LVL 0.");
             Assert.AreEqual(1, LeiHengE.Of(lh).EffectiveCombatLevel(lh), "Without bullets, E hits 1-2 must drop from 2 to 1.");
             Assert.AreEqual(2, LeiHengE.Of(lh).EffectiveHit3Level(lh), "Without bullets, E hit 3 must drop from 3 to 2.");
             Assert.AreEqual(1, LeiHengR.Of(lh).EffectiveCombatLevel(lh), "Without bullets, R must drop from 2 to 1.");
+
+            // LVL 0 degraded Q dash must still clash at LVL 0 and be blocked by a LVL 1 shield (never bypass defense as utility)
+            sim.Dispel(enemy, strong: true, buffs: false, debuffs: true);
+            lh.Position = Vector2.Zero;
+            enemy.Position = new Vector2(450f, 0f);
+            float enemyHpBeforeZeroQ = enemy.Health;
+            sim.ApplyDefense(enemy, enemy, level: 1, duration: 4f, angle: 360f, ParryKind.None);
+            LeiHengQ.Of(lh).CooldownRemaining = 0f;
+            LeiHengQ.Of(lh).RecastRemaining = 0f;
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(0, new Vector2(1000f, 0f))));
+            StepSeconds(sim, 0.55f);
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(0, new Vector2(1000f, 0f))));
+            sim.Step();
+            Assert.IsNotNull(lh.Dash);
+            Assert.AreEqual(0, lh.Dash.Params.Level);
+            Assert.IsTrue(lh.Dash.Params.ClashesAtZeroLevel, "Degraded LVL 0 Q dash must keep ClashesAtZeroLevel so it clashes and meets shields.");
+            StepSeconds(sim, 0.45f);
+            Assert.AreEqual(enemyHpBeforeZeroQ, enemy.Health, 1e-3f, "Degraded LVL 0 Q dash must be blocked by a LVL 1 shield.");
+            Assert.IsNotNull(enemy.FindModifier<DefenseModifier>(), "Degraded LVL 0 Q dash must not pierce a LVL 1 shield.");
+            sim.Dispel(enemy, strong: true, buffs: true, debuffs: false);
+            if (LeiHengOverheatModifier.Of(lh) is LeiHengOverheatModifier ohReset) ohReset.OutOfCombatElapsed = 0f;
 
             // Overheat clears after 15 s out of combat
             StepSeconds(sim, 14.0f);

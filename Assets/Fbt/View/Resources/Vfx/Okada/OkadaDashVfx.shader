@@ -14,6 +14,7 @@ Shader "Fbt/OkadaDashVfx"
         _PassMode ("Pass Mode (0=Additive HDR, 1=Ink Backing)", Float) = 0.0
         _SrcBlend ("Src Blend", Float) = 5
         _DstBlend ("Dst Blend", Float) = 1
+        _ZTest ("ZTest", Float) = 4
     }
 
     SubShader
@@ -25,7 +26,7 @@ Shader "Fbt/OkadaDashVfx"
             Name "OkadaDashVfx"
             Blend [_SrcBlend] [_DstBlend]
             ZWrite Off
-            ZTest LEqual
+            ZTest [_ZTest]
             Offset -2, -2
             Cull Off
 

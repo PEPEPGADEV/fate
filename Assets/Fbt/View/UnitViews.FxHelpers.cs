@@ -51,7 +51,16 @@ namespace Fbt.View
 
         void FilterCinematicStatusOutlines()
         {
-            if (cinematicHiddenOutlineUnits.Count == 0 || statusDrawList.Count == 0) return;
+            if (cinematicHiddenOutlineUnits.Count == 0) return;
+            foreach (int u in cinematicHiddenOutlineUnits)
+            {
+                if ((uint)u < (uint)entries.Count && entries[u].StunFx != null)
+                {
+                    entries[u].StunFx.Destroy();
+                    entries[u].StunFx = null;
+                }
+            }
+            if (statusDrawList.Count == 0) return;
             for (int i = statusDrawList.Count - 1; i >= 0; i--)
             {
                 var r = statusDrawList[i].Renderers;
@@ -314,7 +323,7 @@ namespace Fbt.View
             Loadouts.TohnoShiki => new TohnoShikiLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             Loadouts.Pepsiman => new PepsimanUnitView(),
-            Loadouts.PepsiVending or Loadouts.ColaVending or Loadouts.PepsimanTargetMachine => new PepsimanVendingView(),
+            Loadouts.PepsiVending or Loadouts.ColaVending => new PepsimanVendingView(),
             Loadouts.BigPepsiCanVehicle => new BigPepsiCanView(),
             _ => null,
         };
@@ -352,7 +361,7 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.Valencina || ValencinaD.Of(unit) != null) return new ValencinaLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
             if (unit.Loadout == Loadouts.Pepsiman) return new PepsimanUnitView();
-            if (unit.Loadout == Loadouts.PepsiVending || unit.Loadout == Loadouts.ColaVending || unit.Loadout == Loadouts.PepsimanTargetMachine)
+            if (unit.Loadout == Loadouts.PepsiVending || unit.Loadout == Loadouts.ColaVending)
                 return new PepsimanVendingView();
             if (unit.Loadout == Loadouts.BigPepsiCanVehicle) return new BigPepsiCanView();
             return null;

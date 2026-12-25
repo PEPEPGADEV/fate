@@ -157,7 +157,7 @@ namespace Fbt.View
                     "Hud/lei_heng_savage_ammo",
                     $"Перезарядка заряжает Savage Tigermark Round ({DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(d.SavageDashSpeedBonusPct, "0")}%")} скорости рывков, {DescriptionBlocks.Accent("×2 Burn")}); лимит Burn увеличен на {DescriptionBlocks.Accent($"+{LeiHengTalents.TiantuiStarBurnMaxStacksBonus}")} {DescriptionBlocks.Muted($"({d.BurnMaxStacks} → {burnMax})")}; R тратит лишь {DescriptionBlocks.Val("1")} патрон.",
                     $"Каждый потраченный патрон: {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(LeiHengTalents.BulletSpendCooldownReduction, "0.#")}")} КД Q/W/E/R/F и {DescriptionBlocks.Ctrl("+1 Overheat")} {DescriptionBlocks.Muted("(от R и комбо G начисляется после приземления / финала)")}.",
-                    $"С патронами уровни способностей {DescriptionBlocks.Guard($"+{LeiHengTalents.LoadedLevelBonus} LVL")}, без патронов — {DescriptionBlocks.Ctrl($"−{Mathf.Abs(LeiHengTalents.EmptyLevelPenalty)} LVL")} {DescriptionBlocks.Muted("(не влияет на предметы и уровни защит)")}.");
+                    $"С патронами уровни способностей {DescriptionBlocks.Guard($"+{LeiHengTalents.LoadedLevelBonus} LVL")}, без патронов — {DescriptionBlocks.Ctrl($"−{Mathf.Abs(LeiHengTalents.EmptyLevelPenalty)} LVL")} {DescriptionBlocks.Muted("(вплоть до LVL 0; не влияет на предметы и уровни защит)")}.");
             }
             return desc.ToString();
         }

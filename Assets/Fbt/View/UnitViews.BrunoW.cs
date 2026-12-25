@@ -343,7 +343,7 @@ namespace Fbt.View
 
             public void SyncBrunoWOverlays(UnitViews owner, Unit unit, bool ownHeroUnit)
             {
-                if (!ownHeroUnit || !GameSettings.Current.GroundZoneInteractByAttackClick
+                if (!ownHeroUnit || !GameSettings.Current.GroundTrackInteractByAttackClick
                     || owner.playerInput == null || !owner.playerInput.IsAttackArmed)
                     return;
                 var w = BrunoW.Of(unit);

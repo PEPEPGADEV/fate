@@ -113,6 +113,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.DashSlash;
         public override bool AimOnHudClick => true;
         public override float RangeHint => DashDistance;
         public override bool CanSteerActive(Unit caster) => Active;
@@ -410,7 +411,7 @@ namespace Fbt.Core
                             slow.SlowPct = SlowPct;
                             slow.TotalDuration = SlowDuration;
                         }
-                        d?.ApplyBleed(sim, caster, victim, 1, DriveHadMark);
+                        d?.ApplyBleed(sim, caster, victim, 2, DriveHadMark);
                     }
                 }
             }

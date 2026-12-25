@@ -1,59 +1,62 @@
+using System.Collections.Generic;
 using Fbt.Core;
 using UnityEngine;
 
 namespace Fbt.View
 {
     /// <summary>
-    /// Presentation for <see cref="Loadouts.Pepsiman"/> race runners:
-    /// loads pepsiman.fbx (stand/run clips), scales sprint speed to live runner speed,
-    /// plays 3D spatial looping theme (Pepsiman Theme for allied, Second Warning for enemy),
-    /// and displays a blue/red speed status ring under the runner's feet.
+    /// Presentation for the neutral <see cref="Loadouts.Pepsiman"/> containment-breach anomaly:
+    /// - During the 30 s pre-breach countdown: projects a large Pepsi emblem on the ground at the zone center,
+    ///   hides Pepsiman underground, and plays Pepsiman Theme spatially across the arena.
+    /// - At 30 s breach: Pepsiman bursts upward out of the ground logo, switches music permanently to Second Warning
+    ///   (never toggling back), and sprints after heroes with stand/run/drink animations.
     /// </summary>
     internal sealed class PepsimanUnitView : UnitViews.IUnitLoadoutView
     {
         const string ModelResourcePath = "Events/Pepsiman/pepsiman";
         const string PepsiCanResourcePath = "Events/Pepsiman/PepsiCan/pepsi_can";
-        const string AlliedMusicPath = "Audio/Events/Pepsiman/Music/pepsiman_theme_shimoji";
-        const string EnemyMusicPath = "Audio/Events/Pepsiman/Music/pepsiman_second_warning";
+        const string PreBreachMusicPath = "Audio/Events/Pepsiman/Music/pepsiman_theme_shimoji";
+        const string ActiveMusicPath = "Audio/Events/Pepsiman/Music/pepsiman_second_warning";
         const string GroundLogoPath = "Hud/pepsiman_ground_logo";
-        const string SfxVendingDrop = "Audio/Events/Pepsiman/Sfx/pepsiman_can_pickup";
         const string SfxCanOpen = "Audio/Events/Pepsiman/Sfx/pepsiman_can_open";
         const string SfxDrinkGulp = "Audio/Items/teteriv_beer";
-        const string SfxVictoryShout = "Audio/Events/Pepsiman/Sfx/pepsiman_shout_stinger";
+
+        const float TargetModelScale = 1.25f;
+        const float EmergeDuration = 0.78f;
 
         static GameObject cachedPrefab;
         static GameObject cachedCanPrefab;
-        static AudioClip cachedAlliedMusic;
-        static AudioClip cachedEnemyMusic;
+        static AudioClip cachedPreBreachMusic;
+        static AudioClip cachedActiveMusic;
         static Texture2D cachedGroundLogo;
         static Texture2D cachedTeamRingTex;
 
         AudioSource musicSource;
-        bool musicIsAllied;
+        bool musicIsBreached;
         bool musicConfigured;
         bool isPaused;
 
         GameObject headBeacon;
         Material headBeaconMat;
-        bool scaledUp;
 
-        // End-of-round victory drink celebration state
-        bool celebrating;
-        float celebrationElapsed;
-        byte celebrationSfxStage;
+        readonly List<Transform> modelChildren = new List<Transform>(4);
+        readonly List<Vector3> baseChildScales = new List<Vector3>(4);
+        readonly List<Vector3> baseChildPositions = new List<Vector3>(4);
+        bool modelChildrenCaptured;
+
+        bool wasBreached;
+        float emergeElapsed = EmergeDuration;
+
+        // Mid-fight Pepsi drink state
+        bool drinking;
+        float drinkElapsed;
+        byte drinkSfxStage;
         Transform rightHandBone;
         Transform rightIndexBone;
         Transform rightMiddle1Bone;
         Transform rightMiddle2Bone;
         Transform rightPinkyBone;
         GameObject drinkCanRoot;
-        bool drinkCanTossed;
-        bool drinkCanBounced;
-        Vector3 tossOrigin;
-        Vector3 tossVelocity;
-        Quaternion tossStartRot;
-        float tossElapsed;
-        float victoryCamSideSign = 1f;
 
         public GameObject ResolveModelPrefab(UnitViews owner, Simulation world, Unit unit)
         {
@@ -71,7 +74,7 @@ namespace Fbt.View
         {
             var mod = PepsimanRunnerModifier.Of(unit);
             float live = mod != null ? mod.LiveSpeed : PepsimanRaceState.BaseSpeed;
-            speedMult = Mathf.Clamp(live / PepsimanRaceState.BaseSpeed, 0.45f, 3.2f);
+            speedMult = Mathf.Clamp(live / PepsimanRaceState.BaseSpeed, 0.70f, 2.20f);
             return anim != null && anim.GetClip("run") != null ? "run" : null;
         }
 
@@ -81,30 +84,35 @@ namespace Fbt.View
             if (unit == null || !unit.IsAlive)
             {
                 StopMusic();
-                StopCelebration();
+                StopDrinking();
                 if (headBeacon != null) headBeacon.SetActive(false);
+                wasBreached = false;
+                emergeElapsed = EmergeDuration;
                 return false;
             }
 
-            if (!scaledUp && e?.Transform != null)
-            {
-                for (int i = 0; i < e.Transform.childCount; i++)
-                {
-                    var ch = e.Transform.GetChild(i);
-                    if (ch.name != "PepsimanSpatialMusic" && ch.name != "PepsimanHeadBeacon" && ch.name != "PepsimanDrinkCan")
-                        ch.localScale *= 1.18f;
-                }
-                scaledUp = true;
-            }
+            CaptureModelChildren(e);
 
             var race = drawnWorld.Rounds.PepsimanRace;
-            bool isWinnerCelebrating = race.IsVictoryCelebration && race.VictoryTeam == unit.Team;
+            var mod = PepsimanRunnerModifier.Of(unit);
+            bool breached = race.HasBreached;
+            bool isDrinking = breached && ((mod != null && mod.IsDrinking) || race.IsDrinking);
 
-            // Determine ally vs enemy relative to local player (spectators treat Team 0 as allied theme).
-            int localTeam = ownUnit != null ? ownUnit.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
-            bool isAllied = unit.Team == localTeam;
+            // Detect breach transition to trigger the ground-emerge animation from the center Pepsi logo!
+            if (breached && !wasBreached)
+            {
+                wasBreached = true;
+                // Only play the rising emerge animation if we were watching pre-breach (or right at breach start).
+                emergeElapsed = race.ElapsedEventSeconds < 1.2f ? 0f : EmergeDuration;
+            }
+            else if (!breached)
+            {
+                wasBreached = false;
+                emergeElapsed = 0f;
+            }
 
-            EnsureMusicSource(e, isAllied);
+            // Music: Pepsiman Theme for the first 30 s pre-breach, then Second Warning permanently after activation.
+            EnsureMusicSource(e, breached);
             if (musicSource != null)
             {
                 bool shouldPlay = !isPaused && unit.IsAlive && race.IsActive;
@@ -113,24 +121,89 @@ namespace Fbt.View
                 else if (!shouldPlay && musicSource.isPlaying)
                     musicSource.Pause();
 
-                float duck = race.IsVictoryCelebration ? 0.16f : 1f;
-                float vol = GameSettings.Current.SfxVolume * 0.72f * duck;
+                float duck = isDrinking ? 0.35f : 1f;
+                float vol = GameSettings.Current.SfxVolume * (breached ? 0.75f : 0.62f) * duck;
                 if (Mathf.Abs(musicSource.volume - vol) > 0.01f)
                     musicSource.volume = vol;
             }
 
-            UpdateGroundLogoDecal(owner, e, drawnWorld, unit, hidden);
-            if (isWinnerCelebrating)
+            UpdateModelEmergePose(breached);
+            UpdateGroundLogoDecal(owner, e, drawnWorld, unit, mod, breached, isDrinking, hidden);
+
+            if (!breached)
             {
-                StepVictoryDrink(owner, e, drawnWorld, unit);
+                if (drinking) StopDrinking();
+                return false;
+            }
+
+            if (isDrinking)
+            {
+                StepMidFightDrink(e, race);
                 return true;
             }
-            if (celebrating)
-                StopCelebration();
+            if (drinking)
+                StopDrinking();
             return false;
         }
 
-        void EnsureMusicSource(UnitViews.Entry e, bool isAllied)
+        void CaptureModelChildren(UnitViews.Entry e)
+        {
+            if (modelChildrenCaptured || e?.Transform == null) return;
+            modelChildren.Clear();
+            baseChildScales.Clear();
+            baseChildPositions.Clear();
+            for (int i = 0; i < e.Transform.childCount; i++)
+            {
+                var ch = e.Transform.GetChild(i);
+                if (ch.name == "PepsimanSpatialMusic" || ch.name == "PepsimanHeadBeacon" || ch.name == "PepsimanDrinkCan")
+                    continue;
+                modelChildren.Add(ch);
+                baseChildScales.Add(ch.localScale);
+                baseChildPositions.Add(ch.localPosition);
+            }
+            modelChildrenCaptured = modelChildren.Count > 0;
+        }
+
+        void UpdateModelEmergePose(bool breached)
+        {
+            if (!modelChildrenCaptured) return;
+            if (!breached)
+            {
+                // Underground beneath the center Pepsi logo until the 30 s breach fires.
+                for (int i = 0; i < modelChildren.Count; i++)
+                {
+                    if (modelChildren[i] == null) continue;
+                    modelChildren[i].localPosition = baseChildPositions[i] + new Vector3(0f, -3.0f, 0f);
+                    modelChildren[i].localScale = Vector3.zero;
+                }
+                return;
+            }
+
+            if (emergeElapsed < EmergeDuration && !isPaused)
+                emergeElapsed = Mathf.Min(EmergeDuration, emergeElapsed + Time.deltaTime);
+
+            float t = Mathf.Clamp01(emergeElapsed / EmergeDuration);
+            float rise = EaseOutBack(t);
+            float yOffset = Mathf.Lerp(-2.4f, 0f, rise);
+            float scaleMult = TargetModelScale * Mathf.Lerp(0.45f, 1f, Mathf.SmoothStep(0f, 1f, t));
+
+            for (int i = 0; i < modelChildren.Count; i++)
+            {
+                if (modelChildren[i] == null) continue;
+                modelChildren[i].localPosition = baseChildPositions[i] + new Vector3(0f, yOffset, 0f);
+                modelChildren[i].localScale = baseChildScales[i] * scaleMult;
+            }
+        }
+
+        static float EaseOutBack(float t)
+        {
+            const float c1 = 1.70158f;
+            const float c3 = c1 + 1f;
+            float inv = t - 1f;
+            return 1f + c3 * inv * inv * inv + c1 * inv * inv;
+        }
+
+        void EnsureMusicSource(UnitViews.Entry e, bool breached)
         {
             if (e?.Transform == null) return;
             if (musicSource == null)
@@ -138,25 +211,24 @@ namespace Fbt.View
                 var host = new GameObject("PepsimanSpatialMusic");
                 host.transform.SetParent(e.Transform, false);
                 host.transform.localPosition = new Vector3(0f, 1.2f, 0f);
-                // Local 3D spatial sound around Pepsiman (audible nearby, not map-wide).
-                musicSource = UnitViews.AddAudioSource(host, spatial: true, minDist: 10f, maxDist: 45f, priority: 48);
+                musicSource = UnitViews.AddAudioSource(host, spatial: true, minDist: 16f, maxDist: 62f, priority: 48);
                 musicSource.loop = true;
                 musicConfigured = false;
             }
 
-            if (!musicConfigured || musicIsAllied != isAllied)
+            if (!musicConfigured || musicIsBreached != breached)
             {
-                musicIsAllied = isAllied;
+                musicIsBreached = breached;
                 musicConfigured = true;
-                if (isAllied)
+                if (!breached)
                 {
-                    if (cachedAlliedMusic == null) cachedAlliedMusic = Resources.Load<AudioClip>(AlliedMusicPath);
-                    musicSource.clip = cachedAlliedMusic;
+                    if (cachedPreBreachMusic == null) cachedPreBreachMusic = Resources.Load<AudioClip>(PreBreachMusicPath);
+                    musicSource.clip = cachedPreBreachMusic;
                 }
                 else
                 {
-                    if (cachedEnemyMusic == null) cachedEnemyMusic = Resources.Load<AudioClip>(EnemyMusicPath);
-                    musicSource.clip = cachedEnemyMusic;
+                    if (cachedActiveMusic == null) cachedActiveMusic = Resources.Load<AudioClip>(ActiveMusicPath);
+                    musicSource.clip = cachedActiveMusic;
                 }
                 musicSource.Stop();
             }
@@ -181,7 +253,6 @@ namespace Fbt.View
                 {
                     float nx = (x - half) / half;
                     float r = Mathf.Sqrt(nx * nx + ny * ny);
-                    // Crisp neon rim around the Pepsi globe (r in 0.74..0.98)
                     float dist = Mathf.Abs(r - 0.87f);
                     float a = Mathf.Clamp01(1f - dist / 0.11f);
                     a = a * a;
@@ -195,14 +266,10 @@ namespace Fbt.View
             return tex;
         }
 
-        void UpdateGroundLogoDecal(UnitViews owner, UnitViews.Entry e, Simulation world, Unit unit, bool hidden)
+        void UpdateGroundLogoDecal(UnitViews owner, UnitViews.Entry e, Simulation world, Unit unit,
+            PepsimanRunnerModifier mod, bool breached, bool isDrinking, bool hidden)
         {
-            var race = world.Rounds.PepsimanRace;
-            float pepsi = race.PepsiRemainingOf(unit.Team);
-            float cola = race.ColaRemainingOf(unit.Team);
-            bool showBoost = pepsi > 0.01f;
-            bool showSlow = cola > 0.01f;
-            if (hidden || e?.Transform == null)
+            if (e?.Transform == null)
             {
                 if (headBeacon != null) headBeacon.SetActive(false);
                 return;
@@ -218,6 +285,68 @@ namespace Fbt.View
                 }
             }
 
+            var race = world.Rounds.PepsimanRace;
+
+            // Pre-breach (0..30 s): giant pulsing Pepsi emblem right on the ground at the center of the zone,
+            // telegraphing where Pepsiman is about to burst out!
+            if (!breached)
+            {
+                if (headBeacon != null) headBeacon.SetActive(false);
+                if (owner == null || cachedGroundLogo == null) return;
+
+                float frac = 1f - Mathf.Clamp01(race.StartDelayRemaining / PepsimanRaceState.StartDelay);
+                bool urgent = race.StartDelayRemaining <= 6f;
+                float pulseFreq = urgent ? 12f : 4.5f;
+                float pulseAmp = urgent ? 0.10f : 0.04f;
+                float pulse = 1f + pulseAmp * Mathf.Sin(Time.time * pulseFreq);
+                Vector3 portalCenter = WorldScale.ToWorld(race.ArenaCenter);
+
+                Color ringCol = Color.Lerp(new Color(0.18f, 0.72f, 1f, 0.92f), new Color(1f, 0.22f, 0.24f, 0.98f), frac);
+                float outerDia = Mathf.Lerp(5.4f, 4.9f, frac) * pulse;
+                float innerTimerDia = Mathf.Lerp(5.2f, 1.4f, frac);
+
+                owner.QueueGroundDecal(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = portalCenter,
+                    Diameter = 4.4f * pulse,
+                    Height = 3.6f,
+                    YawDeg = (Time.time * (urgent ? 55f : 18f)) % 360f,
+                    Texture = cachedGroundLogo,
+                    Tint = new Color(1f, 1f, 1f, 0.94f),
+                    Additive = false,
+                });
+
+                owner.QueueGroundDecal(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = portalCenter,
+                    Diameter = outerDia,
+                    Height = 3.6f,
+                    YawDeg = 0f,
+                    Texture = GetTeamRingTexture(),
+                    Tint = ringCol,
+                    Additive = true,
+                });
+
+                // Shrinking countdown ring converging onto the Pepsi logo as breach approaches!
+                owner.QueueGroundDecal(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = portalCenter,
+                    Diameter = innerTimerDia,
+                    Height = 3.6f,
+                    YawDeg = 0f,
+                    Texture = GetTeamRingTexture(),
+                    Tint = new Color(1f, 0.88f, 0.35f, 0.78f),
+                    Additive = true,
+                });
+                return;
+            }
+
+            if (hidden)
+            {
+                if (headBeacon != null) headBeacon.SetActive(false);
+                return;
+            }
+
             if (headBeacon == null)
             {
                 headBeacon = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -231,26 +360,26 @@ namespace Fbt.View
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
 
-            Color baseTeam = unit.Team == 0 ? new Color(0.18f, 0.70f, 1f, 0.90f) : new Color(0.98f, 0.24f, 0.28f, 0.90f);
-            Color col = race.WipeFastForwardActive ? new Color(1f, 0.82f, 0.24f, 0.96f)
-                : showBoost && !showSlow ? new Color(0.24f, 0.92f, 1f, 0.96f)
-                : showSlow && !showBoost ? new Color(1f, 0.20f, 0.22f, 0.96f)
-                : baseTeam;
+            bool enraged = mod != null && mod.IsEnraged;
+            Color col = isDrinking ? new Color(0.28f, 0.92f, 1f, 0.96f)
+                : enraged ? new Color(1f, 0.14f, 0.18f, 0.98f)
+                : new Color(1f, 0.45f, 0.16f, 0.92f);
 
-            float pulse = 1f + (showBoost || showSlow || race.WipeFastForwardActive ? 0.10f : 0.04f) * Mathf.Sin(Time.time * 7.5f);
+            float actPulseFreq = enraged ? 13f : 7f;
+            float actPulseAmp = enraged ? 0.14f : 0.06f;
+            float actPulse = 1f + actPulseAmp * Mathf.Sin(Time.time * actPulseFreq);
             Vector3 center = e.Transform.position;
             float yawDeg = e.Transform.eulerAngles.y;
 
-            // Depth-projected Pepsi globe decal under Pepsiman's feet (conforms cleanly to slopes, curbs & stairs!).
             if (owner != null && cachedGroundLogo != null)
             {
-                Color logoTint = showSlow && !showBoost
-                    ? new Color(1f, 0.72f, 0.72f, 0.86f)
+                Color logoTint = enraged
+                    ? new Color(1f, 0.62f, 0.62f, 0.92f)
                     : new Color(1f, 1f, 1f, 0.88f);
                 owner.QueueGroundDecal(new HoverOutlineRenderFeature.GroundDecalEntry
                 {
                     Center = center,
-                    Diameter = 2.35f * pulse,
+                    Diameter = 2.45f * actPulse,
                     Height = 3.2f,
                     YawDeg = yawDeg,
                     Texture = cachedGroundLogo,
@@ -261,102 +390,50 @@ namespace Fbt.View
                 owner.QueueGroundDecal(new HoverOutlineRenderFeature.GroundDecalEntry
                 {
                     Center = center,
-                    Diameter = 2.90f * pulse,
+                    Diameter = (enraged ? 3.25f : 2.95f) * actPulse,
                     Height = 3.2f,
                     YawDeg = 0f,
                     Texture = GetTeamRingTexture(),
-                    Tint = new Color(col.r, col.g, col.b, showBoost || showSlow || race.WipeFastForwardActive ? 0.95f : 0.78f),
+                    Tint = new Color(col.r, col.g, col.b, enraged ? 0.98f : 0.84f),
                     Additive = true,
                 });
             }
 
             headBeacon.SetActive(true);
-            float bob = 2.75f + 0.18f * Mathf.Sin(Time.time * 5.5f);
+            float bob = 2.95f + 0.18f * Mathf.Sin(Time.time * (enraged ? 9.5f : 5.5f));
             headBeacon.transform.localPosition = new Vector3(0f, bob, 0f);
-            headBeacon.transform.localRotation = Quaternion.Euler(45f, (Time.time * 130f) % 360f, 45f);
-            headBeacon.transform.localScale = Vector3.one * (showBoost || race.WipeFastForwardActive ? 0.42f : 0.34f);
+            headBeacon.transform.localRotation = Quaternion.Euler(45f, (Time.time * (enraged ? 240f : 130f)) % 360f, 45f);
+            headBeacon.transform.localScale = Vector3.one * (enraged ? 0.46f : 0.34f);
             if (headBeaconMat != null) headBeaconMat.color = col;
         }
 
-        void StepVictoryDrink(UnitViews owner, UnitViews.Entry e, Simulation world, Unit unit)
+        void StepMidFightDrink(UnitViews.Entry e, PepsimanRaceState race)
         {
             if (e?.Transform == null) return;
-            var race = world.Rounds.PepsimanRace;
-            Vector3 runnerPos = e.Transform.position;
-            Vector3 machinePos = WorldScale.ToWorld(unit.Team == 0 ? race.Target0Pos : race.Target1Pos);
-
-            if (!celebrating)
+            if (!drinking)
             {
-                celebrating = true;
-                celebrationElapsed = Mathf.Max(0f, PepsimanRaceState.VictoryDuration - race.VictoryRemaining);
-                celebrationSfxStage = 0;
-                drinkCanTossed = false;
-                drinkCanBounced = false;
-                tossElapsed = 0f;
+                drinking = true;
+                drinkElapsed = Mathf.Max(0f, PepsimanRaceState.PepsiDrinkDuration - race.DrinkRemaining);
+                drinkSfxStage = 0;
                 rightHandBone = FindBone(e.Transform, "hand.r") ?? FindBone(e.Transform, "hand_r");
                 rightIndexBone = FindBone(e.Transform, "index1.r") ?? FindBone(e.Transform, "index1_r");
                 rightMiddle1Bone = FindBone(e.Transform, "middle1.r") ?? FindBone(e.Transform, "middle1_r");
                 rightMiddle2Bone = FindBone(e.Transform, "middle2.r") ?? FindBone(e.Transform, "middle2_r");
                 rightPinkyBone = FindBone(e.Transform, "pinky1.r") ?? FindBone(e.Transform, "pinky1_r");
 
-                // Choose whichever lateral side around Pepsiman & the vending machine has more open clearance for the camera.
-                Vector3 toMach = machinePos - runnerPos;
-                toMach.y = 0f;
-                Vector3 fwd = toMach.sqrMagnitude > 1e-4f ? toMach.normalized : e.Transform.forward;
-                Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
-                float clearR = UnitViews.MeasureSideCameraNavClearance(world.Nav, unit.Position, (right * 0.85f + fwd * 0.52f).normalized, 4.2f);
-                float clearL = UnitViews.MeasureSideCameraNavClearance(world.Nav, unit.Position, (-right * 0.85f + fwd * 0.52f).normalized, 4.2f);
-                victoryCamSideSign = clearR >= clearL ? 1f : -1f;
-
-                // Play the authored drink animation clip from frame 0 and hold the victory pose at the end
                 if (e.Animation != null && e.Animation.GetClip("drink") != null)
                 {
                     var st = e.Animation["drink"];
                     if (st != null) st.wrapMode = WrapMode.ClampForever;
-                    UnitViews.PlayFromStart(e, "drink", 1f, 1f);
+                    UnitViews.PlayFromStart(e, "drink", 1.85f, 1f);
                 }
             }
             else if (!isPaused)
             {
-                celebrationElapsed += Time.deltaTime;
+                drinkElapsed += Time.deltaTime;
             }
 
-            // Drive a close-up cinematic 3/4 camera orbiting gently around Pepsiman & his target vending machine!
-            if (owner != null)
-            {
-                Vector3 toMach = machinePos - runnerPos;
-                toMach.y = 0f;
-                Vector3 fwd = toMach.sqrMagnitude > 1e-4f ? toMach.normalized : e.Transform.forward;
-                Vector3 side = Vector3.Cross(Vector3.up, fwd).normalized * victoryCamSideSign;
-
-                float phaseT = Mathf.Clamp01(celebrationElapsed / PepsimanRaceState.VictoryDuration);
-                // Smoothly orbit from side-3/4 (showing vending machine + grab) to closer heroic front-3/4 (drink + toss!).
-                float orbitDeg = Mathf.Lerp(-12f, 24f, Mathf.SmoothStep(0f, 1f, phaseT)) * victoryCamSideSign;
-                Vector3 camDir = Quaternion.AngleAxis(orbitDeg, Vector3.up) * (side * 0.82f + fwd * 0.57f).normalized;
-                float camDist = celebrationElapsed < 1.3f ? 3.55f
-                    : celebrationElapsed < 2.65f ? Mathf.Lerp(3.55f, 2.85f, Mathf.Clamp01((celebrationElapsed - 1.3f) / 0.8f))
-                    : Mathf.Lerp(2.85f, 3.65f, Mathf.Clamp01((celebrationElapsed - 2.65f) / 0.7f));
-                float maxClear = UnitViews.MeasureSideCameraNavClearance(world.Nav, unit.Position, camDir, camDist);
-                float safeDist = Mathf.Max(2.15f, maxClear - 0.35f);
-
-                Vector3 pivot = Vector3.Lerp(runnerPos, machinePos, celebrationElapsed < 1.1f ? 0.28f : 0.10f);
-                Vector3 camPos = pivot + camDir * safeDist + Vector3.up * Mathf.Lerp(1.85f, 1.55f, phaseT);
-                Vector3 lookTarget = pivot + Vector3.up * Mathf.Lerp(1.18f, 1.32f, phaseT);
-
-                owner.QueueSideComboCamera(new UnitViews.SideComboCamera
-                {
-                    Active = true,
-                    Position = camPos,
-                    LookTarget = lookTarget,
-                    SmoothRate = 7.5f,
-                    SnapOnEnter = true,
-                    FieldOfView = 42f,
-                    HideHud = true,
-                });
-            }
-
-            // Spawn the 3D Pepsi can wrapped in a centered world-space root (immune to armature 0.01 scale quirks).
-            if (drinkCanRoot == null && celebrationElapsed >= 0.14f)
+            if (drinkCanRoot == null)
             {
                 drinkCanRoot = new GameObject("PepsimanDrinkCanRoot");
                 if (cachedCanPrefab == null) cachedCanPrefab = Resources.Load<GameObject>(PepsiCanResourcePath);
@@ -365,8 +442,7 @@ namespace Fbt.View
                     : GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 if (cachedCanPrefab == null) canModel.transform.SetParent(drinkCanRoot.transform, false);
                 canModel.name = "PepsimanDrinkCan";
-                // Center the 0.359 m tall can around drinkCanRoot's origin at a natural hand-held size (~0.22 m).
-                const float canScale = 0.62f;
+                const float canScale = 0.68f;
                 canModel.transform.localScale = Vector3.one * canScale;
                 canModel.transform.localPosition = new Vector3(0f, -0.18f * canScale, 0f);
                 canModel.transform.localRotation = Quaternion.identity;
@@ -375,85 +451,19 @@ namespace Fbt.View
             if (drinkCanRoot != null)
             {
                 ResolveHandGripPose(e.Transform, out Vector3 gripPos, out Quaternion gripRot);
-                if (celebrationElapsed < 0.50f)
-                {
-                    // Slide/pop out of the target vending machine dispenser straight into Pepsiman's reaching hand!
-                    float t = Mathf.Clamp01((celebrationElapsed - 0.14f) / 0.36f);
-                    Vector3 slotPos = machinePos + Vector3.up * 0.65f;
-                    Vector3 pos = Vector3.Lerp(slotPos, gripPos, t);
-                    pos.y += Mathf.Sin(t * Mathf.PI) * 0.25f;
-                    drinkCanRoot.transform.position = pos;
-                    drinkCanRoot.transform.rotation = Quaternion.Slerp(
-                        Quaternion.Euler(t * 220f, e.Transform.eulerAngles.y, 0f), gripRot, t * t);
-                }
-                else if (celebrationElapsed < 2.71f)
-                {
-                    drinkCanRoot.transform.position = gripPos;
-                    drinkCanRoot.transform.rotation = gripRot;
-                }
-                else
-                {
-                    // Frame 125 (2.71 s): fingers open and Pepsiman tosses the empty can aside with spin & ground bounce!
-                    if (!drinkCanTossed)
-                    {
-                        drinkCanTossed = true;
-                        tossOrigin = gripPos;
-                        tossStartRot = gripRot;
-                        tossVelocity = e.Transform.right * 2.1f + e.Transform.forward * 1.1f + Vector3.up * 2.7f;
-                        tossElapsed = 0f;
-                    }
-                    else if (!isPaused)
-                    {
-                        tossElapsed += Time.deltaTime;
-                    }
-                    Vector3 p = tossOrigin + tossVelocity * tossElapsed + Vector3.down * (4.9f * tossElapsed * tossElapsed);
-                    float floorY = runnerPos.y + 0.08f;
-                    if (p.y <= floorY)
-                    {
-                        if (!drinkCanBounced)
-                        {
-                            drinkCanBounced = true;
-                            tossOrigin = new Vector3(p.x, floorY, p.z);
-                            tossVelocity = new Vector3(tossVelocity.x * 0.45f, 1.35f, tossVelocity.z * 0.45f);
-                            tossElapsed = 0f;
-                            p = tossOrigin;
-                            PepsimanRaceOverlayView.Play2D(SfxVendingDrop, 0.72f);
-                        }
-                        else
-                        {
-                            p.y = floorY;
-                        }
-                    }
-                    drinkCanRoot.transform.position = p;
-                    float spin = drinkCanBounced ? 420f : 720f;
-                    drinkCanRoot.transform.rotation = tossStartRot * Quaternion.Euler(tossElapsed * spin, tossElapsed * 360f, tossElapsed * 240f);
-                }
+                drinkCanRoot.transform.position = gripPos;
+                drinkCanRoot.transform.rotation = gripRot;
             }
 
-            // Timed satisfying SFX & splash rings synced with the animation beats!
-            if (celebrationSfxStage < 1 && celebrationElapsed >= 0.22f)
+            if (drinkSfxStage < 1 && drinkElapsed >= 0.35f)
             {
-                celebrationSfxStage = 1;
-                PepsimanRaceOverlayView.Play2D(SfxVendingDrop, 0.95f);
+                drinkSfxStage = 1;
+                PepsimanRaceOverlayView.Play3D(SfxCanOpen, e.Transform.position, 0.95f);
             }
-            if (celebrationSfxStage < 2 && celebrationElapsed >= 0.92f)
+            if (drinkSfxStage < 2 && drinkElapsed >= 0.68f)
             {
-                celebrationSfxStage = 2;
-                PepsimanRaceOverlayView.Play2D(SfxCanOpen, 1.0f);
-                PepsimanRaceOverlayView.SpawnTransientRing(runnerPos + Vector3.up * 1.2f, 1.4f, 0.35f, new Color(0.28f, 0.88f, 1f, 0.95f));
-            }
-            if (celebrationSfxStage < 3 && celebrationElapsed >= 1.22f)
-            {
-                celebrationSfxStage = 3;
-                PepsimanRaceOverlayView.Play2D(SfxDrinkGulp, 1.0f);
-            }
-            if (celebrationSfxStage < 4 && celebrationElapsed >= 2.70f)
-            {
-                celebrationSfxStage = 4;
-                PepsimanRaceOverlayView.Play2D(SfxVictoryShout, 0.95f);
-                Color winCol = unit.Team == 0 ? new Color(0.20f, 0.78f, 1f, 1f) : new Color(1f, 0.28f, 0.30f, 1f);
-                PepsimanRaceOverlayView.SpawnTransientRing(runnerPos, 3.8f, 0.65f, winCol);
-                PepsimanRaceOverlayView.SpawnTransientRing(runnerPos, 2.5f, 0.45f, Color.white);
+                drinkSfxStage = 2;
+                PepsimanRaceOverlayView.Play3D(SfxDrinkGulp, e.Transform.position, 0.95f);
             }
         }
 
@@ -461,10 +471,8 @@ namespace Fbt.View
         {
             if (rightIndexBone != null && rightPinkyBone != null && rightMiddle1Bone != null && rightMiddle2Bone != null)
             {
-                // Cylinder up-axis runs from pinky knuckle toward index/thumb side (exact in any coordinate space!)
                 Vector3 canUp = (rightIndexBone.position - rightPinkyBone.position).normalized;
                 Vector3 alongFingers = (rightMiddle2Bone.position - rightMiddle1Bone.position).normalized;
-                // In Unity's left-handed coords, Cross(canUp, alongFingers) points out of back of right hand -> negate for palm interior.
                 Vector3 intoPalm = -Vector3.Cross(canUp, alongFingers);
                 if (intoPalm.sqrMagnitude < 1e-4f) intoPalm = unitRoot.forward;
                 else intoPalm.Normalize();
@@ -495,14 +503,11 @@ namespace Fbt.View
             return null;
         }
 
-        void StopCelebration()
+        void StopDrinking()
         {
-            celebrating = false;
-            celebrationElapsed = 0f;
-            celebrationSfxStage = 0;
-            drinkCanTossed = false;
-            drinkCanBounced = false;
-            tossElapsed = 0f;
+            drinking = false;
+            drinkElapsed = 0f;
+            drinkSfxStage = 0;
             if (drinkCanRoot != null) { Object.Destroy(drinkCanRoot); drinkCanRoot = null; }
         }
 
@@ -523,10 +528,15 @@ namespace Fbt.View
         public void Cleanup(UnitViews owner, UnitViews.Entry e, int entryIndex, bool dropTimed)
         {
             StopMusic();
-            StopCelebration();
+            StopDrinking();
             if (musicSource != null) { Object.Destroy(musicSource.gameObject); musicSource = null; }
             if (headBeacon != null) { Object.Destroy(headBeacon); headBeacon = null; }
             if (headBeaconMat != null) { Object.Destroy(headBeaconMat); headBeaconMat = null; }
+            modelChildren.Clear();
+            baseChildScales.Clear();
+            baseChildPositions.Clear();
+            modelChildrenCaptured = false;
+            wasBreached = false;
         }
     }
 }

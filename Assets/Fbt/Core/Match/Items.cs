@@ -632,7 +632,7 @@ namespace Fbt.Core
             ItemId.DuelTomato => ItemTargetKind.Point,
             ItemId.PigBrick => ItemTargetKind.UnitEnemy,
             ItemId.PepsiCan => ItemTargetKind.PepsimanTarget,
-            ItemId.ColaCan => ItemTargetKind.PepsimanTarget,
+            ItemId.ColaCan => ItemTargetKind.UnitEnemy,
             ItemId.HitogamiRat => ItemTargetKind.Building,
             _ => ItemTargetKind.None,
         };

@@ -670,6 +670,10 @@ namespace Fbt.View
                     KiraWorldVfx.PrewarmAssets();
                     KiraBtdCinematicView.PrewarmAssets();
                     break;
+
+                case Loadouts.Okada:
+                    OkadaVfxEngine.PrewarmAssets();
+                    break;
             }
         }
 

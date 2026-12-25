@@ -22,10 +22,10 @@ namespace Fbt.Core
         public const string Name = "vespa_d_passive";
 
         public const float DefaultBleedDuration = 9f;
-        public const int DefaultBleedMaxStacks = 10;
-        public const float DefaultBleedAgiMultiplier = 0.135f;
+        public const int DefaultBleedMaxStacks = 20;
+        public const float DefaultBleedAgiMultiplier = 0.081f;
         public const int DefaultBleedStackDecay = 2;
-        public const float DefaultBleedTremorBurstRatio = 0.5f;
+        public const float DefaultBleedTremorBurstRatio = 0.75f;
 
         public float TremorDuration { get; private set; }
         public int MaxTremorStacks { get; private set; }
@@ -356,12 +356,13 @@ namespace Fbt.Core
             if (existing != null)
             {
                 existing.Caster = caster;
-                existing.Stacks = Math.Min(maxStacks, existing.Stacks + stacks);
-                existing.MaxStacks = maxStacks;
+                existing.MaxStacks = Math.Max(existing.MaxStacks, maxStacks);
+                existing.Stacks = Math.Min(existing.MaxStacks, existing.Stacks + stacks);
                 existing.TotalDuration = duration;
                 existing.Remaining = Math.Max(existing.Remaining, duration);
                 existing.AgiMultiplier = agiMult;
                 existing.StackDecay = stackDecay;
+                existing.ScaleWithStrength = false;
                 return;
             }
 

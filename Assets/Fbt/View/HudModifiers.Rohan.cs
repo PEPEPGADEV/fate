@@ -394,6 +394,8 @@ namespace Fbt.View
                         desc = $"{ruleText}.";
                         if (written.ArmRemaining > 0f)
                             desc += $" Проверка начнётся через {DescriptionBlocks.Sec(written.ArmRemaining, "0.0")}.";
+                        if (isCasterTeam && !written.SeenByCaster)
+                            desc += " Ожидает, пока цель хотя бы раз окажется в поле зрения.";
                     }
                     var condIcon = CommandBookArt.GetConditionIcon((byte)written.Condition) ?? AbilityVisual.RohanDIcon;
                     results.Add(new HudBuffInfo

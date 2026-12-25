@@ -763,6 +763,7 @@ namespace Fbt.View
             int nextSlot = zoneName == SnowZone && snowSlot > 0 && snowSlot < MapNavGrid.MaxSnowArenaSlots ? snowSlot : 0;
             if (zoneName == shownZone && nextSlot == shownSnowSlot) return;
             if (arenaLayers.Count == 0) CollectLayers();
+            bool leavingSnow = shownZone == SnowZone && zoneName != SnowZone;
             shownZone = zoneName;
             shownSnowSlot = nextSlot;
             bool isArena = zoneName == ArenaZone;
@@ -780,6 +781,8 @@ namespace Fbt.View
             }
             if (zoneName == SnowZone)
                 LenSnowArenaView.RelocateIfActive(shownSnowSlot);
+            else if (leavingSnow)
+                LenSnowArenaView.OnZoneLeft();
         }
 
         public void ShowZoneForWorld(Vector3 worldPos) => ShowZoneForSimPoint(WorldScale.ToSim(worldPos));

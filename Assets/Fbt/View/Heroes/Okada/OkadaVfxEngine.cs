@@ -172,9 +172,33 @@ namespace Fbt.View
 #endif
         }
 
+        internal static Texture2D BrushTex { get { EnsureAssets(); return brushTex; } }
+        internal static Material DashAddMat { get { EnsureAssets(); return matDashAdd; } }
+        internal static Material DashInkMat { get { EnsureAssets(); return matDashInk; } }
+        internal static Material SlashAddMat { get { EnsureAssets(); return matSlashAdd; } }
+        internal static Material SlashInkMat { get { EnsureAssets(); return matSlashInk; } }
+        internal static Mesh DashConeMesh { get { EnsureAssets(); return meshDashCone; } }
+        internal static Mesh SpaceTearMesh { get { EnsureAssets(); return meshSpaceTear; } }
+        internal static Mesh Slash220Mesh { get { EnsureAssets(); return meshSlash220; } }
+        internal static Mesh BloodSpireMesh { get { EnsureAssets(); return meshBloodSpire; } }
+        internal static Mesh GetDrapedDisc(Vector3 center, float radiusMeters, float liftMeters) { EnsureAssets(); return GetTerrainDrapedDisc(center, radiusMeters, liftMeters); }
+        internal static void TriggerFlashLight(Vector3 pos, Color color, float intensity, float range, float duration) => SpawnFlashLight(pos, color, intensity, range, duration);
+
+        public static void PrewarmAssets()
+        {
+            EnsureAssets();
+            OkadaImpaleVfx.PrewarmAssets();
+            if (matSlashInk != null) VfxPlayer.EnqueueMaterialWarmup(matSlashInk);
+            if (matSlashAdd != null) VfxPlayer.EnqueueMaterialWarmup(matSlashAdd);
+            if (matDashInk != null) VfxPlayer.EnqueueMaterialWarmup(matDashInk);
+            if (matDashAdd != null) VfxPlayer.EnqueueMaterialWarmup(matDashAdd);
+        }
+
         public static void DisposeSharedAssets()
         {
             activeElems.Clear();
+            OkadaTalentVfx.Clear();
+            OkadaImpaleVfx.DisposeSharedAssets();
             ViewRuntimeUtils.DestroySafe(ref brushTex);
             ViewRuntimeUtils.DestroySafe(ref meshSlash160);
             ViewRuntimeUtils.DestroySafe(ref meshSlash220);
@@ -309,6 +333,35 @@ namespace Fbt.View
             SpawnFlashLight(sparkPos, new Color(1f, 0.72f, 0.35f), 8.5f, 7.5f, 0.16f);
         }
 
+        /// <summary>Radiant golden Sekiro Perfect Parry burst when Okada deflects within the 0.10 s impact window.</summary>
+        public static void SpawnPerfectParryBurst(int unitId, Vector3 pos, Quaternion facingRot)
+        {
+            EnsureAssets();
+            Vector3 fwd = facingRot * Vector3.forward;
+            Vector3 sparkPos = pos + fwd * 0.65f + Vector3.up * 1.32f;
+            var warmGoldEdge = new Color(1.45f, 0.68f, 0.08f, 1f);
+
+            PushElem(new FxElem
+            {
+                Kind = ElemKind.ParryStar, OwnerUnitId = unitId, Duration = 0.36f, PhaseSpeed = 1.9f,
+                Pos = sparkPos, Rot = Quaternion.identity,
+                StartScale = new Vector3(1.4f, 1.4f, 1f), EndScale = new Vector3(4.6f, 4.6f, 1f),
+                Intensity = 2.8f, Alpha = 1f, Billboard = true, TwoPass = true,
+                Core = GoldParryCore, Mid = GoldParryMid, Edge = warmGoldEdge, Ink = BloodInk, Crimson = false,
+            });
+            PushElem(new FxElem
+            {
+                Kind = ElemKind.ShockRing, OwnerUnitId = unitId, Duration = 0.40f, PhaseSpeed = 2.4f,
+                Pos = sparkPos, Rot = facingRot * Quaternion.Euler(82f, 0f, 0f),
+                StartScale = new Vector3(0.7f, 0.7f, 1f), EndScale = new Vector3(4.8f, 4.8f, 1f),
+                Intensity = 2.2f, Alpha = 1f, TwoPass = true,
+                Core = GoldParryCore, Mid = GoldParryMid, Edge = warmGoldEdge, Ink = BloodInk,
+            });
+            SpawnSparks(unitId, sparkPos, fwd, 18, speedMin: 7.0f, speedMax: 15.5f, lifeMin: 0.26f, lifeMax: 0.50f,
+                GoldParryCore, GoldParryMid, warmGoldEdge, gravity: 9.5f, spread: 1.15f);
+            SpawnFlashLight(sparkPos, new Color(1f, 0.84f, 0.38f), 11.5f, 9.0f, 0.22f);
+        }
+
         /// <summary>Crimson technique-absorption burst when a skill is stolen into Shimatsuken R.</summary>
         public static void SpawnStealAbsorption(int unitId, Vector3 pos)
         {
@@ -401,52 +454,27 @@ namespace Fbt.View
 
             if (!isFinish)
             {
-                // Explosive Rapid-Slash takeoff: sonic funnel + 4 swept fins + initial air-rending slash + dual Mach rings + smoke!
+                // Crisp Sumi-E takeoff burst (zero static floating cones!): air-rending slash + tight Mach rings + directional sparks & ink!
                 PushElem(new FxElem
                 {
-                    Kind = ElemKind.DashCone, OwnerUnitId = unitId, Duration = 0.36f, PhaseSpeed = 3.2f,
-                    Pos = center + fwd * 1.35f, Rot = facingRot,
-                    StartScale = new Vector3(1.50f, 1.50f, 3.4f), EndScale = new Vector3(2.15f, 2.15f, 5.2f),
-                    Intensity = 1.55f, Alpha = 0.98f, TwoPass = true,
-                    Core = core, Mid = mid, Edge = edge, Ink = ink, Crimson = crimson,
-                });
-                PushElem(new FxElem
-                {
-                    Kind = ElemKind.DashFins, OwnerUnitId = unitId, Duration = 0.34f, PhaseSpeed = 4.0f,
-                    Pos = center + fwd * 1.45f, Rot = facingRot,
-                    StartScale = new Vector3(1.65f, 1.65f, 3.8f), EndScale = new Vector3(2.35f, 2.35f, 5.8f),
-                    Intensity = 1.65f, Alpha = 1f, TwoPass = true,
-                    Core = core, Mid = mid, Edge = edge, Ink = ink, Crimson = crimson,
-                });
-                // Launch cross-slash tearing open the air right as Okada shoots forward!
-                PushElem(new FxElem
-                {
-                    Kind = ElemKind.Slash220, OwnerUnitId = unitId, Duration = 0.32f, PhaseSpeed = 3.0f,
-                    Pos = center + fwd * 0.5f, Rot = facingRot * Quaternion.Euler(0f, 0f, -24f),
-                    StartScale = new Vector3(2.2f, 1.0f, 2.2f), EndScale = new Vector3(3.6f, 1.2f, 3.6f),
+                    Kind = ElemKind.Slash220, OwnerUnitId = unitId, Duration = 0.26f, PhaseSpeed = 3.4f,
+                    Pos = center + fwd * 0.45f, Rot = facingRot * Quaternion.Euler(0f, 0f, -24f),
+                    StartScale = new Vector3(1.9f, 0.9f, 1.9f), EndScale = new Vector3(3.1f, 1.1f, 3.1f),
                     Intensity = 1.45f, Alpha = 0.98f, TwoPass = true,
                     Core = core, Mid = mid, Edge = edge, Ink = ink, Crimson = crimson,
                 });
-                // Dual coaxial Mach launch rings
+                // Tight coaxial Mach launch ring perpendicular to dash vector
                 PushElem(new FxElem
                 {
-                    Kind = ElemKind.ShockRing, OwnerUnitId = unitId, Duration = 0.34f, PhaseSpeed = 2.2f,
+                    Kind = ElemKind.ShockRing, OwnerUnitId = unitId, Duration = 0.26f, PhaseSpeed = 2.6f,
                     Pos = center, Rot = facingRot,
-                    StartScale = new Vector3(0.60f, 0.60f, 1f), EndScale = new Vector3(3.6f, 3.6f, 1f),
-                    Intensity = 1.75f, Alpha = 0.96f, TwoPass = true,
+                    StartScale = new Vector3(0.55f, 0.55f, 1f), EndScale = new Vector3(2.8f, 2.8f, 1f),
+                    Intensity = 1.65f, Alpha = 0.94f, TwoPass = true,
                     Core = core, Mid = mid, Edge = edge, Ink = ink,
                 });
-                PushElem(new FxElem
-                {
-                    Kind = ElemKind.ShockRing, OwnerUnitId = unitId, Duration = 0.30f, Phase = 0.1f, PhaseSpeed = 2.6f,
-                    Pos = pos + Vector3.up * 0.12f, Rot = Quaternion.Euler(90f, 0f, 0f),
-                    StartScale = new Vector3(0.75f, 0.75f, 1f), EndScale = new Vector3(3.8f, 3.8f, 1f),
-                    Intensity = 1.55f, Alpha = 0.90f, TwoPass = true,
-                    Core = core, Mid = mid, Edge = edge, Ink = ink,
-                });
-                SpawnSparks(unitId, center, -fwd, 22, 5.5f, 13.5f, 0.22f, 0.48f, core, mid, edge, gravity: 6f, spread: 0.95f);
-                SpawnInkSmokeBurst(unitId, center, -fwd, 7, 1.8f, 4.4f, 1.3f, 2.9f, 0.48f, core, mid, edge, ink);
-                SpawnFlashLight(center, crimson ? new Color(1f, 0.20f, 0.18f) : new Color(0.75f, 0.88f, 1f), 8.5f, 8f, 0.18f);
+                SpawnSparks(unitId, center, -fwd, 18, 6.0f, 14.5f, 0.18f, 0.40f, core, mid, edge, gravity: 5f, spread: 0.85f);
+                SpawnInkSmokeBurst(unitId, center, -fwd, 5, 1.8f, 4.2f, 1.0f, 2.3f, 0.38f, core, mid, edge, ink);
+                SpawnFlashLight(center, crimson ? new Color(1f, 0.20f, 0.18f) : new Color(0.75f, 0.88f, 1f), 7.5f, 7.5f, 0.16f);
             }
             else
             {
@@ -784,13 +812,13 @@ namespace Fbt.View
                 Core = core, Mid = mid, Edge = edge, Ink = ink, Crimson = crimson,
             });
 
-            // 3. Scorched ground X-crack + shockwave + billowing mist + 28 sparks!
+            // 3. On-enemy vertical blood-ink sever column + shockwave + billowing mist + 28 sparks (no repetitive ground X-crack)
             PushElem(new FxElem
             {
-                Kind = ElemKind.GroundXCrack, OwnerUnitId = unitId, Duration = 1.55f, PhaseSpeed = 1.4f,
-                Pos = ground, Rot = Quaternion.Euler(90f, facingRot.eulerAngles.y, 0f),
-                StartScale = new Vector3(4.2f, 4.2f, 1f), EndScale = new Vector3(5.2f, 5.2f, 1f),
-                Intensity = 1.55f, Alpha = 1f, TwoPass = true,
+                Kind = ElemKind.SpaceTear, OwnerUnitId = unitId, Duration = 0.42f, PhaseSpeed = 4.2f,
+                Pos = ground + Vector3.up * 0.15f, Rot = Quaternion.LookRotation(Vector3.up, Vector3.forward),
+                StartScale = new Vector3(0.55f, 0.55f, 4.6f), EndScale = new Vector3(0.08f, 0.08f, 6.2f),
+                Intensity = 2.1f, Alpha = 1f, TwoPass = true,
                 Core = core, Mid = mid, Edge = edge, Ink = ink, Crimson = crimson,
             });
             PushElem(new FxElem
@@ -1162,43 +1190,36 @@ namespace Fbt.View
             }
         }
 
-        /// <summary>Draws a live sonic dash cone + swept speed-blade fins + rapid-slash afterimage trail along DashSlash!</summary>
+        /// <summary>Draws sleek swept speed-blade ribbons + rapid-slash afterimage trail along Okada's dashes (zero bulky cone).</summary>
         public static void DrawLiveDashCone(Vector3 pos, Quaternion rot, float timePhase, bool crimson, float scaleMult = 1.0f, bool emitRapidSlashes = false, Camera cam = null)
         {
             EnsureAssets();
-            if (matDashAdd == null || meshDashCone == null) return;
+            if (matDashAdd == null) return;
             GetPalette(crimson, out var core, out var mid, out var edge, out var ink);
 
             Vector3 fwd = rot * Vector3.forward;
-            Vector3 center = pos + Vector3.up * 0.95f + fwd * 0.95f;
-            var mtx = Matrix4x4.TRS(center, rot, new Vector3(1.22f, 1.22f, 2.85f) * scaleMult);
-
-            mpb ??= new MaterialPropertyBlock();
-            mpb.Clear();
-            mpb.SetColor(IdCoreColor, core);
-            mpb.SetColor(IdMidColor, mid);
-            mpb.SetColor(IdEdgeColor, edge);
-            mpb.SetColor(IdInkColor, ink);
-            mpb.SetFloat(IdProgress, 0.20f);
-            mpb.SetFloat(IdPhase, timePhase);
-            mpb.SetFloat(IdIntensity, 0.95f);
-            mpb.SetFloat(IdMode, 0f);
-
-            Graphics.DrawMesh(meshDashCone, mtx, matDashInk, 0, cam, 0, mpb, ShadowCastingMode.Off, false);
-            Graphics.DrawMesh(meshDashCone, mtx, matDashAdd, 0, cam, 0, mpb, ShadowCastingMode.Off, false);
+            Vector3 center = pos + Vector3.up * 0.95f + fwd * 0.35f;
 
             if (meshDashFins != null)
             {
-                var finMtx = Matrix4x4.TRS(center + fwd * 0.15f, rot, new Vector3(1.38f, 1.38f, 3.35f) * scaleMult);
+                mpb ??= new MaterialPropertyBlock();
+                mpb.Clear();
+                mpb.SetColor(IdCoreColor, core);
+                mpb.SetColor(IdMidColor, mid);
+                mpb.SetColor(IdEdgeColor, edge);
+                mpb.SetColor(IdInkColor, ink);
+                mpb.SetFloat(IdProgress, 0.22f);
+                mpb.SetFloat(IdPhase, timePhase * 1.4f);
                 mpb.SetFloat(IdMode, 6f);
-                mpb.SetFloat(IdIntensity, 1.05f);
+                mpb.SetFloat(IdIntensity, 1.10f);
+                var finMtx = Matrix4x4.TRS(center, rot, new Vector3(0.82f, 0.82f, 2.35f) * scaleMult);
                 Graphics.DrawMesh(meshDashFins, finMtx, matDashInk, 0, cam, 0, mpb, ShadowCastingMode.Off, false);
                 Graphics.DrawMesh(meshDashFins, finMtx, matDashAdd, 0, cam, 0, mpb, ShadowCastingMode.Off, false);
             }
 
             // Crisp rapid-slash afterimage trail (trimmed density & width so dashes stay razor-clean)
             float now = Time.time;
-            if (emitRapidSlashes && cam == null && (now - lastDashTrailTime >= 0.088f || now < lastDashTrailTime))
+            if (emitRapidSlashes && cam == null && (now - lastDashTrailTime >= 0.082f || now < lastDashTrailTime))
             {
                 lastDashTrailTime = now;
                 dashTrailToggle++;
@@ -1206,19 +1227,19 @@ namespace Fbt.View
                 float mirror = (dashTrailToggle % 2 == 0 ? 1f : -1f);
                 PushElem(new FxElem
                 {
-                    Kind = ElemKind.Slash160, OwnerUnitId = 0, Duration = 0.22f, PhaseSpeed = 3.4f,
-                    Pos = pos + Vector3.up * 1.00f - fwd * 0.30f, Rot = rot * Quaternion.Euler(0f, 0f, roll),
-                    StartScale = new Vector3(1.65f * mirror, 0.85f, 1.65f), EndScale = new Vector3(2.45f * mirror, 1.0f, 2.45f),
+                    Kind = ElemKind.Slash160, OwnerUnitId = 0, Duration = 0.20f, PhaseSpeed = 3.6f,
+                    Pos = pos + Vector3.up * 1.00f - fwd * 0.25f, Rot = rot * Quaternion.Euler(0f, 0f, roll),
+                    StartScale = new Vector3(1.55f * mirror, 0.80f, 1.55f), EndScale = new Vector3(2.25f * mirror, 0.95f, 2.25f),
                     Intensity = 1.15f, Alpha = 0.92f, TwoPass = true,
                     Core = core, Mid = mid, Edge = edge, Ink = ink, Crimson = crimson,
                 });
-                SpawnSparks(0, pos + Vector3.up * 0.95f, -fwd, 4, 4f, 9f, 0.14f, 0.28f, core, mid, edge, gravity: 6f, spread: 0.70f);
+                SpawnSparks(0, pos + Vector3.up * 0.95f, -fwd, 4, 4.5f, 9.5f, 0.14f, 0.26f, core, mid, edge, gravity: 5f, spread: 0.65f);
             }
         }
 
         // ── New Reworked Basic Skills VFX (Q Reverse Blink, W Feint, E Pincers, T Silence Domain) ──
 
-        /// <summary>Q Reduced Earth non-target blink: ink-vanish cloud + 3D SpaceTear from cast origin to blink behind point!</summary>
+        /// <summary>Q Reduced Earth non-target blink: ink-vanish cloud + razor-thin SpaceTear from cast origin to blink behind point!</summary>
         public static void SpawnQReverseBlink(int unitId, Vector3 startPos, Vector3 behindPos, Quaternion strikeRot, bool crimson)
         {
             EnsureAssets();
@@ -1228,20 +1249,30 @@ namespace Fbt.View
             Vector3 delta = pB - pA;
             float dist = delta.magnitude;
 
-            SpawnInkSmokeBurst(unitId, pA, Vector3.up, 5, 1.4f, 3.6f, 1.2f, 2.6f, 0.44f, core, mid, edge, ink);
+            SpawnInkSmokeBurst(unitId, pA, Vector3.up, 4, 1.2f, 3.2f, 1.0f, 2.2f, 0.36f, core, mid, edge, ink);
             if (dist > 0.4f)
             {
                 PushElem(new FxElem
                 {
-                    Kind = ElemKind.SpaceTear, OwnerUnitId = unitId, Duration = 0.36f, PhaseSpeed = 3.0f,
+                    Kind = ElemKind.SpaceTear, OwnerUnitId = unitId, Duration = 0.26f, PhaseSpeed = 3.8f,
                     Pos = pA, Rot = Quaternion.LookRotation(delta / dist, Vector3.up),
-                    StartScale = new Vector3(0.90f, 0.90f, dist),
-                    EndScale = new Vector3(0.28f, 0.28f, dist),
-                    Intensity = 1.70f, Alpha = 0.96f, TwoPass = true,
+                    StartScale = new Vector3(0.42f, 0.42f, dist),
+                    EndScale = new Vector3(0.06f, 0.06f, dist),
+                    Intensity = 1.80f, Alpha = 0.96f, TwoPass = true,
                     Core = core, Mid = mid, Edge = edge, Ink = ink, Crimson = crimson,
                 });
             }
-            SpawnDashBurst(unitId, behindPos, strikeRot, crimson, isFinish: false);
+            // Takeoff ring + sparks at blink arrival (no phantom slash until an enemy is actually hit!)
+            Vector3 fwd = strikeRot * Vector3.forward;
+            PushElem(new FxElem
+            {
+                Kind = ElemKind.ShockRing, OwnerUnitId = unitId, Duration = 0.24f, PhaseSpeed = 2.6f,
+                Pos = pB, Rot = strikeRot,
+                StartScale = new Vector3(0.50f, 0.50f, 1f), EndScale = new Vector3(2.5f, 2.5f, 1f),
+                Intensity = 1.55f, Alpha = 0.92f, TwoPass = true,
+                Core = core, Mid = mid, Edge = edge, Ink = ink,
+            });
+            SpawnSparks(unitId, pB, -fwd, 12, 5.5f, 12.5f, 0.16f, 0.34f, core, mid, edge, gravity: 5f, spread: 0.75f);
         }
 
         /// <summary>W Moon Feint wide crescent backstep slash or decoy trap/swap counter burst.</summary>

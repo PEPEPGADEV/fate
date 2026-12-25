@@ -1525,12 +1525,27 @@ namespace Fbt.View
         static AbilityVisual Visual(Unit unit, int index) =>
             index >= 0 && index < unit.Abilities.Count ? AbilityVisual.For(unit.Abilities[index], unit) : null;
 
+        const float SameClipDedupWindow = 0.045f;
+
         internal static void PlaySound(Entry entry, string name, float volumeScale = 1f)
         {
             if (name == null || entry == null || entry.Audio == null || !entry.Audio.isActiveAndEnabled) return;
             if (PhantomSounds.ShouldSuppressRealSound()) return;
             var clip = LoadClip(name, defaultIkkiFolder: true);
-            if (clip != null) entry.Audio.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
+            if (clip == null) return;
+            float now = Time.unscaledTime;
+            var clips = entry.RecentClips;
+            var times = entry.RecentClipTimes;
+            for (int i = 0; i < clips.Length; i++)
+            {
+                if (ReferenceEquals(clips[i], clip) && now >= times[i] && now - times[i] < SameClipDedupWindow)
+                    return;
+            }
+            int slot = entry.RecentClipCursor;
+            clips[slot] = clip;
+            times[slot] = now;
+            entry.RecentClipCursor = (slot + 1) % clips.Length;
+            entry.Audio.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
         }
 
         internal static void PlayOneShotOn(AudioSource source, string clipPath)

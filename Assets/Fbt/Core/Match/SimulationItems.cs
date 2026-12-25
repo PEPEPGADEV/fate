@@ -1028,7 +1028,7 @@ namespace Fbt.Core
                     Remaining = duration,
                     TotalDuration = duration,
                     SavedHealth = hero.Health,
-                    SavedZenitsuCharge = rewindRes != null ? rewindRes.CaptureClockResource() : -1f,
+                    SavedZenitsuCharge = rewindRes != null ? rewindRes.CaptureClockResource(this, hero) : -1f,
                 });
             }
             if (hero.inventory[slot].Projected)
@@ -1069,7 +1069,7 @@ namespace Fbt.Core
                 SyncTimeScales();
             }
             if (dante.SavedZenitsuCharge >= 0f)
-                FindRewindableResource(hero)?.RestoreClockResource(dante.SavedZenitsuCharge);
+                FindRewindableResource(hero)?.RestoreClockResource(this, hero, dante.SavedZenitsuCharge);
             EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.DanteClock, position: hero.Position);
         }
 

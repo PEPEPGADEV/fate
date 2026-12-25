@@ -1232,7 +1232,7 @@ namespace Fbt.Core
             Register<ValencinaIncisionModifier>();
             Register<PepsimanRunnerModifier>();
             Register<PepsimanVendingModifier>();
-            Register<PepsimanTargetMachineModifier>();
+            RegisterRetired("PepsimanTargetMachineModifier");
             Register<BigPepsiCanDriverModifier>();
             Register<BigPepsiCanVehicleModifier>();
             Register<PepsimanEventHeroModifier>();
@@ -1255,10 +1255,15 @@ namespace Fbt.Core
             Register<OkadaIaidoStanceModifier>();
             Register<OkadaSkyVisionModifier>();
             Register<OkadaUltProtectModifier>();
-            Register<OkadaComboInvisModifier>();
             Register<OkadaComboHoldModifier>();
             Register<OkadaComboProtectModifier>();
             Register<OkadaDelayedCutModifier>();
+            Register<OkadaPostureModifier>();
+            Register<OkadaSheathChargeModifier>();
+            Register<PepsimanColaMarkModifier>();
+            Register<OkadaSwapHasteModifier>();
+            Register<OkadaPincerShredModifier>();
+            Register<OkadaDomainSlowModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

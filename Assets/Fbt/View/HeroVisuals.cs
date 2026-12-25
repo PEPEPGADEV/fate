@@ -721,7 +721,7 @@ namespace Fbt.View
         {
             Name = "ОКАДА ИДЗО",
             ShortName = "ОКАДА",
-            RoleSubtitle = "Хитокири Тосы · Клоны Убийцы людей, дуэльная метка и серия Симацукэна",
+            RoleSubtitle = "Хитокири Тосы · Парирование и кража приёмов, иайдо-клоны и дуэль Симацукэна",
             AccentColor = new Color(0.86f, 0.24f, 0.28f, 1f),
             Portrait = "Hud/okada_portrait",
             TopBanner = "Hud/okada_top",
@@ -730,6 +730,16 @@ namespace Fbt.View
                 AbilityVisual.ParryEffect,
                 AbilityVisual.StunEffect,
             },
+        };
+        static readonly HeroVisual OkadaSteelRhythm = new HeroVisual
+        {
+            Name = Okada.Name,
+            ShortName = Okada.ShortName,
+            RoleSubtitle = Okada.RoleSubtitle,
+            AccentColor = Okada.AccentColor,
+            Portrait = Okada.Portrait,
+            TopBanner = "Hud/okada_top_parry",
+            Effects = Okada.Effects,
         };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
@@ -742,6 +752,8 @@ namespace Fbt.View
                 if (TohnoShikiD.IsPureNanaya(unit)) return NanayaShiki;
                 if (TohnoShikiD.IsSchizoRoute(unit) && isOwnerViewer) return TohnoShikiSchizo;
             }
+            if (unit.Loadout == Loadouts.Okada && unit.HasTalent(OkadaTalents.SteelRhythm))
+                return OkadaSteelRhythm;
             return For(unit.Loadout);
         }
 

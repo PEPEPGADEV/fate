@@ -66,8 +66,8 @@ namespace Fbt.Core
         public float PullSpeed { get; set; } = 2600f;
         public float RetractSpeed { get; set; } = 2800f;
         public float ArriveDistance { get; set; } = 135f;
-        public float HitDamageMultiplier { get; set; } = 1.15f;
-        public float LaunchDamageMultiplier { get; set; } = 0.95f;
+        public float HitDamageMultiplier { get; set; } = 1.05f;
+        public float LaunchDamageMultiplier { get; set; } = 0.85f;
         public float KnockupHeight { get; set; } = 310f;
         public float KnockupDistance { get; set; } = 35f;
         public float KnockupDuration { get; set; } = 1.00f;
@@ -114,8 +114,8 @@ namespace Fbt.Core
                 PullSpeed = F("pull_speed", 2600f),
                 RetractSpeed = F("retract_speed", 2800f),
                 ArriveDistance = F("arrive_distance", 135f),
-                HitDamageMultiplier = F("hit_damage_multiplier", 1.15f),
-                LaunchDamageMultiplier = F("launch_damage_multiplier", 0.95f),
+                HitDamageMultiplier = F("hit_damage_multiplier", 1.05f),
+                LaunchDamageMultiplier = F("launch_damage_multiplier", 0.85f),
                 KnockupHeight = F("knockup_height", 310f),
                 KnockupDistance = F("knockup_distance", 35f),
                 KnockupDuration = F("knockup_duration", 1.00f),
@@ -137,6 +137,7 @@ namespace Fbt.Core
 
         public override int BaseCombatLevel => CombatLevel;
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.WindBlade;
         public override float RangeHint => CastRange;
         public override float RangeHintFor(Unit caster) => EffectiveCastRange(caster);
         public override bool AimOnHudClick => true;

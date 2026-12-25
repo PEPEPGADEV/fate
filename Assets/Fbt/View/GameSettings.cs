@@ -202,6 +202,7 @@ namespace Fbt.View
         const string KeyCancelActionOnlyWithStop = "Fbt.Input.CancelActionOnlyWithStop";
         const string KeyAutoRepeatRmb = "Fbt.Input.AutoRepeatRmb";
         const string KeyGroundZoneInteractByAttackClick = "Fbt.Input.GroundZoneInteractByAttackClick";
+        const string KeyGroundTrackInteractByAttackClick = "Fbt.Input.GroundTrackInteractByAttackClick";
         const string KeyLockCommandBookWhenFull = "Fbt.Input.LockCommandBookWhenFull";
         const string KeyWheelZoom = "Fbt.Camera.WheelZoom";
 
@@ -337,6 +338,13 @@ namespace Fbt.View
         {
             get => groundZoneInteractByAttackClick;
             set => SetBool(ref groundZoneInteractByAttackClick, value, KeyGroundZoneInteractByAttackClick);
+        }
+
+        bool groundTrackInteractByAttackClick;
+        public bool GroundTrackInteractByAttackClick
+        {
+            get => groundTrackInteractByAttackClick;
+            set => SetBool(ref groundTrackInteractByAttackClick, value, KeyGroundTrackInteractByAttackClick);
         }
 
         bool lockCommandBookWhenFull;

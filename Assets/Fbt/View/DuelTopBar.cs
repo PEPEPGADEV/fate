@@ -41,6 +41,7 @@ namespace Fbt.View
             public bool CanPickBounty;
             public bool CanCastTopBarBook;
             public bool ShownTopBarBookTip;
+            public bool ShownDeadSpectateTip;
             public bool ShownBountyMarked;
             public bool ShownBountyClaimed;
             public bool ShownBountyGold;
@@ -302,6 +303,7 @@ namespace Fbt.View
                 card.CanPickBounty = canPickBounty;
                 card.CanCastTopBarBook = canCastBook;
                 bool canRightClickGold = lastSenderHero != null && world.AreAllies(unit, lastSenderHero) && unit.Id != lastSenderHero.Id && !shroudAlly;
+                bool canSpectateAlly = own != null && !own.IsAlive && isFriendly && !isOwn && !dead && !shroudAlly && !unit.IsHiddenFromMap;
                 var nextPick = (canSelect || playerInput != null || canPickBounty || canCastBook || canRightClickGold) ? PickingMode.Position : PickingMode.Ignore;
                 if (card.Root.pickingMode != nextPick) card.Root.pickingMode = nextPick;
 
@@ -316,7 +318,7 @@ namespace Fbt.View
                 var desiredArt = (!fogged || loadoutChanged)
                     ? (vis.TopBannerTexture != null ? vis.TopBannerTexture : vis.PortraitTexture)
                     : card.ShownArt;
-                if (loadoutChanged || card.ShownArt != desiredArt || card.ShownDisconnected != disconnected || card.ShownTopBarBookTip != canCastBook || card.ShownShroudAlly != shroudAlly)
+                if (loadoutChanged || card.ShownArt != desiredArt || card.ShownDisconnected != disconnected || card.ShownTopBarBookTip != canCastBook || card.ShownShroudAlly != shroudAlly || card.ShownDeadSpectateTip != canSpectateAlly)
                 {
                     if (loadoutChanged || card.ShownArt != desiredArt)
                     {
@@ -327,12 +329,14 @@ namespace Fbt.View
                     }
                     card.ShownTopBarBookTip = canCastBook;
                     card.ShownShroudAlly = shroudAlly;
+                    card.ShownDeadSpectateTip = canSpectateAlly;
                     string baseTip = disconnected ? $"{vis.Name} · ОТКЛЮЧЁН" : vis.Name;
+                    string spectateHint = canSpectateAlly ? " · ЛКМ: наблюдать" : "";
                     card.Root.tooltip = canRightClickGold && canCastBook
                         ? $"{baseTip} · D по портрету / ЛКМ с D: вписать правило · ПКМ: передать золото"
-                        : canRightClickGold ? $"{baseTip} · ПКМ: передать золото"
+                        : canRightClickGold ? $"{baseTip}{spectateHint} · ПКМ: передать золото"
                         : canCastBook ? $"{baseTip} · D по портрету / ЛКМ с D: вписать правило"
-                        : baseTip;
+                        : $"{baseTip}{spectateHint}";
                 }
 
                 if (card.ShownDisconnected != disconnected)
@@ -357,7 +361,7 @@ namespace Fbt.View
                 HudChrome.SetClass(card.Root, "fogged", fogged);
                 HudChrome.SetClass(card.Root, "stunned", !dead && !fogged && unit.IsStunned);
                 bool canReturnToOwn = isOwn && playerInput != null && playerInput.InspectedUnitId >= 0;
-                HudChrome.SetClass(card.Root, "selectable", canSelect && !dead && (!isOwn || canReturnToOwn));
+                HudChrome.SetClass(card.Root, "selectable", (canSelect && !dead && (!isOwn || canReturnToOwn)) || canSpectateAlly);
 
                 bool bountyMarked = bountyMarksByTarget.TryGetValue(unit.Id, out var bountyMark);
                 bool bountyClaimed = bountyMarked && bountyMark.Claimed;
@@ -724,7 +728,7 @@ namespace Fbt.View
                 if (playerInput != null)
                 {
                     e.StopPropagation();
-                    playerInput.InspectUnit(card.UnitId);
+                    playerInput.ClickTopBarUnit(card.UnitId);
                 }
             });
 

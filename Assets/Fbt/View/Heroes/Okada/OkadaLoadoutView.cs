@@ -29,15 +29,52 @@ namespace Fbt.View
         VfxPlayer.Effect manslayerLoopFx;
         VfxPlayer.Effect dashLoopFx;
         bool dashLoopWasRed;
-        VfxPlayer.Effect comboCircleLoopFx;
+        float comboBluffCamTwitch;
+        int comboLastSeenBluffSeq;
+        int comboCameraSideSign = 1;
+        bool comboCameraHadSide;
+        int lastComboCamPhase = -1;
+        bool drawFgoCutNow;
+        bool wantFgoSilhouetteNow;
+        bool fgoCutSilhouetteActive;
+        float fgoCutExecElapsed;
+        bool archVictimNow;
+        Vector3 impaleVictimPos;
+        Vector3 impaleDir;
+        float impaleGrind01;
+        float impalePulse;
+        Entry impaleOkadaEntry;
+        Entry impaleVictimEntry;
+        readonly List<(Renderer renderer, Material[] original)> savedFgoSilhouettes = new List<(Renderer, Material[])>(16);
+        VfxPlayer.Effect standoffMistLoopFx;
         readonly Dictionary<int, VfxPlayer.Effect> skyEyeFxByUnit = new Dictionary<int, VfxPlayer.Effect>(8);
         readonly List<int> staleEyeIds = new List<int>(8);
         readonly List<Vector3> bloodScarDrawPositions = new List<Vector3>(8);
+        struct PostureDrawEntry
+        {
+            public Vector3 Pos;
+            public float Posture01;
+            public bool Broken;
+        }
+        readonly List<PostureDrawEntry> postureDrawEntries = new List<PostureDrawEntry>(8);
+        struct DecoyRingEntry
+        {
+            public Vector3 Pos;
+            public float Rad;
+            public bool Red;
+            public bool HasChain;
+            public Vector3 ChainTargetPos;
+        }
+        readonly List<DecoyRingEntry> decoyRings = new List<DecoyRingEntry>(OkadaTalents.PhantomIaidoMaxDecoys);
+        bool drawSwapHoverNow;
+        Vector3 swapHoverOkadaPos;
+        Vector3 swapHoverClonePos;
         float fxClock;
         bool drawParryRingNow;
         Vector3 parryRingPos;
         Quaternion parryRingRot = Quaternion.identity;
         float parryRingFrac;
+        int parryStreakForVfx;
         bool drawDashConeNow;
         Vector3 dashConePos;
         Quaternion dashConeRot = Quaternion.identity;
@@ -51,10 +88,6 @@ namespace Fbt.View
         float leapFrac;
         bool leapRed;
         bool bloodScarRed;
-        bool drawDecoyRingNow;
-        Vector3 decoyRingPos;
-        float decoyRingRad;
-        bool decoyRingRed;
         bool drawIaidoRingNow;
         Vector3 iaidoRingPos;
         float iaidoRingRad;
@@ -86,18 +119,32 @@ namespace Fbt.View
 
         int rStrikeAnimCounter;
         int rStrikeSoundCounter;
+        long lastSyncLungeCueTick = -1;
+        int syncLungeTickCount;
+        long lastHeavyCueTick = -1;
 
         public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
         {
             if (!resetActive) return;
+            OkadaImpaleVfx.RestoreSilhouettes(savedFgoSilhouettes);
+            fgoCutSilhouetteActive = false;
+            drawFgoCutNow = false;
+            archVictimNow = false;
             StopLoops();
             clones.HideAll();
             rStrikeAnimCounter = 0;
             rStrikeSoundCounter = 0;
+            lastSyncLungeCueTick = -1;
+            syncLungeTickCount = 0;
+            lastHeavyCueTick = -1;
         }
 
         public void Cleanup(UnitViews owner, Entry e, int entryIndex, bool dropTimed)
         {
+            OkadaImpaleVfx.RestoreSilhouettes(savedFgoSilhouettes);
+            fgoCutSilhouetteActive = false;
+            drawFgoCutNow = false;
+            archVictimNow = false;
             StopLoops();
             ClearEyeGlow();
             searchedEyeGlow = false;
@@ -105,12 +152,17 @@ namespace Fbt.View
             drawParryRingNow = false;
             drawDashConeNow = false;
             drawLeapAuraNow = false;
-            drawDecoyRingNow = false;
+            decoyRings.Clear();
+            drawSwapHoverNow = false;
             drawIaidoRingNow = false;
             drawPincerTelegraphNow = false;
             drawDomainNow = false;
             domainAmbientCutTimer = 0f;
+            lastSyncLungeCueTick = -1;
+            syncLungeTickCount = 0;
+            lastHeavyCueTick = -1;
             bloodScarDrawPositions.Clear();
+            postureDrawEntries.Clear();
             clones.Dispose();
         }
 
@@ -120,13 +172,24 @@ namespace Fbt.View
             fxClock += dt;
 
             if (drawParryRingNow)
+            {
                 OkadaVfxEngine.DrawParryGuardRing(parryRingPos, parryRingRot, fxClock, parryRingFrac);
+                if (parryStreakForVfx > 0)
+                    OkadaTalentVfx.DrawParryStreakAura(parryRingPos, parryRingRot, parryStreakForVfx, fxClock);
+            }
             if (drawDashConeNow)
                 OkadaVfxEngine.DrawLiveDashCone(dashConePos, dashConeRot, fxClock, dashConeRed, dashConeScale, dashEmitRapidSlashes);
             if (drawLeapAuraNow)
                 OkadaVfxEngine.DrawLiveLeapAura(leapAuraPos, leapAuraRot, leapLandingPos, leapFrac, fxClock, leapRed);
-            if (drawDecoyRingNow)
-                OkadaVfxEngine.DrawDecoyTrapRing(decoyRingPos, decoyRingRad, fxClock, decoyRingRed);
+            for (int i = 0; i < decoyRings.Count; i++)
+            {
+                var dr = decoyRings[i];
+                OkadaVfxEngine.DrawDecoyTrapRing(dr.Pos, dr.Rad, fxClock + i * 0.3f, dr.Red);
+                if (dr.HasChain)
+                    OkadaTalentVfx.DrawCloneChainTether(dr.Pos, dr.ChainTargetPos, fxClock, dr.Red);
+            }
+            if (drawSwapHoverNow)
+                OkadaTalentVfx.DrawCloneSwapHover(swapHoverOkadaPos, swapHoverClonePos, fxClock);
             if (drawIaidoRingNow)
                 OkadaVfxEngine.DrawDecoyTrapRing(iaidoRingPos, iaidoRingRad, fxClock, iaidoRingRed);
             if (drawPincerTelegraphNow)
@@ -143,12 +206,46 @@ namespace Fbt.View
             }
             for (int i = 0; i < bloodScarDrawPositions.Count; i++)
                 OkadaVfxEngine.DrawBloodScarSigil(bloodScarDrawPositions[i], fxClock + i * 0.4f, bloodScarRed);
+            for (int i = 0; i < postureDrawEntries.Count; i++)
+            {
+                var pe = postureDrawEntries[i];
+                OkadaTalentVfx.DrawSekiroPostureSigil(pe.Pos, pe.Posture01, pe.Broken, fxClock + i * 0.25f);
+            }
+
+            if (wantFgoSilhouetteNow)
+            {
+                if (!fgoCutSilhouetteActive) fgoCutSilhouetteActive = true;
+                // Apply/enforce AFTER all SyncUnit calls so UnitViews can never race or overwrite materials for 1 frame!
+                if (impaleOkadaEntry != null)
+                    OkadaImpaleVfx.ApplyPitchBlackSilhouette(impaleOkadaEntry, savedFgoSilhouettes);
+                if (impaleVictimEntry != null)
+                    OkadaImpaleVfx.ApplyPitchBlackSilhouette(impaleVictimEntry, savedFgoSilhouettes);
+            }
+            else if (fgoCutSilhouetteActive)
+            {
+                fgoCutSilhouetteActive = false;
+                OkadaImpaleVfx.RestoreSilhouettes(savedFgoSilhouettes);
+            }
+
+            if (archVictimNow && impaleVictimEntry != null && impaleVictimEntry.Transform != null)
+            {
+                // Compute absolute rotation from victim's forward (impaleDir) — NEVER multiply onto Transform.rotation
+                // (which accumulates across high-FPS render frames and causes wild flicking/spinning!).
+                // Smooth, weighty backward arch (10..18 deg + gentle +4 deg recoil kick on grind beats, zero jitter spasm).
+                float archDeg = Mathf.Lerp(10f, 18f, Mathf.SmoothStep(0f, 1f, impaleGrind01)) + impalePulse * 4.5f;
+                Vector3 fwd = impaleDir.sqrMagnitude > 1e-4f ? impaleDir : Vector3.forward;
+                impaleVictimEntry.Transform.position = impaleVictimPos;
+                impaleVictimEntry.Transform.rotation = Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(-archDeg, 0f, 0f);
+            }
+            if (drawFgoCutNow)
+                OkadaImpaleVfx.DrawFgoArcadeCut(fgoCutExecElapsed, fxClock);
 
             int frame = Time.frameCount;
             if (lastSteppedFrame != frame)
             {
                 lastSteppedFrame = frame;
                 OkadaVfxEngine.StepAndDraw(dt);
+                OkadaTalentVfx.StepAndDraw(dt);
             }
         }
 
@@ -163,6 +260,10 @@ namespace Fbt.View
                 var okE = OkadaE.Of(unit);
                 if (okE != null && okE.StanceActive && anim["idiot_jump1"] != null)
                     return "idiot_jump1";
+
+                var okG = OkadaCombo.Of(unit);
+                if (okG != null && okG.IsInStandoff && anim["noble_sit"] != null)
+                    return "noble_sit";
 
                 if (world != null && anim["snt_s03"] != null)
                 {
@@ -189,7 +290,7 @@ namespace Fbt.View
         }
 
         public bool SnapsTurn(Unit unit) =>
-            unit != null && (unit.Dash != null || OkadaCombo.Of(unit)?.Stage == OkadaComboStage.Executing);
+            unit != null && (unit.Dash != null || OkadaCombo.Of(unit)?.Active == true);
 
         public bool TryResolveBasicAttackAnim(Unit unit, Animation anim, bool toggle, out string clip, out float rate, out float duration)
         {
@@ -226,6 +327,11 @@ namespace Fbt.View
             {
                 PlayActionClipAt(e, unit, "laughter_kill", 0f, cast + 0.10f, 1.0f, -1f, fade: 0.05f);
                 PlaySound(e, manslayer ? "Okada/okada_ult_cast_2" : "Okada/okada_ult_cast", 0.85f);
+            }
+            else if (ab is OkadaCombo)
+            {
+                PlayActionClipAt(e, unit, "idiot_jump1", 0f, cast + 0.06f, 1.45f, -1f, fade: 0.02f);
+                PlaySound(e, "Okada/okada_sword_draw", 0.90f);
             }
             else if (ab is OkadaShimatsuken shim)
             {
@@ -316,8 +422,8 @@ namespace Fbt.View
             {
                 if (!hidden)
                 {
-                    PlayActionClipAt(e, unit, "idiot_jump1", 0f, 3.20f, 1.0f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.05f);
-                    PlaySound(e, "Okada/okada_combo_activate", 0.90f);
+                    PlayActionClipAt(e, unit, "pierce_jump", 0f, 0.36f, 1.45f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.02f);
+                    PlaySound(e, "Okada/okada_pierce", 0.92f);
                 }
             }
         }
@@ -354,25 +460,6 @@ namespace Fbt.View
                     if (!hidden) PlaySound(e, "Okada/okada_pierce", 0.85f);
                     break;
 
-                case OkadaCues.QClonePierceLeft:
-                case OkadaCues.QClonePierceRight:
-                {
-                    if (hidden) break;
-                    var q = OkadaQ.Of(unit);
-                    System.Numerics.Vector2 dir = unit.Facing;
-                    bool red = manslayer;
-                    if (q != null)
-                    {
-                        dir = ev.SecondaryId == OkadaCues.QClonePierceLeft
-                            ? OkadaCommon.SafeDir(q.CloneLeftEnd - q.CloneLeftStart, unit.Facing)
-                            : OkadaCommon.SafeDir(q.CloneRightEnd - q.CloneRightStart, unit.Facing);
-                        red = q.ClonesManslayer || manslayer;
-                    }
-                    Quaternion rot = WorldScale.ToRotation(dir, facingRot);
-                    OkadaVfxEngine.SpawnDashBurst(unit.Id, worldPos, rot, red, isFinish: false);
-                    break;
-                }
-
                 case OkadaCues.QHit:
                     if (!hidden)
                     {
@@ -380,6 +467,16 @@ namespace Fbt.View
                         if (manslayer) owner.SpawnTimed(ComboBloodMistVfx, unit, -1, null, 1.4f, worldPos + Vector3.up * 0.5f, Quaternion.identity);
                         PlaySound(e, "Okada/okada_dash_slash_enemy", 0.90f);
                         if (own) FollowCamera.Shake(7.5f, 0.14f);
+                    }
+                    break;
+
+                case OkadaCues.QBrakeSlash:
+                    if (!hidden)
+                    {
+                        OkadaVfxEngine.SpawnFeintSlash(unit.Id, worldPos, facingRot, manslayer, isCounter: true);
+                        PlayActionClipAt(e, unit, "diagonal_slash", 0.08f, 0.40f, 1.55f, -1f, fade: 0.02f);
+                        PlaySound(e, "Okada/okada_e_slash", 0.88f);
+                        if (own) FollowCamera.Shake(7.0f, 0.14f);
                     }
                     break;
 
@@ -393,7 +490,7 @@ namespace Fbt.View
                     break;
 
                 case OkadaCues.WCloneStart:
-                    if (!hidden) PlaySound(e, "Okada/okada_blink", 0.75f);
+                    if (!hidden) PlaySound(e, "Okada/okada_blink", 0.55f);
                     break;
 
                 case OkadaCues.WCloneSlash:
@@ -425,6 +522,37 @@ namespace Fbt.View
                     break;
                 }
 
+                case OkadaCues.WCloneSyncLunge:
+                    if (!hidden)
+                    {
+                        float charge = OkadaW.Of(unit)?.LastTriggeredCharge ?? 0f;
+                        OkadaTalentVfx.SpawnSyncCloneLungeBurst(unit.Id, worldPos, facingRot, manslayer, charge);
+                        if (ev.Tick != lastSyncLungeCueTick)
+                        {
+                            lastSyncLungeCueTick = ev.Tick;
+                            syncLungeTickCount = 0;
+                        }
+                        int cloneOrdinal = syncLungeTickCount++;
+                        bool underHeavyFinisher = ev.Tick == lastHeavyCueTick;
+                        if (cloneOrdinal == 0)
+                        {
+                            owner.PlayPositionalSound(
+                                underHeavyFinisher ? "Okada/okada_dash_slash_2" : "Okada/okada_dash_slash_1",
+                                worldPos, unit.TimeScale, unit.Id,
+                                volumeScale: underHeavyFinisher ? 0.28f : 0.44f,
+                                pitchScale: underHeavyFinisher ? 1.18f : 1.12f);
+                        }
+                        else if (cloneOrdinal == 1 && !underHeavyFinisher)
+                        {
+                            owner.PlayPositionalSound(
+                                "Okada/okada_dash_slash_2",
+                                worldPos, unit.TimeScale, unit.Id,
+                                volumeScale: 0.28f,
+                                pitchScale: 1.24f);
+                        }
+                    }
+                    break;
+
                 case OkadaCues.EIaidoStance:
                     if (!hidden) PlaySound(e, "Okada/okada_sword_draw", 0.82f);
                     break;
@@ -439,8 +567,9 @@ namespace Fbt.View
                     float dashDur = unit.Dash != null ? Mathf.Clamp(unit.Dash.Params.Duration, 0.16f, 0.55f) : 0.28f;
                     PlayActionClipAt(e, unit, "pierce_jump", 0f, dashDur + 0.08f, 1.35f, -1f, fade: 0.02f);
                     OkadaVfxEngine.SpawnIaidoDash(unit.Id, worldPos, facingRot, red, isCounter, charge);
-                    PlaySound(e, "Okada/okada_pierce", 0.90f);
-                    PlaySound(e, manslayer ? "Okada/okada_e2" : "Okada/okada_e", 0.85f);
+                    bool withSyncClones = ev.Tick == lastSyncLungeCueTick;
+                    PlaySound(e, "Okada/okada_pierce", withSyncClones ? 0.72f : 0.78f);
+                    PlaySound(e, manslayer ? "Okada/okada_e2" : "Okada/okada_e", 0.66f);
                     if (own) FollowCamera.Shake((isCounter ? 9.5f : 7.0f) + 4.0f * charge, 0.16f + 0.06f * charge);
                     break;
                 }
@@ -451,9 +580,17 @@ namespace Fbt.View
                         float charge = OkadaE.Of(unit)?.DashChargeFraction ?? 0f;
                         OkadaVfxEngine.SpawnImpactSlash(unit.Id, worldPos, facingRot, manslayer, scale: 1.30f + 0.45f * charge);
                         if (manslayer) owner.SpawnTimed(ComboBloodMistVfx, unit, -1, null, 1.6f, worldPos + Vector3.up * 0.5f, Quaternion.identity);
-                        PlaySound(e, "Okada/okada_dash_slash_enemy", 0.92f);
-                        PlaySound(e, "Okada/okada_e_slash", 0.85f);
+                        PlaySound(e, "Okada/okada_dash_slash_enemy", 0.84f);
+                        PlaySound(e, "Okada/okada_e_slash", 0.70f);
                         if (own) FollowCamera.Shake(8.5f + 4.5f * charge, 0.18f + 0.06f * charge);
+                    }
+                    break;
+
+                case OkadaCues.EProjectileSlice:
+                    if (!hidden)
+                    {
+                        OkadaVfxEngine.SpawnImpactSlash(unit.Id, worldPos, facingRot, manslayer, scale: 1.05f);
+                        PlaySound(e, "Okada/okada_dash_slash_1", 0.82f);
                     }
                     break;
 
@@ -512,9 +649,10 @@ namespace Fbt.View
                     OkadaVfxEngine.SpawnDomainEmergeFinisher(unit.Id, worldPos, okPos, red);
                     if (red) owner.SpawnTimed(ComboBloodMistVfx, unit, -1, null, 2.2f, okPos + Vector3.up * 0.5f, Quaternion.identity);
                     if (!hidden) PlayActionClipAt(e, unit, "attack_jump", 0.48f, 0.65f, 1.45f, -1f, fade: 0.02f);
-                    PlaySound(e, "Okada/okada_ult_last_1", 0.95f);
-                    PlaySound(e, "Okada/okada_ult_last_2", 0.95f);
-                    PlaySound(e, "Okada/okada_e_slash", 0.90f);
+                    lastHeavyCueTick = ev.Tick;
+                    PlaySound(e, "Okada/okada_ult_last_1", 0.82f);
+                    PlaySound(e, "Okada/okada_ult_last_2", 0.78f);
+                    PlaySound(e, "Okada/okada_e_slash", 0.68f);
                     if (own) FollowCamera.Shake(15.0f, 0.34f);
                     break;
                 }
@@ -523,66 +661,203 @@ namespace Fbt.View
                     if (!hidden) PlaySound(e, "Okada/okada_death_01", 0.45f);
                     break;
 
-                case OkadaCues.GStalkReady:
+                case OkadaCues.GDashStart:
                     if (!hidden)
-                        owner.SpawnTimed(ComboFlashVfx, unit, -1, null, 1.2f, worldPos, facingRot);
+                    {
+                        OkadaVfxEngine.SpawnIaidoDash(unit.Id, worldPos, facingRot, crimson: true, isCounter: true, chargeFrac: 1.0f);
+                        if (own) FollowCamera.Shake(7.5f, 0.14f);
+                    }
                     break;
+
+                case OkadaCues.GStandoffStart:
+                {
+                    bool participant = own || (owner.ActiveOwnUnit != null && OkadaCombo.Of(unit)?.TargetId == owner.ActiveOwnUnit.Id);
+                    if (!hidden)
+                    {
+                        // 100% native FGO Arcade sitting pose (SVT_0087_S01_NOBLE_MOT 0..380: seated on ground, red scabbard across knees, slowly raising gaze!)
+                        PlayActionClipAt(e, unit, "noble_sit", 1.50f, 5.20f, 1.35f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.04f);
+                        Vector3 okPos = e.Transform != null ? e.Transform.position : worldPos;
+                        owner.SpawnTimed(ComboBloodMistVfx, unit, -1, null, 2.8f, okPos + Vector3.up * 0.25f, Quaternion.identity);
+                        owner.SpawnTimed(ComboFlashVfx, unit, -1, null, 1.0f, okPos, facingRot);
+                        PlaySound(e, "Okada/okada_combo_activate", 0.95f);
+                        PlaySound(e, "Okada/okada_sword_draw", 0.80f);
+                    }
+                    if (participant) FollowCamera.Shake(8.0f, 0.16f);
+                    break;
+                }
+
+                case OkadaCues.GStandoffBluff:
+                {
+                    bool participant = own || (owner.ActiveOwnUnit != null && OkadaCombo.Of(unit)?.TargetId == owner.ActiveOwnUnit.Id);
+                    if (!hidden)
+                    {
+                        // Authentic seated fake-draw twitch (starts noble_spring for 0.15 s then StepHeroView snaps back into seated noble_sit!)
+                        PlayActionClipAt(e, unit, "noble_spring", 0.0f, 0.15f, 0.85f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.01f);
+                        OkadaVfxEngine.SpawnImpactSlash(unit.Id, worldPos + Vector3.up * 0.55f, facingRot, crimson: false, scale: 0.95f);
+                        PlaySound(e, "Okada/okada_sword_draw", 0.92f);
+                    }
+                    if (participant) FollowCamera.Shake(4.8f, 0.09f);
+                    break;
+                }
+
+                case OkadaCues.GCasterFlinch:
+                    if (!hidden)
+                    {
+                        PlayActionClipAt(e, unit, "noble_spring", 0.0f, 0.12f, 0.65f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.01f);
+                        PlaySound(e, "Okada/okada_sword_draw", 0.55f);
+                    }
+                    break;
+
+                case OkadaCues.GStandoffFlash:
+                {
+                    bool participant = own || (owner.ActiveOwnUnit != null && OkadaCombo.Of(unit)?.TargetId == owner.ActiveOwnUnit.Id);
+                    if (!hidden)
+                    {
+                        owner.SpawnTimed(ComboFlashVfx, unit, -1, null, 0.9f, worldPos + Vector3.up * 0.65f, facingRot);
+                        OkadaVfxEngine.SpawnParryClash(unit.Id, worldPos + Vector3.up * 0.70f, facingRot, crimson: true);
+                        PlaySound(e, "Okada/okada_sword_draw", 1.0f);
+                        PlaySound(e, "Okada/okada_blink", 0.85f);
+                    }
+                    if (participant) FollowCamera.Shake(9.5f, 0.15f);
+                    break;
+                }
+
+                case OkadaCues.GSpringUp:
+                {
+                    bool participant = own || (owner.ActiveOwnUnit != null && OkadaCombo.Of(unit)?.TargetId == owner.ActiveOwnUnit.Id);
+                    if (!hidden)
+                    {
+                        // 100% native FGO Arcade spring-up out of the sit (whips katana from red scabbard and lunges!)
+                        PlayActionClipAt(e, unit, "noble_spring", 0.0f, 0.46f, 1.65f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.02f);
+                        OkadaVfxEngine.SpawnIaidoDash(unit.Id, worldPos, facingRot, crimson: true, isCounter: true, chargeFrac: 1.0f);
+                        PlaySound(e, "Okada/okada_combo_strike_1", 0.95f);
+                        PlaySound(e, "Okada/okada_blink", 0.95f);
+                        PlaySound(e, "Okada/okada_pierce", 0.90f);
+                    }
+                    if (participant) FollowCamera.Shake(11.5f, 0.20f);
+                    break;
+                }
 
                 case OkadaCues.GSlash1:
                 case OkadaCues.GSlash2:
                 case OkadaCues.GSlash3:
                 {
+                    bool participant = own || (owner.ActiveOwnUnit != null && OkadaCombo.Of(unit)?.TargetId == owner.ActiveOwnUnit.Id);
                     if (hidden) break;
-                    SpawnDashSlashBurst(owner, unit, worldPos + Vector3.up * 0.5f, manslayer);
-                    SpawnComboBlood(owner, unit, worldPos, facingRot, withMist: true);
                     if (ev.SecondaryId == OkadaCues.GSlash1)
                     {
-                        PlayActionClipAt(e, unit, "diagonal_slash", 0f, 0.30f, 3.0f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.01f);
-                        PlaySound(e, "Okada/okada_combo_strike_1", 0.90f);
-                        PlaySound(e, "Okada/okada_combo_slash_1", 0.85f);
+                        SpawnDashSlashBurst(owner, unit, worldPos + Vector3.up * 0.5f, red: true);
+                        SpawnComboBlood(owner, unit, worldPos, facingRot, withMist: true);
+                        OkadaVfxEngine.SpawnImpactSlash(unit.Id, worldPos + Vector3.up * 0.8f, facingRot, crimson: true, scale: 1.55f);
+                        PlayActionClipAt(e, unit, "diagonal_slash", 0f, 0.28f, 2.8f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.01f);
+                        PlaySound(e, "Okada/okada_combo_slash_1", 0.92f);
+                        if (participant) FollowCamera.Shake(10.5f, 0.18f);
                     }
                     else if (ev.SecondaryId == OkadaCues.GSlash2)
                     {
-                        PlayActionClipAt(e, unit, "attack_horizontal_3", 0f, 0.30f, 3.0f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.01f);
-                        PlaySound(e, "Okada/okada_combo_slash_2", 0.85f);
+                        SpawnDashSlashBurst(owner, unit, worldPos + Vector3.up * 0.5f, red: true);
+                        SpawnComboBlood(owner, unit, worldPos, facingRot, withMist: true);
+                        OkadaVfxEngine.SpawnImpactSlash(unit.Id, worldPos + Vector3.up * 0.8f, facingRot, crimson: true, scale: 1.50f);
+                        PlayActionClipAt(e, unit, "attack_horizontal_3", 0f, 0.26f, 2.9f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.01f);
+                        PlaySound(e, "Okada/okada_combo_slash_2", 0.92f);
+                        if (participant) FollowCamera.Shake(10.0f, 0.18f);
                     }
                     else
                     {
-                        PlayActionClipAt(e, unit, "stand_pierce_long_jopa", 0f, 0.65f, 1.5f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.01f);
-                        PlaySound(e, "Okada/okada_combo_strike_2", 0.90f);
-                        PlaySound(e, "Okada/okada_combo_slash_3", 0.85f);
+                        // Launch ONE continuous, unhurried FGO Arcade noble_rip (f=470..860: plunge -> slow upward rip -> tear-out -> laugh!)
+                        PlayActionClipAt(e, unit, "noble_rip", 0.0f, 5.05f, 1.30f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.02f);
+                        PlaySound(e, "Okada/okada_sword_draw", 0.92f);
                     }
-                    if (own) FollowCamera.Shake(9f, 0.18f);
                     break;
                 }
 
                 case OkadaCues.GPierce4:
                 {
+                    bool participant = own || (owner.ActiveOwnUnit != null && OkadaCombo.Of(unit)?.TargetId == owner.ActiveOwnUnit.Id);
+                    impalePulse = 1.0f;
                     if (hidden) break;
-                    Vector3 p = worldPos + Vector3.up * 1.3f;
-                    var fx = owner.SpawnTimed(manslayer ? PierceRedVfx : PierceBlueVfx, unit, -1, null, 1.6f, p, facingRot);
-                    fx?.SetControlPoint(1, p, facingRot);
-                    SpawnComboBlood(owner, unit, worldPos + facingRot * Vector3.forward * 2.0f, facingRot, withMist: false);
-                    PlaySound(e, "Okada/okada_combo_slash_3", 0.85f);
+                    // Authentic FGO Arcade impale beat (Ref Tiles 2-3): crisp blood impact + pierce audio (no Hijikata/orange fire!)
+                    Vector3 chestOut = worldPos + Vector3.up * 1.05f + facingRot * Vector3.forward * 0.35f;
+                    SpawnComboBlood(owner, unit, chestOut, facingRot, withMist: false);
+                    PlaySound(e, "Okada/okada_combo_strike_2", 0.98f);
+                    PlaySound(e, "Okada/okada_combo_slash_3", 0.98f);
+                    PlaySound(e, "Okada/okada_pierce", 0.98f);
+                    PlaySound(e, "Okada/okada_combo_blood", 0.90f);
+                    if (participant) FollowCamera.Shake(15.0f, 0.24f);
                     break;
                 }
 
                 case OkadaCues.GFinisherWindup:
-                    if (!hidden)
-                        PlayActionClipAt(e, unit, "attack_up_jopa", 0f, 0.80f, 1.4f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.02f);
-                    break;
-
-                case OkadaCues.GBloodFinisher:
+                {
+                    // Slow-mo upward carving beat inside noble_rip (2.45..3.95 s — fires ONLY while blade is visibly sawing upward!):
+                    // visceral flesh/blood tearing + low metallic draw scrape (no premature air-slash sounds!).
+                    bool participant = own || (owner.ActiveOwnUnit != null && OkadaCombo.Of(unit)?.TargetId == owner.ActiveOwnUnit.Id);
+                    impalePulse = 0.90f;
                     if (!hidden)
                     {
-                        owner.SpawnTimed(ComboBloodVfx, unit, -1, null, 2.8f, worldPos, facingRot);
-                        PlaySound(e, "Okada/okada_combo_strike_3", 0.95f);
-                        PlaySound(e, "Okada/okada_combo_slash_4", 0.90f);
-                        PlaySound(e, "Okada/okada_combo_blood", 0.90f);
-                        PlaySound(e, "Okada/okada_combo_blood_2", 0.85f);
-                        if (own) FollowCamera.Shake(17f, 0.40f);
+                        float woundY = Mathf.Lerp(0.95f, 1.48f, impaleGrind01);
+                        Vector3 wound = worldPos + Vector3.up * woundY + facingRot * Vector3.forward * 0.25f;
+                        SpawnComboBlood(owner, unit, wound, facingRot, withMist: false);
+                        PlaySound(e, "Okada/okada_combo_blood", 0.86f);
+                        PlaySound(e, "Okada/okada_sword_draw", 0.46f);
+                    }
+                    if (participant) FollowCamera.Shake(7.5f, 0.14f);
+                    break;
+                }
+
+                case OkadaCues.GBloodFinisher:
+                {
+                    // Authentic FGO Arcade rip-out climax (Ref Tiles 6-7): crimson-silhouette + black ink arc + razor glare cut line (zero Lei Heng embers!)
+                    bool participant = own || (owner.ActiveOwnUnit != null && OkadaCombo.Of(unit)?.TargetId == owner.ActiveOwnUnit.Id);
+                    impalePulse = 1.0f;
+                    if (!hidden)
+                    {
+                        owner.SpawnTimed(ComboBloodVfx, unit, -1, null, 2.2f, worldPos, facingRot);
+                        PlaySound(e, "Okada/okada_combo_strike_3", 0.98f);
+                        PlaySound(e, "Okada/okada_combo_slash_4", 0.98f);
+                        PlaySound(e, "Okada/okada_combo_blood", 0.98f);
+                        PlaySound(e, "Okada/okada_combo_blood_2", 0.92f);
+                    }
+                    if (participant) FollowCamera.Shake(19.0f, 0.40f);
+                    break;
+                }
+
+                case OkadaCues.GLaughOutro:
+                    if (!hidden)
+                    {
+                        // Arms-wide maniacal FGO Arcade laugh plays seamlessly inside noble_rip — authentic 44.1 kHz Japanese laugh!
+                        PlaySound(e, "Okada/okada_w2", 0.95f);
                     }
                     break;
+
+                case OkadaCues.GClashImpact:
+                {
+                    bool participant = own || (owner.ActiveOwnUnit != null && OkadaCombo.Of(unit)?.TargetId == owner.ActiveOwnUnit.Id);
+                    if (!hidden)
+                    {
+                        PlayActionClipAt(e, unit, "guard_low_r", 0f, 0.34f, 1.55f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.01f);
+                        OkadaVfxEngine.SpawnParryClash(unit.Id, worldPos + Vector3.up * 0.9f, facingRot, crimson: true);
+                        OkadaVfxEngine.SpawnParryClash(unit.Id, worldPos + Vector3.up * 0.9f, facingRot * Quaternion.Euler(0f, 40f, 0f), crimson: false);
+                        PlaySound(e, "Okada/okada_dash_slash_enemy", 0.95f);
+                        PlaySound(e, "Okada/okada_sword_draw", 0.95f);
+                    }
+                    if (participant) FollowCamera.Shake(13.0f, 0.22f);
+                    break;
+                }
+
+                case OkadaCues.GVictimDeflect:
+                {
+                    bool participant = own || (owner.ActiveOwnUnit != null && OkadaCombo.Of(unit)?.TargetId == owner.ActiveOwnUnit.Id);
+                    if (!hidden)
+                    {
+                        PlayActionClipAt(e, unit, "guard_low_l", 0f, 0.45f, 1.35f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.01f);
+                        OkadaVfxEngine.SpawnParryClash(unit.Id, worldPos + Vector3.up * 0.9f, facingRot, crimson: false);
+                        PlaySound(e, "Okada/okada_dash_slash_enemy", 0.90f);
+                        PlaySound(e, "Okada/okada_d", 0.85f);
+                    }
+                    if (participant) FollowCamera.Shake(11.0f, 0.18f);
+                    break;
+                }
 
                 // D — Blade Deflect Parry cues (unmistakable upright katana block on guard_up_r -> sharp counter deflect)
                 case OkadaCues.DParryStart:
@@ -610,6 +885,16 @@ namespace Fbt.View
                     break;
                 }
 
+                case OkadaCues.DParryPerfect:
+                    if (!hidden)
+                    {
+                        owner.AddCallout(unit.Id, e.Transform.position + Vector3.up * (e.HeadHeight * 0.90f), CombatCalloutKind.PerfectParry);
+                        OkadaVfxEngine.SpawnPerfectParryBurst(unit.Id, worldPos, facingRot);
+                        PlaySound(e, "Okada/okada_ult_last_1", 0.78f);
+                        if (own) FollowCamera.Shake(10.5f, 0.18f);
+                    }
+                    break;
+
                 case OkadaCues.DParryPierced:
                     if (!hidden)
                     {
@@ -618,6 +903,55 @@ namespace Fbt.View
                         if (own) FollowCamera.Shake(10f, 0.22f);
                     }
                     break;
+
+                case OkadaCues.DMikiri:
+                    if (!hidden)
+                    {
+                        OkadaTalentVfx.SpawnMikiriClash(unit.Id, worldPos, facingRot);
+                        PlaySound(e, "Okada/okada_ult_last_1", 0.90f);
+                        PlaySound(e, "Okada/okada_sword_draw", 0.90f);
+                        if (own) FollowCamera.Shake(11.5f, 0.22f);
+                    }
+                    break;
+
+                case OkadaCues.DParryCounter:
+                    if (!hidden)
+                    {
+                        OkadaVfxEngine.SpawnImpactSlash(unit.Id, worldPos, facingRot, crimson: true, scale: 1.25f);
+                        PlaySound(e, "Okada/okada_e_slash", 0.85f);
+                    }
+                    break;
+
+                case OkadaCues.DPostureBreak:
+                    if (!hidden)
+                    {
+                        OkadaTalentVfx.SpawnPostureBreak(unit.Id, worldPos, facingRot);
+                        PlaySound(e, "Okada/okada_ult_last_2", 0.95f);
+                        PlaySound(e, "Okada/okada_combo_strike_2", 0.90f);
+                        if (own) FollowCamera.Shake(13.0f, 0.26f);
+                    }
+                    break;
+
+                case OkadaCues.DDeathblow:
+                {
+                    if (hidden) break;
+                    var shim = OkadaShimatsuken.Of(unit);
+                    Vector3 fromPos = shim != null && shim.LastBlinkOrigin != System.Numerics.Vector2.Zero
+                        ? WorldScale.ToWorld(shim.LastBlinkOrigin)
+                        : (e.Transform != null ? e.Transform.position : worldPos);
+                    OkadaTalentVfx.SpawnDeathblowExecution(unit.Id, fromPos, worldPos, facingRot);
+                    owner.SpawnTimed(ComboFlashVfx, unit, -1, null, 1.2f, worldPos + Vector3.up * 0.95f, facingRot);
+                    owner.SpawnTimed(ComboBloodVfx, unit, -1, null, 2.8f, worldPos + Vector3.up * 0.55f, facingRot);
+                    SpawnComboBlood(owner, unit, worldPos + Vector3.up * 0.65f, facingRot, withMist: true);
+                    PlayActionClipAt(e, unit, "stand_pierce_long_jopa", 0.08f, 0.58f, 1.55f, -1f, fade: 0.02f);
+                    PlaySound(e, "Okada/okada_combo_strike_3", 1.0f);
+                    PlaySound(e, "Okada/okada_combo_blood", 1.0f);
+                    PlaySound(e, "Okada/okada_combo_blood_2", 0.90f);
+                    PlaySound(e, "Okada/okada_ult_last_1", 0.95f);
+                    PlaySound(e, "Okada/okada_combo_slash_4", 0.90f);
+                    if (own) FollowCamera.Shake(22.0f, 0.42f);
+                    break;
+                }
 
                 // R — Hybrid Shimatsuken cues (bespoke Sumi-E Hitokiri procedural VFX + seamless mocap)
                 case OkadaCues.ShimatsukenSteal:
@@ -835,37 +1169,104 @@ namespace Fbt.View
                 leapRed = manslayer;
             }
 
-            bool inDashTrail = !hidden && unit.IsAlive && !inLeap && (dashAb is OkadaQ || dashAb is OkadaE || dashAb is OkadaShimatsuken);
+            bool inDashTrail = !hidden && unit.IsAlive && !inLeap && (dashAb is OkadaQ || dashAb is OkadaE || dashAb is OkadaShimatsuken || dashAb is OkadaCombo);
+            bool dashRed = dashAb is OkadaCombo || manslayer;
             drawDashConeNow = inDashTrail;
             if (inDashTrail)
             {
                 dashConePos = unitPos;
                 dashConeRot = unitRot;
-                dashConeRed = manslayer;
-                dashConeScale = dashAb is OkadaShimatsuken || dashAb is OkadaE ? 1.18f : 1.05f;
-                dashEmitRapidSlashes = dashAb is OkadaShimatsuken || dashAb is OkadaQ || dashAb is OkadaE;
+                dashConeRed = dashRed;
+                dashConeScale = dashAb is OkadaCombo ? 1.32f : (dashAb is OkadaShimatsuken || dashAb is OkadaE ? 1.18f : 1.05f);
+                dashEmitRapidSlashes = dashAb is OkadaShimatsuken || dashAb is OkadaQ || dashAb is OkadaE || dashAb is OkadaCombo;
             }
-            if (inDashTrail && dashLoopFx != null && dashLoopWasRed != manslayer)
+            if (inDashTrail && dashLoopFx != null && dashLoopWasRed != dashRed)
             {
                 if (dashLoopFx.IsAlive) dashLoopFx.Stop();
                 dashLoopFx = null;
             }
-            if (inDashTrail) dashLoopWasRed = manslayer;
-            SyncLoopEffect(ref dashLoopFx, inDashTrail, manslayer ? DashRedVfx : DashBlueVfx,
+            if (inDashTrail) dashLoopWasRed = dashRed;
+            SyncLoopEffect(ref dashLoopFx, inDashTrail, dashRed ? DashRedVfx : DashBlueVfx,
                 unit.Id, HitPos(e), unitRot);
 
-            // 4. Combo G ally-only activation radius circle during Arming / Stalking
+            // 4. Combo G: seated noble_sit during standoff + authentic FGO Arcade crimson-silhouette graphic cut shader & victim agony arch!
             var combo = OkadaCombo.Of(unit);
-            bool allyViewer = ownUnit == null || ownUnit.Team == unit.Team;
-            bool showComboCircle = !hidden && unit.IsAlive && allyViewer && combo != null
-                && (combo.Stage == OkadaComboStage.Arming || combo.Stage == OkadaComboStage.Stalking);
-            SyncLoopEffect(ref comboCircleLoopFx, showComboCircle, BasicCircleVfx, unit.Id,
-                unitPos + Vector3.up * 0.05f, Quaternion.identity,
-                onSpawn: fx =>
+            bool inSeatedStandoff = !hidden && unit.IsAlive && combo != null && combo.IsInStandoff;
+            if (inSeatedStandoff && e.ActionRemaining <= 0.02f)
+                PlayActionClipAt(e, unit, "noble_sit", 3.10f, 4.00f, 0.90f, -1f, ignoresStun: true, ignoresInterrupt: true, fade: 0.04f);
+            SyncLoopEffect(ref standoffMistLoopFx, inSeatedStandoff, ComboBloodMistVfx, unit.Id,
+                unitPos + Vector3.up * 0.18f, Quaternion.identity);
+
+            float vfxDt = Time.deltaTime;
+            if (impalePulse > 0f)
+                impalePulse = Mathf.Max(0f, impalePulse - vfxDt * 2.2f);
+
+            bool inFullFgoExec = !hidden && unit.IsAlive && combo != null
+                && combo.Stage == OkadaComboStage.Executing
+                && (combo.Outcome == StandoffDuelOutcome.CasterWon || combo.Outcome == StandoffDuelOutcome.VictimFalseStart)
+                && combo.TargetId >= 0;
+            bool isParticipant = ownUnit != null && combo != null && (ownUnit.Id == unit.Id || ownUnit.Id == combo.TargetId);
+
+            // Suppress yellow/white HitFlash, IsComboProtected golden rim, hover outline, and yellow stun stars
+            // on both Okada and the captured victim during the FGO Arcade standoff & execution!
+            if ((inSeatedStandoff || inFullFgoExec) && combo != null && combo.TargetId >= 0)
+            {
+                owner.HideCinematicChromeFor(unit.Id, hideBar: isParticipant, hideOutline: true);
+                owner.HideCinematicChromeFor(combo.TargetId, hideBar: isParticipant, hideOutline: true);
+            }
+
+            drawFgoCutNow = inFullFgoExec && isParticipant && combo.StageElapsed >= 1.17f;
+            fgoCutExecElapsed = inFullFgoExec ? combo.StageElapsed : 0f;
+            wantFgoSilhouetteNow = inFullFgoExec && isParticipant
+                && ((combo.StageElapsed >= 1.17f && combo.StageElapsed < 1.38f)
+                    || (combo.StageElapsed >= 4.35f && combo.StageElapsed < 4.82f));
+            impaleOkadaEntry = e;
+
+            // Piecewise-retimed noble_rip playback: shorter silent impale hold (1.17..2.30 s @ 2.39x) and
+            // slower, heavier upward cutting/ripping (2.30..4.35 s @ 0.75x slow-mo) locked 1:1 to StageElapsed!
+            if (inFullFgoExec && combo.StageElapsed >= 0.72f && e.Animation != null && e.Animation["noble_rip"] is AnimationState ripState)
+            {
+                EvaluateNobleRipTiming(combo.StageElapsed, out float targetClipTime, out float targetSlope);
+                if (!e.Animation.IsPlaying("noble_rip"))
+                    e.Animation.Play("noble_rip");
+                ripState.time = Mathf.Clamp(targetClipTime, 0f, ripState.length);
+                ripState.speed = targetSlope;
+                e.ActionBaseRate = targetSlope;
+            }
+
+            archVictimNow = false;
+            impaleVictimEntry = null;
+            if (inFullFgoExec && combo.TargetId >= 0)
+            {
+                var vicUnit = drawnWorld?.GetUnit(combo.TargetId);
+                if (vicUnit != null)
                 {
-                    VfxPlayer.SetControlPointValue(fx, 1, new Vector3(0.7f, 0.1f, 0.2f));
-                    VfxPlayer.SetControlPointValue(fx, 2, new Vector3(combo.ActivationRadius - 100f, combo.MaxInvisDuration, 0f));
-                });
+                    for (int vi = 0; vi < owner.entries.Count; vi++)
+                    {
+                        var ve = owner.entries[vi];
+                        if (ve.CurrentUnit == null || ve.CurrentUnit.Id != vicUnit.Id || ve.Transform == null) continue;
+                        impaleVictimEntry = ve;
+                        break;
+                    }
+
+                    if (vicUnit.IsAlive && combo.StageElapsed >= 1.15f && combo.StageElapsed <= 4.60f)
+                    {
+                        archVictimNow = true;
+                        impaleVictimPos = GroundWorld(vicUnit.Position);
+                        Vector3 dirToVic = impaleVictimPos - unitPos;
+                        dirToVic.y = 0f;
+                        impaleDir = dirToVic.sqrMagnitude > 1e-4f
+                            ? dirToVic.normalized
+                            : (e.Transform != null ? e.Transform.forward : new Vector3(-combo.StandoffAxis.X, 0f, -combo.StandoffAxis.Y));
+                        // Arch climbs smoothly as the actual slow-mo upward cutting plays (2.30..4.35 s)
+                        impaleGrind01 = Mathf.Clamp01((combo.StageElapsed - 2.30f) / 2.05f);
+                        if (impaleVictimEntry != null && impalePulse > 0.45f)
+                            impaleVictimEntry.BleedBurstRemaining = Mathf.Max(impaleVictimEntry.BleedBurstRemaining, 0.28f);
+                    }
+                }
+            }
+
+            UpdateComboCamera(owner, drawnWorld, unit, unitPos, combo, ownUnit);
 
             // 4b. Active D parry stance calligraphy ring + upright blade guard arc
             var okD = OkadaD.Of(unit);
@@ -875,16 +1276,44 @@ namespace Fbt.View
                 parryRingPos = unitPos;
                 parryRingRot = unitRot;
                 parryRingFrac = okD.ParryTotalDuration > 1e-4f ? okD.ParryRemaining / okD.ParryTotalDuration : 1f;
+                parryStreakForVfx = okD.ParryStreak;
+            }
+            else
+            {
+                parryStreakForVfx = 0;
             }
 
-            // 4c. Active W decoy proximity trap ring & real E iaido stance ring (identical 1:1 visual for mindgames!)
+            // 4c. Active W decoy proximity trap rings (up to 3 under Red 12 PhantomIaido) & real E iaido stance ring
+            decoyRings.Clear();
+            drawSwapHoverNow = false;
             var okW = OkadaW.Of(unit);
-            drawDecoyRingNow = !hidden && unit.IsAlive && okW != null && okW.DecoyActive;
-            if (drawDecoyRingNow)
+            if (!hidden && unit.IsAlive && okW != null && okW.DecoyCount > 0)
             {
-                decoyRingPos = GroundWorld(okW.DecoyPos);
-                decoyRingRad = okW.CloneTriggerRadius * WorldScale.MetersPerUnit;
-                decoyRingRed = okW.DecoyManslayer;
+                float ringRad = okW.CloneTriggerRadius * WorldScale.MetersPerUnit;
+                for (int i = 0; i < okW.DecoyCount; i++)
+                {
+                    var d = okW.GetDecoy(i);
+                    decoyRings.Add(new DecoyRingEntry
+                    {
+                        Pos = GroundWorld(d.Position),
+                        Rad = ringRad,
+                        Red = d.Manslayer,
+                        HasChain = d.ChainDelayRemaining > 1e-4f,
+                        ChainTargetPos = d.ChainDelayRemaining > 1e-4f ? GroundWorld(d.ChainTargetPos) : Vector3.zero,
+                    });
+                }
+
+                // For the local Okada player with Red 12, highlight whichever clone pressing W right now would swap to!
+                if (ownHeroUnit && OkadaTalents.HasPhantomIaido(unit) && TrySampleCursorSimPoint(unitPos.y, out var cursorSim))
+                {
+                    int swapIdx = okW.ResolvePhantomSwapDecoyIndex(unit, cursorSim, forceSelfCast: false);
+                    if (swapIdx >= 0 && swapIdx < okW.DecoyCount)
+                    {
+                        drawSwapHoverNow = true;
+                        swapHoverOkadaPos = unitPos;
+                        swapHoverClonePos = GroundWorld(okW.GetDecoy(swapIdx).Position);
+                    }
+                }
             }
 
             var okE = OkadaE.Of(unit);
@@ -907,7 +1336,8 @@ namespace Fbt.View
                 pincerP2 = GroundWorld(okF.Phantom2Start);
                 pincerCount = okF.PhantomCount;
                 pincerRad = okF.EffectiveRadius(unit) * WorldScale.MetersPerUnit;
-                pincerChargeFrac = okF.ClonesDelay > 1e-4f ? Mathf.Clamp01(1f - okF.CloneTimer / okF.ClonesDelay) : 1f;
+                float pincerDelay = okF.EffectiveClonesDelay(unit);
+                pincerChargeFrac = pincerDelay > 1e-4f ? Mathf.Clamp01(1f - okF.CloneTimer / pincerDelay) : 1f;
                 pincerRed = okF.CloneManslayer;
             }
 
@@ -923,18 +1353,316 @@ namespace Fbt.View
                 domainRed = okR.Berserkered;
             }
 
-            // 5. Yellow 9 (SA2) Sky on that Day overhead reveal eyes & DelayedCut blood-scar markers
+            // 5. Yellow 9 (SA2) Sky on that Day overhead reveal eyes, DelayedCut marks, & Red 13 Sekiro Posture/Deathblow sigils
             bloodScarRed = manslayer;
             SyncSkyRevealEyes(drawnWorld, unit, ownUnit);
             SyncDelayedCutMarks(drawnWorld, unit, ownUnit);
+            SyncPostureSigils(drawnWorld, unit, ownUnit);
 
             // 6. Flanking / dash / omnislash clones
             clones.Sync(owner, unit, hidden, manslayer);
 
-            // 7. Fiery glowing eye under the kasa hat (flares crimson during Manslayer or while holding a stolen move)
-            bool eyeFlare = manslayer || OkadaShimatsuken.Of(unit)?.HasStolenMove == true;
+            // 7. Fiery glowing eye under the kasa hat (flares crimson during Manslayer, combo, or stolen move)
+            bool eyeFlare = manslayer || combo?.Active == true || OkadaShimatsuken.Of(unit)?.HasStolenMove == true;
             SyncEyeGlow(e, !hidden && unit.IsAlive, eyeFlare);
             return false;
+        }
+
+        void UpdateComboCamera(UnitViews owner, Simulation world, Unit okada, Vector3 okadaPos, OkadaCombo combo, Unit viewer)
+        {
+            if (combo == null || !okada.IsAlive
+                || (combo.Stage != OkadaComboStage.StandoffWait
+                    && combo.Stage != OkadaComboStage.StandoffFlash
+                    && combo.Stage != OkadaComboStage.Executing))
+            {
+                comboCameraHadSide = false;
+                lastComboCamPhase = -1;
+                comboBluffCamTwitch = 0f;
+                return;
+            }
+
+            if (viewer == null || (viewer.Id != okada.Id && viewer.Id != combo.TargetId))
+                return;
+
+            var victim = world?.GetUnit(combo.TargetId);
+            Vector3 flatAxis = new Vector3(combo.StandoffAxis.X, 0f, combo.StandoffAxis.Y);
+            if (flatAxis.sqrMagnitude < 1e-4f) flatAxis = Vector3.forward;
+            else flatAxis.Normalize();
+            Vector3 victimPos = victim != null ? GroundWorld(victim.Position) : okadaPos + flatAxis * 3.6f;
+
+            Vector3 rightSide = new Vector3(flatAxis.z, 0f, -flatAxis.x);
+            if (!comboCameraHadSide)
+            {
+                comboCameraHadSide = true;
+                comboLastSeenBluffSeq = combo.BluffSeq;
+                comboBluffCamTwitch = 0f;
+                var nav = world?.Nav;
+                if (nav != null)
+                {
+                    var midSim = victim != null
+                        ? (okada.Position + victim.Position) * 0.5f
+                        : okada.Position;
+                    float rightClear = UnitViews.MeasureSideCameraNavClearance(nav, midSim, rightSide, 700f);
+                    float leftClear = UnitViews.MeasureSideCameraNavClearance(nav, midSim, -rightSide, 700f);
+                    comboCameraSideSign = rightClear >= leftClear ? 1 : -1;
+                }
+                else
+                {
+                    comboCameraSideSign = 1;
+                }
+            }
+
+            if (combo.BluffSeq != comboLastSeenBluffSeq)
+            {
+                comboLastSeenBluffSeq = combo.BluffSeq;
+                comboBluffCamTwitch = 1f;
+            }
+            if (comboBluffCamTwitch > 0f)
+                comboBluffCamTwitch = Mathf.Max(0f, comboBluffCamTwitch - Time.unscaledDeltaTime * 5.2f);
+
+            Vector3 sideDir = rightSide * comboCameraSideSign;
+            float maxClearMeters = 7.5f;
+            if (world?.Nav != null)
+            {
+                var anchorSim = victim != null ? (okada.Position + victim.Position) * 0.5f : okada.Position;
+                float clearUnits = UnitViews.MeasureSideCameraNavClearance(world.Nav, anchorSim, sideDir, 750f);
+                maxClearMeters = Mathf.Clamp((clearUnits - 70f) * WorldScale.MetersPerUnit, 2.8f, 7.5f);
+            }
+
+            float okadaWeight;
+            float sideDist;
+            float height;
+            float alongOffset;
+            float lookHeight;
+            float fov;
+            float rollDeg;
+            float smoothRate;
+            bool blackBackdrop = false;
+            Color backdropColor = default;
+            float farClip = 0f;
+            bool snapOnEnter = false;
+            int camPhase = 0;
+
+            if (combo.Stage == OkadaComboStage.StandoffWait)
+            {
+                camPhase = 1;
+                // Stage 1 (FGO Arcade PV 0:52): ONLY seated Okada in deep smoky charcoal void (Linear-calibrated!)
+                float tension = Mathf.Clamp01(combo.StageElapsed / Mathf.Max(0.5f, combo.FlashMaxDelay));
+                okadaWeight = 1.0f;
+                sideDist = Mathf.Lerp(0.24f, 0.10f, tension);
+                height = Mathf.Lerp(0.76f, 0.66f, tension);
+                alongOffset = Mathf.Lerp(2.10f, 1.74f, tension);
+                lookHeight = 0.66f;
+                fov = Mathf.Lerp(38f, 34f, tension);
+                rollDeg = comboCameraSideSign * (-5.5f + 5.0f * comboBluffCamTwitch);
+                smoothRate = comboBluffCamTwitch > 0.05f ? 22f : 8.5f;
+                blackBackdrop = true;
+                backdropColor = new Color(0.005f, 0.0055f, 0.009f, 1f);
+                farClip = 4.6f;
+                snapOnEnter = true;
+            }
+            else if (combo.Stage == OkadaComboStage.StandoffFlash)
+            {
+                camPhase = 2;
+                okadaWeight = 1.0f;
+                sideDist = 0.08f;
+                height = 0.65f;
+                alongOffset = 1.68f;
+                lookHeight = 0.66f;
+                fov = 33f;
+                rollDeg = comboCameraSideSign * 8.5f;
+                smoothRate = 24f;
+                blackBackdrop = true;
+                backdropColor = new Color(0.005f, 0.0055f, 0.009f, 1f);
+                farClip = 4.6f;
+                snapOnEnter = true;
+            }
+            else if (combo.Outcome == StandoffDuelOutcome.CasterWon || combo.Outcome == StandoffDuelOutcome.VictimFalseStart)
+            {
+                float t = combo.StageElapsed;
+                if (t < 0.42f)
+                {
+                    camPhase = 3;
+                    // Explosive spring-up straight out of the darkened FGO Arcade void (noble_spring)!
+                    okadaWeight = 1.0f;
+                    sideDist = 0.38f;
+                    height = 0.96f;
+                    alongOffset = 2.25f;
+                    lookHeight = 0.94f;
+                    fov = 44f;
+                    rollDeg = comboCameraSideSign * 10.5f;
+                    smoothRate = 20f;
+                    blackBackdrop = true;
+                    backdropColor = new Color(0.005f, 0.0055f, 0.009f, 1f);
+                    farClip = 4.8f;
+                }
+                else if (t < 1.17f)
+                {
+                    camPhase = 4;
+                    // Ref Tile 1 (0:56): Camera whips onto the VICTIM in live arena as Okada blitzes behind & plunges blade in!
+                    okadaWeight = t < 0.72f ? 0.24f : 0.42f;
+                    sideDist = Mathf.Min(t < 0.72f ? 4.4f : 3.15f, maxClearMeters);
+                    height = t < 0.72f ? 1.36f : 1.06f;
+                    alongOffset = -0.40f;
+                    lookHeight = 1.08f;
+                    fov = t < 0.72f ? 46f : 39f;
+                    rollDeg = comboCameraSideSign * (t < 0.72f ? 8.5f : -9.0f);
+                    smoothRate = 18f;
+                }
+                else if (t < 1.38f)
+                {
+                    camPhase = 5;
+                    // Punchy 0.21 s deep arterial blood-crimson impact frame (Linear-calibrated: zero pink!)
+                    okadaWeight = 0.44f;
+                    sideDist = Mathf.Min(2.95f, maxClearMeters);
+                    height = 1.06f;
+                    alongOffset = -0.35f;
+                    lookHeight = 1.06f;
+                    fov = 36f;
+                    rollDeg = comboCameraSideSign * -11.5f;
+                    smoothRate = 24f;
+                    blackBackdrop = true;
+                    backdropColor = new Color(0.42f, 0.008f, 0.025f, 1f);
+                    farClip = 12f;
+                }
+                else if (t < 2.30f)
+                {
+                    camPhase = 6;
+                    // Short, tense silent impaled hold (1.38..2.30 s): blade buried deep through the victim before the slow upward rip begins!
+                    float uA = Mathf.Clamp01((t - 1.38f) / 0.92f);
+                    okadaWeight = Mathf.Lerp(0.42f, 0.48f, uA);
+                    sideDist = Mathf.Min(Mathf.Lerp(2.50f, 2.25f, uA), maxClearMeters);
+                    height = Mathf.Lerp(1.06f, 1.12f, uA);
+                    alongOffset = Mathf.Lerp(-0.42f, -0.58f, uA);
+                    lookHeight = Mathf.Lerp(1.04f, 1.10f, uA);
+                    fov = Mathf.Lerp(35f, 33f, uA);
+                    rollDeg = comboCameraSideSign * Mathf.Lerp(-9.0f, -10.5f, uA);
+                    smoothRate = 6.5f;
+                    blackBackdrop = true;
+                    backdropColor = new Color(0.0035f, 0.0045f, 0.010f, 1f);
+                    farClip = 12f;
+                }
+                else if (t < 4.35f)
+                {
+                    camPhase = 6;
+                    // Slow-mo 0.75x upward cutting & ripping (2.30..4.35 s — 2 full seconds!): menacing push-in toward Okada's two-handed lift & glowing eye!
+                    float uB = Mathf.Clamp01((t - 2.30f) / 2.05f);
+                    okadaWeight = Mathf.Lerp(0.48f, 0.74f, uB);
+                    sideDist = Mathf.Min(Mathf.Lerp(2.25f, 1.72f, uB), maxClearMeters);
+                    height = Mathf.Lerp(1.12f, 1.34f, uB);
+                    alongOffset = Mathf.Lerp(-0.58f, -1.32f, uB);
+                    lookHeight = Mathf.Lerp(1.10f, 1.30f, uB);
+                    fov = Mathf.Lerp(33f, 28f, uB);
+                    rollDeg = comboCameraSideSign * Mathf.Lerp(-10.5f, -13.5f, uB);
+                    smoothRate = 4.5f;
+                    blackBackdrop = true;
+                    backdropColor = new Color(0.0035f, 0.0045f, 0.010f, 1f);
+                    farClip = 12f;
+                }
+                else if (t < 4.82f)
+                {
+                    camPhase = 7;
+                    // Ref Tiles 6 & 7 (1:02): Crisp 0.47 s deep blood-crimson silhouette climax (pure blood-red!)
+                    okadaWeight = 0.46f;
+                    sideDist = Mathf.Min(4.15f, maxClearMeters);
+                    height = 1.16f;
+                    alongOffset = -0.15f;
+                    lookHeight = 1.12f;
+                    fov = 43f;
+                    rollDeg = comboCameraSideSign * 6.5f;
+                    smoothRate = 24f;
+                    blackBackdrop = true;
+                    backdropColor = new Color(0.44f, 0.008f, 0.028f, 1f);
+                    farClip = 12f;
+                }
+                else
+                {
+                    camPhase = 8;
+                    // Ref Tiles 8 & 9 (1:03..1:04): Snaps cleanly back to live arena — Okada front-3/4 laughing arms wide!
+                    okadaWeight = 0.90f;
+                    sideDist = Mathf.Min(2.25f, maxClearMeters);
+                    height = 1.30f;
+                    alongOffset = -2.25f;
+                    lookHeight = 1.24f;
+                    fov = 40f;
+                    rollDeg = comboCameraSideSign * -7.5f;
+                    smoothRate = 12f;
+                }
+            }
+            else
+            {
+                camPhase = 9;
+                // Clash or VictimWon deflect shot — return immediately to live arena framing both fighters
+                okadaWeight = 0.45f;
+                sideDist = Mathf.Min(5.2f, maxClearMeters);
+                height = 1.46f;
+                alongOffset = 0f;
+                lookHeight = 1.10f;
+                fov = 46f;
+                rollDeg = comboCameraSideSign * 8.5f;
+                smoothRate = 16f;
+            }
+
+            // Strictly single-frame hard cut ONLY on the exact entry frame of crimson graphic cuts (phase 5 & 7)
+            bool snapImmediate = camPhase != lastComboCamPhase && (camPhase == 5 || camPhase == 7);
+            lastComboCamPhase = camPhase;
+
+            Vector3 anchor = Vector3.Lerp(victimPos, okadaPos, okadaWeight);
+            Vector3 desiredXZ = anchor + sideDir * sideDist + flatAxis * alongOffset;
+            float camGround = WorldScale.GroundY(desiredXZ.x, desiredXZ.z);
+            float baseY = Mathf.Max(anchor.y, camGround);
+            Vector3 camPos = new Vector3(desiredXZ.x, baseY + height, desiredXZ.z);
+            Vector3 lookTarget = new Vector3(anchor.x, anchor.y + lookHeight, anchor.z);
+
+            owner.QueueSideComboCamera(new SideComboCamera
+            {
+                Active = true,
+                Position = camPos,
+                LookTarget = lookTarget,
+                SmoothRate = smoothRate,
+                FieldOfView = fov,
+                DutchRollDegrees = rollDeg,
+                BlackBackdrop = blackBackdrop,
+                BackdropColor = backdropColor,
+                FarClipPlane = farClip,
+                SnapOnEnter = snapOnEnter,
+                SnapImmediate = snapImmediate,
+                ExitRevealZoom = 1.08f,
+                // Hide all standard HUD during the QTE standoff (StandoffDuelOverlay stays visible!) for pure FGO Arcade vibe;
+                // restore HUD immediately once execution starts so the victim can comfortably see & press Master D Seal!
+                HideHud = combo.IsInStandoff,
+            });
+        }
+
+        static void EvaluateNobleRipTiming(float execElapsed, out float clipTime, out float slope)
+        {
+            // Maps execution elapsed (0.72..5.55 s) -> noble_rip clipTime (0.00..6.50 s, src f=470..860)
+            // with a shorter silent impaled hold (1.17..2.30 s @ 2.39x) and a 2.05 s slow-mo upward rip (2.30..4.35 s @ 0.75x)!
+            if (execElapsed < 1.17f)
+            {
+                slope = 1.40f;
+                clipTime = Mathf.Max(0f, execElapsed - 0.72f) * slope;
+            }
+            else if (execElapsed < 2.30f)
+            {
+                slope = 2.39f;
+                clipTime = 0.63f + (execElapsed - 1.17f) * slope;
+            }
+            else if (execElapsed < 4.35f)
+            {
+                slope = 0.75f;
+                clipTime = 3.33f + (execElapsed - 2.30f) * slope;
+            }
+            else if (execElapsed < 4.82f)
+            {
+                slope = 1.06f;
+                clipTime = 4.87f + (execElapsed - 4.35f) * slope;
+            }
+            else
+            {
+                slope = 1.55f;
+                clipTime = 5.37f + (execElapsed - 4.82f) * slope;
+            }
         }
 
         void SyncEyeGlow(Entry e, bool visible, bool manslayer)
@@ -1034,20 +1762,71 @@ namespace Fbt.View
             }
         }
 
+        void SyncPostureSigils(Simulation world, Unit ownerUnit, Unit viewer)
+        {
+            postureDrawEntries.Clear();
+            if (world == null || ownerUnit == null || !ownerUnit.IsAlive) return;
+            if (!OkadaTalents.HasSteelRhythm(ownerUnit)) return;
+
+            for (int i = 0; i < world.Units.Count; i++)
+            {
+                var u = world.Units[i];
+                if (!u.IsAlive || u.Team == ownerUnit.Team) continue;
+                var mod = OkadaPostureModifier.Of(u, ownerUnit);
+                if (mod == null) continue;
+                if (viewer != null && !world.IsVisibleToTeam(u, viewer.Team)) continue;
+                postureDrawEntries.Add(new PostureDrawEntry
+                {
+                    Pos = GroundWorld(u.Position),
+                    Posture01 = Mathf.Clamp01(mod.Posture / 100f),
+                    Broken = mod.IsBroken,
+                });
+            }
+        }
+
+        static bool TrySampleCursorSimPoint(float planeY, out System.Numerics.Vector2 simPoint)
+        {
+            simPoint = System.Numerics.Vector2.Zero;
+            var cam = Camera.main;
+            var mouse = UnityEngine.InputSystem.Mouse.current;
+            if (cam == null || mouse == null) return false;
+            var ray = cam.ScreenPointToRay(mouse.position.ReadValue());
+            if (Mathf.Abs(ray.direction.y) < 1e-4f) return false;
+            float t = (planeY - ray.origin.y) / ray.direction.y;
+            if (t <= 0f) return false;
+            Vector3 hit = ray.origin + ray.direction * t;
+            simPoint = WorldScale.ToSim(hit);
+            return true;
+        }
+
         void StopLoops()
         {
             StopFx(ref manslayerLoopFx);
             StopFx(ref dashLoopFx);
-            StopFx(ref comboCircleLoopFx);
+            StopFx(ref standoffMistLoopFx);
+            comboCameraHadSide = false;
+            lastComboCamPhase = -1;
+            comboBluffCamTwitch = 0f;
+            drawFgoCutNow = false;
+            wantFgoSilhouetteNow = false;
+            archVictimNow = false;
+            fgoCutSilhouetteActive = false;
+            OkadaImpaleVfx.RestoreSilhouettes(savedFgoSilhouettes);
             drawParryRingNow = false;
+            parryStreakForVfx = 0;
             drawDashConeNow = false;
             drawLeapAuraNow = false;
-            drawDecoyRingNow = false;
+            decoyRings.Clear();
+            drawSwapHoverNow = false;
             drawIaidoRingNow = false;
             drawPincerTelegraphNow = false;
             drawDomainNow = false;
             domainAmbientCutTimer = 0f;
+            lastSyncLungeCueTick = -1;
+            syncLungeTickCount = 0;
+            lastHeavyCueTick = -1;
             bloodScarDrawPositions.Clear();
+            postureDrawEntries.Clear();
             foreach (var kv in skyEyeFxByUnit)
                 if (kv.Value != null && kv.Value.IsAlive) kv.Value.Stop();
             skyEyeFxByUnit.Clear();

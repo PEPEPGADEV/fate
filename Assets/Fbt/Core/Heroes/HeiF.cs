@@ -69,6 +69,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override AbilityMimicKind MimicKind => AbilityMimicKind.WindBlade;
         public override float RangeHint => Range;
         public override float RangeHintFor(Unit caster) =>
             CanAirVolleyFromW(caster) && HeiDaggerNetwork.Of(caster) is HeiDaggerNetwork net

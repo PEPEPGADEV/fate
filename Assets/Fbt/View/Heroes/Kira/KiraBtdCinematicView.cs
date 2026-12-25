@@ -10,25 +10,29 @@ namespace Fbt.View
 {
     /// <summary>
     /// Authentic 1-to-1 JoJo ASBR (<c>4kwk01ghh1</c>) 3D Bites the Dust cinematic theater for Kosaku Kawajiri
-    /// at native 1.0x ASBR speed (30 fps, <c>15.00 s</c> up to the temporal singularity flash, handing off smoothly
-    /// to Kira's in-world <c>btd_return</c> triumph animation while the remaining synced ASBR audio finishes).
+    /// at native 1.0x ASBR speed (30 fps, <c>13.20 s</c>: Scene 1 finger-forward + Killer Queen pose straight into
+    /// Killer Queen inside the eye and the full temporal singularity rewind, handing off smoothly to Kira's
+    /// in-world <c>btd_return</c> triumph animation while the remaining synced ASBR audio finishes).
     /// </summary>
     internal sealed class KiraBtdCinematicView
     {
         internal static readonly Vector3 StageOrigin = new Vector3(0f, -240f, 0f);
 
-        // Native 1.00x ASBR 30 fps timeline (15.00 s cinema = 3.30 s Cut + 11.70 s Atk[60..411]);
+        // Native 1.00x ASBR 30 fps timeline (13.20 s cinema = 1.50 s Scene 1 + 11.70 s Atk[60..411]);
         // the final 3.40 s Atk_e[0..101] ("Fuhahaha! Modotta zo!") plays on Kira's real hero model standing in Fuyuki!
-        const float NativeDuration = 15.00f;
-        const float CutPart1End = 2.10f;      // cut f=14..77  (63 frames @ 30fps = 2.10s)
-        const float CutPartEnd = 3.30f;       // cut f=125..161 (36 frames @ 30fps = 1.20s)
-        const float EyePartEnd = 5.633f;      // atk f=60..130 (70 frames @ 30fps = 2.333s)
-        const float VictimPartEnd = 6.867f;   // atk f=131..167 (37 frames @ 30fps = 1.233s)
-        const float LungeClickTime = 7.35f;   // atk f=181.5 (exact ASBR Killer Queen thumb-click!)
-        const float LungePartEnd = 7.667f;    // atk f=168..191 (24 frames @ 30fps = 0.800s)
-        const float BlastPartEnd = 8.167f;    // atk f=192..206 (15 frames @ 30fps = 0.500s)
-        const float ReverseImplodeEnd = 9.45f;// atk f=207..245 (reverse explosion implosion into cosmic tunnel!)
-        const float CosmosPartEnd = 15.00f;   // atk f=375..411 (spaghetti vortex suck-in into blinding temporal singularity flash!)
+        const float NativeDuration = 13.20f;
+        const float CutTurnEnd = 0.30f;                     // cut f=14..23   (9 frames @ 30fps = 0.30s — turn + finger forward!)
+        const float CutPartEnd = 1.50f;                     // cut f=23..43.5 (dramatic JoJo hold w/ Killer Queen — zero head-grab!)
+        const float MainVoiceStartTime = CutPartEnd + 1.08f;// 2.58s: right after BtdCutVoice finishes "Daisan no Bakudan!", inside BtdMainVoice's 0..1.18s silence
+        const float EyePartEnd = CutPartEnd + 2.333f;       // 3.833s: atk f=60..130  (70 frames @ 30fps = 2.333s)
+        const float VictimPartEnd = CutPartEnd + 3.567f;    // 5.067s: atk f=131..167 (37 frames @ 30fps = 1.233s)
+        const float LungeClickTime = CutPartEnd + 4.050f;   // 5.550s: atk f=181.5    (exact ASBR Killer Queen thumb-click!)
+        const float LungePartEnd = CutPartEnd + 4.367f;     // 5.867s: atk f=168..191 (24 frames @ 30fps = 0.800s)
+        const float BlastPartEnd = CutPartEnd + 4.867f;     // 6.367s: atk f=192..206 (15 frames @ 30fps = 0.500s)
+        const float ReverseImplodeEnd = CutPartEnd + 6.150f;// 7.650s: atk f=207..245 (reverse explosion implosion into cosmic tunnel!)
+        const float CosmosClickStart = CutPartEnd + 9.300f; // 10.800s: atk f=339     (Kosaku's fist click spark in cosmos)
+        const float CosmosClickEnd = CutPartEnd + 9.780f;   // 11.280s: atk f=353.4
+        const float CosmosPartEnd = NativeDuration;         // 13.200s: atk f=375..411 (spaghetti vortex suck-in into blinding temporal singularity flash!)
         const float PostRewindVeilDuration = 0.48f;
         const float FbxFrameRate = 30f;
 
@@ -515,20 +519,31 @@ namespace Fbt.View
             if (cinemaVoiceSource != null && cinemaVoiceSource.isPlaying)
                 cinemaVoiceSource.volume = sfxVol * 1.00f;
 
-            // Track 1 (0.00 s): Native 1.0x ASBR Cut-in SFX + pure Kosaku voice ("Killer Queen! Daisan no Bakudan!", ZERO Hayato!)
+            // Track 1 (0.00 s): Synced Scene 1 Cut SFX (1.50 s) + pure Kosaku voice ("Killer Queen! Daisan no Bakudan!", 2.55 s, ZERO Hayato!)
             if ((audioBeatMask & 1) == 0 && st >= 0.00f)
             {
                 audioBeatMask |= 1;
+                UnitViews.LoadClip(KiraAudioBank.SfxBtdMainSe)?.LoadAudioData();
+                UnitViews.LoadClip(KiraAudioBank.VoiceBtdMain)?.LoadAudioData();
                 PlayTrack(cinemaSfxSource, KiraAudioBank.SfxBtdCutSe, sfxVol * 0.94f);
                 PlayTrack(cinemaVoiceSource, KiraAudioBank.VoiceBtdCut, sfxVol * 1.00f);
             }
 
-            // Track 2 (3.30 s): Native 1.0x ASBR Main SFX (SPL_4kwk01_1_se from t=2.00s) + synced Kosaku voice ("Bites za Dusto!" -> "Yatta zo! Hatsudou shita zo!" -> "Fuhahaha! Modotta zo!")
+            // Track 2a (1.50 s): Native 1.0x ASBR Main SFX starts right on the hard cut into Killer Queen inside the eye.
             if ((audioBeatMask & 2) == 0 && st >= CutPartEnd)
             {
                 audioBeatMask |= 2;
                 PlayTrack(cinemaSfxSource, KiraAudioBank.SfxBtdMainSe, sfxVol * 0.96f);
-                PlayTrack(cinemaVoiceSource, KiraAudioBank.VoiceBtdMain, sfxVol * 1.00f);
+            }
+
+            // Track 2b (2.58 s): Native 1.0x ASBR Main Voice starts right after BtdCutVoice finishes "Daisan no Bakudan!",
+            // seeking to (st - CutPartEnd) (~1.08 s, inside BtdMainVoice's 0..1.18 s silence) so "Bites za Dusto!",
+            // "Yatta zo! Hatsudou shita zo!", and "Fuhahaha! Modotta zo!" remain sample-synced 1-to-1 with Atk[60..411]!
+            if ((audioBeatMask & 64) == 0 && st >= MainVoiceStartTime)
+            {
+                audioBeatMask |= 64;
+                float seek = Mathf.Max(0f, st - CutPartEnd);
+                PlayTrack(cinemaVoiceSource, KiraAudioBank.VoiceBtdMain, sfxVol * 1.00f, seek);
             }
 
             // Subtle camera shakes synced cleanly to the native ASBR SFX peaks (NO extra stacked SFX spam!)
@@ -554,21 +569,28 @@ namespace Fbt.View
             }
         }
 
-        static void PlayTrack(AudioSource src, string clipPath, float volume)
+        static void PlayTrack(AudioSource src, string clipPath, float volume, float startTime = 0f)
         {
             if (src == null || string.IsNullOrEmpty(clipPath)) return;
             var clip = UnitViews.LoadClip(clipPath);
             if (clip == null) return;
+            if (clip.loadState == AudioDataLoadState.Unloaded)
+                clip.LoadAudioData();
             src.Stop();
             src.clip = clip;
-            src.time = 0f;
             src.volume = Mathf.Clamp01(volume);
+            float clampedTime = startTime > 0f ? Mathf.Clamp(startTime, 0f, Mathf.Max(0f, clip.length - 0.02f)) : 0f;
+            src.time = clampedTime;
             src.Play();
+            if (clampedTime > 0f && Mathf.Abs(src.time - clampedTime) > 0.05f)
+                src.time = clampedTime;
         }
 
         /// <summary>
-        /// Maps cinematic playback time (<c>0..15.00 s</c>) onto exact native 1.0x ASBR 30 fps timeline frames (<c>0..581</c>):
-        /// zero speed-up, lip-synced 1-to-1 with <c>BtdCutSe/Voice</c> and <c>BtdMainSe/Voice</c> up to the white singularity flash
+        /// Maps cinematic playback time (<c>0..13.20 s</c>) onto exact ASBR 30 fps timeline frames:
+        /// Scene 1 (finger forward + Killer Queen pose, zero head-grab / Stand send-out) cuts directly into
+        /// Killer Queen inside the eye and continuous 1.0x <c>Atk[60..411]</c>, synced 1-to-1 with
+        /// <c>BtdCutSe/Voice</c> and <c>BtdMainSe/Voice</c> up to the white singularity flash
         /// (after which <c>btd_return</c> plays directly on Kira's hero model standing in the real world).
         /// </summary>
         static float MapTimeToAsbrFrame(float t, float duration, out int cutBucket)
@@ -576,19 +598,17 @@ namespace Fbt.View
             float scale = NativeDuration / Mathf.Max(2.0f, duration);
             float st = t * scale;
 
-            // Seg 0 (0.00..2.10s): 4kwk01ghh1_cut f=14..77 @ 30fps (1.0x!) — Kosaku turn + outstretched hand ("Killer Queen!")
-            if (st < CutPart1End)
-            {
-                cutBucket = 0;
-                return 14f + st * FbxFrameRate;
-            }
-            // Seg 1 (2.10..3.30s): 4kwk01ghh1_cut f=125..161 @ 30fps (1.0x!) — Killer Queen bursts out ("Daisan no Bakudan!")
+            // Seg 0 (0.00..1.50s): 4kwk01ghh1_cut f=14..43.5 — snappy 1.0x turn + finger forward (0.00..0.30s, f=14..23),
+            // then dramatic slow-mo JoJo hold w/ Killer Queen rising behind Kosaku's shoulder (0.30..1.50s, f=23..43.5).
             if (st < CutPartEnd)
             {
-                cutBucket = 1;
-                return Mathf.Min(161f, 125f + (st - CutPart1End) * FbxFrameRate);
+                cutBucket = 0;
+                if (st < CutTurnEnd)
+                    return 14f + st * FbxFrameRate;
+                float holdU = Mathf.Clamp01((st - CutTurnEnd) / (CutPartEnd - CutTurnEnd));
+                return Mathf.Lerp(23f, 43.5f, holdU);
             }
-            // Seg 2..7 (3.30..15.00s): CONTINUOUS 4kwk01ghh1_atk f=60..411 @ EXACT 30fps (1.0x!) — 1-to-1 with BtdMainSe/Voice!
+            // Seg 2..7 (1.50..13.20s): CONTINUOUS 4kwk01ghh1_atk f=60..411 @ EXACT 30fps (1.0x!) — 1-to-1 with BtdMainSe/Voice!
             float atkF = Mathf.Min(411f, 60f + (st - CutPartEnd) * FbxFrameRate);
             if (atkF <= 130.5f) cutBucket = 2;       // Inside eye (Mini KQ + zoom 43.5 -> 81.2mm + "Bites za Dusto!")
             else if (atkF <= 191.5f) cutBucket = 3;  // Victim brace (131..167) -> Killer Queen lunge click (168..191)
@@ -685,13 +705,14 @@ namespace Fbt.View
             // Cinematic camera clearance pullback on ultra-tight Kosaku close-ups ONLY (tapers to 0 before cut 7 vortex suck-in
             // so Killer Queen & Kosaku spaghetti suck-in frames 1-to-1 with original ASBR!).
             float st = t * (NativeDuration / Mathf.Max(2.0f, duration));
+            float atkFrame = fbxFrame - 170f;
             if (cutId == 0)
             {
                 camPos -= camFwd * 0.24f;
             }
             else if (cutId == 6)
             {
-                float c6u = Mathf.Clamp01((st - 11.03f) / (13.43f - 11.03f));
+                float c6u = Mathf.Clamp01((atkFrame - 292f) / (364f - 292f));
                 float fadeEnd = 1f - Mathf.SmoothStep(0.68f, 0.96f, c6u);
                 float back = Mathf.Lerp(0.60f, 0.22f, Mathf.SmoothStep(0f, 1f, c6u)) * fadeEnd;
                 float lift = Mathf.Lerp(0.14f, 0.03f, Mathf.SmoothStep(0f, 1f, c6u)) * fadeEnd;
@@ -704,7 +725,6 @@ namespace Fbt.View
 
             // Exact 1-to-1 ASBR handoff: Killer Queen swaps to 22-bone spaghetti-vortex mesh (4klq01fin1) at atkF == 365,
             // and Kosaku swaps to 22-bone spaghetti-vortex mesh (4kwk01fin1) at atkF == 375 as both get sucked down the tunnel!
-            float atkFrame = fbxFrame - 170f;
             bool inVictimCloseUp = inLunge && atkFrame < 167f;
             bool showKira = inCut || (inCosmos && atkFrame < 375f) || inLanding;
             bool showKiraFin = inCosmos && atkFrame >= 375f;
@@ -1020,7 +1040,7 @@ namespace Fbt.View
         {
             float st = t * (NativeDuration / Mathf.Max(2.0f, duration));
 
-            // A. Crisp Detonator Click Spark on Killer Queen's fist (7.28..7.66s) and Kosaku's fist click in cosmos (12.60..13.05s)
+            // A. Crisp Detonator Click Spark on Killer Queen's fist and Kosaku's fist click in cosmos
             if (st >= LungeClickTime - 0.07f && st < LungePartEnd)
             {
                 float cu = Mathf.Clamp01((st - (LungeClickTime - 0.07f)) / (LungePartEnd - (LungeClickTime - 0.07f)));
@@ -1029,9 +1049,9 @@ namespace Fbt.View
                 KiraWorldVfx.DrawShockRing3D(sparkPos, camRot * Quaternion.Euler(90f, 0f, 0f), Mathf.Lerp(0.05f, 0.36f, cu), 0.78f, st * 5f,
                     WithAlpha(KiraWorldVfx.HdrMagenta, (1f - cu) * 0.88f), KiraWorldVfx.InkPlum);
             }
-            if (st >= 12.60f && st < 13.08f)
+            if (st >= CosmosClickStart && st < CosmosClickEnd)
             {
-                float cu = Mathf.Clamp01((st - 12.60f) / 0.48f);
+                float cu = Mathf.Clamp01((st - CosmosClickStart) / (CosmosClickEnd - CosmosClickStart));
                 Vector3 sparkPos = camPos + camFwd * 0.62f - (camRot * Vector3.right) * 0.15f - (camRot * Vector3.up) * 0.15f;
                 KiraWorldVfx.DrawGlint(sparkPos, Mathf.Lerp(0.12f, 0.42f, Mathf.Sin(cu * Mathf.PI)), KiraWorldVfx.HdrBrightGold, roll: -cu * 90f, cover: 0.65f, contrast: KiraWorldVfx.InkPlum);
             }

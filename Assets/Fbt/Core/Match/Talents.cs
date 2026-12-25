@@ -455,32 +455,33 @@ namespace Fbt.Core
         };
 
         /// <summary>
-        /// Okada Izo's Hitokiri crossed-katanas emblem tree (14 nodes, zero G-combo modifiers):
-        /// 8 symmetric White nodes along the twin blades, 4 Yellow nodes preserving all 4 fate/balance attributes (SA1-SA4),
-        /// and 2 mutually exclusive Red capstones on the crossed hilts.
+        /// Okada Izo's sculpted Japanese Tsubaki Kamon (crimson camellia crest) emblem tree (14 nodes, zero G-combo
+        /// modifiers, normalized 1.22:1 crest space): 8 symmetric White sculpted camellia petals (0..3 left, 4..7 right),
+        /// 4 cardinal gold Tosa Hishi-mon crests (8..11, all learnable), and 2 mutually exclusive Red capstones forming
+        /// the iaido-split crimson-obsidian moon core in the center (12 left Phantom Iaido, 13 right Steel Rhythm).
         /// </summary>
         public static readonly TalentNodeDef[] OkadaTree =
         {
-            // Left blade Whites (0..3)
-            new TalentNodeDef(OkadaTalents.KeenBlade, "okada_white_keen_blade", TalentTier.White, 1, Array.Empty<int>(), 0.250f, 0.220f),
-            new TalentNodeDef(OkadaTalents.KillersStride, "okada_white_killers_stride", TalentTier.White, 1, Array.Empty<int>(), 0.355f, 0.335f),
-            new TalentNodeDef(OkadaTalents.ReducedStep, "okada_white_reduced_step", TalentTier.White, 1, Array.Empty<int>(), 0.435f, 0.435f),
-            new TalentNodeDef(OkadaTalents.SwiftFlash, "okada_white_swift_flash", TalentTier.White, 1, Array.Empty<int>(), 0.345f, 0.645f),
-            // Right blade Whites (4..7)
-            new TalentNodeDef(OkadaTalents.DeepCut, "okada_white_deep_cut", TalentTier.White, 1, Array.Empty<int>(), 0.750f, 0.220f),
-            new TalentNodeDef(OkadaTalents.BloodInstinct, "okada_white_blood_instinct", TalentTier.White, 1, Array.Empty<int>(), 0.645f, 0.335f),
-            new TalentNodeDef(OkadaTalents.ThroatMark, "okada_white_throat_mark", TalentTier.White, 1, Array.Empty<int>(), 0.565f, 0.435f),
-            new TalentNodeDef(OkadaTalents.ShimatsukenTempo, "okada_white_shimatsuken_tempo", TalentTier.White, 1, Array.Empty<int>(), 0.655f, 0.645f),
+            // Left camellia petals Whites (0..3, top to bottom)
+            new TalentNodeDef(OkadaTalents.HitokiriBlood, "okada_white_hitokiri_blood", TalentTier.White, 1, Array.Empty<int>(), 0.4034f, 0.2154f),
+            new TalentNodeDef(OkadaTalents.CompressedStride, "okada_white_compressed_stride", TalentTier.White, 1, Array.Empty<int>(), 0.2668f, 0.3821f),
+            new TalentNodeDef(OkadaTalents.PhantomGlint, "okada_white_phantom_glint", TalentTier.White, 1, Array.Empty<int>(), 0.2668f, 0.6179f),
+            new TalentNodeDef(OkadaTalents.ThroatNoose, "okada_white_throat_noose", TalentTier.White, 1, Array.Empty<int>(), 0.4034f, 0.7846f),
+            // Right camellia petals Whites (4..7, top to bottom — exact X-mirror)
+            new TalentNodeDef(OkadaTalents.ColdSheath, "okada_white_cold_sheath", TalentTier.White, 1, Array.Empty<int>(), 0.5966f, 0.2154f),
+            new TalentNodeDef(OkadaTalents.DuelistNerves, "okada_white_duelist_nerves", TalentTier.White, 1, Array.Empty<int>(), 0.7332f, 0.3821f),
+            new TalentNodeDef(OkadaTalents.BladeMirror, "okada_white_blade_mirror", TalentTier.White, 1, Array.Empty<int>(), 0.7332f, 0.6179f),
+            new TalentNodeDef(OkadaTalents.SilenceBorder, "okada_white_silence_border", TalentTier.White, 1, Array.Empty<int>(), 0.5966f, 0.7846f),
 
-            // Four SA attributes Yellows (8..11, all 4 learnable) — cardinal crest diamonds
-            new TalentNodeDef(OkadaTalents.FalconSwordplay, "okada_yellow_falcon", TalentTier.Yellow, 1, Array.Empty<int>(), 0.500f, 0.165f, NoExclusiveGroup),
-            new TalentNodeDef(OkadaTalents.SkyOnThatDay, "okada_yellow_sky", TalentTier.Yellow, 1, Array.Empty<int>(), 0.195f, 0.500f, NoExclusiveGroup),
-            new TalentNodeDef(OkadaTalents.Contractor, "okada_yellow_contractor", TalentTier.Yellow, 1, Array.Empty<int>(), 0.805f, 0.500f, NoExclusiveGroup),
-            new TalentNodeDef(OkadaTalents.MoneyMakerDream, "okada_yellow_moneymaker", TalentTier.Yellow, 1, Array.Empty<int>(), 0.500f, 0.785f, NoExclusiveGroup),
+            // Four cardinal gold Tosa Hishi-mon crests Yellows (8..11, all 4 learnable)
+            new TalentNodeDef(OkadaTalents.GeniusEye, "okada_yellow_genius_eye", TalentTier.Yellow, 1, Array.Empty<int>(), 0.5000f, 0.1480f, NoExclusiveGroup),
+            new TalentNodeDef(OkadaTalents.CompressedStep, "okada_yellow_compressed_step", TalentTier.Yellow, 1, Array.Empty<int>(), 0.2115f, 0.5000f, NoExclusiveGroup),
+            new TalentNodeDef(OkadaTalents.SheathPoise, "okada_yellow_sheath_poise", TalentTier.Yellow, 1, Array.Empty<int>(), 0.7885f, 0.5000f, NoExclusiveGroup),
+            new TalentNodeDef(OkadaTalents.SkyOnThatDay, "okada_yellow_sky", TalentTier.Yellow, 1, Array.Empty<int>(), 0.5000f, 0.8520f, NoExclusiveGroup),
 
-            // Two crossed katana-hilt Red capstones (12..13, pick 1)
-            new TalentNodeDef(OkadaTalents.SwordGenius, "okada_red_sword_genius", TalentTier.Red, 1, Array.Empty<int>(), 0.235f, 0.815f, RedGroup),
-            new TalentNodeDef(OkadaTalents.HitokiriOfTosa, "okada_red_hitokiri", TalentTier.Red, 1, Array.Empty<int>(), 0.765f, 0.815f, RedGroup),
+            // Central iaido-split moon core halves Reds (12..13, pick 1)
+            new TalentNodeDef(OkadaTalents.PhantomIaido, "okada_red_phantom_iaido", TalentTier.Red, 1, Array.Empty<int>(), 0.4328f, 0.4940f, RedGroup),
+            new TalentNodeDef(OkadaTalents.SteelRhythm, "okada_red_steel_rhythm", TalentTier.Red, 1, Array.Empty<int>(), 0.5672f, 0.5060f, RedGroup),
         };
 
         /// <summary>
