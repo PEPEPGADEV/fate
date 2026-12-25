@@ -197,6 +197,7 @@ protected internal virtual Ability OverrideSlotForm(Simulation sim, Unit caster,
 internal virtual bool PausesDefeatTimer(Unit caster)
 virtual bool PrefersAllyTarget(Unit caster)
 protected internal virtual void PrepareCast(Simulation sim, Unit caster, CastTarget target)
+virtual bool PreservesCursorPointOnSelfCast(Unit caster)
 internal virtual bool PreservesMoveOnCastFor(Unit caster)
 virtual int QueuedOrderCount(Unit caster, int abilityIndex)
 virtual float RangeHintFor(Unit caster)
@@ -637,7 +638,6 @@ const string Okada = "okada"
 const string OkadaHero = "npc_dota_hero_okada_template"
 const string PepsiVending = "pepsi_vending"
 const string Pepsiman = "pepsiman"
-const string PepsimanTargetMachine = "pepsiman_target_machine"
 static readonly IReadOnlyList<string> PlayableHeroes
 static readonly IReadOnlyList<string> PlayableMasters
 const string Proto = "proto"
@@ -1000,6 +1000,7 @@ void Warmup(MapNavGrid nav)
 
 ### Order
 ```csharp
+const int InteractAllyAbilityIndex = -2
 static Order None { get; }
 static Order Aim(Vector2 point, int targetUnitId = -1)
 static Order AttackMove(Vector2 point)
@@ -1010,7 +1011,7 @@ static Order CastOn(int abilityIndex, int unitId, Vector2 point)
 static Order CastUnitVector(int abilityIndex, int targetUnitId, Vector2 point, float angle)
 static Order CastVector(int abilityIndex, Vector2 point, float angle)
 static Order DrawStroke(Vector2 point, int op)
-static Order Interact(Vector2 point)
+static Order Interact(Vector2 point, int abilityIndex = -1)
 static Order Move(Vector2 point)
 static Order MoveFacing(Vector2 point, float yawRad, bool jump = false, bool crouch = false, bool sprint = false)
 static Order QteInput(QteKey key)
@@ -1279,11 +1280,11 @@ float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerabi
 DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false, bool projectilesOnly = false, bool bypassedByUnitTarget = false, bool interceptsUnitTargetCasts = false)
 internal void ApplyHeavySlashSlow(Unit target, Unit caster, IkkiT ability)
 internal void ApplyHitogamiPoisonTick(Unit caster, Unit target, float rawDamage)
-void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f, bool isDirect = true, Ability source = null, bool passThroughTerrain = false, bool sweepEnemies = false)
+void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f, bool isDirect = true, Ability source = null, bool passThroughTerrain = false, bool sweepEnemies = false, float startHeight = 0f)
 float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true, bool triggerReactions = true)
 T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true, bool bypassInvulnerability = false)
 float ApplyRedirectedDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false)
-VespaBleedModifier ApplySkillBleed(Unit caster, Unit target, int stacks, float duration = 9f, int maxStacks = 10, float statMultiplier = 0.15f, int stackDecay = 2, bool scaleWithStrength = false, bool allowFriendly = false)
+VespaBleedModifier ApplySkillBleed(Unit caster, Unit target, int stacks, float duration = 9f, int maxStacks = 20, float statMultiplier = 0.09f, int stackDecay = 2, bool scaleWithStrength = false, bool allowFriendly = false)
 float ApplyStoredDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true, bool triggerReactions = true)
 bool AreAllies(Unit a, Unit b)
 bool AreDashesBlockedByBuildings(Unit unit = null)
@@ -1369,6 +1370,7 @@ DynamicMapProp FindDynamicProp(int propId)
 Unit FindTeamVoidMansionHero(int team, int excludeUnitId = -1)
 internal void FinishDanteClock(Unit hero, DanteClockModifier dante)
 internal void FinishKaleidoscope(Unit hero, KaleidoscopeModifier mod)
+internal void FinishPepsimanEventOnRoundEnd(int winnerTeam)
 internal void FlushClashOutcomes()
 internal void ForceCompleteCast(Unit caster, Ability ability)
 void ForceEndHeroCombos(Unit hero)
@@ -1929,8 +1931,8 @@ int ItemDefenseLevelBonusFor(int baseLevel)
 internal float ModifierTimeScaleFactor()
 internal DashState ObtainDashForLaunch(Vector2 destination, float speed, int abilityIndex, DashParams p)
 internal DashState ObtainDashForSnapshot(Vector2 destination, float speed, int abilityIndex, DashParams p, float elapsed, int hitSegment)
-internal KnockbackState ObtainKnockback(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f, int sourceAbilityIndex = -1, bool passThroughTerrain = false, byte startZone = 0, ushort startComponent = 0, bool sweepEnemies = false, bool suppressImpactCallback = false)
-internal KnockbackState ObtainKnockbackForSnapshot(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed, float height, int sourceAbilityIndex, bool passThroughTerrain, byte startZone, ushort startComponent, bool sweepEnemies, bool suppressImpactCallback)
+internal KnockbackState ObtainKnockback(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f, int sourceAbilityIndex = -1, bool passThroughTerrain = false, byte startZone = 0, ushort startComponent = 0, bool sweepEnemies = false, bool suppressImpactCallback = false, float startHeight = 0f)
+internal KnockbackState ObtainKnockbackForSnapshot(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed, float height, int sourceAbilityIndex, bool passThroughTerrain, byte startZone, ushort startComponent, bool sweepEnemies, bool suppressImpactCallback, float startHeight = 0f)
 float OutgoingDamageMultiplierFor(Unit target)
 internal float OutgoingDamageMultiplierFor(Unit target, bool isDamageOverTime, bool isItem = false)
 internal void RebuildActiveItemCooldownMask()
@@ -2002,6 +2004,8 @@ public interface IMasterRouteAbility
 internal interface INonComboKnockbackGuardAbility
 internal interface IOutgoingDamageDeferrer
 public interface IOverheadChargeBarAbility
+internal interface IOwnerHeroDamageListener
+internal interface IParryProjectileHook
 internal interface IParryRedirectAbility
 public interface IPassiveStatsAbility
 public interface IPerceptionModifier
@@ -2020,7 +2024,9 @@ public interface ISandboxPresetAbility
 public interface ISlotHighlightAbility
 internal interface ISpatialBarrierAbility
 public interface ISpecialActionAbility
+public interface IStandoffDuelProvider
 public interface ITargetConditionBarAbility
+public interface ITargetPostureBarAbility
 public interface ITeamVisionSpotsAbility
 internal interface ITemporaryInventoryOrder
 internal interface ITremorBurstListener
@@ -2384,6 +2390,7 @@ bool FirstPersonReticleTelemetry { get; set; }
 int FirstPersonSensitivityPercent { get; set; }
 int FpsLimit { get; set; }
 int FreeCameraSpeed { get; set; }
+bool GroundTrackInteractByAttackClick { get; set; }
 bool GroundZoneInteractByAttackClick { get; set; }
 int HealthBarPaletteVersion { get; }
 bool HoldChargeRelease { get; set; }

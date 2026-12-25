@@ -3402,13 +3402,13 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(simTriad.Rounds.BlackMarket.Open);
             Assert.AreEqual(RoundEventId.Round16TriadDuel, simTriad.Rounds.EventBriefing.LastSkippedEventId);
 
-            // 3. Round 12 Pepsiman Race -> cleans up objective units, restores capture zone, time limit, and Buy Phase.
+            // 3. Round 12 Pepsiman Breach -> keeps normal capture zone & timer during event; skipping cleans up objective units & hero modifiers while keeping normal Fuyuki round intact.
             var simPepsi = CreateMatchSim(1, out var p0, out var p1, out _, out _, useNav: false);
             simPepsi.Rounds.BuyTimeDuration = 5f;
             simPepsi.StartPepsimanEventRound(showBriefing: true);
             Assert.IsTrue(simPepsi.Rounds.PepsimanRace.IsActive);
-            Assert.IsTrue(simPepsi.Rounds.NoTimeLimit);
-            Assert.IsFalse(simPepsi.Rounds.HasCaptureZone);
+            Assert.IsFalse(simPepsi.Rounds.NoTimeLimit);
+            Assert.IsTrue(simPepsi.Rounds.HasCaptureZone);
             Assert.IsTrue(simPepsi.VoteSkipEventBriefing(p0[0]));
             Assert.IsTrue(simPepsi.VoteSkipEventBriefing(p1[0]));
             Assert.IsFalse(simPepsi.IsEventBriefingPaused);
