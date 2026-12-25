@@ -1,0 +1,687 @@
+{
+  "primaryMeshSource": "hassan_s02.fbx",
+  "scale": 110.0,
+  "attachments": [
+    {
+      "name": "attach_hitloc",
+      "parentBone": "chest",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "attach_weapon_base",
+      "parentBone": "dirk_a",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "attach_weapon_end",
+      "parentBone": "dirk_a",
+      "origin": [
+        0,
+        -0.5,
+        0
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "attach_cursed_arm",
+      "parentBone": "wrist_r",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "left_eye",
+      "parentBone": "head",
+      "origin": [
+        0.03,
+        0.03,
+        0.08
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "right_eye",
+      "parentBone": "head",
+      "origin": [
+        -0.03,
+        0.03,
+        0.08
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "from": "mat_face",
+      "texture": "hassan_s02_face.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_body",
+      "texture": "hassan_s02_body.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_cloth_clip",
+      "texture": "hassan_s02_cloth.png",
+      "twoSided": true,
+      "alphaClip": true
+    },
+    {
+      "from": "mat_houtai",
+      "texture": "hassan_s02_houtai.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_bandage",
+      "texture": "hassan_s02_bandage.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_gbelt",
+      "texture": "hassan_s02_gbelt.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_graybelt",
+      "texture": "hassan_s02_graybelt.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_mask",
+      "texture": "hassan_s02_mask.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_ring_metal",
+      "texture": "hassan_s02_ring.png",
+      "twoSided": false,
+      "metallic": 0.5,
+      "smoothness": 0.6
+    },
+    {
+      "from": "mat_hassan_dirk_t01",
+      "texture": "hassan_dirk_t01.png",
+      "twoSided": false,
+      "metallic": 0.35,
+      "smoothness": 0.5
+    }
+  ],
+  "clips": [
+    {
+      "name": "idle",
+      "startFrame": 0,
+      "endFrame": 49,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "smoothLoop": true
+    },
+    {
+      "name": "idle_off",
+      "startFrame": 52,
+      "endFrame": 101,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "smoothLoop": true
+    },
+    {
+      "name": "snt",
+      "startFrame": 104,
+      "endFrame": 163,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "smoothLoop": true
+    },
+    {
+      "name": "move",
+      "startFrame": 166,
+      "endFrame": 188,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.15,
+      "fadeOut": 0.15,
+      "smoothLoop": true
+    },
+    {
+      "name": "dash_st",
+      "startFrame": 191,
+      "endFrame": 194,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.06,
+      "fadeOut": 0.08
+    },
+    {
+      "name": "dash_run",
+      "startFrame": 197,
+      "endFrame": 211,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.12,
+      "fadeOut": 0.12,
+      "smoothLoop": true
+    },
+    {
+      "name": "dash_end",
+      "startFrame": 214,
+      "endFrame": 236,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "step_l_st",
+      "startFrame": 239,
+      "endFrame": 246,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.06,
+      "fadeOut": 0.08
+    },
+    {
+      "name": "step_l",
+      "startFrame": 249,
+      "endFrame": 274,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.12
+    },
+    {
+      "name": "step_l_end",
+      "startFrame": 277,
+      "endFrame": 292,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.12
+    },
+    {
+      "name": "step_r_st",
+      "startFrame": 295,
+      "endFrame": 302,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.06,
+      "fadeOut": 0.08
+    },
+    {
+      "name": "step_r",
+      "startFrame": 305,
+      "endFrame": 330,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.12
+    },
+    {
+      "name": "step_r_end",
+      "startFrame": 333,
+      "endFrame": 348,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.12
+    },
+    {
+      "name": "turn_180_l",
+      "startFrame": 351,
+      "endFrame": 364,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.12
+    },
+    {
+      "name": "turn_180_r",
+      "startFrame": 367,
+      "endFrame": 380,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.12
+    },
+    {
+      "name": "atk_a01",
+      "startFrame": 383,
+      "endFrame": 430,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_a02",
+      "startFrame": 433,
+      "endFrame": 485,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_b01",
+      "startFrame": 488,
+      "endFrame": 550,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_b02",
+      "startFrame": 553,
+      "endFrame": 613,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_q01",
+      "startFrame": 616,
+      "endFrame": 656,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_q02",
+      "startFrame": 659,
+      "endFrame": 704,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_ex01",
+      "startFrame": 707,
+      "endFrame": 783,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_sp01",
+      "startFrame": 786,
+      "endFrame": 880,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "atk_mj_sp01",
+      "startFrame": 883,
+      "endFrame": 977,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "skl",
+      "startFrame": 980,
+      "endFrame": 1042,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "noble_st",
+      "startFrame": 1045,
+      "endFrame": 1225,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "noble_mot",
+      "startFrame": 1228,
+      "endFrame": 1607,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "guard_up_l",
+      "startFrame": 1610,
+      "endFrame": 1638,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "guard_up_r",
+      "startFrame": 1641,
+      "endFrame": 1669,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "guard_low_l",
+      "startFrame": 1672,
+      "endFrame": 1700,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "guard_low_r",
+      "startFrame": 1703,
+      "endFrame": 1731,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "guard_brk",
+      "startFrame": 1734,
+      "endFrame": 1779,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "guard_blw_f",
+      "startFrame": 1782,
+      "endFrame": 1842,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "dmg_f",
+      "startFrame": 1845,
+      "endFrame": 1887,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.06,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "dmg_b",
+      "startFrame": 1890,
+      "endFrame": 1932,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.06,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "dmg_l",
+      "startFrame": 1935,
+      "endFrame": 1977,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.06,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "dmg_r",
+      "startFrame": 1980,
+      "endFrame": 2022,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.06,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "dmg_bdy",
+      "startFrame": 2025,
+      "endFrame": 2067,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.06,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "dmg_blw_wall_f",
+      "startFrame": 2070,
+      "endFrame": 2130,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.18
+    },
+    {
+      "name": "die",
+      "startFrame": 2133,
+      "endFrame": 2198,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "stun_st",
+      "startFrame": 2201,
+      "endFrame": 2266,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15
+    },
+    {
+      "name": "stun",
+      "startFrame": 2269,
+      "endFrame": 2358,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.15,
+      "fadeOut": 0.15,
+      "smoothLoop": true
+    },
+    {
+      "name": "knockdown",
+      "startFrame": 2361,
+      "endFrame": 2446,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "knockdown_standup",
+      "startFrame": 2449,
+      "endFrame": 2514,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "btlst_01",
+      "startFrame": 2517,
+      "endFrame": 2617,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "win_01",
+      "startFrame": 2620,
+      "endFrame": 2860,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "lose_01",
+      "startFrame": 2863,
+      "endFrame": 3103,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "emote_apl",
+      "startFrame": 3106,
+      "endFrame": 3406,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "trm",
+      "startFrame": 3409,
+      "endFrame": 3469,
+      "framerate": 30,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "mrm_00",
+      "startFrame": 3472,
+      "endFrame": 3531,
+      "framerate": -1,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "smoothLoop": true
+    },
+    {
+      "name": "mrm_11",
+      "startFrame": 3534,
+      "endFrame": 3611,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "mrm_14",
+      "startFrame": 3614,
+      "endFrame": 3733,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "mrm_16",
+      "startFrame": 3736,
+      "endFrame": 3956,
+      "framerate": 20,
+      "looping": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "og_mrm_50",
+      "startFrame": 3959,
+      "endFrame": 4114,
+      "framerate": 15,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "og_mrm_51",
+      "startFrame": 4117,
+      "endFrame": 4297,
+      "framerate": 15,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "og_mrm_52",
+      "startFrame": 4300,
+      "endFrame": 4428,
+      "framerate": 15,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "og_mrm_53",
+      "startFrame": 4431,
+      "endFrame": 4626,
+      "framerate": 15,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "og_mrm_54",
+      "startFrame": 4629,
+      "endFrame": 4873,
+      "framerate": 15,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    },
+    {
+      "name": "og_mrm_55",
+      "startFrame": 4876,
+      "endFrame": 5044,
+      "framerate": 15,
+      "looping": false,
+      "fadeIn": 0.15,
+      "fadeOut": 0.2
+    }
+  ]
+}
