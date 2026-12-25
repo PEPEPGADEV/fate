@@ -173,6 +173,7 @@ namespace Fbt.View
             ItemId.ValencinaRelic => LoadIcon("Hud/item_valencina_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.KiraRelic => LoadIcon("Hud/item_kira_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.OkadaRelic => LoadIcon("Hud/item_okada_relic") ?? LoadIcon("Hud/item_hero_relic"),
+            ItemId.LancelotRelic => LoadIcon("Hud/item_lancelot_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
@@ -227,6 +228,7 @@ namespace Fbt.View
             ItemId.ValencinaRelic => "Реликвия Валенсины",
             ItemId.KiraRelic => "Фотография отца и Стрела",
             ItemId.OkadaRelic => "Катана Хитокири",
+            ItemId.LancelotRelic => "Реликвия Ланселота",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.PigBrick => "Свиной кирпич (цель)",
             ItemId.PigBrickPoint => "Свиной кирпич (направл.)",
@@ -297,6 +299,13 @@ namespace Fbt.View
                     return DescribeRelic("Третья бомба: Bites the Dust (G)");
                 case ItemId.OkadaRelic:
                     return DescribeRelic("Симацукэн: Затишье (G)");
+                case ItemId.LancelotRelic:
+                    return DescriptionBlocks.Create()
+                        .Summary("При нажатии над Ланселотом появляется конь. На бой это никак не влияет.")
+                        .Stat("Перезарядка", DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.LancelotRelicCooldown, "0")))
+                        .Stat("Таланты", $"{DescriptionBlocks.Accent("+1 жёлтый")} · {DescriptionBlocks.Ctrl("+1 красный")} {DescriptionBlocks.Muted("при получении")}")
+                        .Note("Персональная реликвия · не передаётся.")
+                        .ToString();
                 case ItemId.ZelretchSword:
                 {
                     var master = world?.GetMaster(hero);

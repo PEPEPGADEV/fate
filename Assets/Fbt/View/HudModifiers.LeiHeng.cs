@@ -26,6 +26,8 @@ namespace Fbt.View
                 return;
             if (TryCollectOkadaModifier(unit, m, results, includeTooltipText))
                 return;
+            if (TryCollectLancelotModifier(unit, m, results, includeTooltipText))
+                return;
 
             switch (m)
             {

@@ -334,6 +334,15 @@ namespace Fbt.Core
         bool TryReflectIncomingProjectile(Simulation sim, Unit owner, Projectile projectile, Vector2 contact, Vector2 targetPos);
     }
 
+    /// <summary>
+    /// A defender who has learnt certain enemy skills: such an attack is blocked without a stance and whatever its LVL.
+    /// Asked before the defenses of the target, with the attack's direction of travel.
+    /// </summary>
+    internal interface IKnownAttackDefense
+    {
+        bool Repels(Simulation sim, Unit owner, Unit attacker, int attackAbility, Vector2 travel);
+    }
+
     /// <summary>Role interface for abilities whose parries/deflections aim the deflected attack at a chosen unit (e.g., an attacker's teammate).</summary>
     internal interface IParryRedirectAbility
     {

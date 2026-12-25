@@ -449,6 +449,11 @@ namespace Fbt.View
                         {
                             PlaySound(e, "Items/contract");
                         }
+                        else if (itemId == ItemId.LancelotRelic)
+                        {
+                            OverheadEmoji.Show(e.Transform, "Hud/emoji_lancelot_horse", e.HeadHeight + 0.75f,
+                                ItemCatalog.LancelotRelicEmojiDuration, () => !e.HiddenByFog && !e.HiddenByCamo && !e.MeshHidden && !e.HiddenInSky);
+                        }
                         else if (itemId == ItemId.Kaleidoscope)
                         {
                             var markPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
@@ -1245,7 +1250,8 @@ namespace Fbt.View
                 view.NearEnd = p.Duration - p.Elapsed <= 2f * tick || p.Distance - p.Traveled <= 2f * p.CurrentSpeed * tick;
                 bool fxAlive = view.Effect != null && view.Effect.IsAlive;
                 var drawProjectile = p.SourceItem == ItemId.None ? visual?.DrawProjectile : null;
-                if (!view.IsBillyBullet && !fxAlive && drawProjectile == null) continue;
+                var drawOwned = p.SourceItem == ItemId.None ? visual?.DrawOwnedProjectile : null;
+                if (!view.IsBillyBullet && !fxAlive && drawProjectile == null && drawOwned == null) continue;
                 bool projIsEnemyCur = ownUnit != null
                     ? visionWorld != null && visionWorld.IsProjectileHostileTo(p, ownUnit)
                     : (ownTeam >= 0 && p.Team != ownTeam);
@@ -1273,6 +1279,7 @@ namespace Fbt.View
                 if (view.IsBillyBullet)
                     UpdateBillyBulletView(view, world, p, simPos, groundY, clockMult, extSlow, projHidden, out pos, out rot);
                 if (!projHidden) drawProjectile?.Invoke(pos, rot, p.Elapsed);
+                if (!projHidden) drawOwned?.Invoke(this, source, pos, rot, p.Elapsed);
                 view.LastPos = pos;
                 view.LastRot = rot;
                 if (p.BatBoostCount > 0)

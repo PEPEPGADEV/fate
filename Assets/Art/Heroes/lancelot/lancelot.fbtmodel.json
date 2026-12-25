@@ -1,0 +1,49 @@
+{
+  "primaryMeshSource": "lancelot.fbx",
+  "scale": 110.0,
+  "materials": [
+    {"from":"lancelot_upper","baseColor":[1.25,1.25,1.25],"texture":"lancelot_upper.png","twoSided":false,"metallicGlossMap":"lancelot_upper_mg.png","smoothness":1},
+    {"from":"lancelot_lower","baseColor":[1.25,1.25,1.25],"texture":"lancelot_lower.png","twoSided":false,"metallicGlossMap":"lancelot_lower_mg.png","smoothness":1},
+    {"from":"lancelot_helmet","baseColor":[1.25,1.25,1.25],"texture":"lancelot_helmet.png","twoSided":false,"metallicGlossMap":"lancelot_helmet_mg.png","smoothness":1},
+    {"from":"lancelot_cloth","baseColor":[1.25,1.25,1.25],"texture":"lancelot_cloth.png","twoSided":true},
+    {"from":"lancelot_black","baseColor":[1.25,1.25,1.25],"texture":"lancelot_black.png","twoSided":true},
+    {"from":"lancelot_visor","texture":"lancelot_visor.png","twoSided":false,"baseColor":[1.8,1.8,1.8]},
+    {"from":"lancelot_hair","texture":"lancelot_hair.png","twoSided":true},
+    {"from":"lancelot_hair_clip","texture":"lancelot_hair.png","twoSided":true,"alphaClip":true},
+    {"from":"lancelot_pole","texture":"lancelot_pole.png","twoSided":false,"metallic":0.2,"smoothness":0.4},
+    {"from":"lancelot_sword","texture":"lancelot_sword.png","twoSided":false,"metallicGlossMap":"lancelot_sword_mg.png","smoothness":1}
+  ],
+  "attachments": [
+    {"name":"attach_hitloc","parentBone":"chest","origin":[0,0,0],"angles":[0,0,0]}
+  ],
+  "clips": [
+    { "name": "stand", "startFrame": 0, "endFrame": 60, "framerate": -1, "looping": true, "smoothLoop": true, "fadeIn": 0.2, "fadeOut": 0.2 },
+    { "name": "walk", "startFrame": 63, "endFrame": 85, "framerate": -1, "looping": true, "smoothLoop": true, "fadeIn": 0.12, "fadeOut": 0.15 },
+    { "name": "spell_one", "startFrame": 88, "endFrame": 103, "framerate": -1, "looping": true, "smoothLoop": true, "fadeIn": 0.06, "fadeOut": 0.12 },
+    { "name": "dash_end", "startFrame": 106, "endFrame": 128, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.06, "fadeOut": 0.18 },
+    { "name": "step_l", "startFrame": 131, "endFrame": 156, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.06, "fadeOut": 0.15 },
+    { "name": "step_r", "startFrame": 159, "endFrame": 184, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.06, "fadeOut": 0.15 },
+    { "name": "atk_a01", "startFrame": 187, "endFrame": 235, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.06, "fadeOut": 0.18 },
+    { "name": "atk_a02", "startFrame": 238, "endFrame": 290, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.06, "fadeOut": 0.18 },
+    { "name": "atk_b01", "startFrame": 293, "endFrame": 340, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.06, "fadeOut": 0.18 },
+    { "name": "atk_b02", "startFrame": 343, "endFrame": 401, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.06, "fadeOut": 0.18 },
+    { "name": "atk_q01", "startFrame": 404, "endFrame": 452, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.06, "fadeOut": 0.18 },
+    { "name": "atk_q02", "startFrame": 455, "endFrame": 503, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.06, "fadeOut": 0.18 },
+    { "name": "atk_ex01", "startFrame": 506, "endFrame": 586, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.06, "fadeOut": 0.18 },
+    { "name": "atk_sp01", "startFrame": 589, "endFrame": 674, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.06, "fadeOut": 0.18 },
+    { "name": "skill", "startFrame": 677, "endFrame": 737, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.08, "fadeOut": 0.2 },
+    { "name": "noble_st", "startFrame": 740, "endFrame": 920, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.1, "fadeOut": 0.2 },
+    { "name": "stun", "startFrame": 923, "endFrame": 1013, "framerate": -1, "looping": true, "smoothLoop": true, "fadeIn": 0.15, "fadeOut": 0.2 },
+    { "name": "stun_start", "startFrame": 1016, "endFrame": 1081, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.08, "fadeOut": 0.2 },
+    { "name": "death", "startFrame": 1084, "endFrame": 1174, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.1, "fadeOut": 0.2 },
+    { "name": "guard", "startFrame": 1177, "endFrame": 1215, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.05, "fadeOut": 0.15 },
+    { "name": "guard_break", "startFrame": 1218, "endFrame": 1253, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.05, "fadeOut": 0.15 },
+    { "name": "blow", "startFrame": 1256, "endFrame": 1321, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.05, "fadeOut": 0.2 },
+    { "name": "hit_f", "startFrame": 1324, "endFrame": 1366, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.05, "fadeOut": 0.15 },
+    { "name": "hit_b", "startFrame": 1369, "endFrame": 1411, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.05, "fadeOut": 0.15 },
+    { "name": "crouch_down", "startFrame": 1414, "endFrame": 1479, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.1, "fadeOut": 0.2 },
+    { "name": "snt", "startFrame": 1482, "endFrame": 1542, "framerate": -1, "looping": true, "smoothLoop": true, "fadeIn": 0.2, "fadeOut": 0.2 },
+    { "name": "win_01", "startFrame": 1545, "endFrame": 1665, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.1, "fadeOut": 0.2 },
+    { "name": "lose_01", "startFrame": 1668, "endFrame": 1758, "framerate": -1, "looping": false, "smoothLoop": false, "fadeIn": 0.1, "fadeOut": 0.3 }
+  ]
+}

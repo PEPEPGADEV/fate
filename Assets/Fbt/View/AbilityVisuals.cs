@@ -92,6 +92,8 @@ namespace Fbt.View
         public string ProjectileEffect;
         // Optional procedural geometry, drawn on the same interpolated trajectory and fog mask as effects.
         internal System.Action<Vector3, Quaternion, float> DrawProjectile;
+        // The same for geometry that depends on who launched it.
+        internal System.Action<UnitViews, Unit, Vector3, Quaternion, float> DrawOwnedProjectile;
         public float ProjectileHeight;
         public float ProjectileScale = 1f;
         public bool ProjectileStopOnDestroy;
@@ -336,6 +338,8 @@ namespace Fbt.View
                 Core.TrueTohnoT _ => TrueTohnoT,
                 Core.PureNanayaCombo _ => PureNanayaCombo,
                 Core.OkadaQ _ or Core.OkadaW _ or Core.OkadaE _ or Core.OkadaD _ or Core.OkadaF _ or Core.OkadaR _ or Core.OkadaShimatsuken _ or Core.OkadaCombo _ => ResolveOkadaAbility(ability),
+                Core.LancelotQ _ or Core.LancelotE _ or Core.LancelotD _ or Core.LancelotW _ or Core.LancelotWeaponAbility _ or Core.LancelotHurl _ or Core.LancelotReelIn _ => ResolveLancelotAbility(ability),
+                Core.LancelotMadness _ or Core.LancelotMadnessButton _ => ResolveLancelotMadness(ability),
                 IkkiBookDash b => b.Name == IkkiBookDash.Q ? IkkiRQ : b.Name == IkkiBookDash.W ? IkkiRW : IkkiRE,
                 SealDelayedTeleport _ => SealQ,
                 SealShortTeleport _ => SealW,

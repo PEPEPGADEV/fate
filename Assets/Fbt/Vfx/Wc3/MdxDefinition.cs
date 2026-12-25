@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+
+// Wc3HeroModelConverter reads geosets, skin groups and node tracks to bake WC3 hero models into FBX.
+[assembly: InternalsVisibleTo("Fbt.Tools")]
 
 namespace Fbt.Vfx
 {

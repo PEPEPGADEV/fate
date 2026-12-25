@@ -223,4 +223,24 @@
 		"ItemPermanent" "1"
 		"ItemStackable" "0"
 	}
+	// Author's joke: usable, shows a horse over Lancelot's head and changes nothing in the fight.
+	"item_lancelot_relic"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/hero_relics"
+		"AbilityTextureName" "custom/lancelot_item"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"ItemCost" "0"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "0"
+		"ItemShareability" "ITEM_NOT_SHAREABLE"
+		"ItemPermanent" "1"
+		"ItemStackable" "0"
+		"AbilityValues"
+		{
+			"custom_cooldown" "120"
+			"emoji_duration" "4"
+		}
+	}
 }

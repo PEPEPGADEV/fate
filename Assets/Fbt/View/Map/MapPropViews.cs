@@ -54,6 +54,8 @@ namespace Fbt.View
             public GameObject StandingProxy;
             public MeshRenderer StandingRenderer;
             public GameObject LampGlowProxy;
+            public Mesh LampGlowMesh;
+            public Material[] LampGlowMaterials;
             public MeshRenderer LampOriginalRenderer;
             public MapNightLight LampLight;
             public FuyukiTreeInstance TreeInstance;

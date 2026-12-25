@@ -1,0 +1,992 @@
+"DOTAAbilities"
+{
+	//------------------------------------------------------------------ bare hands
+	"lancelot_grab"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.20"
+			"custom_cooldown"			"6"
+			"distance"					"420"
+			"speed"						"2600"
+			"radius"					"60"
+			"strength_mult"				"0.5"
+			"pull_speed"				"1900"
+			"pull_stop_distance"		"130"
+				"lift_height"				"140"
+			"slam_strength_mult"		"0.7"
+			"slam_radius"				"200"
+			"slam_delay"				"0.24"
+			"slam_reach"				"320"
+			"knockback"					"120"
+			"knockback_duration"		"0.22"
+		}
+	}
+
+	"lancelot_lunge"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.12"
+			"custom_cooldown"			"9"
+			"distance"					"600"
+			"speed"						"1900"
+			"hit_radius"				"95"
+			"strength_mult"				"1.1"
+		}
+	}
+
+	//------------------------------------------------------------------ taking weapons
+	"lancelot_knight_of_owner"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.25"
+			"custom_cooldown"			"12"
+			"prop_radius"				"450"
+			"weapon_duration"			"7"
+			"weapon_warning"			"2"
+			"button_gap"				"0.4"
+			"move_lockout"				"6"
+			"full_circle_refund"		"4"
+		}
+	}
+
+	"lancelot_intercept"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0"
+			"custom_cooldown"			"12"
+			"stance_duration"			"0.35"
+			"stance_angle"				"180"
+			"stance_grace"				"0.15"
+			"success_cooldown"			"6"
+			"whiff_duration"			"0.45"
+			"stagger_radius"			"300"
+			"stagger_duration"			"0.35"
+		}
+	}
+
+	"lancelot_throw"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.20"
+			"custom_cooldown"			"0"
+			"strength_mult"				"1.2"
+			"used_button_bonus"			"0.4"
+			"club_knockback_duration"	"0.28"
+			"club_wall_stun"			"0.7"
+			"trophy_level"				"3"
+			"trophy_distance"			"1200"
+			"trophy_speed"				"1900"
+			"trophy_radius"				"60"
+			"full_circle_cast_time"		"0.55"
+			"first_spin_time"			"0.18"
+			"second_spin_time"			"0.31"
+			"spin_radius"				"240"
+			"spin_strength_mult"		"0.3"
+			"sword_through_distance"	"500"
+			"knife_cast_time"			"0.10"
+			"knife_speed"				"2600"
+			"heavy_speed"				"1400"
+			"heavy_splash"				"200"
+			"line_slow"					"30"
+			"line_slow_duration"		"1.5"
+			"crush_knockback"			"300"
+			"blast_radius"				"250"
+			"lightning_speed"			"3800"
+			"backstab_strength_bonus"	"0.3"
+			"hook_duration"				"1.5"
+			"yank_distance"				"250"
+			"yank_duration"				"0.18"
+			"bounce_range"				"450"
+			"bounce_strength_mult"		"0.6"
+		}
+	}
+
+	"lancelot_cable_hurl"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.35"
+			"custom_cooldown"			"8"
+			"strength_mult"				"0.9"
+			"knockback"					"120"
+			"knockback_duration"		"0.2"
+		}
+	}
+
+	//------------------------------------------------------------------ how each street prop fights
+	"lancelot_prop_street_lamp"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"reach"						"340"
+			"angle"						"180"
+			"strength_mult"				"1.4"
+			"knockback"					"200"
+			"swing_time"				"0.36"
+			"slam_radius"				"220"
+			"spin_radius"				"320"
+			"throw_speed"				"1600"
+			"throw_distance"			"900"
+			"throw_radius"				"80"
+			"throw_knockback"			"220"
+			"splash_radius"				"0"
+			"pierces"					"0"
+		}
+	}
+
+	"lancelot_prop_tree"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"reach"						"320"
+			"angle"						"170"
+			"strength_mult"				"1.5"
+			"knockback"					"260"
+			"swing_time"				"0.38"
+			"slam_radius"				"260"
+			"spin_radius"				"300"
+			"throw_speed"				"1400"
+			"throw_distance"			"850"
+			"throw_radius"				"110"
+			"throw_knockback"			"260"
+			"splash_radius"				"0"
+			"pierces"					"0"
+		}
+	}
+
+	"lancelot_prop_bench"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"reach"						"290"
+			"angle"						"160"
+			"strength_mult"				"1.5"
+			"knockback"					"240"
+			"swing_time"				"0.32"
+			"slam_radius"				"240"
+			"spin_radius"				"260"
+			"throw_speed"				"1700"
+			"throw_distance"			"900"
+			"throw_radius"				"90"
+			"throw_knockback"			"220"
+			"splash_radius"				"0"
+			"pierces"					"0"
+		}
+	}
+
+	"lancelot_prop_vending_machine"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"reach"						"230"
+			"angle"						"130"
+			"strength_mult"				"1.7"
+			"knockback"					"320"
+			"swing_time"				"0.42"
+			"slam_radius"				"280"
+			"spin_radius"				"220"
+			"throw_speed"				"1300"
+			"throw_distance"			"800"
+			"throw_radius"				"110"
+			"throw_knockback"			"320"
+			"splash_radius"				"0"
+			"pierces"					"0"
+		}
+	}
+
+	"lancelot_prop_hydrant"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"reach"						"220"
+			"angle"						"130"
+			"strength_mult"				"1.6"
+			"knockback"					"260"
+			"swing_time"				"0.30"
+			"slam_radius"				"240"
+			"spin_radius"				"220"
+			"throw_speed"				"1900"
+			"throw_distance"			"900"
+			"throw_radius"				"70"
+			"throw_knockback"			"260"
+			"splash_radius"				"0"
+			"pierces"					"0"
+		}
+	}
+
+	"lancelot_prop_trash_bin"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"reach"						"230"
+			"angle"						"160"
+			"strength_mult"				"1.4"
+			"knockback"					"180"
+			"swing_time"				"0.24"
+			"slam_radius"				"0"
+			"spin_radius"				"220"
+			"throw_speed"				"1800"
+			"throw_distance"			"900"
+			"throw_radius"				"75"
+			"throw_knockback"			"200"
+			"splash_radius"				"0"
+			"pierces"					"0"
+		}
+	}
+
+	"lancelot_prop_tire"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"reach"						"220"
+			"angle"						"160"
+			"strength_mult"				"1.3"
+			"knockback"					"280"
+			"swing_time"				"0.24"
+			"slam_radius"				"0"
+			"spin_radius"				"220"
+			"throw_speed"				"1900"
+			"throw_distance"			"1000"
+			"throw_radius"				"75"
+			"throw_knockback"			"300"
+			"splash_radius"				"0"
+			"pierces"					"0"
+		}
+	}
+
+	"lancelot_prop_crate"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"reach"						"230"
+			"angle"						"150"
+			"strength_mult"				"1.4"
+			"knockback"					"180"
+			"swing_time"				"0.26"
+			"slam_radius"				"0"
+			"spin_radius"				"220"
+			"throw_speed"				"1600"
+			"throw_distance"			"850"
+			"throw_radius"				"80"
+			"throw_knockback"			"160"
+			"splash_radius"				"180"
+			"pierces"					"0"
+		}
+	}
+
+	"lancelot_prop_cone"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"reach"						"210"
+			"angle"						"140"
+			"strength_mult"				"1.3"
+			"knockback"					"140"
+			"swing_time"				"0.18"
+			"slam_radius"				"0"
+			"spin_radius"				"210"
+			"throw_speed"				"2400"
+			"throw_distance"			"1000"
+			"throw_radius"				"55"
+			"throw_knockback"			"120"
+			"splash_radius"				"0"
+			"pierces"					"0"
+		}
+	}
+
+	"lancelot_prop_manhole"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"reach"						"230"
+			"angle"						"180"
+			"strength_mult"				"1.4"
+			"knockback"					"160"
+			"swing_time"				"0.24"
+			"slam_radius"				"0"
+			"spin_radius"				"230"
+			"throw_speed"				"2300"
+			"throw_distance"			"1100"
+			"throw_radius"				"65"
+			"throw_knockback"			"140"
+			"splash_radius"				"0"
+			"pierces"					"1"
+		}
+	}
+
+	//------------------------------------------------------------------ club (street prop)
+	"lancelot_club_sweep"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.30"
+			"custom_cooldown"			"0"
+			"step_distance"				"120"
+			"step_time"					"0.15"
+			"knockback_duration"		"0.28"
+		}
+	}
+
+	"lancelot_club_vault"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.12"
+			"custom_cooldown"			"6"
+			"distance"					"600"
+			"min_distance"				"200"
+			"speed"						"1350"
+			"strength_mult"				"1.4"
+		}
+	}
+
+	//------------------------------------------------------------------ trophy (copy of an enemy weapon)
+	"lancelot_trophy_cut"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.12"
+			"custom_cooldown"			"6"
+			"distance"					"550"
+			"speed"						"2300"
+			"hit_radius"				"95"
+			"strength_mult"				"1.3"
+			"second_window"				"1.5"
+		}
+	}
+
+	"lancelot_trophy_knife"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.10"
+			"custom_cooldown"			"6"
+			"distance"					"300"
+			"speed"						"2400"
+			"hit_radius"				"90"
+			"strength_mult"				"0.65"
+			"second_window"				"1.0"
+		}
+	}
+
+	"lancelot_trophy_slam"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.25"
+			"custom_cooldown"			"6"
+			"distance"					"350"
+			"min_distance"				"100"
+			"speed"						"1700"
+			"slam_radius"				"240"
+			"strength_mult"				"1.5"
+			"knockback"					"150"
+			"knockback_duration"		"0.22"
+			"launch_duration"			"0.5"
+			"launch_height"				"160"
+			"second_window"				"0.5"
+			"beat_strength_mult"		"0.3"
+			"beat_start"				"0.15"
+			"beat_length"				"0.2"
+		}
+	}
+
+	"lancelot_trophy_reel"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.20"
+			"custom_cooldown"			"6"
+			"distance"					"700"
+			"min_distance"				"200"
+			"speed"						"2400"
+			"hit_radius"				"90"
+			"strength_mult"				"1.2"
+		}
+	}
+
+	"lancelot_trophy_ram"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.15"
+			"custom_cooldown"			"6"
+			"distance"					"550"
+			"speed"						"1700"
+			"hit_radius"				"95"
+			"strength_mult"				"1.2"
+			"push_ahead"				"130"
+			"wall_stun"					"0.5"
+		}
+	}
+
+	"lancelot_trophy_slide"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.12"
+			"custom_cooldown"			"6"
+			"distance"					"450"
+			"min_distance"				"200"
+			"speed"						"1500"
+			"strength_mult"				"1.2"
+			"shot_distance"				"800"
+			"shot_speed"				"3600"
+			"shot_radius"				"45"
+			"reload"					"3"
+		}
+	}
+
+	"lancelot_trophy_double"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.12"
+			"custom_cooldown"			"6"
+			"distance"					"450"
+			"speed"						"2000"
+			"hit_radius"				"95"
+			"strength_mult"				"0.8"
+			"echo_strength_mult"		"0.6"
+			"echo_delay"				"0.4"
+			"echo_radius"				"170"
+			"shove_distance"			"200"
+			"shove_duration"			"0.22"
+			"slow_percent"				"30"
+			"slow_duration"				"1.5"
+		}
+	}
+
+	"lancelot_reel_in"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0"
+			"custom_cooldown"			"0"
+			"speed"						"2800"
+			"min_distance"				"60"
+			"max_distance"				"1500"
+		}
+	}
+
+	//------------------------------------------------------------------ stolen signature moves, one per hero.
+	// "SourceHero" is the loadout whose weapon gives the move. The one without it is the fallback for everybody else.
+	"lancelot_technique_thrust"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.28"
+			"custom_cooldown"			"0"
+			"length"					"380"
+			"width"						"90"
+			"strength_mult"				"1.8"
+		}
+	}
+
+	"lancelot_technique_thunder"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"zenitsu"
+		"WeaponKind"					"Sword"
+		"Perk"							"Lightning"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.6"
+			"custom_cooldown"			"0"
+			"min_distance"				"500"
+			"max_distance"				"900"
+			"speed"						"3000"
+			"hit_radius"				"100"
+			"min_strength_mult"			"1.5"
+			"max_strength_mult"			"2.0"
+		}
+	}
+
+	"lancelot_technique_home_run"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"metal_bat"
+		"WeaponKind"					"Crush"
+		"Perk"							"Bounce"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.30"
+			"custom_cooldown"			"0"
+			"reach"						"290"
+			"angle"						"195"
+			"strength_mult"				"1.7"
+			"knockback"					"320"
+			"knockback_duration"		"0.32"
+			"bat_speed_mult"			"1.5"
+			"bat_min_speed"				"2000"
+			"bat_distance"				"1400"
+			"bat_duration"				"1.2"
+		}
+	}
+
+	"lancelot_technique_palm"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"li_shuwen"
+		"WeaponKind"					"Double"
+		"Perk"							"Shove"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.22"
+			"custom_cooldown"			"0"
+			"distance"					"400"
+			"speed"						"2200"
+			"hit_radius"				"95"
+			"strength_mult"				"1.7"
+			"knockback"					"300"
+			"knockback_duration"		"0.28"
+			"wall_strength_mult"		"0.4"
+			"wall_stun"					"0.5"
+		}
+	}
+
+	"lancelot_technique_drag"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"ricardo"
+		"WeaponKind"					"Double"
+		"Perk"							"Hold"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.20"
+			"custom_cooldown"			"0"
+			"reach"						"220"
+			"angle"						"120"
+			"strength_mult"				"0.4"
+			"last_strength_mult"		"0.9"
+			"drag_distance"				"450"
+			"drag_duration"				"0.45"
+			"knockback"					"160"
+			"knockback_duration"		"0.22"
+		}
+	}
+
+	"lancelot_technique_rift"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"bruno"
+		"WeaponKind"					"Double"
+		"Perk"							"Ghost"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.20"
+			"custom_cooldown"			"0"
+			"distance"					"550"
+			"speed"						"2200"
+			"hit_radius"				"95"
+			"strength_mult"				"0.6"
+			"rip_count"					"3"
+			"rip_delay"					"1.0"
+			"rip_interval"				"0.15"
+			"rip_strength_mult"			"0.4"
+		}
+	}
+
+	"lancelot_technique_page"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"rohan"
+		"WeaponKind"					"Double"
+		"Perk"							"Slow"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.25"
+			"custom_cooldown"			"0"
+			"reach"						"250"
+			"angle"						"120"
+			"strength_mult"				"1.2"
+			"disable_duration"			"3"
+		}
+	}
+
+	"lancelot_technique_touch"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"kira"
+		"WeaponKind"					"Double"
+		"Perk"							"Explode"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.20"
+			"custom_cooldown"			"0"
+			"reach"						"300"
+			"angle"						"90"
+			"strength_mult"				"0.4"
+			"fuse_duration"				"4"
+			"blast_radius"				"250"
+			"blast_strength_mult"		"1.4"
+		}
+	}
+
+	"lancelot_technique_shadow"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"ikki"
+		"WeaponKind"					"Sword"
+		"Perk"							"Return"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.18"
+			"custom_cooldown"			"0"
+			"distance"					"700"
+			"speed"						"1800"
+			"second_window"				"1.5"
+			"come_out_time"				"0.12"
+			"cut_radius"				"260"
+			"strength_mult"				"1.8"
+		}
+	}
+
+	"lancelot_technique_ambush"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"okada"
+		"WeaponKind"					"Sword"
+		"Perk"							"Vanish"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.28"
+			"custom_cooldown"			"0"
+			"distance"					"600"
+			"min_distance"				"300"
+			"overshoot"					"200"
+			"cut_length"				"420"
+			"speed"						"2600"
+			"hit_radius"				"95"
+			"strength_mult"				"1.8"
+		}
+	}
+
+	"lancelot_technique_web"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"tohno_shiki"
+		"WeaponKind"					"Knife"
+		"Perk"							"Backstab"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.18"
+			"custom_cooldown"			"0"
+			"distance"					"450"
+			"speed"						"2200"
+			"hit_radius"				"90"
+			"web_radius"				"200"
+			"hit_count"					"17"
+			"hit_interval"				"0.03"
+			"strength_mult"				"0.11"
+		}
+	}
+
+	"lancelot_technique_pass"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"valencina"
+		"WeaponKind"					"Heavy"
+		"Perk"							"Beat"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.20"
+			"custom_cooldown"			"0"
+			"distance"					"450"
+			"speed"						"2600"
+			"hit_radius"				"95"
+			"strength_mult"				"0.8"
+			"second_window"				"0.65"
+			"return_strength_mult"		"1.0"
+			"beat_strength_bonus"		"0.3"
+			"beat_start"				"0.22"
+			"beat_length"				"0.2"
+		}
+	}
+
+	"lancelot_technique_triple"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"lei_heng"
+		"WeaponKind"					"Heavy"
+		"Perk"							"Launch"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.26"
+			"custom_cooldown"			"0"
+			"reach"						"260"
+			"angle"						"140"
+			"hit_count"					"3"
+			"hit_interval"				"0.28"
+			"step_distance"				"100"
+			"strength_mult"				"0.5"
+			"last_strength_mult"		"0.9"
+			"launch_distance"			"60"
+			"launch_duration"			"0.6"
+			"launch_height"				"190"
+		}
+	}
+
+	"lancelot_technique_harpoon"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"vespa"
+		"WeaponKind"					"Line"
+		"Perk"							"ReelIn"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.24"
+			"custom_cooldown"			"0"
+			"distance"					"1000"
+			"speed"						"3000"
+			"radius"					"60"
+			"strength_mult"				"0.9"
+			"second_window"				"1.5"
+			"fly_speed"					"2800"
+			"fly_min_distance"			"120"
+			"fly_max_distance"			"1400"
+			"fly_hit_radius"			"95"
+			"fly_strength_mult"			"1.0"
+		}
+	}
+
+	"lancelot_technique_wire"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"hei"
+		"WeaponKind"					"Line"
+		"Perk"							"Yank"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.20"
+			"custom_cooldown"			"0"
+			"distance"					"900"
+			"speed"						"3400"
+			"radius"					"52"
+			"strength_mult"				"0.8"
+			"hold_duration"				"2.0"
+			"min_leash"					"240"
+			"break_distance"			"1450"
+			"pull_strength_mult"		"0.8"
+			"pull_speed"				"3000"
+			"pull_stop_distance"		"125"
+		}
+	}
+
+	"lancelot_technique_ricochet"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"SourceHero"					"billy"
+		"WeaponKind"					"Gun"
+		"Perk"							"Reload"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.22"
+			"custom_cooldown"			"0"
+			"distance"					"1000"
+			"min_distance"				"200"
+			"speed"						"5000"
+			"radius"					"40"
+			"strength_mult"				"1.1"
+			"ricochet_range"			"450"
+			"ricochet_speed"			"3500"
+			"ricochet_strength_mult"	"0.8"
+			"repeat_distance"			"150"
+		}
+	}
+
+	//------------------------------------------------------------------ G, Madness: the form and its buttons
+	"lancelot_madness"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"1.0"
+			"custom_cooldown"			"240"
+			"duration"					"5"
+			"max_duration"				"12"
+			"hit_gain"					"0.8"
+			"miss_loss"					"1.0"
+			"bonus_strength"			"40"
+			"bonus_agility"				"30"
+			"bonus_move_speed"			"90"
+			"bonus_magic_resistance"	"25"
+		}
+	}
+
+	"lancelot_madness_onslaught"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.17"
+			"custom_cooldown"			"1.4"
+			"window"					"0.9"
+			"reach"						"260"
+			"angle"						"150"
+			"step_distance"				"130"
+			"strength_mult"				"1.0"
+			"last_cast_time"			"0.32"
+			"last_strength_mult"		"1.9"
+			"last_knockback"			"260"
+			"last_knockback_duration"	"0.24"
+		}
+	}
+
+	"lancelot_madness_cleave"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0"
+			"custom_cooldown"			"4"
+			"success_cooldown"			"1.5"
+			"stance_duration"			"0.45"
+			"stance_angle"				"160"
+			"stance_grace"				"0.12"
+			"known_angle"				"180"
+			"leap_range"				"1400"
+			"leap_speed"				"3600"
+			"hit_radius"				"100"
+			"strength_mult"				"1.2"
+			"stun_duration"				"0.35"
+		}
+	}
+
+	"lancelot_madness_pursuit"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.08"
+			"custom_cooldown"			"3"
+			"window"					"0.8"
+			"distance"					"480"
+			"speed"						"2800"
+			"hit_radius"				"95"
+			"strength_mult"				"0.8"
+		}
+	}
+
+	"lancelot_madness_break"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.18"
+			"custom_cooldown"			"5"
+			"distance"					"700"
+			"speed"						"1900"
+			"hit_radius"				"95"
+			"push_ahead"				"110"
+			"strength_mult"				"1.3"
+			"broken_strength_mult"		"0.8"
+			"wall_strength_mult"		"0.8"
+			"wall_stun"					"0.9"
+		}
+	}
+
+	"lancelot_madness_shackle"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.15"
+			"custom_cooldown"			"7"
+			"distance"					"950"
+			"speed"						"3400"
+			"radius"					"60"
+			"strength_mult"				"0.6"
+			"hold_duration"				"2.0"
+			"leash"						"300"
+			"pull_speed"				"2400"
+			"break_distance"			"1500"
+		}
+	}
+
+	"lancelot_madness_overload"
+	{
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"4"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.6"
+			"custom_cooldown"			"0"
+			"min_age"					"0.8"
+			"reach"						"420"
+			"angle"						"200"
+			"strength_mult"				"1.4"
+			"second_strength_mult"		"0.45"
+			"knockback"					"380"
+			"knockback_duration"		"0.35"
+			"stun_duration"				"0.7"
+		}
+	}
+}

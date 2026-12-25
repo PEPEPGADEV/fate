@@ -64,6 +64,10 @@ namespace Fbt.Core
         public const string Okada = "okada";
         public const string OkadaHero = "npc_dota_hero_okada_template";
 
+        /// <summary>Lancelot (Berserker, Fate/Zero): turns street props and the weapons of caught enemies into his own.</summary>
+        public const string Lancelot = "lancelot";
+        public const string LancelotHero = "npc_dota_hero_lancelot_template";
+
 
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
@@ -85,10 +89,10 @@ namespace Fbt.Core
         public const string BigPepsiCanVehicle = "big_pepsi_can_vehicle";
 
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada, Lancelot };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
-        public static bool IsSandboxOnly(string loadout) => loadout == Okada;
+        public static bool IsSandboxOnly(string loadout) => loadout == Okada || loadout == Lancelot;
 
         public static bool IsMaster(string loadout) =>
             loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len || loadout == Shiro;
@@ -143,6 +147,8 @@ namespace Fbt.Core
                 KiraStand => 31,
                 SheerHeartAttack => 32,
                 Okada => 33,
+                // 34 is taken by a hero that is not merged yet.
+                Lancelot => 35,
                 _ => WireIdCustomString,
             };
         }
@@ -183,6 +189,7 @@ namespace Fbt.Core
             31 => KiraStand,
             32 => SheerHeartAttack,
             33 => Okada,
+            35 => Lancelot,
             _ => null,
         };
 
@@ -203,6 +210,7 @@ namespace Fbt.Core
             Valencina => ValencinaHero,
             Kira => KiraHero,
             Okada => OkadaHero,
+            Lancelot => LancelotHero,
             _ => null,
         };
 
@@ -227,6 +235,7 @@ namespace Fbt.Core
             KiraStand => 192f,
             SheerHeartAttack => 65f,
             Okada => 182f,
+            Lancelot => 190f,
             Kiritsugu => 180f,
             Rin => 179f,
             Ilyasviel => 153f,
@@ -389,6 +398,8 @@ namespace Fbt.Core
         static readonly int[] KiraSlots = { 1, 2, 3, 4, 5, 6, 7, 8 };
         // Q(0), W(1), E(2), D(3), F(4), R(7 = Shimatsuken Mimicry), T(5 = OkadaR Flurry), G(6).
         static readonly int[] OkadaSlots = { 0, 1, 2, 3, 4, 7, 5, 6 };
+        // Q(0), W(1), E(2), D(3), R(4); F and T come later. Weapon forms cast through their slots: 5 club Q, 6 club E, 7+ trophy moves; G(32), 33+ the buttons of its form.
+        static readonly int[] LancelotSlots = { 0, 1, 2, 3, -1, 4, -1, 32 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
@@ -418,6 +429,7 @@ namespace Fbt.Core
             Rohan => RohanSlots,
             Kira => KiraSlots,
             Okada => OkadaSlots,
+            Lancelot => LancelotSlots,
             TohnoShiki => TohnoShikiSlots,
             Kiritsugu or Rin => MasterSlots,
             Ilyasviel => IlyasvielSlots,
@@ -752,6 +764,65 @@ namespace Fbt.Core
                     unit.AddAbility(OkadaR.FromData());
                     unit.AddAbility(OkadaCombo.FromData());
                     unit.AddAbility(OkadaShimatsuken.FromData());
+                    return;
+                case Lancelot:
+                    var grab = unit.AddAbility(LancelotQ.FromData());
+                    unit.AddAbility(LancelotW.FromData());
+                    var lunge = unit.AddAbility(LancelotE.FromData());
+                    var owner = unit.AddAbility(LancelotD.FromData());
+                    var give = unit.AddAbility(LancelotR.FromData());
+                    grab.Sweep = unit.AddAbility(LancelotClubSweep.FromData());
+                    lunge.Vault = unit.AddAbility(LancelotClubVault.FromData());
+                    lunge.Moves = new LancelotWeaponAbility[]
+                    {
+                        unit.AddAbility(LancelotTrophyCut.FromData()),
+                        unit.AddAbility(LancelotKnifeStep.FromData()),
+                        unit.AddAbility(LancelotHeavySlam.FromData()),
+                        unit.AddAbility(LancelotReel.FromData()),
+                        unit.AddAbility(LancelotRam.FromData()),
+                        unit.AddAbility(LancelotSlideShot.FromData()),
+                        unit.AddAbility(LancelotDoubleRush.FromData()),
+                    };
+                    owner.Hurl = unit.AddAbility(LancelotHurl.FromData());
+                    give.ReelIn = unit.AddAbility(LancelotReelIn.FromData());
+                    grab.Techniques = new LancelotTechnique[]
+                    {
+                        unit.AddAbility(LancelotThunder.FromData()),
+                        unit.AddAbility(LancelotHomeRun.FromData()),
+                        unit.AddAbility(LancelotPalm.FromData()),
+                        unit.AddAbility(LancelotDrag.FromData()),
+                        unit.AddAbility(LancelotRift.FromData()),
+                        unit.AddAbility(LancelotPage.FromData()),
+                        unit.AddAbility(LancelotTouch.FromData()),
+                        unit.AddAbility(LancelotShadow.FromData()),
+                        unit.AddAbility(LancelotAmbush.FromData()),
+                        unit.AddAbility(LancelotWeb.FromData()),
+                        unit.AddAbility(LancelotPass.FromData()),
+                        unit.AddAbility(LancelotTriple.FromData()),
+                        unit.AddAbility(LancelotHarpoon.FromData()),
+                        unit.AddAbility(LancelotWire.FromData()),
+                        unit.AddAbility(LancelotRicochet.FromData()),
+                        unit.AddAbility(LancelotThrust.FromData()),
+                    };
+                    grab.Sweep.CastFrom = grab;
+                    foreach (var technique in grab.Techniques) technique.CastFrom = grab;
+                    lunge.Vault.CastFrom = lunge;
+                    foreach (var move in lunge.Moves) move.CastFrom = lunge;
+                    owner.Hurl.CastFrom = owner;
+                    give.ReelIn.CastFrom = give;
+                    var madness = unit.AddAbility(LancelotMadness.FromData());
+                    madness.Onslaught = unit.AddAbility(LancelotOnslaught.FromData());
+                    madness.Cleave = unit.AddAbility(LancelotCleave.FromData());
+                    madness.Pursuit = unit.AddAbility(LancelotPursuit.FromData());
+                    madness.Break = unit.AddAbility(LancelotBreak.FromData());
+                    madness.Shackle = unit.AddAbility(LancelotShackle.FromData());
+                    madness.Overload = unit.AddAbility(LancelotOverload.FromData());
+                    madness.Onslaught.CastFrom = grab;
+                    madness.Cleave.CastFrom = unit.FindAbility<LancelotW>();
+                    madness.Pursuit.CastFrom = lunge;
+                    madness.Break.CastFrom = give;
+                    madness.Shackle.CastFrom = owner;
+                    madness.Overload.CastFrom = madness;
                     return;
                 case Kiritsugu:
                 case Rin:

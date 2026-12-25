@@ -1259,6 +1259,13 @@ namespace Fbt.Core
             Register<OkadaComboHoldModifier>();
             Register<OkadaComboProtectModifier>();
             Register<OkadaDelayedCutModifier>();
+            Register<LancelotRiftModifier>();
+            Register<LancelotTornPageModifier>();
+            Register<LancelotBombModifier>();
+            Register<LancelotWireModifier>();
+            Register<LancelotSlowModifier>();
+            Register<LancelotShackleModifier>();
+            Register<LancelotMadnessModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

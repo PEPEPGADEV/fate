@@ -610,7 +610,7 @@ namespace Fbt.Core
             return false;
         }
         /// <summary>Emits a <see cref="SimEventKind.AbilityCue"/> for this ability if it is attached to <paramref name="caster"/>.</summary>
-        protected void EmitCue(Simulation sim, Unit caster, int cue, Vector2? position = null)
+        protected internal void EmitCue(Simulation sim, Unit caster, int cue, Vector2? position = null)
         {
             if (sim == null || caster == null) return;
             int idx = caster.abilities.IndexOf(this);

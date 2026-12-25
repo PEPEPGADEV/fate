@@ -704,7 +704,8 @@ namespace Fbt.Core
             bool targeted = isUnitTargeted || (attackerAbility != null && attackerAbility.RequiresUnitTarget);
             bool abilityHasLvl = attackerAbility == null || attackerAbility.HasCombatLevelFor(attacker);
             bool effectiveZeroBlocked = zeroLevelBlocked || (attackLevel == 0 && attackerAbility != null && abilityHasLvl);
-            var result = ResolveDefenseInternal(target, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, out var resolved, targetPosition, attacker, attackLevelClampDelta, effectiveZeroBlocked, targeted, allowDegradedZero: abilityHasLvl);
+            var result = ResolveDefenseInternal(target, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, out var resolved, targetPosition, attacker, attackLevelClampDelta, effectiveZeroBlocked, targeted, allowDegradedZero: abilityHasLvl,
+                attackAbility: AttackingAbilityIndex(attacker, attackerAbility));
             if (result == DefenseResult.Blocked || result == DefenseResult.Parried)
                 NotifyDefenseBlockedDamage(target, resolved, blockedDamage, result == DefenseResult.Parried, attackerAbility, attacker,
                     isProjectile: isProjectile, isDash: attacker?.Dash != null, attackLevel: attackLevel);
@@ -713,10 +714,15 @@ namespace Fbt.Core
             return result;
         }
 
-        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false, bool ignoreMatchupLevelBonus = false, bool allowDegradedZero = true)
+        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false, bool ignoreMatchupLevelBonus = false, bool allowDegradedZero = true, int attackAbility = -1)
         {
             normal = default;
             resolvedDefense = null;
+            if (attackAbility >= 0 && !isItemAttack && attacker != null && RepelsKnownAttack(target, attacker, attackAbility, travel))
+            {
+                EmitEvent(target.Id, SimEventKind.DefenseBlocked);
+                return DefenseResult.Blocked;
+            }
             bool degradedZero = allowDegradedZero && attackLevel == 0 && !zeroLevelBlocked && attacker != null
                 && (isItemAttack ? attacker.ItemCombatLevelBonus : attacker.CombatLevelBonus) < 0;
             bool allowZero = zeroLevelBlocked || degradedZero;
@@ -764,6 +770,30 @@ namespace Fbt.Core
                 }
             }
             return result;
+        }
+
+        bool RepelsKnownAttack(Unit target, Unit attacker, int attackAbility, Vector2 travel)
+        {
+            for (int i = 0; i < target.abilities.Count; i++)
+                if (target.abilities[i] is IKnownAttackDefense known && known.Repels(this, target, attacker, attackAbility, travel)) return true;
+            return false;
+        }
+
+        /// <summary>Breaks the raised guards of a unit as a stronger attack would; persistent ones (Guard Charm) stay. True when there was one.</summary>
+        internal bool BreakDefense(Unit target)
+        {
+            bool broken = false;
+            for (int i = target.modifiers.Count - 1; i >= 0; i--)
+            {
+                if (i >= target.modifiers.Count || !(target.modifiers[i] is DefenseModifier d) || d.Persistent) continue;
+                target.modifiers.RemoveAt(i);
+                broken = true;
+                EmitEvent(target.Id, SimEventKind.DefensePierced);
+                if (d.SourceAbility < 0 || d.SourceAbility >= target.abilities.Count) continue;
+                using (BeginAbilityDamageScope(target, d.SourceAbility))
+                    target.abilities[d.SourceAbility].OnDefensePierced(this, target);
+            }
+            return broken;
         }
 
         DefenseResult ResolveSingleDefense(Unit target, DefenseModifier d, int attackLevel, Unit attacker, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, bool isUnitTargeted, out Vector2 normal, Vector2? targetPosition)

@@ -408,10 +408,11 @@ const float KawarimiGuardMoveSpeedPercent = 30f
 const float KawarimiGuardVisionPercent = 30f
 const string KawarimiKey = "item_kawarimi"
 const string KiraRelicKey = "item_kira_relic"
+const string LancelotRelicKey = "item_lancelot_relic"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.OkadaRelic
+const ItemId MaxItemId = ItemId.LancelotRelic
 const float MegaShadowGuardCooldown = 25f
 const float MegaShadowGuardDefenseDuration = 4f
 const float MegaStrashilkaSquashPopDuration = 0.3f
@@ -497,6 +498,8 @@ static float KaleidoscopeDuration { get; }
 static float KawarimiBaseInvisDuration { get; }
 static float KawarimiMaxRadius { get; }
 static float KawarimiMinRadius { get; }
+static float LancelotRelicCooldown { get; }
+static float LancelotRelicEmojiDuration { get; }
 static byte PigBrickCharges { get; }
 static float PigBrickCooldown { get; }
 static float PigBrickDamage { get; }
@@ -607,6 +610,8 @@ const string Kira = "kira"
 const string KiraHero = "npc_dota_hero_kira_template"
 const string KiraStand = "kira_stand"
 const string Kiritsugu = "kiritsugu"
+const string Lancelot = "lancelot"
+const string LancelotHero = "npc_dota_hero_lancelot_template"
 const string LeiHeng = "lei_heng"
 const string LeiHengHero = "npc_dota_hero_lei_heng_template"
 const string Len = "len"
@@ -1270,6 +1275,7 @@ internal Simulation.DamageAttributionScope BeginItemDamageScope(ItemId itemId, D
 internal Simulation.DamageAttributionScope BeginMasterDamageScope(Unit master, Ability ability)
 internal void BeginPepsimanRaceEvent()
 DynamicMapProp BeginPropCarry(int propId, Unit owner)
+internal bool BreakDefense(Unit target)
 void BreakMapProp(int propId)
 bool BuyDuelBlackMarketItem(Unit hero, ItemId item)
 bool BuyDuelOffer(Unit hero, DuelMerchantOffer offer)
@@ -1496,7 +1502,7 @@ bool ResetTalents(Unit hero, bool refundCurrency = true)
 internal void ResetUnitTransientEventsAndProjectiles(Unit u)
 void ResolveBlackMarketAuction()
 DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false)
-internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false, bool ignoreMatchupLevelBonus = false, bool allowDegradedZero = true)
+internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false, bool ignoreMatchupLevelBonus = false, bool allowDegradedZero = true, int attackAbility = -1)
 internal Vector2 ResolveNearestInCurrentZone(Vector2 origin, Vector2 desired)
 void RestartRound()
 void RestoreTrainingUnits()
@@ -1939,6 +1945,9 @@ public interface IInkDrawingAbility
 public interface IItemProjectionAbility
 internal interface IKillListener
 public interface IKiraStandDashOwner
+internal interface IKnownAttackDefense
+internal interface ILancelotMove
+internal interface ILancelotTrophyMove
 public interface ILocalIllusionAbility
 public interface IMansionMasterExemptionAbility
 internal interface IMapPropImpactListener
@@ -2718,6 +2727,7 @@ internal void ClearHoveredUnit()
 internal void ClearPreviewActorFx()
 void ConsumeCallouts(List<CombatCallout> target)
 Transform Drawn(int unitId, out bool hidden)
+internal UnitViews.IUnitLoadoutView GetLoadoutView(int unitId)
 internal GameObject GetPreviewPrefab(string loadout)
 internal GameObject GetUnitModelPrefab(int unitId)
 internal void HideCinematicChromeFor(int unitId, bool hideBar = true, bool hideOutline = true)

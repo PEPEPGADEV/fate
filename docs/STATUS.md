@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-24.
+Snapshot of the project; history is in git. Last update: 2026-12-25.
 
 ## Where we are
 
@@ -11,7 +11,7 @@ Steps 1–7 done: 14 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Hen
 `Loadouts.Rohan` (`Loadouts.RohanStand`, `CommandBookPanel`, `ItemId.RohanRelic`, `TalentCatalog.RohanTree`),
 **Valencina** `Loadouts.Valencina` (`ItemId.ValencinaRelic`, `TalentCatalog.ValencinaTree`, `TalentVisuals.ValencinaSwords.cs`),
 **Tohno Shiki** `Loadouts.TohnoShiki` — no personal relic, 6-node evolution tree `TalentCatalog.TohnoShikiTree`,
-**Yoshikage Kira** `Loadouts.Kira` — `Loadouts.KiraStand`, `Loadouts.SheerHeartAttack`, `ItemId.KiraRelic`, `TalentCatalog.KiraTree`) + sandbox-only **Okada Izo** `Loadouts.Okada` (`ItemId.OkadaRelic`, `TalentCatalog.OkadaTree`); 14 relic-bearing Servants have 14-node custom emblem trees via
+**Yoshikage Kira** `Loadouts.Kira` — `Loadouts.KiraStand`, `Loadouts.SheerHeartAttack`, `ItemId.KiraRelic`, `TalentCatalog.KiraTree`) + sandbox-only **Okada Izo** `Loadouts.Okada` (`ItemId.OkadaRelic`, `TalentCatalog.OkadaTree`) and **Lancelot** `Loadouts.Lancelot` (stage 1, `ItemId.LancelotRelic`); 14 relic-bearing Servants have 14-node custom emblem trees via
 `TalentCatalog`/`TalentTreePanel`/`TalentVisual`,
 batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`,
 `MapNavGrid.DynamicProps.cs`, `MapPropViews`, `CaptureZoneEditorWindow`, `MapNightLight`), 5 Masters & Seals (`Loadouts`,
@@ -27,12 +27,11 @@ Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `I
 `UnitBars.RoundRule.cs`, `UnitBars.ConditionBar.cs`, `FirstPersonAimOverlay`, `PlayerInput`, `ContractTargetPanel`,
 `StrictRulesPanel`), outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderFeature.NoirAim.cs`,
 `GameCursor`), F10 dummy (`TrainingDummyState`, `GameNet.ShowHitboxes`, `GameNet.PreviewPodium`), FBX/VFX/MDX pipelines
-(`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`),
-Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
+(`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`), Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-24)
+## Last session (2026-12-25)
 
-- **Merged `origin/main` through `0.6.23`** (`fa6935c4`): Reaction Charms damage accumulation (`≥ 150` / `> 75`), Tohno Schizo dead-tick HUD fix, Tohno Void Nextbot & Mansion FFA rework (`0.6.22`).
+- **Lancelot stage 1** (`Assets/Fbt/Core/Heroes/Lancelot/`, `LancelotLoadoutView.cs`, `LancelotFx.cs`, `LancelotHands.cs`, `LancelotCables.cs`, `LancelotHeld.cs`, `LancelotTrophies.cs`, `LancelotDouble.cs`, `LancelotStyles.cs`, `LancelotMarks.cs`, `LancelotBareHands.cs`, `LancelotBlades.cs`, `LancelotShade.cs`, `LancelotShots.cs`, `LancelotLine.cs`, `LancelotMadness.cs`, `LancelotMadnessButtons.cs`, `LancelotTests.cs`): FGO Arcade model, look 3, 28 clips (was WC3), bare hands, club, trophy, moves of Zenitsu, Metal Bat, Li Shuwen, Ricardo, Bruno, Rohan, Kira, Ikki, Okada, Tohno Shiki, Valencina, Lei Heng, Vespa, Hei, Billy (all planned heroes), E and R by the kind of weapon (`LancelotMoves.cs`, `LancelotThrow.cs`), props that differ (`LancelotProps.cs`), D hurl, spare weapon on the back, new bare Q, joke relic (`OverheadEmoji`), G `LancelotMadness` with six buttons of its own (icons pending, the user picks art); next: firearms, F, T, talents.
 - **Okada Izo (`Loadouts.Okada`, sandbox-only, `0.6.24`)** (`Assets/Fbt/Core/Heroes/Okada/`, `OkadaLoadoutView.cs`, `OkadaVfxEngine.cs`, `OkadaCloneRig.cs`, `PatchNotesPanel.cs`, `OkadaTests.cs`):
   Q reverse blink-dash (`360` u pass-through on hit); W single iaido decoy matching E `OkadaIaidoStanceModifier` (charge up to `+75%` dmg); F Hitokiri Pincers; T `380` u terrain-draped slash dome; D `ParryKind.ReflectProjectiles` (stops dashes via `DashEnd.Blocked`, reflects projectiles, intercepts unit-target casts, `0.35` s close-range melee channel stagger); `snt_s03` calm lobby/podium idle; `okada.fbtmodel.json` scale `110.0`; audited `AbilityMimicKind` across roster.
 - **Billy FP balance nerfs & Kira W coin 4 s gate (`0.6.24`)**:

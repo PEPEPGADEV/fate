@@ -1001,6 +1001,39 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
                     node.Tags.Add(new CodexTag($"{oc.ActivationDelay:0.#} с истинной невидимости → скрытная охота ({oc.ActivationRadius:0}) → 4 разреза, неразвеиваемое оглушение и кровавый финал", CodexTagKind.Combo));
                     break;
+                case LancelotMadness lm:
+                    node.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag($"Форма {lm.Duration:0.#} с: попадание +{lm.HitGain:0.#} с, промах −{lm.MissLoss:0.#} с", CodexTagKind.Combo));
+                    node.Children.Add(CreateNode(lm.Onslaught, unit, -1, "Q · Безумие", "ФОРМА · после G", CodexLinkKind.StanceForm));
+                    node.Children.Add(CreateNode(lm.Cleave, unit, -1, "W · Безумие", "ФОРМА · после G", CodexLinkKind.StanceForm));
+                    node.Children.Add(CreateNode(lm.Pursuit, unit, -1, "E · Безумие", "ФОРМА · после G", CodexLinkKind.StanceForm));
+                    node.Children.Add(CreateNode(lm.Break, unit, -1, "R · Безумие", "ФОРМА · после G", CodexLinkKind.StanceForm));
+                    node.Children.Add(CreateNode(lm.Shackle, unit, -1, "D · Безумие", "ФОРМА · после G", CodexLinkKind.StanceForm));
+                    node.Children.Add(CreateNode(lm.Overload, unit, -1, "G · Безумие", "ПОВТОРНОЕ НАЖАТИЕ · конец формы", CodexLinkKind.StanceForm));
+                    break;
+                case LancelotQ lq:
+                    node.Tags.Add(new CodexTag("С оружием в руках Q бьёт этим оружием, один раз за каждое", CodexTagKind.Synergy));
+                    node.Children.Add(CreateNode(lq.Sweep, unit, -1, "Q · Дубина", "ОРУЖИЕ С УЛИЦЫ · после D", CodexLinkKind.StanceForm));
+                    foreach (var technique in lq.Techniques)
+                        node.Children.Add(CreateNode(technique, unit, -1, "Q · Трофей", "УКРАДЕННЫЙ ПРИЁМ · после W", CodexLinkKind.StanceForm));
+                    break;
+                case LancelotE le:
+                    node.Tags.Add(new CodexTag("После любого E следующее доступно не сразу", CodexTagKind.Neutral));
+                    node.Children.Add(CreateNode(le.Vault, unit, -1, "E · Дубина", "ОРУЖИЕ С УЛИЦЫ · после D", CodexLinkKind.StanceForm));
+                    foreach (var move in le.Moves)
+                        node.Children.Add(CreateNode(move, unit, -1, "E · Трофей", "УКРАДЕННОЕ ОРУЖИЕ · после W", CodexLinkKind.StanceForm));
+                    break;
+                case LancelotD ld:
+                    node.Tags.Add(new CodexTag($"Оружие живёт {ld.WeaponDuration:0.#} с · каждая кнопка один раз", CodexTagKind.Synergy));
+                    node.Children.Add(CreateNode(ld.Hurl, unit, -1, "D · Руки заняты", "БРОСОК С ТРОСОВ · оружие остаётся", CodexLinkKind.StanceForm));
+                    break;
+                case LancelotW lw:
+                    node.Tags.Add(new CodexTag($"Поймал умение: оружие врага и его приём · перезарядка {lw.SuccessCooldown:0.#} с", CodexTagKind.Synergy));
+                    break;
+                case LancelotR lr:
+                    node.Tags.Add(new CodexTag($"+{lr.UsedButtonBonus:0.#} × СИЛ за каждую нажатую кнопку оружия", CodexTagKind.Synergy));
+                    node.Children.Add(CreateNode(lr.ReelIn, unit, -1, "R · Гарпун", "ПОВТОРНОЕ НАЖАТИЕ · оружие Веспы", CodexLinkKind.StanceForm));
+                    break;
                 case TohnoShikiQ tq:
                     node.Tags.Add(new CodexTag($"С глазами: LVL {tq.CombatLevel + 1}", CodexTagKind.Synergy));
                     if (NanayaQ.Of(unit) is NanayaQ nq)

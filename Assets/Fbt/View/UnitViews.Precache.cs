@@ -78,6 +78,7 @@ namespace Fbt.View
             Loadouts.Rohan or Loadouts.RohanStand => "Rohan",
             Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack => "Kira",
             Loadouts.Okada => "Okada",
+            Loadouts.Lancelot => "Lancelot",
             Loadouts.TohnoShiki => "TohnoShiki",
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => "Masters",
             _ => null,
@@ -477,7 +478,7 @@ namespace Fbt.View
                     or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo
                     or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand
                     or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack
-                    or Loadouts.Okada
+                    or Loadouts.Okada or Loadouts.Lancelot
                     or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
                 Loadouts.Valencina => valencinaModel,
                 Loadouts.Kiritsugu => kiritsuguModel,

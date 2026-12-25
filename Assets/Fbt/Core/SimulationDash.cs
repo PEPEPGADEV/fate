@@ -600,7 +600,7 @@ namespace Fbt.Core
                     dash.hitIds.Add(sharedPartner.Id);
 
                 bool dashTargeted = dash.TargetUnitId >= 0 || (srcAb != null && srcAb.RequiresUnitTarget);
-                var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta, zeroLevelBlocked: p.ClashesAtZeroLevel, isUnitTargeted: dashTargeted, allowDegradedZero: false);
+                var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta, zeroLevelBlocked: p.ClashesAtZeroLevel, isUnitTargeted: dashTargeted, allowDegradedZero: false, attackAbility: dash.Parried ? -1 : dash.AbilityIndex);
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                     NotifyDefenseBlockedDamage(target, resolvedDefense, srcAb?.EstimateDashHitDamage(this, unit, dash, target) ?? 0f, result == DefenseResult.Parried, srcAb, unit,
                         isProjectile: false, isDash: true, attackLevel: p.Level, attackerAbilityOwner: unit);

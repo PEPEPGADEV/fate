@@ -467,7 +467,11 @@ namespace Fbt.View
 
                 int slotIdx = matchedSlot[c];
                 if (slotIdx >= 0 && slots[slotIdx].LampGlowProxy == null)
+                {
                     slots[slotIdx].LampGlowProxy = proxyGo;
+                    slots[slotIdx].LampGlowMesh = subMesh;
+                    slots[slotIdx].LampGlowMaterials = mats;
+                }
             }
 
             if (mr.enabled)

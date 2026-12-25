@@ -246,6 +246,11 @@ namespace Fbt.Core
                     ExecuteCraftBeer(unit, slot);
                     executed = true;
                     break;
+                case ItemId.LancelotRelic:
+                    // A joke with no effect on the fight: keeps invisibility and does not count as an item use for other skills.
+                    StartItemCooldown(unit, slot, id, ItemCatalog.LancelotRelicCooldown);
+                    EmitEvent(unit.Id, SimEventKind.ItemUse, (int)id);
+                    return true;
                 case ItemId.Contract:
                     executed = ExecuteContract(unit, slot, targetUnitId);
                     break;

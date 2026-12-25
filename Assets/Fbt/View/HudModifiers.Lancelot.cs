@@ -1,0 +1,71 @@
+using System.Collections.Generic;
+using Fbt.Core;
+using UnityEngine;
+
+namespace Fbt.View
+{
+    public static partial class HudModifiers
+    {
+        static readonly string[] LancelotSlotKeys = { "Q", "W", "E", "D", "F", "R", "T", "G" };
+
+        static bool TryCollectLancelotModifier(Unit unit, Modifier m, List<HudBuffInfo> results, bool includeTooltipText)
+        {
+            switch (m)
+            {
+                case LancelotRiftModifier rift:
+                {
+                    var move = rift.Caster?.FindAbility<LancelotRift>();
+                    Add("lancelot-rift", "Hud/lancelot_rift", "МОЛ", rift.RipsLeft > 0 ? $"×{rift.RipsLeft}" : null, move != null ? move.RipDelay + move.RipInterval * (move.RipCount - 1) : 0f,
+                        "Чёрная молния", "Сейчас на вас по очереди разойдутся чёрные молнии. Можно развеять.");
+                    return true;
+                }
+                case LancelotTornPageModifier page:
+                {
+                    string key = page.HudSlot < LancelotSlotKeys.Length ? LancelotSlotKeys[page.HudSlot] : "?";
+                    string skill = includeTooltipText && page.AbilityIndex >= 0 && page.AbilityIndex < unit.Abilities.Count ? AbilityVisual.For(unit.Abilities[page.AbilityIndex], unit)?.Title : null;
+                    Add("lancelot-page", "Hud/lancelot_page", "СТР", key, page.TotalDuration, "Вырванная страница",
+                        $"Умение {key}{(string.IsNullOrEmpty(skill) ? "" : $" («{skill}»)")} не работает, пока страница не вернётся. Можно развеять.");
+                    return true;
+                }
+                case LancelotWireModifier hold:
+                    Add("lancelot-wire", "Hud/lancelot_hei", "ТРС", null, hold.Caster?.FindAbility<LancelotWire>()?.HoldDuration ?? 0f,
+                        "На тросе", "Вы не можете отойти от Ланселота дальше, чем сейчас. Повторным нажатием Q он подтянет вас к себе. Можно развеять.");
+                    return true;
+                case LancelotShackleModifier shackle:
+                    Add("lancelot-shackle", "Hud/lancelot_shackle", "ТРС", null, shackle.Caster?.FindAbility<LancelotShackle>()?.HoldDuration ?? 0f,
+                        "На тросах", "Вы не можете отойти от Ланселота далеко. Можно развеять.");
+                    return true;
+                case LancelotMadnessModifier _:
+                    Add("lancelot-madness", "Hud/lancelot_madness", "БЕЗ", null, LancelotMadness.Of(unit)?.Duration ?? 0f,
+                        "Безумие", "Характеристики повышены, все кнопки изменены. Попадания продлевают форму, промахи сокращают её.", HudBuffKind.Buff);
+                    return true;
+                case LancelotSlowModifier slow:
+                    Add("lancelot-slow", "Hud/lancelot_reel", "ЗМД", $"{slow.Percent:0}%", slow.Caster?.FindAbility<LancelotR>()?.LineSlowDuration ?? 0f, "Замедление", $"Вы двигаетесь медленнее на {slow.Percent:0}%. Можно развеять.");
+                    return true;
+                case LancelotBombModifier bomb:
+                    Add("lancelot-bomb", "Hud/lancelot_touch", "БОМ", null, bomb.Caster?.FindAbility<LancelotTouch>()?.FuseDuration ?? 0f,
+                        "Живая бомба", "Ланселот может взорвать вас повторным нажатием Q. Взрыв заденет и союзников рядом. Можно развеять.");
+                    return true;
+                default:
+                    return false;
+            }
+
+            void Add(string key, string icon, string glyph, string badge, float total, string title, string description, HudBuffKind kind = HudBuffKind.Debuff)
+            {
+                var texture = HudAssets.LoadTexture(icon);
+                results.Add(new HudBuffInfo
+                {
+                    Key = key,
+                    Kind = kind,
+                    Icon = texture,
+                    Glyph = texture == null ? glyph : null,
+                    Badge = badge,
+                    Remaining = m.Remaining,
+                    Fraction = total > 0f ? Mathf.Clamp01(m.Remaining / total) : 1f,
+                    Title = title,
+                    Description = includeTooltipText ? description : null,
+                });
+            }
+        }
+    }
+}

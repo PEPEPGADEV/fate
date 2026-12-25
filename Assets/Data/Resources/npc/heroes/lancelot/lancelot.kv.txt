@@ -1,0 +1,22 @@
+"DOTAHeroes"
+{
+	//=================================================================================================================
+	// HERO: Lancelot (Berserker, Fate/Zero): weapon thief
+	// Q hits, E moves, R gives the weapon away, D takes a street prop, W catches an enemy skill
+	//=================================================================================================================
+	"npc_dota_hero_lancelot_template"
+	{
+		"AttributeBaseStrength"		"70"
+		"AttributeBaseAgility"		"62"
+		"AttributeBaseIntelligence"	"40"
+		"StatusHealth"				"2000"
+		"MagicalResistance"			"25"
+		"VisionNighttimeRange"		"1000"
+		"MovementSpeed"				"325"
+		"MovementTurnRate"			"0.8"
+		"HullRadius"				"36"
+		"AttackRange"				"175"
+		"AttackRate"				"1.5"
+		"AttackAnimationPoint"		"0.3"
+	}
+}

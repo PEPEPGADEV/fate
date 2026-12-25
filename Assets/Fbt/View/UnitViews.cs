@@ -140,6 +140,7 @@ namespace Fbt.View
         [SerializeField] GameObject kiraStandModel;
         [SerializeField] GameObject sheerHeartAttackModel;
         [SerializeField] GameObject okadaModel;
+        [SerializeField] GameObject lancelotModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -150,7 +151,7 @@ namespace Fbt.View
         PlayerInput playerInput;
 
         internal readonly List<Entry> entries = new List<Entry>();
-        readonly MapPropViews mapPropViews = new MapPropViews();
+        internal readonly MapPropViews mapPropViews = new MapPropViews();
         VfxModelTable modelTable;
         readonly List<CombatCallout> pendingCallouts = new List<CombatCallout>(16);
         readonly HashSet<string> precachedLoadouts = new HashSet<string>();
@@ -671,6 +672,13 @@ namespace Fbt.View
 #endif
                 return unitModel;
             }
+            if (loadout == Loadouts.Lancelot)
+            {
+#if UNITY_EDITOR
+                if (lancelotModel == null) lancelotModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/lancelot/lancelot.fbx");
+#endif
+                return lancelotModel != null ? lancelotModel : unitModel;
+            }
             if (loadout == Loadouts.TohnoShiki)
                 return ResolveTohnoShikiModel(0);
             return loadout switch
@@ -774,7 +782,7 @@ namespace Fbt.View
             if (variant != null) return variant;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.Valencina or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack or Loadouts.Okada => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.Valencina or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack or Loadouts.Okada or Loadouts.Lancelot => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -927,6 +935,8 @@ namespace Fbt.View
             KiraWorldVfx.DisposeSharedAssets();
             KiraBtdCinematicView.DisposeSharedAssets();
             OkadaVfxEngine.DisposeSharedAssets();
+            LancelotFx.DisposeSharedAssets();
+            LancelotTrophies.DisposeSharedAssets();
             HoverOutlineRenderFeature.DisposeMysticEyesResources();
             TohnoVoidEventView.DisposeSharedAssets();
             TohnoSchizophreniaView.DisposeSharedAssets();

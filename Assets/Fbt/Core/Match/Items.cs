@@ -55,6 +55,8 @@ namespace Fbt.Core
         BigPepsiCan = 49,
         KiraRelic = 50,
         OkadaRelic = 51,
+        // 52 is taken by a relic that is not merged yet.
+        LancelotRelic = 53,
     }
 
     public enum ItemCombineFailReason : byte
@@ -159,6 +161,7 @@ namespace Fbt.Core
         public const string ValencinaRelicKey = "item_valencina_relic";
         public const string KiraRelicKey = "item_kira_relic";
         public const string OkadaRelicKey = "item_okada_relic";
+        public const string LancelotRelicKey = "item_lancelot_relic";
         public const string ZelretchSwordKey = "item_zelretch_sword";
         public const string PigBrickKey = "item_pig_brick";
         public const string PigBrickPointKey = "item_pig_brick_point";
@@ -183,7 +186,7 @@ namespace Fbt.Core
         public const string SquashKey = "item_squash";
         public const string HitogamiRatKey = "item_hitogami_rat";
 
-        public const ItemId MaxItemId = ItemId.OkadaRelic;
+        public const ItemId MaxItemId = ItemId.LancelotRelic;
 
         public static bool IsPepsimanEventCan(ItemId id) => id == ItemId.PepsiCan || id == ItemId.ColaCan;
 
@@ -284,6 +287,7 @@ namespace Fbt.Core
         static float blinkDaggerCooldown, blinkDaggerRange, blinkDaggerInvisDuration;
         static float strashilkaRadius, strashilkaMinStunDuration, strashilkaStunDuration, strashilkaRampDuration, strashilkaHitDamage, strashilkaHitStun, strashilkaThrowDamage, strashilkaThrowDistance;
         static float teterivBeerCooldown, teterivBeerHealTotal, teterivBeerDuration;
+        static float lancelotRelicCooldown, lancelotRelicEmojiDuration;
         static float contractCooldown, contractAllyDamageMultiplier, contractMirrorDamagePercent;
         static float dustCooldown, dustDuration, dustRadius;
         static float doomShroomCooldown, doomShroomFuseDuration, doomShroomInnerRadius, doomShroomOuterRadius;
@@ -379,6 +383,8 @@ namespace Fbt.Core
             strashilkaThrowDistance = AbilityVal(StrashilkaKey, "hunter_throw_distance", 500f);
 
             teterivBeerCooldown = AbilityVal(TeterivBeerKey, "custom_cooldown", 20f);
+            lancelotRelicCooldown = AbilityVal(LancelotRelicKey, "custom_cooldown", 120f);
+            lancelotRelicEmojiDuration = AbilityVal(LancelotRelicKey, "emoji_duration", 4f);
             teterivBeerHealTotal = AbilityVal(TeterivBeerKey, "heal_total", 400f);
             teterivBeerDuration = AbilityVal(TeterivBeerKey, "duration", 5f);
 
@@ -484,6 +490,7 @@ namespace Fbt.Core
             costs[(int)ItemId.ValencinaRelic] = relicCost;
             costs[(int)ItemId.KiraRelic] = relicCost;
             costs[(int)ItemId.OkadaRelic] = relicCost;
+            costs[(int)ItemId.LancelotRelic] = relicCost;
 
             Array.Clear(castRanges, 0, castRanges.Length);
             castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
@@ -547,6 +554,7 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.ValencinaRelic, ValencinaRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.KiraRelic, KiraRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.OkadaRelic, OkadaRelicKey, defaultDroppable: false);
+            CacheItemFlags(ItemId.LancelotRelic, LancelotRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZelretchSword, ZelretchSwordKey, defaultDroppable: false);
             CacheItemFlags(ItemId.BlackMarketGuard, BlackMarketGuardKey, defaultDroppable: false);
             for (int i = 0; i < SynthesisRecipes.Length; i++)
@@ -610,6 +618,7 @@ namespace Fbt.Core
             ItemId.DustOfAppearance => ItemTargetKind.NoTarget,
             ItemId.TeterivBeer => ItemTargetKind.NoTarget,
             ItemId.CraftBeer => ItemTargetKind.NoTarget,
+            ItemId.LancelotRelic => ItemTargetKind.NoTarget,
             ItemId.DuelTagIn => ItemTargetKind.NoTarget,
             ItemId.DuelSquashRain => ItemTargetKind.NoTarget,
             ItemId.DuelSquashSquad => ItemTargetKind.NoTarget,
@@ -652,6 +661,7 @@ namespace Fbt.Core
             ItemId.DustOfAppearance => true,
             ItemId.TeterivBeer => true,
             ItemId.CraftBeer => true,
+            ItemId.LancelotRelic => true,
             ItemId.DuelTagIn => true,
             ItemId.DuelSquashRain => true,
             ItemId.DuelSquashSquad => true,
@@ -663,7 +673,7 @@ namespace Fbt.Core
         };
 
         /// <summary>Items that may be activated even during the round Buy Phase (e.g. Contract targeting next round).</summary>
-        public static bool UsableInBuyPhase(ItemId id) => id == ItemId.Contract;
+        public static bool UsableInBuyPhase(ItemId id) => id == ItemId.Contract || id == ItemId.LancelotRelic;
 
         /// <summary>Items forbidden from Emiya Shirou's Projection crafting.</summary>
         public static bool IsProjectionForbidden(ItemId id) =>
@@ -693,7 +703,7 @@ namespace Fbt.Core
             id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.VespaRelic || id == ItemId.LiShuwenRelic
             || id == ItemId.LeiHengRelic || id == ItemId.MetalBatRelic || id == ItemId.BillyRelic
             || id == ItemId.RicardoRelic || id == ItemId.HeiRelic || id == ItemId.BrunoRelic || id == ItemId.RohanRelic
-            || id == ItemId.ValencinaRelic || id == ItemId.KiraRelic || id == ItemId.OkadaRelic;
+            || id == ItemId.ValencinaRelic || id == ItemId.KiraRelic || id == ItemId.OkadaRelic || id == ItemId.LancelotRelic;
 
         public static bool GrantsTalentCurrencyOnAcquire(ItemId id) => IsRelic(id);
 
@@ -797,6 +807,7 @@ namespace Fbt.Core
             Loadouts.Valencina => ItemId.ValencinaRelic,
             Loadouts.Kira => ItemId.KiraRelic,
             Loadouts.Okada => ItemId.OkadaRelic,
+            Loadouts.Lancelot => ItemId.LancelotRelic,
             _ => ItemId.None,
         };
 
@@ -884,6 +895,9 @@ namespace Fbt.Core
         public static float StrashilkaThrowDamage { get { EnsureCache(); return strashilkaThrowDamage; } }
         public static float StrashilkaThrowDistance { get { EnsureCache(); return strashilkaThrowDistance; } }
 
+        public static float LancelotRelicCooldown { get { EnsureCache(); return lancelotRelicCooldown; } }
+        /// <summary>How long the horse stays over Lancelot's head. Pure decoration.</summary>
+        public static float LancelotRelicEmojiDuration { get { EnsureCache(); return lancelotRelicEmojiDuration; } }
         public static float TeterivBeerCooldown { get { EnsureCache(); return teterivBeerCooldown; } }
         public static float TeterivBeerHealTotal { get { EnsureCache(); return teterivBeerHealTotal; } }
         public static float TeterivBeerDuration { get { EnsureCache(); return teterivBeerDuration; } }
@@ -992,6 +1006,7 @@ namespace Fbt.Core
             ItemId.Squash => SquashCooldown,
             ItemId.BigBob => BigBobCooldown,
             ItemId.CraftBeer => CraftBeerCooldown,
+            ItemId.LancelotRelic => LancelotRelicCooldown,
             ItemId.MegaPigShroom => FatePigCooldown,
             ItemId.MegaBlinkShroom => BlinkDaggerCooldown,
             ItemId.MegaShadowGuard => MegaShadowGuardCooldown,

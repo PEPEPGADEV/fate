@@ -731,6 +731,20 @@ namespace Fbt.View
                 AbilityVisual.StunEffect,
             },
         };
+        static readonly HeroVisual Lancelot = new HeroVisual
+        {
+            Name = "ЛАНСЕЛОТ",
+            ShortName = "ЛАНСЕЛОТ",
+            RoleSubtitle = "Берсеркер · Крадёт оружие врага вместе с приёмом и сразу пускает его в ход",
+            AccentColor = new Color(0.78f, 0.14f, 0.24f, 1f),
+            Portrait = "Hud/lancelot_portrait",
+            TopBanner = "Hud/lancelot_top",
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+            },
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(Unit unit, bool isOwnerViewer = true)
@@ -766,6 +780,7 @@ namespace Fbt.View
             Loadouts.KiraStand => KiraStand,
             Loadouts.SheerHeartAttack => SheerHeartAttack,
             Loadouts.Okada => Okada,
+            Loadouts.Lancelot => Lancelot,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

@@ -1167,3 +1167,78 @@ Adapted to `fbt_unity` scale (`1950` HP, `72` base AGI, `25%` MR, `365` MS, Q/W/
 - **G — Shimatsuken: Calm (`OkadaCombo`, LVL 3, 240 s CD, relic + once/round)**: `3.0` s `OkadaComboStage.Arming` in True Invisibility (`Modifier.IgnoresTrueSight`, anchored, `−50%` dmg) → up to `10.0` s total `OkadaComboStage.Stalking` (`275` u/s regular invis; cancelled by attacks/items/non-D skills). First enemy hero within `550` u triggers `1.90` s `OkadaComboStage.Executing` (respects LVL 3+ defenses, `Simulation.ForceEndHeroCombos`, 4 × `2.20 × AGI` Pure slashes, `1.30` s undispellable `OkadaComboHoldModifier`, 4-tick `7.20 × AGI` Pure blood burst).
 - **Talents (`OkadaTalents`, `TalentCatalog.OkadaTree`)**: 8 White nodes (`OkadaTalents.KeenBlade`, `OkadaTalents.KillersStride`, `OkadaTalents.ReducedStep`, `OkadaTalents.SwiftFlash`, `OkadaTalents.DeepCut`, `OkadaTalents.BloodInstinct`, `OkadaTalents.ThroatMark`, `OkadaTalents.ShimatsukenTempo`), 4 unrestricted Yellow nodes preserving all four Dota SA attributes (`OkadaTalents.FalconSwordplay`, `OkadaTalents.SkyOnThatDay`, `OkadaTalents.Contractor`, `OkadaTalents.MoneyMakerDream`), and 2 mutually exclusive Red capstones (`OkadaTalents.SwordGenius` vs `OkadaTalents.HitokiriOfTosa`); zero talents buff G.
 - **VFX & shortcuts**: bespoke two-pass Sumi-E URP shaders (`OkadaSlash.shader`, `OkadaDashVfx.shader`) and procedural 3D `OkadaVfxEngine` + 3-slot `OkadaCloneRig`, plus imported Dota `.vpcf.txt` loops/decals in `Assets/Art/Vfx/Resources/vfx/`. (`shortcut:` Source 2's screenshake renderer is not ported as a particle renderer — Okada camera shakes are driven via `FollowCamera` from `OkadaLoadoutView`.)
+
+## Lancelot (`Loadouts.Lancelot`, `lancelot.kv.txt`, `lancelot_abilities.kv.txt`)
+
+Berserker of Fate/Zero, sandbox-only, stage 1 of the kit. He owns no weapon: he takes one, spends it and takes the next.
+Everything scales with STR and deals magical damage. A weapon lives `7` s (`2` s of warning) and each of its Q, E, R works once.
+Buttons of one weapon are at least `0.4` s apart, the next E comes no sooner than `6` s after the last one.
+
+- **D — Knight of Owner (`LancelotD`, `12` s CD, `0.25` s cast on the move)**: the street prop nearest to the cursor within
+  `450` u (no cars) becomes `LancelotWeapon.Club`; the back cables haul it into his hand (`LancelotCables`, view only). Light props give no E. A weapon spent to the last button refunds `4` s.
+- **W — Intercept (`LancelotW`, LVL 2, `12` s CD, `6` s after a catch)**: `0.35` s stance, `180`° to the cursor. An enemy skill
+  that meets it is stopped and gives `LancelotWeapon.Trophy`: the weapon of that hero with his one signature move on Q.
+  Basic attacks and items are stopped without a trophy. An enemy within `300` u is staggered for `0.35` s. A miss leaves him exposed for `0.45` s.
+- **D with a weapon in hand (`LancelotHurl`, LVL 1, `8` s CD, `0.35` s cast on the move)**: the back cables tear out the nearest prop within `450` u and
+  hurl it at the cursor (`0.9`, `120` u knockback; speed, distance and piercing are those of the prop). The weapon stays, no button of it is spent.
+- **W with a weapon in hand**: the caught weapon hangs on the back cables, its `7` s do not run. When the hand is empty it drops into it by itself
+  (`0.4` s before the first button). One more catch replaces it.
+- **R — Give it back (`LancelotR`, LVL 2, `0.20` s cast)**: `1.2 × STR` and `+0.4` for every button already used. A club flies and hits as its prop does
+  (`0.7` s stun against a wall); the trophy is LVL 3 and returns to its visible owner within `1200` u.
+  After both Q and E of the weapon the cast is `0.55` s: two turns (`240` u around, for a club by its prop, `0.3 × STR` each, LVL 2), then the throw with the rest of the same total.
+- **Bare hands**: Q `LancelotQ` (LVL 1, `6` s CD, `0.20` s cast): the cables grab the first enemy within `420` u (`0.5`), bring them in and slam them down
+  (`0.7` to everybody within `200` u, `120` u knockback); E `LancelotE` lunges `600` u to the first hero (`1.1`, LVL 1, `9` s CD).
+- **Club** (`LancelotPropStats`, one KV block `lancelot_prop_*` per prop): Q `LancelotClubSweep` (a `120` u step that stops short of enemies, then the sweep);
+  E `LancelotClubVault` (`600` u over walls, slam `1.4`, no E for light props):
+
+| Prop | Sweep: reach, angle, STR, knockback, swing | E slam | R turns | Throw: speed, distance, knockback |
+|---|---|---|---|---|
+| Street lamp | `340` u, `180`°, `1.4`, `200` u, `0.36` s | `220` u | `320` u | `1600`, `900` u, `220` u |
+| Tree | `320` u, `170`°, `1.5`, `260` u, `0.38` s | `260` u | `300` u | `1400`, `850` u, `260` u |
+| Bench | `290` u, `160`°, `1.5`, `240` u, `0.32` s | `240` u | `260` u | `1700`, `900` u, `220` u |
+| Vending machine | `230` u, `130`°, `1.7`, `320` u, `0.42` s | `280` u | `220` u | `1300`, `800` u, `320` u |
+| Hydrant | `220` u, `130`°, `1.6`, `260` u, `0.30` s | `240` u | `220` u | `1900`, `900` u, `260` u |
+| Trash bin (light) | `230` u, `160`°, `1.4`, `180` u, `0.24` s | none | `220` u | `1800`, `900` u, `200` u |
+| Tire (light) | `220` u, `160`°, `1.3`, `280` u, `0.24` s | none | `220` u | `1900`, `1000` u, `300` u |
+| Crate (light) | `230` u, `150`°, `1.4`, `180` u, `0.26` s | none | `220` u | `1600`, `850` u, `160` u, breaks for `180` u around |
+| Cone (light) | `210` u, `140`°, `1.3`, `140` u, `0.18` s | none | `210` u | `2400`, `1000` u, `120` u |
+| Manhole (light) | `230` u, `180`°, `1.4`, `160` u, `0.24` s | none | `230` u | `2300`, `1100` u, `140` u, goes through everybody |
+
+- **Trophy E and R by the kind of the weapon** (`LancelotTrophyKind`, WeaponKind in KV), with one feature of its owner on top (`LancelotPerk`, Perk in KV):
+
+| Kind, owners | E | R | Features |
+|---|---|---|---|
+| Sword: Ikki, Zenitsu, Okada, everybody without a row | `LancelotTrophyCut`: `550` u through everybody, `1.3`, LVL 2 | goes through its owner and `500` u further | Ikki E: a second E within `1.5` s returns to the start. Zenitsu R: flies at `3800`. Okada E: not seen until the end of the dash |
+| Knife: Tohno Shiki | `LancelotKnifeStep`: `300` u, `0.65`, LVL 1, a second one within `1` s | `0.10` s cast, flies at `2600` | R in the back: `+0.3` |
+| Heavy: Valencina, Lei Heng | `LancelotHeavySlam`: `350` u step, `240` u circle, `1.5`, LVL 2 | flies at `1400`, `200` u splash | Valencina E: a second press in a `0.2` s gleam, `+0.3`. Lei Heng E: launches for `0.5` s |
+| Line: Vespa, Hei | `LancelotReel`: flies `700` u to the point through everybody, `1.2`, LVL 1 | `30`% slow for `1.5` s | Vespa R: a second R within `1.5` s flies him to the harpoon (`LancelotReelIn`). Hei R: yanks the enemy `250` u to him |
+| Crush: Metal Bat | `LancelotRam`: `550` u run that pushes everybody ahead, `1.2`, LVL 2, `0.5` s stun at a wall | `300` u knockback | R bounces into a second enemy within `450` u, `0.6` |
+| Gun: Billy | `LancelotSlideShot`: slides `450` u any way and shoots the nearest seen enemy within `800` u, `1.2`, LVL 1 | `250` u blast | E hit: D is ready `3` s sooner |
+| Double: Li Shuwen, Ricardo, Bruno, Rohan, Kira | `LancelotDoubleRush`: `450` u to the first enemy, `0.8`, the double hits again `0.4` s later, `0.6`, LVL 1 | the double itself flies | E: Li Shuwen `200` u knockback, Ricardo holds between the blows, Bruno goes through walls, Rohan `30`% slow for `1.5` s. Kira R: `250` u blast |
+- **Trophy Q, the stolen move**: Zenitsu gives `LancelotThunder` (charge up to
+  `0.6` s, `500`–`900` u, `1.5`–`2.0`), Metal Bat gives `LancelotHomeRun` (`290` u, `195`°, `1.7`, bats projectiles).
+  Li Shuwen gives `LancelotPalm` (LVL 2, `400` u to the first enemy, `1.7`, `300` u knockback, a wall adds `0.4` and `0.5` s stun). Ricardo gives
+  `LancelotDrag` (`220` u grab, `450` u drag, `0.4 + 0.4 + 0.9`). Bruno gives `LancelotRift` (LVL 2, `550` u through walls and enemies, `0.6`, after `1` s three
+  rips of `0.4`, dispellable). Rohan gives `LancelotPage` (`250` u, `1.2`, one random skill of QWER off for `3` s, dispellable). Kira gives `LancelotTouch`
+  (`300` u, `0.4`; within `4` s a second Q blows the bomb at any distance: `250` u, `1.4`; it costs no button and works without the weapon). Ikki gives `LancelotShadow` (LVL 2, a harmless shadow runs `700` u; within `1.5` s a second Q
+  brings him out of it with a `260` u circle, `1.8`). Okada gives `LancelotAmbush` (LVL 2, up to `600` u, comes out `200` u behind the point and cuts `420` u back, `1.8`).
+  Tohno Shiki gives `LancelotWeb` (LVL 2, `450` u leap to the first enemy, `17 × 0.11` in `200` u over `0.5` s, a stun breaks it). Valencina gives `LancelotPass`
+  (LVL 2, `450` u through everybody, `0.8`; within `0.65` s a second Q goes back, `1.0`, `+0.3` inside the `0.2` s gleam of the blade). Lei Heng gives
+  `LancelotTriple` (LVL 2, `260` u, `140`°, `0.5 + 0.5 + 0.9` with `100` u steps, the last one launches). Vespa gives `LancelotHarpoon` (LVL 2, `1000` u, `0.9`, sticks in an enemy, a wall or the ground;
+  within `1.5` s a second Q flies him to it through everybody, `1.0`). Hei gives `LancelotWire` (LVL 1, `900` u, `0.8`, a `2` s leash: the enemy may come closer but not go
+  further; a second Q yanks them to him, `0.8`). Billy gives `LancelotRicochet` (LVL 1, a bullet through everybody to the point at `200`–`1000` u, `1.1`, then into
+  the nearest enemy within `450` u of it, `0.8`). Everybody else gives
+  `LancelotThrust` (`380 × 90` u, `1.8`).
+- **G — Madness (`LancelotMadness`, the combo, `240` s CD, `1` s cast that cannot be interrupted or moved)**: needs `ItemId.LancelotRelic` while rounds are on. Arondight for `5` s:
+  a blow on a hero or a Master gives `+0.8` s, a miss takes `1` s, never more than `12` s left. `+40` STR, `+30` AGI, `+90` speed, `+25`% magic resistance at once. Weapons are dropped, F and T are shut,
+  every other button is replaced (`LancelotMadnessButton`):
+  - Q `LancelotOnslaught` (LVL 2): `260` u, `150`°, a `130` u step, `1.0 / 1.0 / 1.9`; the next blow opens for `0.9` s and only after a hit, the third knocks back `260` u.
+  - W `LancelotCleave` (LVL 3, `4` s CD, `1.5` s after a success): `0.45` s stance, `160`°. The skill it meets is cut, he runs up to `1400` u to its owner (`1.2`, `0.35` s stun),
+    and that very skill never passes from the front again until the form ends (`IKnownAttackDefense`). A combo can be stopped but is not remembered.
+  - E `LancelotPursuit` (LVL 2, `3` s CD): `480` u through everybody, `0.8`; a hit opens one more, up to three.
+  - R `LancelotBreak` (LVL 3, `5` s CD): `700` u, breaks a stance of any LVL (`Simulation.BreakDefense`, `+0.8`), drives the enemy ahead, `1.3`; a wall adds `0.8` and `0.9` s stun.
+  - D `LancelotShackle` (LVL 2, `7` s CD): the cables fly `950` u, `0.6`, then for `2` s the enemy cannot get further than `300` u from him; dispellable.
+  - G again `LancelotOverload` (LVL 4, `0.6` s cast): `420` u, `200`°, `1.4` and `0.45` for every second left, `380` u knockback, `0.7` s stun; the form ends.
+- **Relic (`ItemId.LancelotRelic`)**: opens G; the picture is the author's joke. Pressed, it shows a picture over his head for `4` s, `2` min CD, no effect on the fight.
+- **VFX & shortcuts**: `LancelotFx` on `SkillFxLayer`, FGO Arcade clips timed in `LancelotLoadoutView`, the club in hand and in flight is the taken prop itself (`LancelotHeld`), the trophy is a dark copy of the owner's weapon (`LancelotTrophies`), a bare-handed owner is stolen as a shape (`LancelotDouble`), everybody else gives his own sword (`LancelotHands`). Sounds and the kind of blow come from the thing in hand (`LancelotStyles`).
+  (`shortcut:` F, T, firearms and talents belong to later stages.)

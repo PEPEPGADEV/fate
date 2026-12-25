@@ -1113,7 +1113,7 @@ namespace Fbt.Core
                 if (GetSharedHealthPartner(target) is Unit sharedPartner)
                     p.hitTimes[sharedPartner.Id] = p.Elapsed;
                 DescribeProjectileAttack(p, out var projAttacker, out int projAbility, out var projCast);
-                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, projAttacker, zeroLevelBlocked: p.Params.CollideWithAttacks, isUnitTargeted: p.TargetUnitId >= 0, isItemAttack: p.SourceItem != ItemId.None, ignoreMatchupLevelBonus: p.Params.LevelLocked, allowDegradedZero: false);
+                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, projAttacker, zeroLevelBlocked: p.Params.CollideWithAttacks, isUnitTargeted: p.TargetUnitId >= 0, isItemAttack: p.SourceItem != ItemId.None, ignoreMatchupLevelBonus: p.Params.LevelLocked, allowDegradedZero: false, attackAbility: projAbility);
                 ReportDefenseClash(target, resolvedDefense, result, projAttacker, projAbility, projCast);
                 if (p.PendingEnd != null) break;
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)

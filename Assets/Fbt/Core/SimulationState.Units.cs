@@ -311,19 +311,20 @@ namespace Fbt.Core
             }
 
             w.Write((byte)u.abilities.Count);
-            uint cdMask = 0;
-            uint stateMask = 0;
+            if (u.abilities.Count > 64) throw new InvalidOperationException("Too many abilities for the snapshot masks.");
+            ulong cdMask = 0;
+            ulong stateMask = 0;
             for (int i = 0; i < u.abilities.Count; i++)
             {
-                if (u.abilities[i].CooldownRemaining > 0f) cdMask |= 1u << i;
-                if (u.abilities[i].HasSnapshotState) stateMask |= 1u << i;
+                if (u.abilities[i].CooldownRemaining > 0f) cdMask |= 1ul << i;
+                if (u.abilities[i].HasSnapshotState) stateMask |= 1ul << i;
             }
             WriteVarUInt(w, cdMask);
             for (int i = 0; i < u.abilities.Count; i++)
-                if ((cdMask & (1u << i)) != 0) w.Write(u.abilities[i].CooldownRemaining);
+                if ((cdMask & (1ul << i)) != 0) w.Write(u.abilities[i].CooldownRemaining);
             WriteVarUInt(w, stateMask);
             for (int i = 0; i < u.abilities.Count; i++)
-                if ((stateMask & (1u << i)) != 0) u.abilities[i].WriteState(w);
+                if ((stateMask & (1ul << i)) != 0) u.abilities[i].WriteState(w);
 
             w.Write((byte)u.bufferedOrders.Count);
             for (int i = 0; i < u.bufferedOrders.Count; i++)
@@ -880,13 +881,13 @@ namespace Fbt.Core
             }
 
             CheckCount(r.ReadByte(), u.abilities.Count);
-            uint cdMask = ReadVarUInt32(r, "Bad cooldown mask.");
+            ulong cdMask = ReadVarUInt64(r, "Bad cooldown mask.");
             for (int i = 0; i < u.abilities.Count; i++)
-                u.abilities[i].CooldownRemaining = (cdMask & (1u << i)) != 0 ? ReadFiniteNonNegative(r, "cooldown") : 0f;
-            uint stateMask = ReadVarUInt32(r, "Bad state mask.");
+                u.abilities[i].CooldownRemaining = (cdMask & (1ul << i)) != 0 ? ReadFiniteNonNegative(r, "cooldown") : 0f;
+            ulong stateMask = ReadVarUInt64(r, "Bad state mask.");
             for (int i = 0; i < u.abilities.Count; i++)
             {
-                if ((stateMask & (1u << i)) != 0) u.abilities[i].ReadState(r, this, u);
+                if ((stateMask & (1ul << i)) != 0) u.abilities[i].ReadState(r, this, u);
                 else u.abilities[i].ResetSnapshotState();
             }
 

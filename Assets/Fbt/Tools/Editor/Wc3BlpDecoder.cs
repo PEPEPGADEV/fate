@@ -40,7 +40,8 @@ namespace Fbt.Tools
                 if (hasCli && TryRunBlpCli(blpCliPath, sourceBytes, sourceFilePath, outputPngPath, out cliErr))
                     return true;
 
-                if (TryDecodeBlp1Paletted(sourceBytes, out int bw, out int bh, out byte[] bRgba, out string blpErr))
+                if (TryDecodeBlp1Paletted(sourceBytes, out int bw, out int bh, out byte[] bRgba, out string blpErr)
+                    || Wc3JpegDecoder.TryDecodeBlp1Jpeg(sourceBytes, out bw, out bh, out bRgba, out blpErr))
                 {
                     WritePngTopDown(outputPngPath, bw, bh, bRgba);
                     return true;
@@ -48,7 +49,7 @@ namespace Fbt.Tools
 
                 error = hasCli
                     ? $"blp-cli failed ({cliErr}); fallback failed ({blpErr})"
-                    : $"{blpErr} (set FBT_BLP_CLI for JPEG BLP1 support)";
+                    : blpErr;
                 return false;
             }
 
