@@ -34,6 +34,8 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-25)
 
+- **Okada Izo sleeve collision postprocessor** (`OkadaSleeveCollider.cs`, `HeroAnimCurveUtils.cs`, `HeroModelPostprocessor.cs`, `KiraNecktieDrape.cs`):
+  added import-time forearm-capsule collision on `okada.fbx` kimono sleeve chains (`sodea..sodeh_l/r_000_osg_root..003_osg`) across animation clips and default rest pose (preventing OSG gravity drape from pulling the sleeves through the black inner forearms in showcase, idle, walk, and combat), and extracted shared quaternion curve writing into `HeroAnimCurveUtils`.
 - **Okada Izo, Round 12 Pepsiman Breach & Hero Balance (`0.6.25`)** (`Loadouts.cs`, `OkadaCombo.cs`, `PepsimanRaceState`, `KiraT.cs`, `MetalBatQ.cs`, `BleedModifier.cs`, `BrunoW.cs`, `FogOfWarView.cs`):
   promoted `Loadouts.Okada` to `Loadouts.PlayableHeroes` (15th Servant, FGO standoff G duel, 14 talents); neutral Pepsiman breach at `30` s (`AutoTriggerEnabled = true` in 2v2+, `ItemId.BigPepsiCan` MVP); Kira T air-juggle & BTD cut, Metal Bat Q/props `+15%`, Bleed cap `20` (`-40%`/stack), Bruno ~10% nerf & `BrunoW.MaxRides` (`2`), Len Snowstorm death fog fix & dead ally spectating.
 - **Dark Sakura, Triad Duel, Winter Fuyuki & Event Skip Vote (`0.6.25`)** (`MasterDarkSakura.cs`, `DuelState.cs`, `FuyukiWinterTheme.cs`, `EventBriefingPanel.cs`, `FbtHeroLighting.hlsl`, `RyougiShikiLoadoutView.cs`):

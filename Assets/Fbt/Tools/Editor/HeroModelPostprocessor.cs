@@ -16,6 +16,8 @@ namespace Fbt.Tools
     /// 4. Bakes natural gravity + chest-contour drape into Kira / Kosaku static-tie animation clips
     ///    (where ASBR expects runtime cloth physics and leaves necktie bones at their 48° bind angle)
     ///    while preserving hand-animated tie clips untouched.
+    /// 5. Enforces forearm-capsule collision on Okada Izo's kimono sleeve chains (<c>sodea..sodeh</c>)
+    ///    so exported OSG gravity drape does not pull the sleeve through the black inner forearm.
     /// </summary>
     sealed class HeroModelPostprocessor : AssetPostprocessor
     {
@@ -27,6 +29,7 @@ namespace Fbt.Tools
         const string TohnoQiyePath = "Assets/Art/Heroes/tohno_shiki/qiye1.fbx";
         const string KiraPath = "Assets/Art/Heroes/kira/kira.fbx";
         const string KiraKosakuPath = "Assets/Art/Heroes/kira/kira_kosaku.fbx";
+        const string OkadaPath = "Assets/Art/Heroes/okada/okada.fbx";
 
         static readonly HashSet<string> LiShuwenGlassesNames = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -38,13 +41,16 @@ namespace Fbt.Tools
         };
 
         public override int GetPostprocessOrder() => 110;
-        public override uint GetVersion() => 6;
+        public override uint GetVersion() => 7;
 
         string NormalizedPath => string.IsNullOrEmpty(assetPath) ? string.Empty : assetPath.Replace('\\', '/');
 
         bool IsKiraNecktieFbx =>
             string.Equals(NormalizedPath, KiraPath, StringComparison.OrdinalIgnoreCase)
             || string.Equals(NormalizedPath, KiraKosakuPath, StringComparison.OrdinalIgnoreCase);
+
+        bool IsOkadaFbx =>
+            string.Equals(NormalizedPath, OkadaPath, StringComparison.OrdinalIgnoreCase);
 
         bool IsHeroFbx =>
             NormalizedPath.StartsWith(HeroesFolder, StringComparison.OrdinalIgnoreCase)
@@ -70,8 +76,10 @@ namespace Fbt.Tools
 
         void OnPostprocessAnimation(GameObject root, AnimationClip clip)
         {
-            if (!IsKiraNecktieFbx) return;
-            KiraNecktieDrape.DrapeStaticNecktieClip(root, clip);
+            if (IsKiraNecktieFbx)
+                KiraNecktieDrape.DrapeStaticNecktieClip(root, clip);
+            else if (IsOkadaFbx)
+                OkadaSleeveCollider.ConstrainClip(root, clip);
         }
 
         void OnPostprocessModel(GameObject root)
@@ -79,6 +87,10 @@ namespace Fbt.Tools
             if (IsKiraNecktieFbx)
             {
                 KiraNecktieDrape.ApplyDefaultRestDrape(root);
+            }
+            else if (IsOkadaFbx)
+            {
+                OkadaSleeveCollider.ApplyDefaultRestPose(root);
             }
             else if (string.Equals(NormalizedPath, LiShuwenPath, StringComparison.OrdinalIgnoreCase))
             {
