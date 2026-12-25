@@ -1266,6 +1266,7 @@ namespace Fbt.Core
             Register<LancelotSlowModifier>();
             Register<LancelotShackleModifier>();
             Register<LancelotMadnessModifier>();
+            Register<LancelotDebtModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

@@ -27,10 +27,17 @@ namespace Fbt.View
         const string Own = "Lancelot/Sfx/", Bat = "MetalBat/Sfx/mb_sfx_", Limbus = "Valencina/Sfx/thumbfather_", Capo = "LeiHeng/Sfx/eomcapo_",
             Knives = "Billy/Knives/", Metal = "Kira/Sfx/S_";
 
-        /// <summary>Sounds of the moves stolen with a blade, from the same owners.</summary>
-        public const string ShadowRun = "Ikki/YH-D", ShadowOut = "Ikki/YH-D2", Vanish = "Okada/okada_blink", WebLeap = "TohnoShiki/nanaya_jump", WebCuts = "TohnoShiki/YY-W",
+        // Many clips of the older heroes carry a spoken line together with the blow (Ikki YH-D, YH-D2, YH-E, Zenitsu q, q2, R, e_hit, Tohno Shiki
+        // YY-W, QY-F). A stolen weapon has no voice of its owner, so these are never used here.
+        /// <summary>Sounds of the moves stolen with a blade.</summary>
+        public const string ShadowRun = Own + "shadow_run_1", ShadowOut = Own + "shadow_out_1", Vanish = "Okada/okada_blink", WebLeap = "TohnoShiki/nanaya_jump", WebCuts = Own + "web_cuts_1",
             Beat = Limbus + "1_1-1", BeatHit = Limbus + "3_1-1", HarpoonPlant = "Vespa/vespa_r_hit", HarpoonFly = "Vespa/vespa_e2_dash", WireYank = "Vespa/vespa_r_recall", Ricochet = "Billy/billy_ricochet";
         public static readonly string[] Shots = { "Billy/billy_shot_1", "Billy/billy_shot_2", "Billy/billy_shot_3", "Billy/billy_shot_4" };
+
+        /// <summary>One-shots of Madness and of the body thrown into the ground.</summary>
+        public const string MadRise = Own + "mad_rise_1", MadBurst = Own + "mad_burst_1", MadBreak = Own + "mad_break_1", MadYank = Own + "mad_yank_1", MadCharge = Own + "mad_charge_1", MadOverload = Own + "mad_overload_1",
+            GroundSlam = Own + "ground_slam_1";
+        public static readonly string[] MadDashes = { Own + "mad_dash_1", Own + "mad_dash_2" };
 
         static readonly string[] OwnSwings = { Own + "swing_1", Own + "swing_2", Own + "swing_3" }, OwnHeavySwing = { Own + "swing_heavy_1" };
         static readonly string[] VespaSlashes = { "Vespa/vespa_slash_1", "Vespa/vespa_slash_2", "Vespa/vespa_slash_3", "Vespa/vespa_slash_4" };
@@ -42,6 +49,24 @@ namespace Fbt.View
             Hits = new[] { Own + "flesh_1", Own + "flesh_2", Own + "flesh_3" },
         };
 
+        /// <summary>The real Arondight in Madness: lower, longer and heavier than any stolen blade.</summary>
+        public static readonly Style Arondight = new Style
+        {
+            Blow = LancelotBlow.Cut, Swings = new[] { Own + "mad_slash_1", Own + "mad_slash_2", Own + "mad_slash_3" }, Strong = new[] { Own + "mad_heavy_1", Own + "mad_heavy_2" },
+            Hits = new[] { Own + "mad_hit_1", Own + "mad_hit_2" }, SwingVolume = 1f, HitVolume = 1f,
+            Signature = new[] { MadRise, MadBurst, MadDashes[0], MadDashes[1], MadBreak, MadYank, MadCharge, MadOverload },
+        };
+
+        /// <summary>T. The rifle in close fight is a club of iron; everything it fires is played by its cues.</summary>
+        public const string GunDraw = Own + "gun_draw_1", GatlingSpin = Own + "gatling_spin_1", GatlingStop = Own + "gatling_stop_1", FogPart = Own + "fog_part_1", FogBurst = Own + "fog_burst_1", RifleBlast = Own + "rifle_blast_1";
+        public static readonly string[] AutoShots = { Own + "auto_shot_1", Own + "auto_shot_2", Own + "auto_shot_3", Own + "auto_shot_4" }, RifleShots = { Own + "rifle_shot_1", Own + "rifle_shot_2" },
+            GatlingFire = { Own + "gatling_fire_1", Own + "gatling_fire_2", Own + "gatling_fire_3", Own + "gatling_fire_4" }, Bullets = { Own + "bullet_hit_1", Own + "bullet_hit_2", Own + "bullet_hit_3" };
+        public static readonly Style Gun = new Style
+        {
+            Blow = LancelotBlow.Crush, Swings = OwnHeavySwing, Strong = OwnHeavySwing, Hits = new[] { Own + "heavy_hit_1", Own + "heavy_hit_2" },
+            Signature = new[] { AutoShots[0], AutoShots[1], AutoShots[2], AutoShots[3], RifleShots[0], RifleShots[1], GatlingFire[0], GatlingFire[1], GatlingFire[2], GatlingFire[3], Bullets[0], Bullets[1], Bullets[2], GatlingSpin, GatlingStop, RifleBlast },
+        };
+
         public static readonly Style Fists = new Style
         {
             Blow = LancelotBlow.Fist, Swings = OwnSwings, Strong = OwnSwings, Hits = new[] { Own + "heavy_hit_1", Own + "heavy_hit_2" },
@@ -49,17 +74,17 @@ namespace Fbt.View
 
         static readonly Style Knife = new Style
         {
-            Blow = LancelotBlow.Cut, Swings = new[] { "TohnoShiki/214-KJ", "TohnoShiki/QY-F" }, Strong = new[] { "TohnoShiki/4D-Q" },
+            Blow = LancelotBlow.Cut, Swings = new[] { "TohnoShiki/214-KJ", Own + "swing_ring_3" }, Strong = new[] { "TohnoShiki/4D-Q" },
             Hits = new[] { "TohnoShiki/YY-W2", "TohnoShiki/QY-W2" }, Signature = new[] { WebLeap, WebCuts },
         };
 
         // By the name of the model, like LancelotTrophies and LancelotDouble.
         static readonly Dictionary<string, Style> owners = new Dictionary<string, Style>
         {
-            ["htyh2222"] = new Style { Blow = LancelotBlow.Cut, Swings = new[] { "Ikki/YH-Q", "Ikki/YH-E" }, Strong = new[] { "Ikki/YH-R-Q" }, Hits = new[] { "Ikki/YH-hit" }, Signature = new[] { ShadowRun, ShadowOut } },
+            ["htyh2222"] = new Style { Blow = LancelotBlow.Cut, Swings = new[] { "Ikki/YH-Q", "Ikki/YH-R-W" }, Strong = new[] { "Ikki/YH-R-Q" }, Hits = new[] { "Ikki/YH-hit" }, Signature = new[] { ShadowRun, ShadowOut } },
             ["HeroGmZenitsu"] = new Style
             {
-                Blow = LancelotBlow.Cut, Swings = new[] { "Zenitsu/zenitsu_q", "Zenitsu/zenitsu_R" }, Strong = new[] { "Zenitsu/zenitsu_q2" }, Hits = new[] { "Zenitsu/zenitsu_e_hit", "Ikki/YH-hit" },
+                Blow = LancelotBlow.Cut, Swings = new[] { "Zenitsu/zenitsu_d_clear2", "Zenitsu/zenitsu_e_lift" }, Strong = new[] { "Zenitsu/harpystorm_transfer_01", "Zenitsu/harpystorm_transfer_03" }, Hits = new[] { "Ikki/YH-hit", Own + "flesh_1" },
             },
             ["okada"] = new Style
             {

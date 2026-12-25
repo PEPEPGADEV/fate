@@ -10,7 +10,7 @@ namespace Fbt.View
     /// </summary>
     sealed class LancelotCables
     {
-        enum Phase { Rest, Reach, Haul, Release, Strike, Grab, Lift, Fling }
+        enum Phase { Rest, Reach, Haul, Release, Strike, Grab, Lift, Fling, Prowl }
 
         const string BonePrefix = "backplug", RootSuffix = "_osg_root";
         // Four of the six cables reach out, the lowest pair keeps hanging.
@@ -23,6 +23,7 @@ namespace Fbt.View
             public Vector3[] Positions, Shaped;
             public Quaternion[] Rotations;
             public Vector2 Grip;
+            public int Step;
         }
 
         readonly List<Chain> chains = new List<Chain>(4);
@@ -89,6 +90,49 @@ namespace Fbt.View
             phase = Phase.Strike;
             target = position;
             flyFrame = Time.frameCount;
+        }
+
+        // A stride of a cable, how long it stands in it, and the feet from the middle of the body, in metres.
+        const float Stride = 2.1f, StandShare = 0.55f, FootSide = 0.8f, FootAhead = 0.5f, FootLift = 0.55f;
+        Vector3 prowlAt, prowlWay;
+        float prowlRun;
+
+        /// <summary>Places where a cable has just come down; whoever reads them clears them.</summary>
+        public readonly List<Vector3> Steps = new List<Vector3>();
+
+        /// <summary>He runs on the cables like on paws; call on every frame of the run with the way already done.</summary>
+        public void Prowl(Vector3 body, Vector3 way, float run)
+        {
+            if (phase != Phase.Prowl)
+            {
+                prop = default;
+                extents = Vector3.one * 0.3f;
+                time = 0f;
+                foreach (var chain in chains) chain.Step = int.MinValue;
+            }
+            phase = Phase.Prowl;
+            prowlAt = body;
+            prowlWay = way;
+            prowlRun = run;
+            target = body + way * FootAhead;
+            flyFrame = Time.frameCount;
+        }
+
+        // Left front goes with right back, as in a trot.
+        Vector3 Foot(Chain chain)
+        {
+            bool right = chain.Grip.x > 0f, front = chain.Grip.y > 0f;
+            float shift = right == front ? 0f : 0.5f, turn = prowlRun / Stride + shift;
+            int step = Mathf.FloorToInt(turn);
+            float swing = Mathf.Clamp01((turn - step - StandShare) / (1f - StandShare));
+            var side = Vector3.Cross(Vector3.up, prowlWay) * (right ? FootSide : -FootSide);
+            var from = prowlAt + side + prowlWay * ((front ? FootAhead : -FootAhead) + (step - shift + 0.5f) * Stride - prowlRun);
+            if (step != chain.Step)
+            {
+                chain.Step = step;
+                Steps.Add(from);
+            }
+            return from + prowlWay * (Stride * Mathf.SmoothStep(0f, 1f, swing)) + Vector3.up * (0.04f + Mathf.Sin(swing * Mathf.PI) * FootLift);
         }
 
         /// <summary>They have caught somebody: <see cref="Follow"/> keeps the ends on the body.</summary>
@@ -159,7 +203,7 @@ namespace Fbt.View
             reachTime = Mathf.Max(0.05f, castTime * ReachShare);
             origin = target = center;
             propRotation = rotation;
-            prop = shape;
+            prop = LancelotPaint.Take(shape);
             extents = shape.IsValid ? shape.Mesh.bounds.extents : Vector3.one * 0.4f;
         }
 
@@ -224,6 +268,10 @@ namespace Fbt.View
                     weight = Mathf.Clamp01(0.4f + time / 0.06f);
                     if (Time.frameCount - flyFrame > 2) Release();
                     break;
+                case Phase.Prowl:
+                    weight = Mathf.Clamp01(0.4f + time / 0.06f);
+                    if (Time.frameCount - flyFrame > 2) Release();
+                    break;
                 case Phase.Grab:
                     break;
                 case Phase.Lift:
@@ -244,11 +292,11 @@ namespace Fbt.View
                     break;
             }
             if (visible && weight > 1e-3f)
-                foreach (var chain in chains) Shape(chain, weight);
+                foreach (var chain in chains) Shape(chain, weight, phase == Phase.Prowl ? Foot(chain) : (Vector3?)null);
             return arrived;
         }
 
-        void Shape(Chain chain, float weight)
+        void Shape(Chain chain, float weight, Vector3? foot = null)
         {
             int n = chain.Bones.Length;
             if (chain.Bones[0] == null) return;
@@ -266,7 +314,7 @@ namespace Fbt.View
             flat.y = 0f;
             var side = flat.sqrMagnitude > 1e-4f ? Vector3.Cross(Vector3.up, flat.normalized) : Vector3.right;
             float spread = Mathf.Min(0.35f, Mathf.Max(extents.x, extents.z));
-            var end = target + side * (chain.Grip.x * spread) + Vector3.up * (chain.Grip.y * Mathf.Min(0.6f, extents.y));
+            var end = foot ?? target + side * (chain.Grip.x * spread) + Vector3.up * (chain.Grip.y * Mathf.Min(0.6f, extents.y));
             float span = Vector3.Distance(root, end);
             // Out of the back as the clip holds it, over the shoulder and down onto the prop.
             var leave = root + (chain.Positions[2] - root).normalized * Mathf.Min(0.6f, span * 0.4f) + Vector3.up * Mathf.Min(0.9f, span * 0.35f);

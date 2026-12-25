@@ -88,6 +88,7 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             LancelotD.Of(caster)?.DropAll();
+            LancelotD.Of(caster)?.ResetComboCuts();
             ResetButtons();
             EmitCue(sim, caster, LancelotCues.Start);
             sim.ApplyModifier<LancelotMadnessModifier>(caster, caster, Duration);

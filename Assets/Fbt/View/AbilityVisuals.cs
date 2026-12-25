@@ -338,7 +338,7 @@ namespace Fbt.View
                 Core.TrueTohnoT _ => TrueTohnoT,
                 Core.PureNanayaCombo _ => PureNanayaCombo,
                 Core.OkadaQ _ or Core.OkadaW _ or Core.OkadaE _ or Core.OkadaD _ or Core.OkadaF _ or Core.OkadaR _ or Core.OkadaShimatsuken _ or Core.OkadaCombo _ => ResolveOkadaAbility(ability),
-                Core.LancelotQ _ or Core.LancelotE _ or Core.LancelotD _ or Core.LancelotW _ or Core.LancelotWeaponAbility _ or Core.LancelotHurl _ or Core.LancelotReelIn _ => ResolveLancelotAbility(ability),
+                Core.LancelotQ _ or Core.LancelotE _ or Core.LancelotD _ or Core.LancelotW _ or Core.LancelotWeaponAbility _ or Core.LancelotHurl _ or Core.LancelotReelIn _ or Core.LancelotArmory _ or Core.LancelotFog _ => ResolveLancelotAbility(ability),
                 Core.LancelotMadness _ or Core.LancelotMadnessButton _ => ResolveLancelotMadness(ability),
                 IkkiBookDash b => b.Name == IkkiBookDash.Q ? IkkiRQ : b.Name == IkkiBookDash.W ? IkkiRW : IkkiRE,
                 SealDelayedTeleport _ => SealQ,

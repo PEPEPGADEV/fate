@@ -304,6 +304,10 @@ namespace Fbt.Core
         bool GrantsPersistentInvisibility(Unit owner) => false;
         bool GrantsCamouflage(Unit owner) => false;
         bool HidesHealthFromEnemies(Unit owner) => false;
+        /// <summary>An enemy this close reads the hidden health anyway; 0 = never.</summary>
+        float HealthReadRadius(Unit owner) => 0f;
+        /// <summary>On top of <see cref="HidesHealthFromEnemies"/>: enemies see no bar at all and cannot aim unit-target skills at the owner.</summary>
+        bool VeilsFromEnemies(Unit owner) => false;
     }
 
     /// <summary>Role interface for abilities that open an item-projection picker instead of casting blind.</summary>

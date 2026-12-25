@@ -19,6 +19,10 @@ namespace Fbt.View
         static readonly Color HotRed = Hdr(0xFF5A48, 2.6f), Red = Hdr(0xE0182C, 2.0f), Blood = Hdr(0x7C0A1C, 1.1f), Black = Hdr(0x14080C, 0.6f), Steel = Hdr(0xD8D4E8, 2.0f);
         static readonly SkillFxLayer.Ramp Dark = new SkillFxLayer.Ramp(HotRed, Red, Blood, Hdr(0x32060F, 0.8f), Black);
         static readonly SkillFxLayer.Ramp Bolt = new SkillFxLayer.Ramp(Hdr(0xFFD0C8, 3.2f), HotRed, Red, Blood, Black);
+        // Every ramp made of these colours stays in this file: between the parts of a class the order of static fields is not defined.
+        static readonly SkillFxLayer.Ramp Abyss = new SkillFxLayer.Ramp(HotRed, Blood, Hdr(0x32060F, 0.7f), Black, Black);
+        static readonly SkillFxLayer.Ramp Magma = new SkillFxLayer.Ramp(HotRed, HotRed, Red, Blood, Black);
+        static readonly SkillFxLayer.Ramp Pitch = new SkillFxLayer.Ramp(Hdr(0x32060F, 0.7f), Black, Black, Black, Black);
 
         static readonly AnimationCurve CutAge = new AnimationCurve(new Keyframe(0f, 0.12f), new Keyframe(0.14f, 0.35f), new Keyframe(0.40f, 1f));
         static readonly AnimationCurve CutErode = new AnimationCurve(new Keyframe(0f, 0f), new Keyframe(0.16f, 0.08f), new Keyframe(0.40f, 1f));
@@ -70,6 +74,8 @@ namespace Fbt.View
             lines.Clear();
             foreach (var m in zippers.Values) ViewRuntimeUtils.DestroySafe(m);
             zippers.Clear();
+            foreach (var m in thorns.Values) ViewRuntimeUtils.DestroySafe(m);
+            thorns.Clear();
         }
 
 #if UNITY_EDITOR
@@ -141,6 +147,7 @@ namespace Fbt.View
             ring.Position = at;
             ring.Rotation = rotation * Quaternion.Euler(90f, 0f, 0f);
             Paint(ring, radius * Mathf.PI * 2f, 0.9f);
+            ring.TrailLength *= 10f;
             ring.ShapeRect = Closed;
             ring.HeadSpeed = 0f;
             ring.GrowTo = 0.6f;
@@ -181,6 +188,9 @@ namespace Fbt.View
             var ring = layer.Ribbon(Arc(radius, 360f, 1, Mathf.Min(0.9f, radius * 0.4f)), SkillFxLayer.Anchor.World, 0.42f);
             ring.Position = ground + Vector3.up * 0.10f;
             Paint(ring, radius * Mathf.PI * 2f, 1f);
+            ring.TrailLength *= 10f; // one colour all around, without a seam
+            ring.ErodeCurve = TornErode;
+            ring.GrowTo = 0.25f;
             ring.ShapeRect = Closed;
             ring.HeadSpeed = 0f;
             for (int i = 0; i < 16; i++)
@@ -356,7 +366,7 @@ namespace Fbt.View
             float half = width * 0.5f;
             for (int i = 0; i < n; i++)
             {
-                float shift = jagged && i > 0 && i < n - 1 ? ((i & 1) == 0 ? 0.24f : -0.24f) * (0.5f + 0.5f * Mathf.Abs(Mathf.Sin(i * 12.9898f))) : 0f;
+                float shift = jagged && i > 0 && i < n - 1 ? 0.7f * (Mathf.Repeat(Mathf.Sin(i * 12.9898f) * 437.58f, 1f) - 0.5f) : 0f;
                 float z = length * i / (n - 1f);
                 inner[i] = new Vector3(shift - half, 0f, z);
                 outer[i] = new Vector3(shift + half, 0f, z);

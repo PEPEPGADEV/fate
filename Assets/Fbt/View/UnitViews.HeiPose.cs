@@ -1323,7 +1323,7 @@ namespace Fbt.View
             }
         }
 
-        static void SolveHeiTwoBoneArmIK(
+        internal static void SolveHeiTwoBoneArmIK(
             Transform upper, Transform fore, Transform foreTwist, Transform hand,
             Vector3 targetWorld, Vector3 elbowPoleDir, float weight)
         {

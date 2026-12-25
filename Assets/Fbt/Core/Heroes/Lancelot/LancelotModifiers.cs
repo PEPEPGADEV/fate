@@ -148,6 +148,14 @@ namespace Fbt.Core
         }
     }
 
+    /// <summary>He has just given a stolen weapon back to its owner (<see cref="LancelotTalents.ThiefDebt"/>).</summary>
+    public sealed class LancelotDebtModifier : Modifier
+    {
+        public override float StrengthBonus => LancelotTalents.DebtStrength;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs;
+        internal override bool RemovedOnCasterLoadoutChange => true;
+    }
+
     /// <summary>Slowed by a weapon left in the body or by a stolen page.</summary>
     public sealed class LancelotSlowModifier : Modifier
     {

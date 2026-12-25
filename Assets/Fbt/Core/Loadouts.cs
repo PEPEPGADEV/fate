@@ -398,8 +398,8 @@ namespace Fbt.Core
         static readonly int[] KiraSlots = { 1, 2, 3, 4, 5, 6, 7, 8 };
         // Q(0), W(1), E(2), D(3), F(4), R(7 = Shimatsuken Mimicry), T(5 = OkadaR Flurry), G(6).
         static readonly int[] OkadaSlots = { 0, 1, 2, 3, 4, 7, 5, 6 };
-        // Q(0), W(1), E(2), D(3), R(4); F and T come later. Weapon forms cast through their slots: 5 club Q, 6 club E, 7+ trophy moves; G(32), 33+ the buttons of its form.
-        static readonly int[] LancelotSlots = { 0, 1, 2, 3, -1, 4, -1, 32 };
+        // Q(0), W(1), E(2), D(3), F(46), R(4), T(39). Weapon forms cast through their slots: 5 club Q, 6 club E, 7+ trophy moves, 40+ guns; G(32), 33+ the buttons of its form.
+        static readonly int[] LancelotSlots = { 0, 1, 2, 3, 46, 4, 39, 32 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
@@ -823,6 +823,20 @@ namespace Fbt.Core
                     madness.Break.CastFrom = give;
                     madness.Shackle.CastFrom = owner;
                     madness.Overload.CastFrom = madness;
+                    var armory = unit.AddAbility(LancelotArmory.FromData());
+                    armory.Gatling = unit.AddAbility(LancelotGatling.FromData());
+                    grab.Burst = unit.AddAbility(LancelotBurst.FromData());
+                    lunge.SlideFire = unit.AddAbility(LancelotSlideFire.FromData());
+                    give.Magazine = unit.AddAbility(LancelotMagazine.FromData());
+                    grab.PierceShot = unit.AddAbility(LancelotPierceShot.FromData());
+                    lunge.Recoil = unit.AddAbility(LancelotRecoil.FromData());
+                    armory.Gatling.CastFrom = armory;
+                    grab.Burst.CastFrom = grab;
+                    lunge.SlideFire.CastFrom = lunge;
+                    give.Magazine.CastFrom = give;
+                    grab.PierceShot.CastFrom = grab;
+                    lunge.Recoil.CastFrom = lunge;
+                    unit.AddAbility(LancelotFog.FromData());
                     return;
                 case Kiritsugu:
                 case Rin:

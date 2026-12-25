@@ -536,6 +536,10 @@ namespace Fbt.Core
         /// <summary>The held enemy cannot be further from him than this.</summary>
         public float Leash { get; private set; }
         public float PullSpeed { get; private set; }
+        /// <summary>He walks away himself: at this distance the cables jerk the enemy up to <see cref="YankStop"/> from him, every time.</summary>
+        public float YankDistance { get; private set; }
+        public float YankStop { get; private set; }
+        public float YankSpeed { get; private set; }
         public float BreakDistance { get; private set; }
 
         public static LancelotShackle FromData()
@@ -548,6 +552,9 @@ namespace Fbt.Core
                 HoldDuration = LancelotCommon.Value(Name, "hold_duration"),
                 Leash = LancelotCommon.Value(Name, "leash"),
                 PullSpeed = LancelotCommon.Value(Name, "pull_speed"),
+                YankDistance = LancelotCommon.Value(Name, "yank_distance"),
+                YankStop = LancelotCommon.Value(Name, "yank_stop"),
+                YankSpeed = LancelotCommon.Value(Name, "yank_speed"),
                 BreakDistance = LancelotCommon.Value(Name, "break_distance"),
             };
             a.LoadBase(Name);
@@ -594,8 +601,19 @@ namespace Fbt.Core
             if (!sim.IsAuthority) return;
             var hold = HoldOf(caster);
             if (hold == null) return;
-            if (!LancelotWire.KeepOnLeash(sim, caster, hold.Parent, EffectiveCombatLevel(caster), ref hold.LastPosition, Leash, BreakDistance))
-                hold.Parent.modifiers.Remove(hold);
+            var enemy = hold.Parent;
+            int level = EffectiveCombatLevel(caster);
+            if (!LancelotWire.KeepOnLeash(sim, caster, enemy, level, ref hold.LastPosition, Leash, BreakDistance))
+            {
+                enemy.modifiers.Remove(hold);
+                return;
+            }
+            float distance = Vector2.Distance(caster.Position, enemy.Position);
+            if (distance < YankDistance || enemy.Knockback != null || !Simulation.CanGrabEnemy(sim, caster, enemy, level, maintainingLeash: true)) return;
+            float pull = distance - YankStop;
+            if (enemy.Dash != null) sim.EndDash(enemy, DashEnd.Interrupted);
+            sim.ApplyKnockback(enemy, caster, Simulation.SafeDirection(enemy.Position, caster.Position, -Simulation.SafeForward(caster), out _), pull, pull / YankSpeed, source: this);
+            EmitCue(sim, caster, LancelotCues.Second, enemy.Position);
         }
     }
 }

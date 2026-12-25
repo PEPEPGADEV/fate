@@ -12,48 +12,66 @@ namespace Fbt.View
         static string DescribeLancelotQ(Ability a, Unit u)
         {
             if (!(a is LancelotQ q)) return null;
-            return DescriptionBlocks.Create()
+            var text = DescriptionBlocks.Create()
                 .Summary("С пустыми руками выбрасывает вперёд тросы: они хватают первого врага, подтягивают к Ланселоту и вбивают в землю. С оружием в руках Q становится ударом этого оружия.")
-                .Stat("Захват", $"{LancelotDamage(u, q.DamageMultiplier)} · дальность {LancelotValue(q.Distance)}")
+                .Stat("Захват", $"{LancelotDamage(u, q.DamageMultiplier)} · дальность {LancelotValue(q.DistanceFor(u))}")
                 .Stat("Удар об землю", $"{LancelotDamage(u, q.SlamMultiplier)} всем в радиусе {LancelotValue(q.SlamRadius)}")
-                .Note("Если прервать Ланселота, удара об землю не будет.")
-                .ToString();
+                .Note("Если прервать Ланселота, удара об землю не будет.");
+            if (LancelotTalents.Has(u, LancelotTalents.HurlPrey))
+                text.Talent("yellow", "Швырнуть добычу", $"{DescriptionBlocks.Sec(LancelotTalents.PreyDuration)} после удара E без оружия Q само хватает сбитого врага и швыряет его к курсору, до {LancelotValue(LancelotTalents.PreyThrowDistance)}.");
+            return LancelotBeastNote(text, u, "E").ToString();
         }
+
+        static DescriptionBlocks.Builder LancelotBeastNote(DescriptionBlocks.Builder text, Unit u, string other) => LancelotTalents.Has(u, LancelotTalents.BlackBeast)
+            ? text.Talent("red", "Чёрный зверь", $"Попадание по вражескому герою: {other} без оружия сразу готово. Один раз, пока он не возьмёт оружие.") : text;
 
         static string DescribeLancelotE(Ability a, Unit u)
         {
             if (!(a is LancelotE e)) return null;
-            return DescriptionBlocks.Create()
-                .Summary("С пустыми руками бросается вперёд и обрушивается на первого врага. С оружием в руках E становится движением этого оружия.")
-                .Stat("Урон", LancelotDamage(u, e.DamageMultiplier))
-                .Stat("Рывок", $"дальность {LancelotValue(e.Distance)}")
-                .ToString();
+            var text = DescriptionBlocks.Create()
+                .Summary("С пустыми руками бежит на тросах, как зверь, в сторону курсора, всегда на полную дальность. Первого врага на пути валит, тащит и вбивает в землю. С оружием в руках E становится движением этого оружия.")
+                .Stat("Рывок", $"{LancelotDamage(u, e.DamageMultiplier)} · дальность {LancelotValue(e.DistanceFor(u))}")
+                .Stat("Удар об землю", $"{LancelotDamage(u, e.SlamMultiplier)} · {DescriptionBlocks.Ctrl("оглушение")} {DescriptionBlocks.Sec(e.StunDurationFor(u))}")
+                .Note("Кого нельзя тащить, тот сразу получает весь урон. Если прервать Ланселота, удара об землю не будет.");
+            if (LancelotTalents.Has(u, LancelotTalents.Unchained))
+                text.Talent("yellow", "Сорвался с цепи", $"Попавший бросок R: E без оружия сразу готово и {DescriptionBlocks.Sec(LancelotTalents.UnchainedDuration)} достаёт на {LancelotValue(LancelotTalents.UnchainedDistance)}.");
+            return LancelotBeastNote(text, u, "Q").ToString();
         }
 
         static string DescribeLancelotD(Ability a, Unit u)
         {
             if (!(a is LancelotD d)) return null;
-            return DescriptionBlocks.Create()
-                .Summary("Щупальца на спине хватают ближайший к курсору уличный предмет и притягивают его в руки: он становится дубиной в чёрных венах. Можно применять на ходу. С оружием в руках D швыряет предмет во врага.")
-                .Stat("Поиск предмета", $"в радиусе {LancelotValue(d.PropRadius)}, кроме машин")
-                .Stat("Оружие", $"живёт {DescriptionBlocks.Sec(d.WeaponDuration)}, Q, E и R работают по одному разу")
+            var text = DescriptionBlocks.Create()
+                .Summary("Щупальца на спине хватают ближайший к курсору уличный предмет и притягивают его в руки: он становится дубиной в чёрных венах. Можно применять на ходу. С предметом в руках D кидает его во врага и сразу берёт следующий.")
+                .Stat("Поиск предмета", $"в радиусе {LancelotValue(d.PropRadiusFor(u))}, кроме машин")
+                .Stat("Оружие", $"живёт {DescriptionBlocks.Sec(d.WeaponDurationFor(u))}, Q, E и R работают по одному разу")
                 .Stat("Длинные", "фонарь, дерево и лавка: шире взмах и обороты")
                 .Stat("Тяжёлые", "автомат и гидрант: сильнее удар, меньше размах")
                 .Stat("Лёгкие", "урна, шина, ящик, конус и люк: быстрее взмах, но нет прыжка на E")
                 .Stat("Полный круг", $"израсходовал все кнопки оружия: перезарядка меньше на {DescriptionBlocks.Sec(d.FullCircleRefund)}")
-                .Note("Брошенный ящик разлетается и бьёт всех рядом, люк пролетает врагов насквозь.")
-                .ToString();
+                .Note("Брошенный ящик разлетается и бьёт всех рядом, люк пролетает врагов насквозь.");
+            if (LancelotTalents.Has(u, LancelotTalents.KnightThief))
+            {
+                string stolen = d.StolenOwnerId >= 0 ? LancelotHero(d.StolenLoadout) : null;
+                text.Talent("red", "Рыцарь-вор", (stolen != null ? $"Украдено: {DescriptionBlocks.Val(stolen)}. " : "Пока ничего не украдено. ")
+                    + "D берёт то, что ближе к курсору: предмет или самого Ланселота, то есть украденное оружие. «Применение на себя» всегда берёт оружие.");
+            }
+            if (LancelotTalents.Has(u, LancelotTalents.BlackBeast))
+                text.Talent("red", "Чёрный зверь", $"Оружие за спиной ждёт до {DescriptionBlocks.Sec(LancelotTalents.BeastReserveWait)}, D берёт его сразу и без перезарядки.");
+            if (LancelotTalents.Has(u, LancelotTalents.EternalMastery))
+                text.Talent("yellow", "Вечное мастерство", $"Закрыто кругов в этом раунде: {LancelotValue(d.Mastery)} из {LancelotTalents.MasteryMax}.");
+            return text.ToString();
         }
 
         static string DescribeLancelotHurl(Ability a, Unit u)
         {
             if (!(a is LancelotHurl s)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Руки заняты, поэтому работают тросы: вырывают ближайший уличный предмет, поднимают его над головой и швыряют к курсору. Можно применять на ходу.")
+                .Summary("С предметом в руках: кидает его к курсору, а тросы сразу подают ближайший новый, все кнопки снова целые. С украденным оружием: тросы сами швыряют ближайший предмет, оружие остаётся. Можно применять на ходу.")
                 .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
                 .Stat("Отбрасывание", $"на {LancelotValue(s.Knockback)}")
                 .Stat("Полёт", "дальность и скорость зависят от предмета")
-                .Note("Оружие остаётся в руках, его кнопки не тратятся.")
+                .Note("Рядом должен быть уличный предмет, кроме машины.")
                 .ToString();
         }
 
@@ -63,8 +81,8 @@ namespace Fbt.View
             var d = LancelotD.Of(u);
             var text = DescriptionBlocks.Create()
                 .Summary("Короткая стойка лицом к курсору. Умение врага, попавшее в неё, останавливается, а в руках Ланселота появляется копия оружия этого врага с его приёмом на Q.")
-                .Stat("Стойка", $"{DescriptionBlocks.Sec(w.StanceDuration)} · дуга {LancelotValue(w.StanceAngle)}° · {DescriptionBlocks.Guard($"LVL {w.EffectiveCombatLevel(u)}")}")
-                .Stat("Поймал", $"перезарядка {DescriptionBlocks.Sec(w.SuccessCooldown)}, враг вблизи получает {DescriptionBlocks.Ctrl("оглушение")} на {DescriptionBlocks.Sec(w.StaggerDuration)}")
+                .Stat("Стойка", $"{DescriptionBlocks.Sec(w.StanceDurationFor(u))} · дуга {LancelotValue(w.StanceAngle)}° · {DescriptionBlocks.Guard($"LVL {w.EffectiveCombatLevel(u)}")}")
+                .Stat("Поймал", $"перезарядка {DescriptionBlocks.Sec(w.SuccessCooldown)}, враг вблизи получает {DescriptionBlocks.Ctrl("оглушение")} на {DescriptionBlocks.Sec(w.StaggerDurationFor(u))}")
                 .Stat("Руки заняты", "пойманное оружие повисает за спиной и ложится в руку, когда текущего не станет");
             if (d != null && d.HasReserve) text.Stat("За спиной", DescriptionBlocks.Val(LancelotHero(d.ReserveLoadout) ?? "оружие врага"));
             return text
@@ -81,6 +99,10 @@ namespace Fbt.View
                 .Summary("Бросает оружие, которое сейчас в руках. Чем больше его кнопок уже нажато, тем сильнее бросок. После Q и E сначала дважды раскручивается, задевая всех вокруг.")
                 .Stat("Урон", $"{LancelotDamage(u, u != null ? r.MultiplierFor(u) : r.DamageMultiplier)} {DescriptionBlocks.Muted($"· +{DescriptionBlocks.Num(r.UsedButtonBonus)} × СИЛ за каждую нажатую кнопку")}")
                 .Stat("После Q и E", $"два оборота в радиусе {LancelotValue(r.SpinRadiusFor(u))} по {DescriptionBlocks.Num(r.SpinMultiplier)} × СИЛ, они входят в общий урон · применение {DescriptionBlocks.Sec(r.FullCircleCastTime)}");
+            if (LancelotTalents.Has(u, LancelotTalents.ThiefDebt))
+                text.Talent("yellow", "Долг вора", $"Украденное оружие попало в хозяина: W сразу готово и +{LancelotTalents.DebtStrength:0} к Силе на {DescriptionBlocks.Sec(LancelotTalents.DebtDuration)}.");
+            if (d != null && d.Weapon == LancelotWeapon.Rifle)
+                return text.Stat("Винтовка", $"летит к курсору до {LancelotValue(r.RifleDistance)} и взрывается в радиусе {LancelotValue(r.RifleBlastRadius)}").ToString();
             if (d == null || d.Weapon != LancelotWeapon.Trophy)
             {
                 var prop = d != null && d.Weapon == LancelotWeapon.Club ? d.ClubStats : null;
@@ -151,9 +173,9 @@ namespace Fbt.View
             if (!(a is LancelotClubVault s)) return null;
             float radius = s.AreaHintFor(u);
             return DescriptionBlocks.Create()
-                .Summary("Втыкает столб в землю, переворачивается через него и бьёт сверху при приземлении. Проходит сквозь стены.")
+                .Summary("Втыкает столб в землю, переворачивается через него и бьёт концом столба перед собой. Удар приходится туда, куда наведён курсор. Проходит сквозь стены.")
                 .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
-                .Stat("Прыжок", $"дальность {LancelotValue(s.Distance)} · " + (radius > 0f ? $"удар в радиусе {LancelotValue(radius)}" : "радиус удара зависит от предмета"))
+                .Stat("Прыжок", $"удар до {LancelotValue(s.RangeHintFor(u))} от места прыжка · " + (radius > 0f ? $"удар в радиусе {LancelotValue(radius)}" : "радиус удара зависит от предмета"))
                 .Note(LancelotOnce)
                 .ToString();
         }

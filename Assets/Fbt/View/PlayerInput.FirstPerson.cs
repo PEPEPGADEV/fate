@@ -794,7 +794,7 @@ namespace Fbt.View
             if (target.Kind == UnitKind.Ward) return false;
             if (target.Kind == UnitKind.Master && target.MasterState == MasterState.Parked) return false;
             if (!world.CanHitEnemy(commandHero, target, isDirect: true)) return false;
-            if (!world.IsVisibleTo(target, commandHero) || world.IsCamouflagedFrom(target, commandHero)) return false;
+            if (!world.IsVisibleTo(target, commandHero) || world.HidesFromAiming(target, commandHero)) return false;
             return true;
         }
 

@@ -35,6 +35,7 @@ namespace Fbt.View
         {
             switch (ability)
             {
+                case LancelotHurl _ when LancelotD.Of(unit)?.Weapon == LancelotWeapon.Club: Pose(Hurl, HurlStart, HurlHit, cast, 0.20f); return true;
                 case LancelotHurl _: Pose(Reach, ReachStart, ReachEnd, cast, 0.15f); return true;
                 case LancelotReelIn _: return true; // instant, its cue brings the pose
                 case LancelotKnifeStep knife:
@@ -78,13 +79,19 @@ namespace Fbt.View
                     Fx(owner).Release(here + Vector3.up * 1.4f, facing);
                     PlaySound(e, PickRandomNoRepeat(Armor, ref lastArmor), 0.9f);
                     PlaySwing(e, style);
+                    return true;
+                case LancelotHurl _ when cables.IsReaching: // the old prop has left his hand, the next one is on its way there
+                    cables.Haul();
+                    Fx(owner).Release(Hand(e, here), facing);
+                    PlayStrong(e, style);
                     Shout(e);
+                    if (own) FollowCamera.Shake(5f, 0.12f);
                     return true;
                 case LancelotHurl _:
                     cables.Fling(facing * Vector3.forward);
                     Fx(owner).Release(here + Vector3.up * RaiseHeight, facing);
                     PlayStrong(e, style);
-                    PlaySound(e, PickRandomNoRepeat(Throws, ref lastThrow), 0.9f);
+                    Shout(e);
                     if (own) FollowCamera.Shake(5f, 0.12f);
                     return true;
                 case LancelotTrophyCut cut when LancelotD.PerkOf(unit) == LancelotPerk.Vanish:
@@ -104,18 +111,15 @@ namespace Fbt.View
                 case LancelotKnifeStep knife:
                     StepCut(owner, e, unit, Cut, CutReady, knife.Distance, knife.Speed, here, facing, look);
                     PlaySwing(e, style);
-                    Shout(e);
                     return true;
                 case LancelotHeavySlam _:
                     PlaySwing(e, style);
-                    Shout(e);
                     return true;
                 case LancelotRam ram:
                     float run = ram.Distance / ram.Speed;
                     PlayActionClipAt(e, unit, Rush, 0f, run + 0.12f, 1.2f, -1f, fade: 0.03f);
                     Fx(owner).Lance(here, facing, ram.Distance * Metre, run, bolt: false, followsHero: true, look);
                     PlayStrong(e, style);
-                    Shout(e);
                     if (own) FollowCamera.Shake(6f, 0.14f);
                     return true;
                 case LancelotSlideShot _:
@@ -129,7 +133,6 @@ namespace Fbt.View
                 case LancelotDoubleRush rush:
                     StepCut(owner, e, unit, Rush, 0f, rush.Distance, rush.Speed, here, facing, look);
                     PlaySwing(e, style);
-                    Shout(e);
                     return true;
                 default:
                     return false;
@@ -205,7 +208,6 @@ namespace Fbt.View
             PlayActionClipAt(e, unit, Rush, 0f, flight + 0.12f, FlyRate, -1f, fade: 0.03f);
             Fx(owner).Lance(here, facing, length, flight, bolt: false, followsHero: true, look);
             PlaySound(e, LancelotStyles.HarpoonFly, 0.8f);
-            Shout(e);
         }
 
         // D with full hands: the prop is already torn out, the cables swing it over his head for the whole cast.
@@ -223,10 +225,10 @@ namespace Fbt.View
                     rotation = turned;
                 }
             }
-            cables.Lift(center, rotation, shape, hurl.CastTimeFor(unit));
+            if (LancelotD.Of(unit)?.Weapon == LancelotWeapon.Trophy) cables.Lift(center, rotation, shape, hurl.CastTimeFor(unit));
+            else cables.Reach(center, rotation, shape, hurl.CastTimeFor(unit));
             Fx(owner).Slam(at, 0.6f);
             PlaySound(e, PickRandomNoRepeat(Armor, ref lastArmor), 0.9f);
-            PlaySound(e, Voice + "take", 0.7f);
         }
 
         /// <summary>What a hit of the new moves adds to the common blow.</summary>
@@ -255,6 +257,12 @@ namespace Fbt.View
         void ShowThrowBlast(UnitViews owner, Entry e, Unit unit, LancelotR r, Vector3 at)
         {
             const float Metre = WorldScale.MetersPerUnit;
+            if (r.FlyingWeapon == LancelotWeapon.Rifle)
+            {
+                Fx(owner).Blast(at, r.RifleBlastRadius * Metre);
+                PlaySound(e, LancelotStyles.RifleBlast, 1f);
+                return;
+            }
             if (r.FlyingWeapon == LancelotWeapon.Trophy && r.FlyingKind != LancelotTrophyKind.Heavy)
             {
                 marks.Blast(owner, e, at, r.BlastRadius * Metre);
@@ -281,7 +289,8 @@ namespace Fbt.View
             var q = LancelotQ.Of(unit);
             if (cables.IsGrabbing)
             {
-                if (q != null && q.IsHolding) cables.Follow(PlaceOf(q.VictimId, cables.Target));
+                if (q != null && q.IsHolding && HoldsThrown(q)) cables.Follow(PlaceOf(q.VictimId, cables.Target));
+                else if (LancelotE.Of(unit) is LancelotE lunge && lunge.IsDragging) cables.Follow(PlaceOf(lunge.VictimId, cables.Target));
                 else if (LancelotShackle.HoldOf(unit) is LancelotShackleModifier hold) cables.Follow(PlaceOf(hold.Parent.Id, cables.Target));
                 else cables.Release();
             }

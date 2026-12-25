@@ -454,6 +454,7 @@ namespace Fbt.View
             && (unit.Kind != UnitKind.Objective || unit.Loadout == Loadouts.BigPepsiCanVehicle)
             && (unit.IsTargetable || unit.Kind == UnitKind.Ward || IsGroundedSquash(unit) || IsArmedStrashilkaMine(unit))
             && !unit.IsProtected
+            && !(viewer != null && world != null && unit.IsVeiled && world.AreHostile(unit, viewer))
             && (!unit.IsCamouflaged || (world != null && (viewer != null
                 ? (world.AreAllies(unit, viewer) || !world.IsCamouflagedFrom(unit, viewer))
                 : (viewerTeam >= 0 && (unit.Team == viewerTeam || !world.IsCamouflagedFrom(unit, viewerTeam))))));
@@ -574,7 +575,7 @@ namespace Fbt.View
                 : 2;
             if (disguisedHostile)
                 teamStyle = 2;
-            bool hideEnemyHp = perceivedEnemy && unit.Kind != UnitKind.Ward && unit.HidesHealthFromEnemies;
+            bool hideEnemyHp = perceivedEnemy && unit.Kind != UnitKind.Ward && unit.HidesHealthFrom(own);
             var settings = GameSettings.Current;
             var activeStyle = HudStyleEngine.ActiveStyle;
             if (bar.TeamStyle != teamStyle
@@ -1124,7 +1125,7 @@ namespace Fbt.View
             float deferredVal = fakeHealth ? 0f : (hpPool != null ? hpPool.DeferredDamage : unit.DeferredDamage);
             float maxHealth = hpPool != null ? hpPool.MaxHealth : unit.MaxHealth;
             float health = HudPerception.Health(sim, own, unit, maxHealth);
-            bool hideEnemyHp = isEnemy && !isWard && !isNoHpDeployable && unit.HidesHealthFromEnemies;
+            bool hideEnemyHp = isEnemy && !isWard && !isNoHpDeployable && unit.HidesHealthFrom(own);
             WardModifier wardMod = isWard && !isEnemy ? WardModifier.Of(unit) : null;
             SquashAbility squashMod = isSquash ? SquashAbility.Of(unit) : null;
             StrashilkaMineAbility strashilkaMod = isStrashilkaMine ? StrashilkaMineAbility.Of(unit) : null;

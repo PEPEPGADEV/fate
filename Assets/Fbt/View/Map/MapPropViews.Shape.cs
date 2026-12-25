@@ -30,6 +30,10 @@ namespace Fbt.View
 
         public bool IsValid => Mesh != null && materials != null;
 
+        /// <summary>The same prop with other materials and no tint of its own; the lit part of a lantern is painted apart.</summary>
+        public PropShape Repainted(System.Func<Material[], Material[]> skin, System.Func<Material[], Material[]> light) =>
+            new PropShape(Mesh, skin(materials), null, glow, light(glowMaterials), glowOffset);
+
         /// <summary>Draws the prop for this frame at its own size.</summary>
         public void Draw(Vector3 center, Quaternion rotation)
         {

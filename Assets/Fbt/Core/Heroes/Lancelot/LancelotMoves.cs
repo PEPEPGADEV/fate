@@ -383,7 +383,9 @@ namespace Fbt.Core
         }
 
         public override float RangeHint => Distance;
-        public override float AmbientRangeHintFor(Unit caster) => ShotDistance;
+        /// <summary>Only while a gun is in his hand and this shot is still there.</summary>
+        public override float AmbientRangeHintFor(Unit caster) =>
+            LancelotD.TrophyOf(caster)?.TrophyKind == LancelotTrophyKind.Gun && LancelotD.Of(caster).CanUse(Button) ? ShotDistance : 0f;
         protected internal override bool CanCast(Simulation sim, Unit caster) => !caster.IsRooted && base.CanCast(sim, caster);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)

@@ -106,7 +106,8 @@ namespace Fbt.View
                 .Summary("Тросы доспеха цепляют первого врага, подтягивают его и не дают далеко уйти.")
                 .Stat("Урон", LancelotDamage(u, s.DamageMultiplier))
                 .Stat("Бросок", $"дальность {LancelotValue(s.Distance)}")
-                .Stat("Тросы", $"держат {DescriptionBlocks.Sec(s.HoldDuration)} · не дальше {LancelotValue(s.Leash)} от Ланселота")
+                .Stat("Тросы", $"держат {DescriptionBlocks.Sec(s.HoldDuration)} · враг не уйдёт дальше {LancelotValue(s.Leash)}")
+                .Stat("Рывок", $"если Ланселот сам отходит на {LancelotValue(s.YankDistance)}, врага резко дёргает к нему, и так каждый раз")
                 .Note("Можно развеять.")
                 .ToString();
         }

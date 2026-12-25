@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using NUnit.Framework;
 
@@ -23,7 +24,7 @@ namespace Fbt.Core.Tests
             var sim = new Simulation();
             var enemy = Spawn(sim, 1, 2500f, Loadouts.Okada);
             var me = WithTrophy(sim, enemy);
-            LancelotD.Of(me).TakeTrophy(enemy);
+            LancelotD.Of(me).TakeTrophy(me, enemy);
             float strength = me.Strength, resistance = me.MagicResistance;
             Assert.IsTrue(Press(sim, me, G, enemy.Position));
             SimTest.StepSeconds(sim, LancelotMadness.Of(me).CastTime + 0.05f);
@@ -209,9 +210,36 @@ namespace Fbt.Core.Tests
             sim.Apply(enemy, Order.Move(new Vector2(1900f, 0f)));
             SimTest.StepSeconds(sim, 1.2f);
             Assert.LessOrEqual(Vector2.Distance(me.Position, enemy.Position), shackle.Leash + 2f);
-            SimTest.StepSeconds(sim, 1f);
+            SimTest.StepSeconds(sim, shackle.HoldDuration - 1.2f + 0.3f);
             Assert.IsNull(LancelotShackle.HoldOf(me));
             Assert.Greater(Vector2.Distance(me.Position, enemy.Position), shackle.Leash + 20f);
+        }
+
+        [Test]
+        public void Shackle_JerksTheEnemyBack_EveryTimeLancelotWalksAway()
+        {
+            var sim = new Simulation { Nav = Street() };
+            var enemy = Spawn(sim, 1, 500f);
+            var me = InMadness(sim);
+            var shackle = LancelotMadness.Of(me).Shackle;
+            Assert.IsTrue(Press(sim, me, D, enemy.Position));
+            SimTest.StepSeconds(sim, shackle.CastTime + shackle.Distance / shackle.Speed + 0.1f);
+            Assert.IsNotNull(LancelotShackle.HoldOf(me));
+            sim.Apply(me, Order.Move(new Vector2(-1900f, 0f)));
+            int jerks = 0;
+            float farthest = 0f;
+            bool flying = false;
+            while (LancelotShackle.HoldOf(me) != null)
+            {
+                SimTest.StepSeconds(sim, Simulation.TickDt);
+                float distance = Vector2.Distance(me.Position, enemy.Position);
+                farthest = Math.Max(farthest, distance);
+                if (enemy.Knockback != null && !flying) jerks++;
+                if (enemy.Knockback == null && flying) Assert.Less(distance, shackle.YankStop + 100f, "Jerked close to him.");
+                flying = enemy.Knockback != null;
+            }
+            Assert.GreaterOrEqual(jerks, 2);
+            Assert.Less(farthest, shackle.YankDistance + 20f, "The cables do not stretch.");
         }
 
         [Test]

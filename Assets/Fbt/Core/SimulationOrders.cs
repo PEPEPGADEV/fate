@@ -953,7 +953,7 @@ namespace Fbt.Core
                 && topBarBook.CanCastGloballyViaTopBar(this, unit)
                 && target.Unit != null && target.Unit.Kind == UnitKind.Hero && unit.IsSkillOpponent(target.Unit);
             bool invalidUnitTarget = target.Unit != null && (
-                (!topBarBookCast && target.Unit != unit && IsCamouflagedFrom(target.Unit, unit))
+                (!topBarBookCast && target.Unit != unit && HidesFromAiming(target.Unit, unit))
                 || (unit.IsSkillOpponent(target.Unit) && (target.Unit.IsComboProtected || target.Unit.IsProtected || IsHarmPrevented(unit, target.Unit) || (!topBarBookCast && !IsVisibleTo(target.Unit, unit))))
                 || !ability.CanTarget(this, unit, target));
             if (invalidUnitTarget)
@@ -1214,7 +1214,7 @@ namespace Fbt.Core
                 || !ability.IsReadyFor(this, unit) || !ability.CanCast(this, unit)
                 || !ability.CanTarget(this, unit, castTarget)
                 || IsAbilityCastBlockedByModifiers(unit, ability, castTarget, out _)
-                || (target != unit && IsCamouflagedFrom(target, unit))
+                || (target != unit && HidesFromAiming(target, unit))
                 || (unit.IsSkillOpponent(target) && (target.IsComboProtected || target.IsProtected || IsHarmPrevented(unit, target) || !IsVisibleTo(target, unit))))
             {
                 unit.ClearPendingCast();
@@ -1387,7 +1387,7 @@ namespace Fbt.Core
             var castTarget = CastTarget.On(targetUnit);
             if (!ability.CanTarget(this, unit, castTarget)) return;
             if (IsAbilityCastBlockedByModifiers(unit, ability, castTarget, out _)) return;
-            if (targetUnit != unit && IsCamouflagedFrom(targetUnit, unit)) return;
+            if (targetUnit != unit && HidesFromAiming(targetUnit, unit)) return;
             if (unit.IsSkillOpponent(targetUnit) && (targetUnit.IsComboProtected || targetUnit.IsProtected || IsHarmPrevented(unit, targetUnit) || !IsVisibleTo(targetUnit, unit)))
                 return;
             if (Vector2.DistanceSquared(unit.Position, SeenPosition(unit, targetUnit)) <= range * range) return;

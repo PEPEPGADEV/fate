@@ -14,6 +14,8 @@ namespace Fbt.Core
         public float SwingTime { get; private set; }
         /// <summary>Radius of the vault's landing blow; 0 for a prop that is too small for the vault.</summary>
         public float SlamRadius { get; private set; }
+        /// <summary>How far in front of his feet the head of the prop meets the ground after the vault: the middle of the blow.</summary>
+        public float SlamReach { get; private set; }
         /// <summary>Radius of the two turns before a full-circle throw.</summary>
         public float SpinRadius { get; private set; }
         public float ThrowSpeed { get; private set; }
@@ -49,6 +51,7 @@ namespace Fbt.Core
             Knockback = LancelotCommon.Value(name, "knockback"),
             SwingTime = LancelotCommon.Value(name, "swing_time"),
             SlamRadius = LancelotCommon.Value(name, "slam_radius"),
+            SlamReach = LancelotCommon.Value(name, "slam_reach"),
             SpinRadius = LancelotCommon.Value(name, "spin_radius"),
             ThrowSpeed = LancelotCommon.Value(name, "throw_speed"),
             ThrowDistance = LancelotCommon.Value(name, "throw_distance"),
@@ -60,8 +63,8 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// D with a weapon already in hand: the back cables tear out the nearest street prop and hurl it at the cursor.
-    /// The weapon stays in his hands and none of its buttons is spent.
+    /// D with a weapon already in hand: the back cables tear out the nearest street prop. A club flies at the cursor and the new prop
+    /// takes its place with fresh buttons; a stolen weapon stays in his hands and the prop itself is hurled.
     /// </summary>
     public sealed class LancelotHurl : Ability
     {
@@ -72,7 +75,7 @@ namespace Fbt.Core
         public float Knockback { get; private set; }
         public float KnockbackDuration { get; private set; }
 
-        /// <summary>The prop on the cables while he aims, then the same prop in flight.</summary>
+        /// <summary>The prop on the cables while he aims, then the one in flight.</summary>
         public LancelotProp Prop { get; private set; } = LancelotProp.None;
 
         public static LancelotHurl Of(Unit unit) => unit?.FindAbility<LancelotHurl>();
@@ -110,9 +113,17 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             if (Prop.IsNone) return;
-            var stats = LancelotD.Of(caster).StatsOf(Prop.Kind);
+            var d = LancelotD.Of(caster);
             var dir = LancelotCommon.FaceAim(caster, target.Point);
+            if (d.Weapon is LancelotWeapon.None or LancelotWeapon.Club)
+            {
+                // A club that burned out during the cast leaves nothing to throw, the new prop is his anyway.
+                Prop = d.SwapClub(caster, Prop);
+                d.CooldownRemaining = MathF.Max(d.CooldownRemaining, Cooldown * caster.CooldownMultiplier);
+            }
             EmitCue(sim, caster, LancelotCues.Start);
+            if (Prop.IsNone) return;
+            var stats = d.StatsOf(Prop.Kind);
             var p = ProjectileParams.Linear(stats.ThrowRadius, EffectiveCombatLevel(caster), destroyOnHit: !stats.Pierces);
             p.StopOnTerrain = true;
             sim.LaunchProjectile(caster, this, dir, stats.ThrowSpeed, stats.ThrowDistance, stats.ThrowDistance / stats.ThrowSpeed + 0.1f, p);

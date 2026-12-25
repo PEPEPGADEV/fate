@@ -8,8 +8,7 @@ namespace Fbt.Core
     /// Lancelot D, Knight of Owner: takes the street prop nearest to the cursor and holds it as a club.
     /// Owns the weapon in hand for the whole kit: kind, stolen owner, spent buttons, and the time left before it burns out.
     /// </summary>
-    // shortcut: the rule "never the same kind twice in a row" and the drawn guns arrive with the automatic and the rifle (stage 2).
-    public sealed class LancelotD : Ability
+    public sealed partial class LancelotD : Ability
     {
         public const string Name = "lancelot_knight_of_owner";
 
@@ -35,6 +34,8 @@ namespace Fbt.Core
         /// <summary>A trophy caught while his hands were full hangs on the back cables and comes to hand when they are empty.</summary>
         public int ReserveOwnerId { get; private set; } = -1;
         byte reserveLoadout;
+        // A trophy put away for a gun keeps the buttons it has lost.
+        LancelotButton reserveUsed;
         public bool HasReserve => ReserveOwnerId >= 0;
         public string ReserveLoadout => Loadouts.FromWireId(reserveLoadout);
         LancelotPropStats[] props;
@@ -73,6 +74,7 @@ namespace Fbt.Core
         };
 
         public override float RangeHint => PropRadius;
+        public override float RangeHintFor(Unit caster) => PropRadiusFor(caster);
         public override bool AimOnHudClick => true;
         internal override bool AllowsMovementDuringCast => true;
         public override bool EnablesProceduralMapClutter(Unit caster) => true;
@@ -80,20 +82,20 @@ namespace Fbt.Core
         public static bool IsTakeable(MapPropKind kind) => kind != MapPropKind.Car;
 
 
-        /// <summary>The prop D would take now: inside <see cref="PropRadius"/> of the caster, nearest to <paramref name="aim"/>.</summary>
+        /// <summary>The prop D would take now: inside <see cref="PropRadiusFor"/> of the caster, nearest to <paramref name="aim"/>.</summary>
         public bool TryFindProp(Simulation sim, Unit caster, Vector2 aim, out int propId, out MapPropKind kind, out Vector2 position)
         {
             propId = -1;
             kind = default;
             position = default;
             if (sim == null || caster == null) return false;
-            float best = float.PositiveInfinity;
+            float best = float.PositiveInfinity, radius = PropRadiusFor(caster);
             var dynamic = sim.DynamicProps;
             for (int i = 0; i < dynamic.Count; i++)
                 if (sim.IsMapPropAvailable(dynamic[i].Id))
                     Consider(dynamic[i].Id, dynamic[i].Kind, dynamic[i].Position, dynamic[i].Radius, ref propId, ref kind, ref position);
             if (sim.Nav != null && sim.Nav.PropCount > 0)
-                foreach (int i in sim.Nav.QueryPropsInRadius(caster.Position, PropRadius))
+                foreach (int i in sim.Nav.QueryPropsInRadius(caster.Position, radius))
                 {
                     var prop = sim.Nav.Props[i];
                     if (sim.IsMapPropAtOrigin(prop.Id) && sim.IsMapPropAvailable(prop.Id))
@@ -101,9 +103,9 @@ namespace Fbt.Core
                 }
             return propId >= 0;
 
-            void Consider(int id, MapPropKind k, Vector2 pos, float radius, ref int bestId, ref MapPropKind bestKind, ref Vector2 bestPos)
+            void Consider(int id, MapPropKind k, Vector2 pos, float size, ref int bestId, ref MapPropKind bestKind, ref Vector2 bestPos)
             {
-                float reach = PropRadius + radius;
+                float reach = radius + size;
                 if (!IsTakeable(k) || Vector2.DistanceSquared(caster.Position, pos) > reach * reach) return;
                 float d = Vector2.DistanceSquared(aim, pos);
                 if (d > best || (d == best && id > bestId)) return;
@@ -114,14 +116,33 @@ namespace Fbt.Core
             }
         }
 
-        /// <summary>With a weapon in hand D throws a prop instead of taking it: a weapon is never swapped away by accident.</summary>
+        /// <summary>With a weapon in hand D is a throw: a club makes way for the next prop, a stolen weapon or a gun stays in hand.</summary>
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) => Weapon == LancelotWeapon.None || Hurl == null ? this : Hurl;
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
-            TryFindProp(sim, caster, caster.Position, out _, out _, out _);
+            WaitsOnBack(caster) || CanTakeStolen(caster) || TryFindProp(sim, caster, caster.Position, out _, out _, out _);
+
+        /// <summary>The next prop comes into his hand with fresh buttons; the one that was there is returned.</summary>
+        internal LancelotProp SwapClub(Unit caster, LancelotProp next)
+        {
+            var old = Prop;
+            Hold(caster, LancelotWeapon.Club, StatsOf(next.Kind).IsLight, -1, 0, next);
+            return old;
+        }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
+            if (WaitsOnBack(caster))
+            {
+                DrawReserve(sim, caster);
+                return;
+            }
+            if (TakesStolen(sim, caster, target.Point))
+            {
+                Hold(caster, LancelotWeapon.Trophy, light: false, StolenOwnerId, stolenLoadout, LancelotProp.None);
+                EmitCue(sim, caster, LancelotCues.Drawn);
+                return;
+            }
             // Somebody else took the last prop during the cast: nothing was gained, so nothing is spent.
             if (!TryFindProp(sim, caster, target.Point, out int propId, out var kind, out var position))
             {
@@ -130,36 +151,71 @@ namespace Fbt.Core
             }
             var prop = new LancelotProp(propId, kind, sim.FindDynamicProp(propId)?.IsSnowThemed == true);
             sim.BreakMapProp(propId);
-            Hold(LancelotWeapon.Club, StatsOf(kind).IsLight, -1, 0, prop);
+            Hold(caster, LancelotWeapon.Club, StatsOf(kind).IsLight, -1, 0, prop);
             EmitCue(sim, caster, LancelotCues.WeaponTaken, position);
         }
 
         /// <summary>W: the weapon of the caught enemy goes into the empty hand, or onto the back cables when the hand is full.</summary>
-        internal void TakeTrophy(Unit owner)
+        internal void TakeTrophy(Unit caster, Unit owner)
         {
+            bool repeats = LancelotTalents.Has(caster, LancelotTalents.KnightThief);
+            StolenOwnerId = owner.Id;
+            stolenLoadout = Loadouts.WireIdOf(owner.Loadout);
             if (Weapon == LancelotWeapon.None)
             {
-                Hold(LancelotWeapon.Trophy, light: false, owner.Id, Loadouts.WireIdOf(owner.Loadout), LancelotProp.None);
+                Hold(caster, LancelotWeapon.Trophy, light: false, owner.Id, stolenLoadout, LancelotProp.None);
+                HasRepeat = repeats;
                 return;
             }
             ReserveOwnerId = owner.Id;
-            reserveLoadout = Loadouts.WireIdOf(owner.Loadout);
+            reserveLoadout = stolenLoadout;
+            reserveUsed = LancelotButton.None;
+            reserveRepeat = repeats;
+        }
+
+        /// <summary>T: the gun comes with fresh buttons. A club is dropped, a trophy goes onto the back cables when they are free.</summary>
+        internal void DrawGun(Unit caster, LancelotWeapon gun)
+        {
+            if (Weapon == LancelotWeapon.Trophy && !HasReserve)
+            {
+                ReserveOwnerId = TrophyOwnerId;
+                reserveLoadout = trophyLoadout;
+                reserveUsed = Used;
+                reserveRepeat = HasRepeat;
+            }
+            Hold(caster, gun, light: false, -1, 0, LancelotProp.None);
         }
 
         void DropReserve()
         {
             ReserveOwnerId = -1;
             reserveLoadout = 0;
+            reserveUsed = LancelotButton.None;
+            reserveRepeat = false;
+            ReserveWait = 0f;
         }
 
-        void Hold(LancelotWeapon weapon, bool light, int ownerId, byte ownerLoadout, LancelotProp prop)
+        void DrawReserve(Simulation sim, Unit caster)
+        {
+            Hold(caster, LancelotWeapon.Trophy, light: false, ReserveOwnerId, reserveLoadout, LancelotProp.None);
+            Used = reserveUsed;
+            HasRepeat = reserveRepeat;
+            GapRemaining = ButtonGap;
+            DropReserve();
+            EmitCue(sim, caster, LancelotCues.Drawn);
+        }
+
+        void Hold(Unit caster, LancelotWeapon weapon, bool light, int ownerId, byte ownerLoadout, LancelotProp prop)
         {
             Weapon = weapon;
             IsLight = light;
             Prop = prop;
             Used = LancelotButton.None;
-            WeaponRemaining = WeaponDuration;
+            WeaponRemaining = WeaponDurationFor(caster);
             GapRemaining = 0f;
+            landed = 0;
+            HasRepeat = BeastSpent = false;
+            RepeatPause = 0f;
             SpinsDone = 0;
             SweepStepped = 0f;
             TrophyOwnerId = ownerId;
@@ -185,6 +241,10 @@ namespace Fbt.Core
             SweepStepped = 0f;
             TrophyOwnerId = -1;
             trophyLoadout = 0;
+            landed = 0;
+            HasRepeat = false;
+            RepeatPause = 0f;
+            if (HasReserve) ReserveWait = LancelotTalents.BeastReserveWait;
         }
 
         /// <summary>Buttons this weapon has.</summary>
@@ -194,15 +254,26 @@ namespace Fbt.Core
 
         public bool IsSpent(LancelotButton button) => (Used & button) != 0;
 
-        public bool CanUse(LancelotButton button) => (Available & button) != 0 && !IsSpent(button);
+        public bool CanUse(LancelotButton button) => (Available & button) != 0 && !IsUsedUp(button);
+
+        /// <summary>Buttons of the weapon in hand that still work.</summary>
+        public int ButtonsLeft =>
+            (CanUse(LancelotButton.Hit) ? 1 : 0) + (CanUse(LancelotButton.Move) ? 1 : 0) + (CanUse(LancelotButton.Throw) ? 1 : 0);
 
         internal int UsedBeforeThrow =>
             (IsSpent(LancelotButton.Hit) ? 1 : 0) + (IsSpent(LancelotButton.Move) ? 1 : 0);
 
         internal void Spend(LancelotButton button)
         {
-            Used |= button;
             GapRemaining = ButtonGap;
+            if (IsSpent(button))
+            {
+                // The second stolen Q: the button itself has already been counted.
+                HasRepeat = false;
+                return;
+            }
+            Used |= button;
+            if (button == LancelotButton.Hit && HasRepeat) RepeatPause = LancelotTalents.ThiefRepeatPause;
             if ((Used & Available) == Available) RefundFullCircle();
         }
 
@@ -216,8 +287,8 @@ namespace Fbt.Core
                     caster.abilities[i].CooldownRemaining = MathF.Max(caster.abilities[i].CooldownRemaining, MoveLockout * caster.CooldownMultiplier);
         }
 
-        internal override bool DelaysCast(Unit caster, Ability cast) =>
-            GapRemaining > 1e-4f && cast is LancelotWeaponAbility && !(cast is LancelotTwoPress move && move.AwaitsSecondPress(caster));
+        internal override bool DelaysCast(Unit caster, Ability cast) => cast is LancelotArmory ? IsWeaponBusy(caster)
+            : GapRemaining > 1e-4f && cast is LancelotWeaponAbility && !(cast is LancelotTwoPress move && move.AwaitsSecondPress(caster));
 
         /// <summary>A started move always finishes with its weapon, even when the timer runs out under it.</summary>
         bool IsWeaponBusy(Unit caster)
@@ -233,13 +304,17 @@ namespace Fbt.Core
             GapRemaining = MathF.Max(0f, GapRemaining - dt);
             if (Weapon == LancelotWeapon.None)
             {
-                if (!HasReserve || IsWeaponBusy(caster)) return;
-                Hold(LancelotWeapon.Trophy, light: false, ReserveOwnerId, reserveLoadout, LancelotProp.None);
-                GapRemaining = ButtonGap;
-                DropReserve();
-                EmitCue(sim, caster, LancelotCues.Drawn);
+                // A D already in his hands decides itself what it takes.
+                if (!HasReserve || IsWeaponBusy(caster) || caster.Casting == this) return;
+                if (WaitsOnBack(caster))
+                {
+                    ReserveWait = MathF.Max(0f, ReserveWait - dt);
+                    if (ReserveWait > 1e-4f) return;
+                }
+                DrawReserve(sim, caster);
                 return;
             }
+            StepRepeat(caster, dt);
             WeaponRemaining = MathF.Max(0f, WeaponRemaining - dt);
             if (WeaponRemaining > 1e-4f || IsWeaponBusy(caster)) return;
             Drop();
@@ -248,15 +323,21 @@ namespace Fbt.Core
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
-            remainingSeconds = WeaponRemaining;
-            return Weapon == LancelotWeapon.None ? -1f : Math.Clamp(WeaponRemaining / WeaponDuration, 0f, 1f);
+            bool waits = WaitsOnBack(caster);
+            remainingSeconds = waits ? ReserveWait : WeaponRemaining;
+            return waits ? Math.Clamp(ReserveWait / LancelotTalents.BeastReserveWait, 0f, 1f)
+                : Weapon == LancelotWeapon.None ? -1f : Math.Clamp(WeaponRemaining / WeaponDurationFor(caster), 0f, 1f);
         }
 
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ResetSnapshotState();
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ForgetWeapons();
 
-        internal override void OnRoundReset(Simulation sim, Unit caster) => ResetSnapshotState();
+        internal override void OnRoundReset(Simulation sim, Unit caster)
+        {
+            ForgetWeapons();
+            Mastery = 0;
+        }
 
-        internal override bool HasSnapshotState => Weapon != LancelotWeapon.None || GapRemaining > 0f || HasReserve;
+        internal override bool HasSnapshotState => Weapon != LancelotWeapon.None || GapRemaining > 0f || HasReserve || HasTalentState;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -272,6 +353,8 @@ namespace Fbt.Core
             Prop.Write(w);
             w.Write(ReserveOwnerId);
             w.Write(reserveLoadout);
+            w.Write((byte)reserveUsed);
+            WriteTalents(w);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -288,7 +371,8 @@ namespace Fbt.Core
             var prop = LancelotProp.Read(r);
             int reserveId = r.ReadInt32();
             byte reserve = r.ReadByte();
-            if (weapon > LancelotWeapon.Trophy || (byte)used > 7
+            var reserveSpent = (LancelotButton)r.ReadByte();
+            if (weapon > LancelotWeapon.Rifle || (byte)used > 7 || (byte)reserveSpent > 7
                 || !(remaining >= 0f && remaining <= 60f) || !(gap >= 0f && gap <= 10f) || ownerId < -1 || reserveId < -1
                 || spins > LancelotR.SpinCount || !(stepped >= 0f && stepped <= 1000f))
                 throw new InvalidDataException("Bad LancelotD weapon state.");
@@ -304,12 +388,10 @@ namespace Fbt.Core
             Prop = prop;
             ReserveOwnerId = reserveId;
             reserveLoadout = reserve;
+            reserveUsed = reserveSpent;
+            ReadTalents(r);
         }
 
-        internal override void ResetSnapshotState()
-        {
-            Drop();
-            DropReserve();
-        }
+        internal override void ResetSnapshotState() => ResetTalents();
     }
 }

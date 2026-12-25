@@ -5,7 +5,7 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>What Lancelot holds. Network values: append only.</summary>
-    public enum LancelotWeapon : byte { None, Club, Trophy }
+    public enum LancelotWeapon : byte { None, Club, Trophy, Automatic, Rifle }
 
     /// <summary>The three buttons of a held weapon, each usable once.</summary>
     [Flags]
@@ -85,6 +85,14 @@ namespace Fbt.Core
         public const int Faded = 15;
         /// <summary>The trophy that hung on the back cables came into his hand.</summary>
         public const int Drawn = 16;
+        /// <summary>One bullet left the barrel; the cue lies on its way.</summary>
+        public const int Shot = 17;
+        /// <summary>Q, E and R of one weapon have all landed.</summary>
+        public const int Mastered = 18;
+        /// <summary>A landed blow made another skill ready.</summary>
+        public const int Unleashed = 19;
+        /// <summary>The enemy on the cables is thrown away; the cue lies where they come down.</summary>
+        public const int Thrown = 20;
     }
 
     /// <summary>Which street prop the club is, so that the same thing is drawn in hand and in flight. No effect on the fight.</summary>
@@ -133,6 +141,12 @@ namespace Fbt.Core
             var dir = Simulation.SafeDirection(caster.Position, point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
             return dir;
+        }
+
+        internal static Vector2 Rotated(Vector2 direction, float degrees)
+        {
+            float rad = degrees * (MathF.PI / 180f), cos = MathF.Cos(rad), sin = MathF.Sin(rad);
+            return new Vector2(direction.X * cos - direction.Y * sin, direction.X * sin + direction.Y * cos);
         }
 
         internal static bool InArc(Vector2 origin, Vector2 dir, Vector2 point, float hull, float reach, float angle)
@@ -253,17 +267,18 @@ namespace Fbt.Core
                 blockedDamage: sim.EstimateHitDamage(caster, enemy, raw, magical: true),
                 attackerAbility: ability, attacker: caster, attackLevelClampDelta: clampDelta);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return false;
-            return Damage(sim, caster, enemy, mult, out canDisplace);
+            return Damage(sim, caster, enemy, mult, out canDisplace, ability);
         }
 
-        /// <summary>Damage of a hit whose defense is already resolved (dashes and projectiles).</summary>
-        internal static bool Damage(Simulation sim, Unit caster, Unit enemy, float mult, out bool canDisplace)
+        /// <summary>Damage of a hit whose defense is already resolved (dashes and projectiles). <paramref name="ability"/> null = the one acting now.</summary>
+        internal static bool Damage(Simulation sim, Unit caster, Unit enemy, float mult, out bool canDisplace, Ability ability = null)
         {
             float preHp = enemy.Health;
             float dealt = sim.ApplyMagicalDamage(caster, enemy, caster.Strength * mult);
             canDisplace = false;
             if (sim.WasHitCountered(caster, enemy, dealt)) return false;
             canDisplace = sim.CanDisplaceAfterHit(caster, enemy, preHp, dealt);
+            LancelotTalents.OnLanded(sim, caster, ability, enemy);
             return true;
         }
 
@@ -276,6 +291,7 @@ namespace Fbt.Core
             canDisplace = false;
             if (sim.WasHitCountered(attacker, target, dealt)) return false;
             canDisplace = sim.CanDisplaceAfterHit(attacker, target, preHp, dealt);
+            if (!projectile.Parried) LancelotTalents.OnLanded(sim, source, null, target);
             return true;
         }
 

@@ -61,7 +61,7 @@ namespace Fbt.Core
         }
 
         internal bool IsValidAttackTarget(Unit hero, Unit target) =>
-            hero != null && target != null && target != hero && target.IsAlive && hero.IsSkillOpponent(target) && !IsCamouflagedFrom(target, hero)
+            hero != null && target != null && target != hero && target.IsAlive && hero.IsSkillOpponent(target) && !HidesFromAiming(target, hero)
             && !IsHarmPrevented(hero, target)
             && (target.Kind == UnitKind.Ward || (target.IsTargetable && !target.IsProtected && !target.IsComboProtected));
 
@@ -757,7 +757,7 @@ namespace Fbt.Core
                 case ItemTargetKind.UnitEnemy:
                 {
                     var target = GetUnit(targetUnitId);
-                    if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
+                    if (!CanHitEnemy(hero, target, isDirect: true) || HidesFromAiming(target, hero) || !IsVisibleTo(target, hero))
                         return false;
                     float range = ItemCatalog.CastRange(id);
                     var seen = SeenPosition(hero, target);
@@ -1494,6 +1494,10 @@ namespace Fbt.Core
         /// <summary>True when <paramref name="target"/> is optically camouflaged and not exposed by True Sight for <paramref name="viewer"/>.</summary>
         public bool IsCamouflagedFrom(Unit target, Unit viewer) =>
             target != null && target.IsCamouflaged && (viewer == null || (AreHostile(target, viewer) && !HasTrueSightFor(target, viewer)));
+
+        /// <summary>True when <paramref name="viewer"/> cannot aim a unit-target skill or item at <paramref name="target"/>: camouflaged or veiled.</summary>
+        public bool HidesFromAiming(Unit target, Unit viewer) =>
+            IsCamouflagedFrom(target, viewer) || (target != null && viewer != null && target.IsVeiled && AreHostile(target, viewer));
 
         /// <summary>True when <paramref name="target"/> ignores non-direct AoE hits from <paramref name="attackerTeam"/>.</summary>
         public bool IsDirectOnlyFrom(Unit target, int attackerTeam) =>

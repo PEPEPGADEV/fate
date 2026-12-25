@@ -42,7 +42,6 @@ namespace Fbt.View
                     line.Throw(owner.GetUnitModelPrefab(LancelotD.Of(unit)?.TrophyOwnerId ?? -1));
                     Fx(owner).Release(Hand(e, here), facing);
                     PlayStrong(e, style);
-                    Shout(e);
                     return true;
                 case LancelotRicochet _:
                     shotAt = Muzzle(here, facing);
@@ -68,7 +67,6 @@ namespace Fbt.View
                     PlayActionClipAt(e, unit, Rush, 0f, flight + 0.12f, FlyRate, -1f, fade: 0.03f);
                     Fx(owner).Lance(here, facing, length, flight, bolt: false, followsHero: true, look);
                     PlaySound(e, LancelotStyles.HarpoonFly, 0.8f);
-                    Shout(e);
                     if (own) FollowCamera.Shake(7f, 0.16f);
                     return true;
                 case LancelotWire _:
@@ -76,7 +74,6 @@ namespace Fbt.View
                     PlayActionClipAt(e, unit, Sweep, YankStart, 0.42f, (SweepHit - YankStart) / 0.12f, -1f, fade: 0.03f);
                     Fx(owner).Yank(at, here);
                     PlaySound(e, LancelotStyles.WireYank, 0.8f);
-                    Shout(e);
                     if (own) FollowCamera.Shake(6f, 0.14f);
                     return true;
                 case LancelotRicochet _:
@@ -92,7 +89,7 @@ namespace Fbt.View
             }
         }
 
-        internal const float ShotHeight = 1.25f;
+        internal const float ShotHeight = 1.25f, HipHeight = 1.08f, AimHeight = 1.5f;
 
         void PlantHarpoon(UnitViews owner, Entry e, Vector3 at, bool own)
         {

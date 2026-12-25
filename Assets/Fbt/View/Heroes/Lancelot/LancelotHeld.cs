@@ -36,6 +36,7 @@ namespace Fbt.View
             if (held.Equals(prop) && (held.IsNone || shape.IsValid)) return;
             prop = held;
             hold = props.TryGetPropShape(held.Id, held.Kind, held.SnowThemed, out shape) ? HoldOf(shape.Mesh) : null;
+            shape = LancelotPaint.Take(shape);
         }
 
         /// <summary>The weapon of the hero drawn with this model; unknown when that hero has none.</summary>
@@ -129,7 +130,7 @@ namespace Fbt.View
         {
             if (!props.TryGetPropShape(thrown.Id, thrown.Kind, thrown.SnowThemed, out var shape)) return false;
             var hold = HoldOf(shape.Mesh);
-            DrawFlying(shape, hold, hold.Length > JavelinLength, position, rotation, elapsed);
+            DrawFlying(LancelotPaint.Take(shape), hold, hold.Length > JavelinLength, position, rotation, elapsed);
             return true;
         }
 

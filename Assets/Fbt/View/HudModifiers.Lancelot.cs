@@ -39,6 +39,10 @@ namespace Fbt.View
                     Add("lancelot-madness", "Hud/lancelot_madness", "БЕЗ", null, LancelotMadness.Of(unit)?.Duration ?? 0f,
                         "Безумие", "Характеристики повышены, все кнопки изменены. Попадания продлевают форму, промахи сокращают её.", HudBuffKind.Buff);
                     return true;
+                case LancelotDebtModifier _:
+                    Add("lancelot-debt", "Hud/lancelot_r", "ДЛГ", $"+{LancelotTalents.DebtStrength:0}", LancelotTalents.DebtDuration,
+                        "Долг вора", $"Украденное оружие вернулось к хозяину: +{LancelotTalents.DebtStrength:0} к Силе.", HudBuffKind.Buff);
+                    return true;
                 case LancelotSlowModifier slow:
                     Add("lancelot-slow", "Hud/lancelot_reel", "ЗМД", $"{slow.Percent:0}%", slow.Caster?.FindAbility<LancelotR>()?.LineSlowDuration ?? 0f, "Замедление", $"Вы двигаетесь медленнее на {slow.Percent:0}%. Можно развеять.");
                     return true;

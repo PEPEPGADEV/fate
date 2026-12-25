@@ -27,7 +27,7 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool AimOnHudClick => true;
 
-        public override bool IsExhausted(Simulation sim, Unit caster) => LancelotD.Of(caster)?.IsSpent(Button) ?? false;
+        public override bool IsExhausted(Simulation sim, Unit caster) => LancelotD.Of(caster) is LancelotD d && d.IsUsedUp(Button) && !(Button == LancelotButton.Hit && d.RepeatUsesLeft > 0);
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => LancelotD.Of(caster)?.CanUse(Button) ?? false;
 
@@ -96,7 +96,7 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Club E: a pole vault over walls that lands with a blow around him.</summary>
+    /// <summary>Club E: a pole vault over walls. He lands short of the point, so that the head of the prop comes down on it.</summary>
     public sealed class LancelotClubVault : LancelotWeaponAbility, ILancelotMove
     {
         public const string Name = "lancelot_club_vault";
@@ -118,6 +118,10 @@ namespace Fbt.Core
         }
 
         public override float RangeHint => Distance;
+        public override float RangeHintFor(Unit caster) => Distance + SlamReachFor(caster);
+        public static float SlamReachFor(Unit caster) => LancelotD.Of(caster)?.ClubStats.SlamReach ?? 0f;
+        /// <summary>How far he flies himself.</summary>
+        public float FlightFor(Unit caster, Vector2 point) => Math.Clamp(Vector2.Distance(caster.Position, point) - SlamReachFor(caster), MinDistance, Distance);
         public static float SlamRadiusFor(Unit caster) => LancelotD.Of(caster)?.ClubStats.SlamRadius ?? 0f;
         public override float AreaHintFor(Unit caster) => SlamRadiusFor(caster);
 
@@ -127,7 +131,7 @@ namespace Fbt.Core
         {
             LancelotD.Of(caster)?.LockMoves(caster, this);
             var dir = LancelotCommon.FaceAim(caster, target.Point);
-            float distance = Math.Clamp(Vector2.Distance(caster.Position, target.Point), MinDistance, Distance);
+            float distance = FlightFor(caster, target.Point);
             var dash = LancelotCommon.Dash(caster, CombatLevel, SlamRadiusFor(caster) * 0.4f, distance, Speed);
             dash.NoUnitHits = true;
             dash.TerrainMode = DashTerrainMode.PassThroughAndSettle;
@@ -138,8 +142,10 @@ namespace Fbt.Core
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
             if (!caster.IsAlive || (reason != DashEnd.Completed && reason != DashEnd.Duration)) return;
-            EmitCue(sim, caster, LancelotCues.Land);
-            StrikeArc(sim, caster, Simulation.SafeForward(caster), SlamRadiusFor(caster), 360f, 0f, 0f);
+            var head = caster.Position + Simulation.SafeForward(caster) * SlamReachFor(caster);
+            if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceDashSegment(caster.Position, head, out var wall)) head = wall;
+            EmitCue(sim, caster, LancelotCues.Land, head);
+            LancelotCommon.StrikeCircle(sim, caster, this, CombatLevel, head, SlamRadiusFor(caster), DamageMultiplier);
         }
     }
 }

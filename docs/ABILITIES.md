@@ -1179,25 +1179,27 @@ Buttons of one weapon are at least `0.4` s apart, the next E comes no sooner tha
 - **W — Intercept (`LancelotW`, LVL 2, `12` s CD, `6` s after a catch)**: `0.35` s stance, `180`° to the cursor. An enemy skill
   that meets it is stopped and gives `LancelotWeapon.Trophy`: the weapon of that hero with his one signature move on Q.
   Basic attacks and items are stopped without a trophy. An enemy within `300` u is staggered for `0.35` s. A miss leaves him exposed for `0.45` s.
-- **D with a weapon in hand (`LancelotHurl`, LVL 1, `8` s CD, `0.35` s cast on the move)**: the back cables tear out the nearest prop within `450` u and
-  hurl it at the cursor (`0.9`, `120` u knockback; speed, distance and piercing are those of the prop). The weapon stays, no button of it is spent.
+- **D with a weapon in hand (`LancelotHurl`, LVL 1, `8` s CD, `0.35` s cast on the move)**: with a club he throws it at the cursor and the cables bring
+  the nearest prop within `450` u into his hand with fresh buttons, taking by D then waits at least the same `8` s; with a trophy the cables tear out that prop and
+  hurl it at the cursor (`0.9`, `120` u knockback; speed, distance and piercing are those of the prop) while the trophy stays with all its buttons.
 - **W with a weapon in hand**: the caught weapon hangs on the back cables, its `7` s do not run. When the hand is empty it drops into it by itself
   (`0.4` s before the first button). One more catch replaces it.
 - **R — Give it back (`LancelotR`, LVL 2, `0.20` s cast)**: `1.2 × STR` and `+0.4` for every button already used. A club flies and hits as its prop does
   (`0.7` s stun against a wall); the trophy is LVL 3 and returns to its visible owner within `1200` u.
   After both Q and E of the weapon the cast is `0.55` s: two turns (`240` u around, for a club by its prop, `0.3 × STR` each, LVL 2), then the throw with the rest of the same total.
 - **Bare hands**: Q `LancelotQ` (LVL 1, `6` s CD, `0.20` s cast): the cables grab the first enemy within `420` u (`0.5`), bring them in and slam them down
-  (`0.7` to everybody within `200` u, `120` u knockback); E `LancelotE` lunges `600` u to the first hero (`1.1`, LVL 1, `9` s CD).
+  (`0.7` to everybody within `200` u, `120` u knockback); E `LancelotE` (LVL 1, `9` s CD) runs its whole `600` u towards the cursor,
+  knocks the first hero down (`0.4`), drags them `150` u and slams them (`0.7`, `0.3` s stun). Whoever cannot be dragged takes all `1.1` at the touch.
 - **Club** (`LancelotPropStats`, one KV block `lancelot_prop_*` per prop): Q `LancelotClubSweep` (a `120` u step that stops short of enemies, then the sweep);
-  E `LancelotClubVault` (`600` u over walls, slam `1.4`, no E for light props):
+  E `LancelotClubVault` (`600` u over walls, slam `1.4`, no E for light props). He lands short of the cursor by the length of the prop (`slam_reach`), so its head and the blow come down on the cursor:
 
 | Prop | Sweep: reach, angle, STR, knockback, swing | E slam | R turns | Throw: speed, distance, knockback |
 |---|---|---|---|---|
-| Street lamp | `340` u, `180`°, `1.4`, `200` u, `0.36` s | `220` u | `320` u | `1600`, `900` u, `220` u |
-| Tree | `320` u, `170`°, `1.5`, `260` u, `0.38` s | `260` u | `300` u | `1400`, `850` u, `260` u |
-| Bench | `290` u, `160`°, `1.5`, `240` u, `0.32` s | `240` u | `260` u | `1700`, `900` u, `220` u |
-| Vending machine | `230` u, `130`°, `1.7`, `320` u, `0.42` s | `280` u | `220` u | `1300`, `800` u, `320` u |
-| Hydrant | `220` u, `130`°, `1.6`, `260` u, `0.30` s | `240` u | `220` u | `1900`, `900` u, `260` u |
+| Street lamp | `340` u, `180`°, `1.4`, `200` u, `0.36` s | `220` u, `200` u ahead | `320` u | `1600`, `900` u, `220` u |
+| Tree | `320` u, `170`°, `1.5`, `260` u, `0.38` s | `260` u, `320` u ahead | `300` u | `1400`, `850` u, `260` u |
+| Bench | `290` u, `160`°, `1.5`, `240` u, `0.32` s | `240` u, `200` u ahead | `260` u | `1700`, `900` u, `220` u |
+| Vending machine | `230` u, `130`°, `1.7`, `320` u, `0.42` s | `280` u, `140` u ahead | `220` u | `1300`, `800` u, `320` u |
+| Hydrant | `220` u, `130`°, `1.6`, `260` u, `0.30` s | `240` u, `120` u ahead | `220` u | `1900`, `900` u, `260` u |
 | Trash bin (light) | `230` u, `160`°, `1.4`, `180` u, `0.24` s | none | `220` u | `1800`, `900` u, `200` u |
 | Tire (light) | `220` u, `160`°, `1.3`, `280` u, `0.24` s | none | `220` u | `1900`, `1000` u, `300` u |
 | Crate (light) | `230` u, `150`°, `1.4`, `180` u, `0.26` s | none | `220` u | `1600`, `850` u, `160` u, breaks for `180` u around |
@@ -1229,6 +1231,14 @@ Buttons of one weapon are at least `0.4` s apart, the next E comes no sooner tha
   further; a second Q yanks them to him, `0.8`). Billy gives `LancelotRicochet` (LVL 1, a bullet through everybody to the point at `200`–`1000` u, `1.1`, then into
   the nearest enemy within `450` u of it, `0.8`). Everybody else gives
   `LancelotThrust` (`380 × 90` u, `1.8`).
+- **T — Knight's guns (`LancelotArmory`, `16` s CD, `0.25` s cast on the move)**: draws the automatic, next time the rifle, and so on; a gun lives and spends its buttons like any weapon in hand.
+  - Automatic: basic attacks shoot `600` u (`0.6 × AGI` every `0.6` s). Q `LancelotBurst` eight bullets on the move, `800` u, `0.2` each, aimed by itself at the nearest enemy he sees in that range (nobody there: at the cursor); E `LancelotSlideFire` a `500` u slide with five bullets of `0.2`;
+    R `LancelotMagazine` twelve bullets in `50`°, `600` u, `1.2` and `+0.4` for every used button in all, four hits give the whole of it.
+  - Rifle: Q `LancelotPierceShot` (LVL 2, `0.5` s aim with a line, `1300` u through everybody, `1.9`); E `LancelotRecoil` (LVL 2, a `300` u cone of `70`°, `1.2`, throws him `450` u back);
+    R throws the rifle `700` u, it blows up within `280` u.
+  - T with a gun in hand is `LancelotGatling` (LVL 2, `0.45` s cast, standing): burns every whole button, `0.8` s of fire for each, eight bullets of `0.12`, `1100` u, turns `45`° a second.
+- **F — For Someone's Glory (`LancelotFog`, `24` s CD)**: passive: enemies never see his exact health unless they stand within `220` u; until the first damage by him or to him they do not see
+  the bar at all and cannot aim a unit-target skill at him. Active: he is invisible for `1.5` s while a double with the same weapon in hand walks `1000` u to the cursor for `2.5` s.
 - **G — Madness (`LancelotMadness`, the combo, `240` s CD, `1` s cast that cannot be interrupted or moved)**: needs `ItemId.LancelotRelic` while rounds are on. Arondight for `5` s:
   a blow on a hero or a Master gives `+0.8` s, a miss takes `1` s, never more than `12` s left. `+40` STR, `+30` AGI, `+90` speed, `+25`% magic resistance at once. Weapons are dropped, F and T are shut,
   every other button is replaced (`LancelotMadnessButton`):
@@ -1237,8 +1247,19 @@ Buttons of one weapon are at least `0.4` s apart, the next E comes no sooner tha
     and that very skill never passes from the front again until the form ends (`IKnownAttackDefense`). A combo can be stopped but is not remembered.
   - E `LancelotPursuit` (LVL 2, `3` s CD): `480` u through everybody, `0.8`; a hit opens one more, up to three.
   - R `LancelotBreak` (LVL 3, `5` s CD): `700` u, breaks a stance of any LVL (`Simulation.BreakDefense`, `+0.8`), drives the enemy ahead, `1.3`; a wall adds `0.8` and `0.9` s stun.
-  - D `LancelotShackle` (LVL 2, `7` s CD): the cables fly `950` u, `0.6`, then for `2` s the enemy cannot get further than `300` u from him; dispellable.
+  - D `LancelotShackle` (LVL 2, `7` s CD): the cables fly `950` u, `0.6`, then for `2.5` s the enemy cannot walk further than `300` u from him; when Lancelot himself walks away and the distance reaches `480` u, the enemy is jerked to `140` u from him (`3000` u/s), every time; dispellable.
   - G again `LancelotOverload` (LVL 4, `0.6` s cast): `420` u, `200`°, `1.4` and `0.45` for every second left, `380` u knockback, `0.7` s stun; the form ends.
+- **Talents (`TalentCatalog.LancelotTree`, `LancelotTalents`, emblem `TalentVisuals.LancelotLake.cs`)**: numbers are constants of `LancelotTalents`. No red touches G.
+  - Whites: `+10` STR; `+150` health and `+25` speed; D `600` u and bare Q `520` u; weapons live `8.5` s; W stance `0.45` s and stagger `0.5` s; bare Q `4.5` s CD and bare E `0.5` s stun;
+    F `20` s CD and `2` s invisible; T `13` s CD, ten bullets in Q of the automatic, `2.2` in Q of the rifle.
+  - Yellow «Долг вора»: a trophy thrown into its owner readies W (never within `3` s of the catch) and gives `+15` STR for `6` s (`LancelotDebtModifier`).
+  - Yellow «Вечное мастерство»: Q, E and R of one weapon all land on a hero: `+6` STR and `+6` AGI until the end of the round (three times), G `−12` s (three times per cooldown), T `−4` s.
+  - Yellow «Сорвался с цепи»: a landed R readies bare E once per throw, and for `3` s it reaches `900` u; a new weapon in hand ends the bonus.
+  - Yellow «Швырнуть добычу»: for `1.5` s after bare E slammed an enemy, bare Q takes that enemy without aiming and throws them up to `450` u to the cursor (`0.5` at the grab, `0.7` in `200` u at the landing);
+    a wall adds `0.8` and `0.7` s stun. Out of reach, behind a wall, unseen or not to be grabbed: the usual Q.
+  - Red «Рыцарь-вор»: the last weapon caught by W is remembered until death or the end of the round. With empty hands D takes the prop or, when he himself is closer to the cursor, that weapon; self-cast always takes it.
+    The Q of a weapon caught by W works twice, `0.6` s apart; presses in between are dropped.
+  - Red «Чёрный зверь»: with empty hands `+15` STR and `+40` speed; a bare Q or E that lands on a hero readies the other one, once until he takes a weapon. A weapon on the back waits up to `4` s, D takes it at once and for free.
 - **Relic (`ItemId.LancelotRelic`)**: opens G; the picture is the author's joke. Pressed, it shows a picture over his head for `4` s, `2` min CD, no effect on the fight.
-- **VFX & shortcuts**: `LancelotFx` on `SkillFxLayer`, FGO Arcade clips timed in `LancelotLoadoutView`, the club in hand and in flight is the taken prop itself (`LancelotHeld`), the trophy is a dark copy of the owner's weapon (`LancelotTrophies`), a bare-handed owner is stolen as a shape (`LancelotDouble`), everybody else gives his own sword (`LancelotHands`). Sounds and the kind of blow come from the thing in hand (`LancelotStyles`).
-  (`shortcut:` F, T, firearms and talents belong to later stages.)
+- **VFX & shortcuts**: `LancelotFx` on `SkillFxLayer`, FGO Arcade clips timed in `LancelotLoadoutView`, the club in hand and in flight is the taken prop itself (`LancelotHeld`), the trophy is a dark copy of the owner's weapon (`LancelotTrophies`), a bare-handed owner is stolen as a shape (`LancelotDouble`), everybody else gives his own sword (`LancelotHands`). Sounds and the kind of blow come from the thing in hand (`LancelotStyles`), never with a voice of its owner. Madness has effects and sounds of its own (`LancelotFx.Madness.cs`, `LancelotStyles.Arondight`); its music is `Lancelot/madness_ost`, started in the wind-up so that the strike of the orchestra (`19.44` s of the track) meets the burst.
+  (`shortcut:` balance numbers are first values, not tuned in play.)

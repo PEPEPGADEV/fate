@@ -1395,6 +1395,7 @@ bool HasUnitCollision(Unit unit)
 bool HasUpgradedLenStealth(Unit unit)
 float Heal(Unit target, float amount, bool bypassInterceptors = false)
 Unit HealthPoolUnit(Unit unit)
+bool HidesFromAiming(Unit target, Unit viewer)
 bool HidesHud(Unit unit)
 bool HidesOutOfSightAllies(Unit viewer)
 internal void InterruptHeroForSupportTeleport(Unit hero)
@@ -1677,6 +1678,7 @@ static readonly TalentNodeDef[] DefaultTree
 static readonly TalentNodeDef[] HeiTree
 static readonly TalentNodeDef[] IkkiTree
 static readonly TalentNodeDef[] KiraTree
+static readonly TalentNodeDef[] LancelotTree
 const byte LeftYellowGroup = 1
 static readonly TalentNodeDef[] LeiHengTree
 static readonly TalentNodeDef[] LiShuwenTree
@@ -1826,6 +1828,7 @@ bool IsSilenced { get; }
 bool IsStunned { get; }
 bool IsTargetable { get; }
 bool IsTeleportLocked { get; }
+bool IsVeiled { get; }
 int ItemCombatLevelBonus { get; }
 float ItemCooldownMultiplier { get; }
 int ItemDefenseLevelBonus { get; }
@@ -1875,6 +1878,7 @@ bool HasAbility(Ability ability)
 bool HasGrailBoon(int boon)
 bool HasItem(ItemId id)
 bool HasTalent(int index)
+bool HidesHealthFrom(Unit viewer)
 float IncomingDamageMultiplierFor(Unit source, Unit sourceHero = null)
 bool IsAbilityDisabled(int abilityIndex, Ability activeAbility = null)
 int ItemCombatLevelBonusFor(int baseLevel)

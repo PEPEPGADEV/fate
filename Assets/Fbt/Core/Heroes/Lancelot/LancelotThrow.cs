@@ -49,7 +49,13 @@ namespace Fbt.Core
         public float BounceRange { get; private set; }
         public float BounceMultiplier { get; private set; }
 
+        // The rifle flies to the cursor and blows up.
+        public float RifleDistance { get; private set; }
+        public float RifleMinDistance { get; private set; }
+        public float RifleBlastRadius { get; private set; }
+
         public LancelotReelIn ReelIn { get; internal set; }
+        public LancelotMagazine Magazine { get; internal set; }
 
         /// <summary>Damage and kind of the weapon in flight; it has already left the hand.</summary>
         public float FlyingMultiplier { get; private set; }
@@ -99,6 +105,9 @@ namespace Fbt.Core
                 YankDuration = LancelotCommon.Value(Name, "yank_duration"),
                 BounceRange = LancelotCommon.Value(Name, "bounce_range"),
                 BounceMultiplier = LancelotCommon.Value(Name, "bounce_strength_mult"),
+                RifleDistance = LancelotCommon.Value(Name, "rifle_distance"),
+                RifleMinDistance = LancelotCommon.Value(Name, "rifle_min_distance"),
+                RifleBlastRadius = LancelotCommon.Value(Name, "rifle_blast_radius"),
             };
             a.LoadBase(Name);
             return a;
@@ -107,7 +116,8 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, LevelOf(LancelotD.Of(caster)));
         int LevelOf(LancelotD d) => d?.Weapon == LancelotWeapon.Trophy ? TrophyLevel : CombatLevel;
         public override float RangeHintFor(Unit caster) =>
-            LancelotD.Of(caster) is LancelotD d && d.Weapon == LancelotWeapon.Club ? d.ClubStats.ThrowDistance : TrophyDistance;
+            LancelotD.Of(caster) is LancelotD d && d.Weapon == LancelotWeapon.Club ? d.ClubStats.ThrowDistance
+            : LancelotD.Of(caster)?.Weapon == LancelotWeapon.Rifle ? RifleDistance : TrophyDistance;
 
         /// <summary>A long prop turns wider.</summary>
         public float SpinRadiusFor(Unit caster) =>
@@ -122,7 +132,8 @@ namespace Fbt.Core
         protected override float MinCastTime => KnifeCastTime;
 
         // The harpoon keeps the button until he flies to it or it lets go.
-        protected internal override Ability ActiveForm(Simulation sim, Unit caster) => HookRemaining > 0f && ReelIn != null ? ReelIn : this;
+        protected internal override Ability ActiveForm(Simulation sim, Unit caster) => HookRemaining > 0f && ReelIn != null ? ReelIn
+            : LancelotD.Of(caster)?.Weapon == LancelotWeapon.Automatic && Magazine != null ? Magazine : this;
 
         /// <summary>The enemy the harpoon is in, while he sees them.</summary>
         internal Unit HookedUnit(Simulation sim)
@@ -175,7 +186,8 @@ namespace Fbt.Core
             var owner = d.Weapon == LancelotWeapon.Trophy ? HomingTarget(sim, caster, d.TrophyOwnerId) : null;
             var dir = LancelotCommon.FaceAim(caster, owner?.Position ?? target.Point);
             EmitCue(sim, caster, LancelotCues.Start);
-            d.Drop();
+            d.BeginThrow();
+            d.GiveAway();
 
             bool club = FlyingWeapon == LancelotWeapon.Club;
             float speed = club ? stats.ThrowSpeed : SpeedOf(FlyingKind, FlyingPerk);
@@ -184,8 +196,10 @@ namespace Fbt.Core
                 sim.LaunchTrackingProjectile(caster, this, owner, speed, TrophyDistance * 2f / speed, ProjectileParams.Tracking(owner.Id, TrophyRadius, level));
                 return;
             }
-            float distance = club ? stats.ThrowDistance : TrophyDistance;
-            bool through = club ? stats.Pierces : FlyingKind == LancelotTrophyKind.Sword;
+            bool rifle = FlyingWeapon == LancelotWeapon.Rifle;
+            float distance = club ? stats.ThrowDistance
+                : rifle ? Math.Clamp(Vector2.Distance(caster.Position, target.Point), RifleMinDistance, RifleDistance) : TrophyDistance;
+            bool through = club ? stats.Pierces : !rifle && FlyingKind == LancelotTrophyKind.Sword;
             var p = ProjectileParams.Linear(club ? stats.ThrowRadius : TrophyRadius, level, destroyOnHit: !through);
             p.StopOnTerrain = true;
             sim.LaunchProjectile(caster, this, dir, speed, distance, distance / speed + 0.1f, p);
@@ -206,6 +220,7 @@ namespace Fbt.Core
         }
 
         float SplashOf(Unit source) => FlyingWeapon == LancelotWeapon.Club ? LancelotD.Of(source)?.StatsOf(FlyingProp.Kind).SplashRadius ?? 0f
+            : FlyingWeapon == LancelotWeapon.Rifle ? RifleBlastRadius
             : FlyingKind == LancelotTrophyKind.Gun || FlyingPerk == LancelotPerk.Explode ? BlastRadius
             : FlyingKind == LancelotTrophyKind.Heavy ? HeavySplash : 0f;
 
@@ -224,6 +239,7 @@ namespace Fbt.Core
                 if (canDisplace) sim.ApplyKnockback(target, attacker, projectile.Direction, push, ClubKnockbackDuration, source: this);
                 return;
             }
+            if (FlyingWeapon == LancelotWeapon.Rifle) return;
             if (FlyingKind == LancelotTrophyKind.Crush && canDisplace)
                 sim.ApplyKnockback(target, attacker, projectile.Direction, CrushKnockback, ClubKnockbackDuration, source: this);
             // A weapon that was sent back is no longer his: no wires, bounces and features.
@@ -310,7 +326,7 @@ namespace Fbt.Core
             var perk = (LancelotPerk)r.ReadByte();
             int hook = r.ReadInt32();
             float hookLeft = r.ReadSingle();
-            if (weapon > LancelotWeapon.Trophy || ownerId < -1 || !(mult >= 0f && mult <= 100f) || kind > LancelotTrophyKind.Double
+            if (weapon > LancelotWeapon.Rifle || ownerId < -1 || !(mult >= 0f && mult <= 100f) || kind > LancelotTrophyKind.Double
                 || perk > LancelotPerk.Explode || hook < -1 || !(hookLeft >= 0f && hookLeft <= HookDuration + 0.01f))
                 throw new InvalidDataException("Bad LancelotR throw state.");
             FlyingWeapon = weapon;

@@ -38,7 +38,7 @@ namespace Fbt.Core.Tests
         static Unit WithTrophy(Simulation sim, Unit owner, float x = 0f)
         {
             var lancelot = Spawn(sim, 0, x);
-            LancelotD.Of(lancelot).TakeTrophy(owner);
+            LancelotD.Of(lancelot).TakeTrophy(lancelot, owner);
             return lancelot;
         }
 
@@ -83,7 +83,7 @@ namespace Fbt.Core.Tests
             var sim = new Simulation();
             var me = Spawn(sim, 0, 0f);
             var enemy = Spawn(sim, 1, 500f);
-            LancelotD.Of(enemy).TakeTrophy(me);
+            LancelotD.Of(enemy).TakeTrophy(enemy, me);
             Assert.IsTrue(Press(sim, enemy, R, me.Position));
             SimTest.StepSeconds(sim, LancelotR.Of(enemy).CastTime + 0.05f);
             float hp = me.Health;
@@ -399,6 +399,37 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void Vault_StrikesWhereTheHeadOfThePropComesDown()
+        {
+            float Lost(float enemyX, out float landed)
+            {
+                var sim = new Simulation { Nav = Street(Prop(0, MapPropKind.StreetLamp, 0f)) };
+                var me = Spawn(sim, 0, 0f);
+                Assert.IsTrue(Press(sim, me, D, new Vector2(0f, 200f)));
+                SimTest.StepSeconds(sim, LancelotD.Of(me).CastTime + 0.05f);
+                var enemy = Spawn(sim, 1, enemyX);
+                float hp = enemy.Health;
+                Assert.IsTrue(Press(sim, me, E, new Vector2(600f, 0f)));
+                SimTest.StepSeconds(sim, 1f);
+                landed = me.Position.X;
+                return hp - enemy.Health;
+            }
+
+            Assert.Greater(Lost(600f, out float x), 0f, "The aimed point is struck.");
+            Assert.AreEqual(600f, x + LancelotClubVaultReach(), 5f);
+            Assert.AreEqual(0f, Lost(x - 150f, out _), "Nothing falls on what is behind him.");
+
+            float LancelotClubVaultReach()
+            {
+                var sim = new Simulation { Nav = Street(Prop(0, MapPropKind.StreetLamp, 0f)) };
+                var me = Spawn(sim, 0, 0f);
+                Press(sim, me, D, new Vector2(0f, 200f));
+                SimTest.StepSeconds(sim, LancelotD.Of(me).CastTime + 0.05f);
+                return LancelotClubVault.SlamReachFor(me);
+            }
+        }
+
+        [Test]
         public void ClubSweep_StepsUpToTheEnemy_AndNeverThrough()
         {
             float Travel(float enemyX, out bool hit)
@@ -470,7 +501,7 @@ namespace Fbt.Core.Tests
             SimTest.StepSeconds(sim, LancelotD.Of(me).WeaponDuration + 0.05f);
             Assert.AreEqual(LancelotWeapon.None, LancelotD.Of(me).Weapon);
 
-            LancelotD.Of(me).TakeTrophy(enemy);
+            LancelotD.Of(me).TakeTrophy(me, enemy);
             sim.ApplyDamage(enemy, me, me.Health * 10f);
             Assert.IsFalse(me.IsAlive);
             Assert.AreEqual(LancelotWeapon.None, LancelotD.Of(me).Weapon);

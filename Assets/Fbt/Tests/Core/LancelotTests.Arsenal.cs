@@ -33,6 +33,69 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void BareE_RunsItsWholeLength_DragsTheFirstEnemy_AndAStunBreaksIt()
+        {
+            var data = LancelotE.FromData();
+            var empty = new Simulation { Nav = Street() };
+            var alone = Spawn(empty, 0, 0f);
+            Assert.IsTrue(Press(empty, alone, E, new Vector2(100f, 0f)));
+            SimTest.StepSeconds(empty, 0.8f);
+            Assert.AreEqual(data.Distance, alone.Position.X, 15f, "The lunge runs past the cursor.");
+
+            float Damage(bool stunned, out float x)
+            {
+                var sim = new Simulation { Nav = Street() };
+                var me = Spawn(sim, 0, 0f);
+                var enemy = Spawn(sim, 1, 400f, Loadouts.Proto);
+                Spawn(sim, 1, 560f, Loadouts.Proto);
+                var e = LancelotE.Of(me);
+                // The cursor is in front of the enemy: the first one on the way is taken all the same.
+                Assert.IsTrue(Press(sim, me, E, new Vector2(100f, 0f)));
+                for (int i = 0; i < 60 && !e.IsDragging; i++) sim.Step();
+                Assert.AreEqual(enemy.Id, e.VictimId);
+                Assert.IsTrue(enemy.IsStunned);
+                SimTest.RoundTrip(sim);
+                if (stunned) sim.ApplyModifier<StunModifier>(me, enemy, 0.2f);
+                SimTest.StepSeconds(sim, data.DragDuration + 0.1f);
+                Assert.IsFalse(e.IsDragging);
+                Assert.AreEqual(!stunned, enemy.IsStunned);
+                x = enemy.Position.X;
+                return 20000f - enemy.Health;
+            }
+            float full = Damage(false, out float far), broken = Damage(true, out float near);
+            Assert.Greater(far, near + 60f);
+            Assert.AreEqual((data.DamageMultiplier + data.SlamMultiplier) / data.DamageMultiplier, full / broken, 0.02f);
+        }
+
+        [Test]
+        public void ClubInHand_DThrowsIt_AndTakesTheNextPropWithFreshButtons()
+        {
+            foreach (var second in new[] { MapPropKind.Tire, MapPropKind.Bench })
+            {
+                var sim = new Simulation { Nav = Street(Prop(0, MapPropKind.Tire, 0f), Prop(1, second, 60f)) };
+                var me = Spawn(sim, 0, 0f);
+                var enemy = Spawn(sim, 1, 700f, Loadouts.Proto);
+                var d = LancelotD.Of(me);
+                Assert.IsTrue(Press(sim, me, D, new Vector2(0f, 200f)));
+                SimTest.StepSeconds(sim, d.CastTime + 0.05f);
+                Assert.IsTrue(Press(sim, me, Q, new Vector2(300f, 0f)));
+                SimTest.StepSeconds(sim, 0.8f);
+                Assert.IsTrue(d.IsSpent(LancelotButton.Hit));
+                float hp = enemy.Health;
+                Assert.IsTrue(Press(sim, me, D, enemy.Position));
+                SimTest.StepSeconds(sim, d.Hurl.CastTime + 0.05f);
+                Assert.AreEqual(1, d.Prop.Id);
+                Assert.AreEqual(second, d.Prop.Kind);
+                Assert.IsFalse(d.IsSpent(LancelotButton.Hit));
+                Assert.AreEqual(MapPropKind.Tire, d.Hurl.Prop.Kind, "The old one flies.");
+                Assert.AreEqual(second == MapPropKind.Tire, d.IsLight);
+                SimTest.RoundTrip(sim);
+                SimTest.StepSeconds(sim, 0.6f);
+                Assert.Less(enemy.Health, hp);
+            }
+        }
+
+        [Test]
         public void FullHands_DHurlsAProp_AndASecondCatchWaitsOnTheBack()
         {
             var sim = new Simulation { Nav = Street(Prop(0, MapPropKind.Hydrant, 0f)) };
@@ -52,7 +115,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, d.UsedBeforeThrow);
             Assert.IsFalse(Press(sim, me, D, enemy.Position) && me.Casting != null, "It has a cooldown.");
 
-            d.TakeTrophy(enemy);
+            d.TakeTrophy(me, enemy);
             Assert.AreEqual(owner.Id, d.TrophyOwnerId);
             Assert.AreEqual(enemy.Id, d.ReserveOwnerId);
             SimTest.RoundTrip(sim);

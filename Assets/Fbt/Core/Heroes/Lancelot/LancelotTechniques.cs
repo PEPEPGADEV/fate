@@ -17,6 +17,10 @@ namespace Fbt.Core
         public LancelotTrophyKind TrophyKind { get; private set; }
         public LancelotPerk Perk { get; private set; }
 
+        /// <summary>With «Рыцарь-вор» the stolen Q shows how many times it still works.</summary>
+        public override (int current, int max) SlotCounter(Unit caster) =>
+            Button == LancelotButton.Hit && LancelotD.Of(caster) is LancelotD d && d.RepeatUsesLeft > 0 ? (d.RepeatUsesLeft, 2) : (0, 0);
+
         protected void LoadTechnique(string name)
         {
             LoadBase(name);

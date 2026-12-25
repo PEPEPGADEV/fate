@@ -518,7 +518,7 @@ namespace Fbt.Core
         {
             var origin = originOverride ?? hero.Position;
             var target = GetUnit(targetUnitId);
-            if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
+            if (!CanHitEnemy(hero, target, isDirect: true) || HidesFromAiming(target, hero) || !IsVisibleTo(target, hero))
                 return false;
             float range = ItemCatalog.CastRange(ItemId.PigBrick);
             if (Vector2.DistanceSquared(origin, SeenPosition(hero, target)) > range * range)

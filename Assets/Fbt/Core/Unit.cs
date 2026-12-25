@@ -1035,9 +1035,38 @@ namespace Fbt.Core
         {
             get
             {
+                if (DisguisedAs is Unit hero) return hero.HidesHealthFromEnemies;
                 if (!hasHidesHealthAbility) return false;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i] is IPassiveStatsAbility ps && ps.HidesHealthFromEnemies(this)) return true;
+                return false;
+            }
+        }
+
+        /// <summary>The hero a hero decoy pretends to be: it must not give itself away by its bar.</summary>
+        Unit DisguisedAs => Kind == UnitKind.Decoy && Loadout == Loadouts.HeroDecoy && ownerSim?.GetMasterTargetHero(this) is Unit hero && hero != this ? hero : null;
+
+        /// <summary><see cref="HidesHealthFromEnemies"/> for one enemy viewer, who may stand close enough to read it.</summary>
+        public bool HidesHealthFrom(Unit viewer)
+        {
+            if (!HidesHealthFromEnemies) return false;
+            if (viewer == null) return true;
+            var bearer = DisguisedAs ?? this;
+            float radius = 0f;
+            for (int i = 0; i < bearer.abilities.Count; i++)
+                if (bearer.abilities[i] is IPassiveStatsAbility ps) radius = Math.Max(radius, ps.HealthReadRadius(bearer));
+            return Vector2.DistanceSquared(viewer.Position, Position) > radius * radius;
+        }
+
+        /// <summary>Enemies see no health bar and cannot aim unit-target skills at this unit (<see cref="IPassiveStatsAbility.VeilsFromEnemies"/>).</summary>
+        public bool IsVeiled
+        {
+            get
+            {
+                if (DisguisedAs is Unit hero) return hero.IsVeiled;
+                if (!hasHidesHealthAbility) return false;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps && ps.VeilsFromEnemies(this)) return true;
                 return false;
             }
         }

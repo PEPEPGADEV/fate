@@ -24,6 +24,14 @@ namespace Fbt.Core
 
         public float StanceRemaining { get; private set; }
         public float WhiffRemaining { get; private set; }
+        // Since the last catch: «Долг вора» never readies W sooner.
+        float catchLock;
+
+        public float StanceDurationFor(Unit caster) => StanceDuration + LancelotTalents.Bonus(caster, LancelotTalents.ColdEye, LancelotTalents.ColdEyeStance);
+        public float StaggerDurationFor(Unit caster) => StaggerDuration + LancelotTalents.Bonus(caster, LancelotTalents.ColdEye, LancelotTalents.ColdEyeStagger);
+
+        /// <summary>The debt is paid: W is ready again, or as soon as the lock after the catch ends.</summary>
+        internal void Settle() => CooldownRemaining = MathF.Min(CooldownRemaining, catchLock);
 
         public bool IsStanceActive => StanceRemaining > 1e-4f;
         public bool IsExposed => WhiffRemaining > 1e-4f;
@@ -54,14 +62,15 @@ namespace Fbt.Core
         {
             LancelotCommon.FaceAim(caster, target.Point);
             caster.MoveTarget = null;
-            StanceRemaining = StanceDuration;
+            StanceRemaining = StanceDurationFor(caster);
             WhiffRemaining = 0f;
-            sim.ApplyDefense(caster, caster, EffectiveCombatLevel(caster), StanceDuration, StanceAngle, ParryKind.None, source: this);
+            sim.ApplyDefense(caster, caster, EffectiveCombatLevel(caster), StanceRemaining, StanceAngle, ParryKind.None, source: this);
             EmitCue(sim, caster, LancelotCues.Start);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
+            catchLock = MathF.Max(0f, catchLock - dt);
             if (!IsStanceActive && !IsExposed) return;
             if (caster.IsStunned)
             {
@@ -104,7 +113,8 @@ namespace Fbt.Core
             WhiffRemaining = 0f;
             TrimDefense(caster, this, StanceGrace);
             CooldownRemaining = MathF.Min(CooldownRemaining, SuccessCooldown * caster.CooldownMultiplier);
-            LancelotD.Of(caster)?.TakeTrophy(owner);
+            catchLock = LancelotTalents.DebtCatchLock;
+            LancelotD.Of(caster)?.TakeTrophy(caster, owner);
             EmitCue(sim, caster, LancelotCues.Caught);
             if (!isProjectile) Stagger(sim, caster, attacker);
         }
@@ -122,7 +132,7 @@ namespace Fbt.Core
             if (Vector2.DistanceSquared(caster.Position, attacker.Position) > reach * reach) return;
             // The attack itself is already stopped, so its own dash must not count as protection here.
             if (!Simulation.CanGrabEnemy(sim, caster, attacker, EffectiveCombatLevel(caster), maintainingLeash: true)) return;
-            sim.ApplyModifier<StunModifier>(attacker, caster, StaggerDuration);
+            sim.ApplyModifier<StunModifier>(attacker, caster, StaggerDurationFor(caster));
         }
 
         /// <summary>Basic attacks ignore combat levels, so the stance stops them here.</summary>
@@ -165,28 +175,32 @@ namespace Fbt.Core
 
         internal override void CancelActive(Simulation sim, Unit caster) => End(caster);
 
-        internal override bool HasSnapshotState => StanceRemaining > 0f || WhiffRemaining > 0f;
+        internal override bool HasSnapshotState => StanceRemaining > 0f || WhiffRemaining > 0f || catchLock > 0f;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write(StanceRemaining);
             w.Write(WhiffRemaining);
+            w.Write(catchLock);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
             float stance = r.ReadSingle();
             float whiff = r.ReadSingle();
-            if (!(stance >= 0f && stance <= 10f) || !(whiff >= 0f && whiff <= 10f))
+            float locked = r.ReadSingle();
+            if (!(stance >= 0f && stance <= 10f) || !(whiff >= 0f && whiff <= 10f) || !(locked >= 0f && locked <= 10f))
                 throw new InvalidDataException("Bad LancelotW stance state.");
             StanceRemaining = stance;
             WhiffRemaining = whiff;
+            catchLock = locked;
         }
 
         internal override void ResetSnapshotState()
         {
             StanceRemaining = 0f;
             WhiffRemaining = 0f;
+            catchLock = 0f;
         }
     }
 }

@@ -134,7 +134,7 @@ namespace Fbt.View
             float x = 0f;
             for (int i = 0; i < LightningPoints; i++)
             {
-                float f = i / (LightningPoints - 1f), half = width * 0.5f * Mathf.Lerp(0.5f, 1f, (float)dice.NextDouble());
+                float f = i / (LightningPoints - 1f), half = width * 0.5f * Mathf.Lerp(0.5f, 1f, (float)dice.NextDouble()) * Mathf.Clamp01(0.05f + f * 4f) * Mathf.Lerp(1.2f, 0.3f, f);
                 if (i > 0) x += ((float)dice.NextDouble() - 0.5f) * (i % 4 == 0 ? 1.5f : 0.5f);
                 float bend = x * (1f - f); // it always ends in the body
                 inner[i] = new Vector3(bend - half, 0f, f * SkyHeight);

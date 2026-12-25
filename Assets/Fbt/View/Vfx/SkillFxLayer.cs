@@ -67,6 +67,8 @@ namespace Fbt.View
             public float Hold;
             public float PathLength, TrailLength, Tilt, GrowTo, Intensity, Cover, Seed, FadeIn;
             public Vector3 Pivot;
+            /// <summary>Below zero for marks on the ground: they are drawn under everything else, the lowest first.</summary>
+            public int Order;
             public Vector4 ShapeRect, NoiseScale, Chev;
             public Texture Shape, Noise, ChevTex;
             public AnimationCurve AgeCurve, ErodeCurve, AlphaCurve;
@@ -389,6 +391,7 @@ namespace Fbt.View
             e.ShapeRect = new Vector4(0f, 1f, 0f, 1f); e.NoiseScale = Vector4.one; e.Chev = Vector4.zero;
             e.Shape = Texture2D.whiteTexture; e.Noise = Texture2D.grayTexture; e.ChevTex = Texture2D.blackTexture;
             e.AgeCurve = e.ErodeCurve = e.AlphaCurve = null;
+            e.Order = 0;
             elems.Add(e);
             return e;
         }
@@ -414,6 +417,7 @@ namespace Fbt.View
                 bool canDraw = visible && e.Renderer.sharedMaterial != null;
                 e.Renderer.enabled = canDraw;
                 if (!canDraw) continue;
+                if (e.Renderer.sortingOrder != e.Order) e.Renderer.sortingOrder = e.Order;
 
                 bool onHero = e.Anchor == Anchor.Hero;
                 var pos = onHero ? heroPosition + heroRotation * e.Position : e.Position;

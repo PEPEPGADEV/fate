@@ -1025,7 +1025,7 @@ namespace Fbt.View
                     break;
                 case LancelotD ld:
                     node.Tags.Add(new CodexTag($"Оружие живёт {ld.WeaponDuration:0.#} с · каждая кнопка один раз", CodexTagKind.Synergy));
-                    node.Children.Add(CreateNode(ld.Hurl, unit, -1, "D · Руки заняты", "БРОСОК С ТРОСОВ · оружие остаётся", CodexLinkKind.StanceForm));
+                    node.Children.Add(CreateNode(ld.Hurl, unit, -1, "D · Руки заняты", "БРОСОК С ТРОСОВ · предмет меняется на новый", CodexLinkKind.StanceForm));
                     break;
                 case LancelotW lw:
                     node.Tags.Add(new CodexTag($"Поймал умение: оружие врага и его приём · перезарядка {lw.SuccessCooldown:0.#} с", CodexTagKind.Synergy));

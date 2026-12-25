@@ -380,7 +380,7 @@ namespace Fbt.View
                 HudChrome.SetDisplay(card.BountyPickMark, canPickBounty);
 
                 var hpSettings = GameSettings.Current;
-                bool hideEnemyHp = !isFriendly && !dead && unit.HidesHealthFromEnemies;
+                bool hideEnemyHp = !isFriendly && !dead && unit.HidesHealthFrom(own);
                 bool shroudHp = hideEnemyHp || shroudAlly;
                 bool isSpectatorAlly = own == null && HudChrome.SpectatorTeam >= 0 && isLeftSide;
                 var hpTeam = (isOwn || isSpectatorAlly) ? HealthBarTeam.Own

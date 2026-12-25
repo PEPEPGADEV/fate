@@ -9,9 +9,9 @@ namespace Fbt.View
         {
             Core.LancelotQ _ => LancelotQVis,
             Core.LancelotE _ => LancelotEVis,
-            Core.LancelotD _ => LancelotDVis,
+            Core.LancelotD d => LancelotDVisFor(d),
             Core.LancelotW _ => LancelotWVis,
-            Core.LancelotR r => r.FlyingWeapon == LancelotWeapon.Trophy ? LancelotRTrophyVis : LancelotRVis,
+            Core.LancelotR r => r.FlyingWeapon == LancelotWeapon.Trophy ? LancelotRTrophyVis : r.FlyingWeapon == LancelotWeapon.Rifle ? LancelotRRifleVis : LancelotRVis,
             Core.LancelotClubSweep _ => LancelotSweepVis,
             Core.LancelotClubVault _ => LancelotVaultVis,
             Core.LancelotTrophyCut _ => LancelotCutVis,
@@ -39,7 +39,7 @@ namespace Fbt.View
             Core.LancelotWire _ => LancelotWireVis,
             Core.LancelotRicochet _ => LancelotRicochetVis,
             Core.LancelotThrust _ => LancelotThrustVis,
-            _ => null,
+            _ => ResolveLancelotGun(ability),
         };
 
         static AbilityVisual LancelotVis(string icon, string title, System.Func<Ability, Unit, string> describe) => new AbilityVisual
@@ -47,11 +47,27 @@ namespace Fbt.View
             Icon = "Hud/lancelot_" + icon,
             Title = title,
             Describe = a => describe(a, null),
-            DescribeWithUnit = describe,
+            DescribeWithUnit = (a, u) => a is LancelotTechnique && LancelotD.Of(u)?.HasRepeat == true ? describe(a, u)?.Replace(LancelotOnce, LancelotTwice) : describe(a, u),
         };
 
+        // The stolen weapon D takes now, told every frame by the view of the own hero.
+        static int lancelotStolenFrom = -1, lancelotStolenFrame = -1;
+        static AbilityVisual lancelotStolenVis;
+
+        internal static void PreviewLancelotD(int ownerId, string icon)
+        {
+            if (string.IsNullOrEmpty(icon)) return;
+            lancelotStolenFrom = ownerId;
+            lancelotStolenFrame = Time.frameCount;
+            if (lancelotStolenVis?.Icon != icon)
+                lancelotStolenVis = new AbilityVisual { Icon = icon, Title = "Knight of Owner · Украденное оружие", Describe = LancelotDVis.Describe, DescribeWithUnit = LancelotDVis.DescribeWithUnit };
+        }
+
+        static AbilityVisual LancelotDVisFor(LancelotD d) => lancelotStolenFrom >= 0 && Time.frameCount - lancelotStolenFrame <= 1 && d.Weapon == LancelotWeapon.None
+            && (d.StolenOwnerId == lancelotStolenFrom || d.ReserveOwnerId == lancelotStolenFrom) ? lancelotStolenVis : LancelotDVis;
+
         static readonly AbilityVisual LancelotQVis = LancelotGrab();
-        static readonly AbilityVisual LancelotEVis = LancelotVis("e", "Рывок на четвереньках", DescribeLancelotE);
+        static readonly AbilityVisual LancelotEVis = LancelotVis("e", "Сбить и подмять", DescribeLancelotE);
         static readonly AbilityVisual LancelotDVis = LancelotVis("d", "Knight of Owner", DescribeLancelotD);
         static readonly AbilityVisual LancelotWVis = LancelotVis("w", "Перехват", DescribeLancelotW);
         static readonly AbilityVisual LancelotSweepVis = LancelotVis("sweep", "Дубина · Взмах", DescribeLancelotSweep);
@@ -145,7 +161,7 @@ namespace Fbt.View
 
         static string LancelotValue(float value) => DescriptionBlocks.Val(DescriptionBlocks.Num(value, "0"));
 
-        const string LancelotOnce = "Одно применение на каждое взятое оружие.";
+        const string LancelotOnce = "Одно применение на каждое взятое оружие.", LancelotTwice = "«Рыцарь-вор»: приём срабатывает два раза.";
 
         static string DescribeLancelotThunder(Ability a, Unit u)
         {

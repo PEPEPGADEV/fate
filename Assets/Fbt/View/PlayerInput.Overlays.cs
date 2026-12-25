@@ -1035,7 +1035,7 @@ namespace Fbt.View
                     if (!world.AreHostile(caster, predicted)) continue;
                     if (!shown.IsTargetable || shown.IsProtected || predicted.IsComboProtected) continue;
                     if (!world.CanHitEnemy(caster, predicted, isDirect: true)) continue;
-                    if (!world.IsVisibleTo(predicted, caster) || world.IsCamouflagedFrom(predicted, caster)) continue;
+                    if (!world.IsVisibleTo(predicted, caster) || world.HidesFromAiming(predicted, caster)) continue;
                 }
 
                 if (validOnly && !active.IsValidTarget(world, caster, CastTarget.On(predicted)))

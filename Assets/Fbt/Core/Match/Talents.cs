@@ -38,7 +38,7 @@ namespace Fbt.Core
         }
     }
 
-    public static class TalentCatalog
+    public static partial class TalentCatalog
     {
         public const int WhiteCount = 8;
         internal const int MaxLostRoundWhiteTalents = WhiteCount;
@@ -517,6 +517,7 @@ namespace Fbt.Core
             : loadout == Loadouts.TohnoShiki ? TohnoShikiTree
             : loadout == Loadouts.Kira ? KiraTree
             : loadout == Loadouts.Okada ? OkadaTree
+            : loadout == Loadouts.Lancelot ? LancelotTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -739,6 +740,7 @@ namespace Fbt.Core
             RohanTalents.OnTalentsChanged(this, hero, nodeIndex);
             ValencinaTalents.OnTalentsChanged(this, hero, nodeIndex);
             OkadaTalents.OnTalentsChanged(this, hero, nodeIndex);
+            LancelotTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -776,6 +778,7 @@ namespace Fbt.Core
             RohanTalents.OnTalentsChanged(this, hero, -1);
             ValencinaTalents.OnTalentsChanged(this, hero, -1);
             OkadaTalents.OnTalentsChanged(this, hero, -1);
+            LancelotTalents.OnTalentsChanged(this, hero, -1);
             if (hadFreePathing && !hero.HasFreePathing) SettleAfterFreePathing(hero);
             return true;
         }

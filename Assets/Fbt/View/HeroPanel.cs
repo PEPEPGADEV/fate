@@ -838,7 +838,7 @@ namespace Fbt.View
             }
 
             bool hideEnemyHp = IsReadOnlyInspect && ownHero != null && unit != null
-                && unit.IsHostile(ownHero) && unit.HidesHealthFromEnemies;
+                && unit.IsHostile(ownHero) && unit.HidesHealthFrom(ownHero);
             if (hideEnemyHp)
             {
                 lastSeenLivingHp = -1;

@@ -9,7 +9,7 @@ namespace Fbt.View
     /// </summary>
     sealed class LancelotHands
     {
-        const string PoleMesh = "weapon_pole_mesh", SwordMesh = "weapon_sword_mesh", PoleBone = "weapon_pole", SwordBone = "weapon_sword", HandBone = "wrist_r", OtherHandBone = "wrist_l";
+        const string PoleMesh = "weapon_pole_mesh", SwordMesh = "weapon_sword_mesh", PoleBone = "weapon_pole", SwordBone = "weapon_sword", HandBone = "wrist_r", OtherHandBone = "wrist_l", HeadBone = "head";
         const float Hidden = 1e-4f, PoleLength = 2f, SwordLength = 1.65f, SpinDegrees = 900f;
 
         sealed class Thrown
@@ -22,12 +22,13 @@ namespace Fbt.View
 
         static Thrown thrownPole, thrownSword;
 
-        Transform pole, sword, grip, other, searched;
+        Transform pole, sword, grip, other, head, searched;
 
         /// <summary>The right hand of the drawn model, or null while it is not found.</summary>
         public Transform Grip => grip;
         /// <summary>The left hand.</summary>
         public Transform Other => other;
+        public Transform Head => head;
         /// <summary>The bone every clip moves as the pole.</summary>
         public Transform Pole => pole;
 
@@ -42,6 +43,7 @@ namespace Fbt.View
                 else if (node.name == SwordBone) sword = node;
                 else if (node.name == HandBone) grip = node;
                 else if (node.name == OtherHandBone) other = node;
+                else if (node.name == HeadBone) head = node;
             }
             foreach (var skin in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
@@ -50,7 +52,7 @@ namespace Fbt.View
             }
         }
 
-        public void Clear() => searched = pole = sword = grip = other = null;
+        public void Clear() => searched = pole = sword = grip = other = head = null;
 
         /// <summary>A place on the sword of the model, from the pommel at 0 to the point at 1.</summary>
         public Vector3 SwordPoint(float share)
