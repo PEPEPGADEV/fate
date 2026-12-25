@@ -13,7 +13,7 @@
 			"clash_loss_eye"				"3"
 			"hit_taken_eye"					"1"
 			"read_repeat_window"			"1.0"
-			// her own mistakes (missed press, empty read) cost eye only with a visible enemy hero this close
+			// her own mistakes (missed press, empty read) cost eye only with an enemy hero this close, hiding ones included, not behind fog or walls
 			"fight_range"					"1400"
 
 			"future_max"					"10"
@@ -160,7 +160,8 @@
 			"recast_window"					"2.5"
 			"recast_zone_start"				"0.31"
 			"counter_range"					"1400"
-			"counter_seconds"				"0.5"
+			"counter_seconds"				"0.3"
+			"counter_speed"					"2600"
 			"counter_overshoot"				"100"
 		}
 	}
@@ -344,7 +345,7 @@
 			"custom_cast_time"				"0.4"
 			"custom_cooldown"				"0"
 			"dash_distance"					"900"
-			"dash_speed"					"1900"
+			"dash_speed"					"2800"
 			"hit_radius"					"110"
 			"collision_radius"				"100"
 			"damage_multiplier"				"1.0"
@@ -362,6 +363,8 @@
 			"finale_max_stun"				"1.0"
 			"empty_stance"					"0.35"
 			"zelretch_refresh_cooldown"		"300"
+			// pause before the G that a kill has reopened, so that the last presses of the series do not start it
+			"kill_reset_cooldown"			"1.5"
 		}
 	}
 
@@ -458,9 +461,9 @@
 			"custom_cooldown"				"9.0"
 			"window"						"0.4"
 			"miss_eye"						"3"
-			"read_level_clear"				"2"
-			"read_level_dim"				"1"
-			"read_level_low"				"0"
+			"read_level_clear"				"3"
+			"read_level_dim"				"2"
+			"read_level_low"				"1"
 
 			"slash_window"					"3.0"
 			"slash_range"					"600"

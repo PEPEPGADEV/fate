@@ -29,6 +29,8 @@ namespace Fbt.Core
 
         /// <summary>Cooldown cost charged to upgraded Zelretch's Sword when refreshing Disposal.</summary>
         public float ZelretchRefreshCooldown { get; private set; } = 300f;
+        /// <summary>Pause before the G that a kill has reopened: the presses meant for the series must not start it.</summary>
+        public float KillResetCooldown { get; private set; } = 1.5f;
 
         // ---- State (snapshot) ----
         /// <summary>The next G may start: opened by the end of an overheat or by a kill with G.</summary>
@@ -59,6 +61,8 @@ namespace Fbt.Core
         internal override ValencinaCue FirstCue => ValencinaCue.Disposal1;
         private protected override bool EndsOnMiss => true;
         internal override bool HeroesOnly => true;
+        // From the draw on, unlike R: a stun out of it would cost her the moment the whole round was built for.
+        internal override bool IgnoresStunDuringCast(Unit caster) => AlwaysUnbreakable;
 
         internal static void AddTo(Unit unit)
         {
@@ -76,6 +80,7 @@ namespace Fbt.Core
                 FinaleMaxStun = Math.Clamp(Kv1.Float(v, "finale_max_stun", 1f), 0.1f, 5f),
                 EmptyStance = Math.Clamp(Kv1.Float(v, "empty_stance", 0.35f), 0f, 5f),
                 ZelretchRefreshCooldown = Math.Max(0f, Kv1.Float(v, "zelretch_refresh_cooldown", 300f)),
+                KillResetCooldown = Math.Clamp(Kv1.Float(v, "kill_reset_cooldown", 1.5f), 0f, 30f),
             };
             g.LoadSeries(kv, v);
             // Never struck in overheat, so it has no window of its own.
@@ -293,6 +298,7 @@ namespace Fbt.Core
             }
             if (ResetGiven) return;
             ResetGiven = Open = true;
+            CooldownRemaining = Math.Max(CooldownRemaining, KillResetCooldown);
         }
 
         // ---- Resets and snapshot ----

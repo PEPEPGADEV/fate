@@ -20,7 +20,10 @@ namespace Fbt.Core
         /// <summary>How far the free pass runs past the attacker.</summary>
         public float CounterOvershoot { get; private set; } = 100f;
         /// <summary>The free pass takes no longer than this: a far one flies faster.</summary>
-        public float CounterSeconds { get; private set; } = 0.5f;
+        public float CounterSeconds { get; private set; } = 0.3f;
+        public float CounterSpeed { get; private set; } = 2600f;
+        /// <summary>The free pass is running: nothing can touch her until it ends.</summary>
+        public bool Countering { get; private set; }
 
         public ValencinaWRecast Recast { get; internal set; }
 
@@ -42,15 +45,16 @@ namespace Fbt.Core
                 RecastWindow = Math.Clamp(Kv1.Float(v, "recast_window", 2.5f), 0.1f, 30f),
                 RecastZoneStart = Kv1.Float(v, "recast_zone_start", 0.31f),
                 CounterRange = Math.Max(0f, Kv1.Float(v, "counter_range", 1400f)),
-                CounterSeconds = Math.Max(0.1f, Kv1.Float(v, "counter_seconds", 0.5f)),
+                CounterSeconds = Math.Max(0.1f, Kv1.Float(v, "counter_seconds", 0.3f)),
+                CounterSpeed = Math.Max(1f, Kv1.Float(v, "counter_speed", 2600f)),
                 CounterOvershoot = Math.Max(0f, Kv1.Float(v, "counter_overshoot", 100f)),
-
             };
             w.LoadPass(kv, v);
             return w;
         }
 
         private protected override bool Opens => true;
+        internal override bool IsComboProtectedActive(Unit caster) => Countering && ValencinaD.IsDashing(caster);
         private protected override DashTerrainMode Terrain => DashTerrainMode.PassThroughAndSettle;
 
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) => RecastRemaining > 0f && Recast != null ? Recast : this;
@@ -81,6 +85,7 @@ namespace Fbt.Core
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
             ClearPass();
+            Countering = false;
             var d = ValencinaD.Of(caster);
             if (!caster.IsAlive || reason == DashEnd.Stunned || reason == DashEnd.Interrupted) ReturnDirection = default;
             else
@@ -112,11 +117,13 @@ namespace Fbt.Core
             LastCastTick = sim.Tick; // a cast of its own: the answer to the previous W does not cover it
             Simulation.Face(caster, dir, instant: true);
             float length = Math.Max(DashDistance, distance + CounterOvershoot);
-            Begin(sim, caster, dir, length, length / CounterSeconds);
+            Begin(sim, caster, dir, length, Math.Max(CounterSpeed, length / CounterSeconds));
+            Countering = ValencinaD.IsDashing(caster);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
+            if (Countering && !ValencinaD.IsDashing(caster)) Countering = false; // the pass was cut short from outside
             StepCounter(sim, caster);
             if (RecastRemaining <= 0f || ValencinaD.IsDashing(caster)) return;
             RecastRemaining -= dt * ValencinaD.ChainRateOf(caster);
@@ -132,6 +139,7 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster)
         {
             counterTargetId = -1;
+            Countering = false;
             CloseRecast();
             base.CancelActive(sim, caster);
         }
@@ -139,11 +147,12 @@ namespace Fbt.Core
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
             counterTargetId = -1;
+            Countering = false;
             CloseRecast();
             base.OnOwnerKilled(sim, caster);
         }
 
-        internal override bool HasSnapshotState => RecastRemaining > 0f || ReturnDirection != default || base.HasSnapshotState;
+        internal override bool HasSnapshotState => RecastRemaining > 0f || ReturnDirection != default || Countering || base.HasSnapshotState;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -151,6 +160,7 @@ namespace Fbt.Core
             w.Write(RecastRemaining);
             w.Write(ReturnDirection.X);
             w.Write(ReturnDirection.Y);
+            w.Write(Countering);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -158,15 +168,18 @@ namespace Fbt.Core
             base.ReadState(r, sim, caster);
             float remaining = r.ReadSingle();
             var back = new Vector2(r.ReadSingle(), r.ReadSingle());
-            if (!(remaining >= 0f && remaining <= ValencinaD.LongestWindow(caster, RecastWindow) + 1e-3f) || !Simulation.IsFinite(back))
+            byte countering = r.ReadByte();
+            if (countering > 1 || !(remaining >= 0f && remaining <= ValencinaD.LongestWindow(caster, RecastWindow) + 1e-3f) || !Simulation.IsFinite(back))
                 throw new InvalidDataException("Bad ValencinaW snapshot state.");
             RecastRemaining = remaining;
             ReturnDirection = back;
+            Countering = countering != 0;
         }
 
         internal override void ResetSnapshotState()
         {
             base.ResetSnapshotState();
+            Countering = false;
             CloseRecast();
         }
     }

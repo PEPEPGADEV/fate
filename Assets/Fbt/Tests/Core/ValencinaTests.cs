@@ -127,11 +127,11 @@ namespace Fbt.Core.Tests
             Assert.Greater(v.Position.Length(), 10f, "Push lands without active E.");
         }
 
-        [TestCase(30, 2, true, false)]
-        [TestCase(19, 1, true, true)]
-        [TestCase(19, 2, false, false)]
-        [TestCase(9, 0, true, true)]
-        [TestCase(9, 1, false, false)]
+        [TestCase(30, 3, true, false)]
+        [TestCase(19, 2, true, true)]
+        [TestCase(19, 3, false, false)]
+        [TestCase(9, 1, true, true)]
+        [TestCase(9, 2, false, false)]
         public void ActiveE_ReadsByEyeTier_AndDropsDamageStunAndPush(int eye, int level, bool expectedRead, bool pushFirst)
         {
             LoseEyeTo(eye);
@@ -178,8 +178,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.UnlockTalent(zen, ZenitsuTalents.RicochetFlash));
             d.Eye = 30;
             var read = v.FindAbility<ValencinaE>();
-            // Their LVLs are above the read tiers of this slice; raise the tier to test the route, not the number.
-            SetReadLevel(read, 3);
+            SetReadLevel(read, 3); // the route is tested here, not the tier
             Assert.IsTrue(sim.Apply(zen, Order.Cast(4, Vector2.Zero)));
             Run(3);
             Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(0f, 900f))));
@@ -419,11 +418,131 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(30, d.Eye, "A used window is not a miss.");
 
             v.FindAbility<ValencinaE>().CooldownRemaining = 0f;
+            LoseEyeTo(d.EyeClear - 1);
             Press(E);
             sim.Step();
             PokeNow(3);
             Assert.IsTrue(v.IsStunned);
             Assert.Less(v.Health, 2000f);
+        }
+
+        [Test]
+        public void FreePassAfterARead_IsUntouchable_UntilItEnds()
+        {
+            enemy.Position = new Vector2(1200f, 0f);
+            Press(E);
+            sim.Step();
+            PokeNow(1);
+            Until(() => v.Dash != null);
+            Assert.IsTrue(Coniglio.Countering);
+            poke.Stun = 1f;
+            PokeNow(3);
+            Assert.AreEqual(2000f, v.Health, 0.01f);
+            Assert.IsFalse(v.IsStunned);
+            Assert.IsNotNull(v.Dash, "Nothing stops it.");
+            Until(() => v.Dash == null, 0.5);
+            Assert.IsFalse(Coniglio.Countering);
+            Assert.IsFalse(v.IsComboProtected);
+            PokeNow(3);
+            Assert.IsTrue(v.IsStunned, "Only the pass is safe.");
+
+            SetUp();
+            Press(W);
+            Until(() => v.Dash != null);
+            Assert.IsFalse(v.IsComboProtected, "A cast W is an ordinary dash.");
+        }
+
+        // ---- Disposal, Candela, the eye before a fight (hotfix 2026-12-25) ----
+
+        int G => v.abilities.IndexOf(Kill);
+        ValencinaG Kill => ValencinaG.Of(v);
+
+        [Test]
+        public void G_IsBrokenNeitherByAStunInItsDraw_NorByAPressOfE()
+        {
+            Kill.Open = true;
+            Press(G);
+            sim.Step();
+            Assert.IsTrue(v.Casting is ValencinaG);
+            sim.ApplyModifier<StunModifier>(v, enemy, 0.2f);
+            Assert.IsTrue(v.IsStunned);
+            Until(() => Kill.RecastRemaining > 0f);
+            sim.Apply(v, Order.Cast(E, East));
+            sim.Step();
+            Assert.IsFalse(v.FindAbility<ValencinaE>().WindowOpen, "A read would stand through the scale and end the series.");
+            for (int strike = 3; strike <= 5; strike++)
+            {
+                PressGolden(G, enemy.Position);
+                Until(() => Kill.NextStrike == strike && Kill.RecastRemaining > 0f);
+            }
+            Assert.IsTrue(Kill.Running);
+        }
+
+        [Test]
+        public void KillWithG_ReopensIt_AfterAPause()
+        {
+            enemy.Health = 1f;
+            Kill.Open = true;
+            Press(G);
+            Until(() => !enemy.IsAlive);
+            Assert.IsTrue(Kill.Open);
+            Until(() => !Kill.Running);
+            float pause = Kill.CooldownRemaining;
+            Assert.Greater(pause, 1f);
+            sim.Apply(v, Order.Cast(G, East));
+            Run(0.6);
+            Assert.IsFalse(v.Casting is ValencinaG || Kill.Running, "A stray press does not spend it.");
+            Run(pause);
+            SpawnOther(v.Position + new Vector2(300f, 0f));
+            if (!(v.Casting is ValencinaG) && !Kill.Running) Press(G);
+            Until(() => Kill.Running);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Overheat_KeepsTheGoldenZones_OnlyWithCandela_AndWithoutAPrice(bool candela)
+        {
+            if (candela)
+            {
+                Assert.IsTrue(sim.AddTalentCurrency(v, TalentTier.Red, 1));
+                Assert.IsTrue(sim.UnlockTalent(v, ValencinaTalents.Candela));
+            }
+            sim.Step();
+            LoseEyeTo(0);
+            sim.Step();
+            Assert.IsTrue(d.Overheated);
+            Press(Q);
+            Until(() => ValencinaQ.Of(v).RecastRemaining > 0f);
+            Assert.AreEqual(candela, d.Rhythm == ValencinaRhythmChain.Q);
+            if (!candela) return;
+            PressGolden(Q);
+            Until(() => v.Dash != null);
+            Assert.IsTrue(v.FindAbility<ValencinaQRecast>().Golden);
+            Until(() => v.Dash == null);
+            Assert.IsNotNull(BurnModifier.Of(enemy));
+
+            Run(0.3);
+            ValencinaQ.Of(v).CooldownRemaining = 0f;
+            Press(Q);
+            Until(() => ValencinaQ.Of(v).RecastRemaining > 0f);
+            Run(0.1);
+            Press(Q);
+            Until(() => v.Dash != null);
+            Assert.IsFalse(v.FindAbility<ValencinaQRecast>().Golden);
+            Assert.IsFalse(d.MissPending, "A miss is free in overheat.");
+        }
+
+        [Test]
+        public void HerMistakes_CostEye_NearAnEnemyWhoHides_ButNotAlone()
+        {
+            enemy.Position = new Vector2(d.FightRange + 300f, 0f);
+            d.LoseEyeInFight(sim, v, 3);
+            Assert.AreEqual(30, d.Eye);
+            enemy.Position = new Vector2(d.FightRange - 300f, 0f);
+            sim.ApplyModifier<InvisibleModifier>(enemy, enemy, 5f);
+            Assert.IsFalse(sim.IsVisibleTo(enemy, v));
+            d.LoseEyeInFight(sim, v, 3);
+            Assert.AreEqual(27, d.Eye);
         }
 
         [TestCase(ItemId.PigBrick, true)]
@@ -499,7 +618,7 @@ namespace Fbt.Core.Tests
             sim.Step();
             PokeNow(2);
             float health = enemy.Health;
-            Run(0.8);
+            Run(0.5);
             Assert.AreEqual(landsAt, v.Position.X, 1f);
             Assert.AreEqual(landsAt > 0f, enemy.Health < health);
             Assert.AreEqual(landsAt > 0f, Coniglio.RecastRemaining > 0f);
@@ -747,6 +866,10 @@ namespace Fbt.Core.Tests
             sim.Step();
             RoundTrip();
             Run(0.5);
+            Coniglio.QueueCounter(sim, enemy);
+            Until(() => Coniglio.Countering);
+            RoundTrip();
+            Until(() => v.Dash == null);
             LoseEyeTo(0);
             Run(1);
             RoundTrip();

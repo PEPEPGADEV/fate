@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Numerics;
 
@@ -83,7 +84,7 @@ namespace Fbt.Core
             byte streak = r.ReadByte();
             float streakLeft = r.ReadSingle(), grace = r.ReadSingle();
             if (eye > EyeMax || future > FutureMax || (flags & 4) != 0
-                || !InRange(decay, 60f) || !InRange(peak, PeakEyeInterval) || !InRange(exit, OverheatExit) || !InRange(scale, 1f)
+                || !InRange(decay, 60f) || !InRange(peak, Math.Max(PeakEyeInterval, ValencinaTalents.CandelaEyeInterval)) || !InRange(exit, OverheatExit) || !InRange(scale, 1f)
                 || rhythm > (byte)ValencinaRhythmChain.G || !InRange(elapsed, RhythmLength + MaxGrace) || !InRange(grace, MaxGrace) || !InRange(zone, RhythmLength) || !InRange(beat, SkillBeat)
                 || second > (byte)ValencinaRhythmChain.G || (second != 0 && (rhythm == 0 || second == rhythm)) || !InRange(secondZone, RhythmLength)
                 || stage > (byte)ValencinaCervoStage.Stance || hit > CervoHits || !InRange(remaining, 30f) || !InRange(cervoElapsed, 60f)

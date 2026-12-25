@@ -10,7 +10,7 @@ namespace Fbt.View
     sealed partial class ValencinaFx
     {
         /// <summary>Size of the cross for the five blows.</summary>
-        public static readonly float[] DisposalPower = { 0.9f, 1f, 1.4f, 1.2f, 1.6f };
+        public static readonly float[] DisposalPower = { 1.15f, 1.3f, 1.8f, 1.55f, 2.2f };
 
         /// <summary>
         /// Clip times: where each piece is entered, where its blow lands, and the pose she waits in for the next press.
@@ -20,7 +20,7 @@ namespace Fbt.View
             DisposalHold = { 1.36f, 2.45f, 3.80f, 4.60f, 5.70f };
         public const float DisposalDrawStart = 0.10f;
 
-        const float SpindleLength = 8.2f, FlatRingLength = 14f, BurstAhead = 2.0f, FarCrossAhead = 5.6f;
+        const float SpindleLength = 8.2f, FlatRingLength = 14f, BurstAhead = 2.0f, FarCrossAhead = 5.6f, ImpactAhead = 1.4f;
 
         static readonly SkillFxLayer.Ramp SpindleRamp = new SkillFxLayer.Ramp(Hdr(0xFFD9C8, 2.2f), Hdr(0xF79A94, 1.8f), Hdr(0xF05A58, 1.6f), Hdr(0xD02A28, 1.3f), Wine);
         static readonly AnimationCurve SpindleAge = Line(0f, 0f, 0.12f, 0.15f, 0.26f, 0.50f, 0.70f, 1f), SpindleOver = Line(0f, 0.55f, 0.70f, 1f), SpindleErode = Line(0f, 0f, 0.34f, 0.05f, 0.70f, 1f),
@@ -89,6 +89,8 @@ namespace Fbt.View
             new Cue(4.768f, fx => fx.EmptyDrum()),
             new Cue(4.800f, fx => fx.BurstOnTarget()),
             new Cue(4.860f, fx => fx.FarCross()),
+            // With the second beat of the bass (ValencinaAudio.DropDelay after the hit).
+            new Cue(4.925f, fx => fx.Aftershock()),
         };
 
         /// <summary>G, the windup of the pass: one wheel of the saber as it leaves the scabbard.</summary>
@@ -111,6 +113,7 @@ namespace Fbt.View
         {
             int i = Mathf.Clamp(strikeNumber, 1, 4) - 1;
             Settle(strike, spentRound);
+            Quake(ImpactAhead, 1f + 0.25f * i);
             if (cast != Disposal[i] || castTime > DisposalHit[i]) return;
             stepTime = 0f;
             castTime = DisposalHit[i];
@@ -175,8 +178,9 @@ namespace Fbt.View
         /// <summary>The line of the shot and everything it shakes loose: thin lines at other heights, a spindle of threads round both, tall ribs.</summary>
         void EmptyDrum()
         {
-            float power = Mathf.Lerp(1.1f, 1.6f, drumShare);
+            float power = Mathf.Lerp(1.1f, 2f, drumShare);
             Shot(power, true);
+            Quake(BurstAhead, 2f);
             if (!castSpendsRound) return;
             bool golden = castStrike == ValencinaStrike.Golden, over = castStrike == ValencinaStrike.Overheat;
 
@@ -240,7 +244,7 @@ namespace Fbt.View
         void BurstOnTarget()
         {
             if (!castSpendsRound) return;
-            float size = Mathf.Lerp(0.8f, 1.25f, drumShare);
+            float size = Mathf.Lerp(0.8f, 1.7f, drumShare);
             for (int i = 0; i < 2; i++)
             {
                 var ball = layer.Fire(SkillFxLayer.Anchor.World, 0.20f);
@@ -263,6 +267,57 @@ namespace Fbt.View
             for (int i = 0; i < 5; i++)
                 Smoke(at + forward * (i * 0.45f - 0.4f) - Vector3.up * 0.5f, Vector3.up * 0.9f + forward * 0.8f, 0.6f, 1.6f * size, 0.5f, 0.06f + i * 0.02f);
             layer.Flash(at, over ? new Color(1f, 0.34f, 0.26f) : new Color(1f, 0.70f, 0.34f), 16f * size, 9f, 0.28f);
+        }
+
+        /// <summary>The floor answers a blow: a ring that runs out over it, dust, stones under the heavy ones.</summary>
+        void Quake(float ahead, float power)
+        {
+            bool over = castStrike == ValencinaStrike.Overheat;
+            var forward = heroRotation * Vector3.forward;
+            var at = heroPosition + forward * ahead;
+            ShakeRing(at + Vector3.up * 0.12f, Vector3.up, 1f + power * 0.6f, over);
+            int dust = Mathf.RoundToInt(5 * power);
+            for (int i = 0; i < dust; i++)
+            {
+                var side = Quaternion.Euler(0f, 360f * i / dust, 0f) * forward;
+                Smoke(at + side * 0.5f + Vector3.up * 0.15f, side * (1.6f + power) + Vector3.up * 0.4f, 0.45f, 0.9f + 0.4f * power, 0.45f);
+            }
+            if (power >= 1.5f) BreakGround(at, -forward);
+        }
+
+        /// <summary>The second detonation of the last shot: the fire comes back through the line and rises where the target stood.</summary>
+        void Aftershock()
+        {
+            if (!castSpendsRound) return;
+            bool over = castStrike == ValencinaStrike.Overheat;
+            var forward = heroRotation * Vector3.forward;
+            var ground = heroPosition + forward * (BurstAhead + 0.6f);
+            var at = ground + Vector3.up * LineHeight;
+            for (int i = 0; i < 3; i++)
+            {
+                var pillar = layer.Fire(SkillFxLayer.Anchor.World, 0.28f);
+                pillar.Position = ground + forward * ((i - 1) * 0.8f) + Vector3.up * (i == 1 ? 1.5f : 1.0f);
+                pillar.Axis = Vector3.up;
+                pillar.SizeFrom = new Vector2(1.6f, 1.0f);
+                pillar.SizeTo = new Vector2(i == 1 ? 5.0f : 3.4f, 1.8f);
+                Flames(pillar, "LeiHeng/Fx_T_Shape_Ground_Wind_01", new Vector4(0.55f, 0.8f, -1.6f, 0f), new Vector4(0.8f, 0.45f, 0.5f, 0.10f));
+                pillar.AgeCurve = StreakAge;
+                pillar.ErodeCurve = StreakErode;
+                pillar.FadeIn = 0.03f;
+            }
+            Quake(BurstAhead + 0.6f, 3f);
+            ShakeRing(at, forward, 2.4f, over);
+            if (!over)
+            {
+                Glow(at, 11f, 0.24f, 0f, Halo, HaloEnd);
+                Cross(at, 1.8f, 2.6f, 0.40f, 0.12f, Gold, Amber, 0f);
+            }
+            Cross(at, 2.4f, 4.6f, 0.26f, 0.60f, over ? Scarlet : Hdr(0xF8241F, 2.1f), over ? Wine : Scarlet, 0.03f);
+            for (int i = 0; i < 40; i++)
+                Shard(at, (UnityEngine.Random.insideUnitSphere + Vector3.up * 0.5f).normalized * UnityEngine.Random.Range(7f, 18f), over ? Coral : Cream, over ? Wine : Amber);
+            for (int i = 0; i < 26; i++)
+                Ember(ground + UnityEngine.Random.insideUnitSphere * 1.4f + Vector3.up * 0.8f, Vector3.up * UnityEngine.Random.Range(0.5f, 2.5f), UnityEngine.Random.Range(0f, 0.12f));
+            layer.Flash(at, over ? new Color(1f, 0.34f, 0.26f) : new Color(1f, 0.70f, 0.34f), 14f, 14f, 0.40f);
         }
 
         /// <summary>The line runs on and crosses itself far ahead, where the target is thrown (L157-165).</summary>

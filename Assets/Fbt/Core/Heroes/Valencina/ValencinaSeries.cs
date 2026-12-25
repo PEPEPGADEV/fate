@@ -200,7 +200,7 @@ namespace Fbt.Core
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => Series.RecastRemaining > 0f && Series.NextStrike == Number;
 
-        // The series is already running: only its first windup can be stunned.
+        // The series is already running: only its first windup can be stunned (that of G cannot either).
         internal override bool IgnoresStunDuringCast(Unit caster) => AlwaysUnbreakable;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds) =>

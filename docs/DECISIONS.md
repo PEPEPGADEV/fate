@@ -1235,7 +1235,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - A thrust and its round are two sounds (Limbus has one): the thrust on the pass cue, the shot on the first `SimEventKind.DashHit` of a shooting pass. An empty drum gives a dry click instead, and the grey glint clicks too. The parry sparks on her golden strike are muted (`VfxPlayer.Effect.Muted`): `parry_ember` carries a Dota sound, and the user heard it as a bell.
   - G: one of two phrases for the whole series, taking turns; a stun in the windup cuts it off. The later cuts of its clip stay silent: they would cover the glint of the rhythm scale.
   - The round of F, R and G is also heard at the end of a pass that met nobody, where its effect goes off.
-  - Her theme runs from the moment G opens (the end of her first overheat of the round) until her death, at half volume; 2026-12-21, user playtest: not from the overheat itself, and not at all while G is locked (in a match without her relic, `ItemId.ValencinaRelic`). It does not start through the fog and goes silent under another hero's combo music.
+  - (Replaced 2026-12-25: the theme belongs to G alone, see the hotfix entry.) Her theme ran from the moment G opens (the end of her first overheat of the round) until her death, at half volume; 2026-12-21, user playtest: not from the overheat itself, and not at all while G is locked (in a match without her relic, `ItemId.ValencinaRelic`). It does not start through the fog and goes silent under another hero's combo music.
   - Limbus clips are recorded at full scale: two at once clip and rasp, so a layered strike steps back under its layer.
   - Unity cannot read the Opus inside the ogg files of limbus-archive.com, so those clips are stored as wav.
 - 2026-12-20 — Valencina T, Time to Hunt (ValencinaT; removed 2026-12-21, see the end of the rework below):
@@ -2145,6 +2145,13 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 - 2026-12-21 — Valencina: two holes found by a review with random fights, closed without new rules:
   - A dash she has read flies on and met the free Coniglio that answers it: an equal LVL cancelled both, a higher one only hers (Lei Heng Q and W, Metal Bat E, D and W of another Valencina). One cast has one outcome, so a read dash no longer clashes with any of her dashes (`ValencinaD` as `IClashEvader`).
   - The slash after a read froze the window of an open chain but not its scale: a press after the scale struck without gold and without a price. The scale now waits through the slash like the window, W's window too, and the slash refills no beat while a scale waits.
+- 2026-12-25 — Valencina hotfix and buff, the points are the user's after matches, the numbers mine:
+  - E reads LVL 3 / 2 / 1 by the eye. The free pass that answers a read is combo-protected while it runs (`ValencinaW.Countering`, as Ricardo's counter dash) and faster; a cast W and the empowered basic attack are not protected.
+  - G broke off mostly by her own E: it opened a standing read while the scale of G ran out. E is refused from the draw of G to its end. The draw also ignores stuns now; rejected: protection for F and R too, they are ordinary skills.
+  - A kill reopens G after `ValencinaG.KillResetCooldown`, a plain cooldown: the button shows it by itself and AF only shortens it a little.
+  - Candela overheated too often and was empty there. The golden zones stay in overheat as a pure bonus (the long windows of overheat are kept, a miss is free) and the eye burns twice as slowly. AF stays 0 in overheat and the damage penalty stays. Rejected: a pause of the burn out of combat (the price of the talent is that it does not stop) and a faster exit by golden hits (a shorter overheat reopens G sooner).
+  - `ValencinaD.InFight` counts an enemy who hides in her sight, invisible or off the map, so the eye may be burnt before a fight; fog and walls still do not count.
+  - Her theme plays with G only, as Hei's: spatial, from her, silent for who does not see her. This replaces the theme from the first overheat to her death.
 - 2026-12-21 — Local-only hallucination pipeline (`AbilityRoles.cs` `ILocalIllusionAbility` / `LocalIllusionState`,
   `TohnoSchizophrenia.cs`, `MapPropViews.Chairs.cs`, `ViewClock.cs`, `LocalIllusionOverlay.cs`,
   `TohnoSchizophreniaView.cs`):

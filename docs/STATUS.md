@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-24.
+Snapshot of the project; history is in git. Last update: 2026-12-25.
 
 ## Where we are
 
@@ -30,13 +30,12 @@ Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `I
 (`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`),
 Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-24)
+## Last session (2026-12-25)
 
-- **Merged `origin/main` through `0.6.23`** (`fa6935c4`): Reaction Charms damage accumulation (`≥ 150` / `> 75`), Tohno Schizo dead-tick HUD fix, Tohno Void Nextbot & Mansion FFA rework (`0.6.22`).
-- **Okada Izo (`Loadouts.Okada`, sandbox-only, `0.6.24`)** (`Assets/Fbt/Core/Heroes/Okada/`, `OkadaLoadoutView.cs`, `OkadaVfxEngine.cs`, `OkadaCloneRig.cs`, `PatchNotesPanel.cs`, `OkadaTests.cs`):
-  Q reverse blink-dash (`360` u pass-through on hit); W single iaido decoy matching E `OkadaIaidoStanceModifier` (charge up to `+75%` dmg); F Hitokiri Pincers; T `380` u terrain-draped slash dome; D `ParryKind.ReflectProjectiles` (stops dashes via `DashEnd.Blocked`, reflects projectiles, intercepts unit-target casts, `0.35` s close-range melee channel stagger); `snt_s03` calm lobby/podium idle; `okada.fbtmodel.json` scale `110.0`; audited `AbilityMimicKind` across roster.
-- **Billy FP balance nerfs & Kira W coin 4 s gate (`0.6.24`)**:
-  hard-locked FP `BillyQ` LVL 0 (`ProjectileParams.LevelLocked`), −30% FP Q dmg (`0.60 → 0.42`), bhop caps `450/650`; `KiraW.CoinKnockbackDelay` (`4.0` s `KiraMine.GroundAge` gate for enemy knockback/root).
+- **Valencina hotfix (`0.6.25`)** (`Assets/Fbt/Core/Heroes/Valencina/`, `ValencinaAudio.cs`, `ValencinaFx.Disposal.cs`, `ValencinaTests.cs`):
+  E reads LVL 3/2/1, the free pass after it is untouchable (`ValencinaW.Countering`); G ignores stuns from its draw, refuses E, reopens after a kill in 1.5 s;
+  Candela keeps golden zones in overheat (`ValencinaD.NoRhythm`) and burns slower; theme only during G, stronger effects and sub-bass. Built and tested outside Unity, not yet seen in the game.
+- **Before it (`0.6.24`)**: Okada Izo (`Loadouts.Okada`, sandbox-only, `OkadaTests.cs`), Billy FP nerfs, Kira W coin 4 s gate.
 
 ## Not committed
 
@@ -45,7 +44,7 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Open threads, in order
 
-1. Playtest **Illya F** (+35% dmg, +50% resource, +1 LVL capped at LVL 2, no item effect), **Hei** (hitbox 40, Q 14 s / alt default, W 15 s, E no wall-pass & 2.5 s invis, 3 daggers 8/6 s, R ring = max, G +1 W / 0.5× CD, 600 MS), and **Master Len**.
+1. Playtest **Valencina `0.6.25`** (G music, bass and finale, Candela in overheat), **Illya F** (+35% dmg, +50% resource, +1 LVL capped at LVL 2, no item effect), **Hei** (hitbox 40, Q 14 s / alt default, W 15 s, E no wall-pass & 2.5 s invis, 3 daggers 8/6 s, R ring = max, G +1 W / 0.5× CD, 600 MS), and **Master Len**.
 2. Playtest **Round 8/16 Duel Event**, **Bruno Bucciarati**, **Ricardo `RicardoTalents.StrictRules`**, and **4v4 FPS-spike pass** (F8).
 3. MPPM / 2-PC feel check of Unified Server Timeline netcode (click responsiveness at 40–100 ms RTT, honest ping, projectiles).
 4. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) WC3 VFX.

@@ -45,14 +45,15 @@ namespace Fbt.Core
 
         /// <summary>
         /// Window of the next strike of a chain, in scale seconds (it runs at <see cref="RhythmRate"/>): the scale itself, so
-        /// there is no late press without a price. In overheat there is no scale: the chain's own window, in plain seconds.
+        /// there is no late press without a price. In overheat it is the chain's own window, in plain seconds: there is no scale,
+        /// or with Candela a scale at its start.
         /// </summary>
         public float ChainSeconds(float overheatWindow) => Overheated ? overheatWindow : RhythmLength + RhythmGrace;
 
         /// <summary>Opens a window for the next strike: its length for this player's connection.</summary>
         internal float OpenWindow(Unit owner, float overheatWindow)
         {
-            RhythmGrace = Overheated ? 0f : LagSeconds(owner);
+            RhythmGrace = NoRhythm ? 0f : LagSeconds(owner);
             return ChainSeconds(overheatWindow);
         }
 
