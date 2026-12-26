@@ -31,6 +31,8 @@ namespace Fbt.View
             hoveredItemSlot = -1;
             hoveredGrailBoon = 0;
             hoveredRelicOffer = false;
+            hoveredRelicOfferAnchor = null;
+            hoveredQuickBuyMode = 0;
             hoveredShopItem = ItemId.None;
             hoveredShopAnchor = null;
             hoveredMasterService = false;
@@ -127,8 +129,8 @@ namespace Fbt.View
             if (masterCardSkillsFogged != fogged) nextTooltipRefresh = 0f;
             masterCardSkillsFogged = fogged;
             var look = fogged
-                ? HeroVisual.For(cardUnit.Loadout)
-                : HeroVisual.For(cardUnit, isOwnerViewer: this.ownHero != null && cardUnit.Id == this.ownHero.Id);
+                ? HeroVisual.For(cardUnit.Loadout, world)
+                : HeroVisual.For(cardUnit, world, isOwnerViewer: this.ownHero != null && cardUnit.Id == this.ownHero.Id);
             bool cardDisguised = inMaster && cardUnit == this.ownHero && ownHeroIllusionDisguiseIcon != null;
             var tex = cardDisguised ? ownHeroIllusionDisguiseIcon : look.PortraitTexture;
             if (tex != shownCardPortrait && masterCardArt != null)
@@ -139,10 +141,12 @@ namespace Fbt.View
                     : new StyleBackground(StyleKeyword.None);
             }
 
-            if (cardUnit.Loadout != shownCardLoadout && masterCardName != null)
+            string cardTitle = (look.ShortName ?? look.Name ?? "МАСТЕР").ToUpperInvariant();
+            if ((cardUnit.Loadout != shownCardLoadout || cardTitle != shownCardName) && masterCardName != null)
             {
                 shownCardLoadout = cardUnit.Loadout;
-                masterCardName.text = (look.ShortName ?? look.Name ?? "МАСТЕР").ToUpperInvariant();
+                shownCardName = cardTitle;
+                masterCardName.text = cardTitle;
             }
 
             bool benchSupport = inMaster && world != null && !world.Rounds.Duel.IsTriad && world.IsBenchedInDuel(ownHero);
@@ -522,6 +526,7 @@ namespace Fbt.View
             }
             if (shopToggleBtn != null)
                 shopToggleBtn.tooltip = hasKey ? $"Открыть лавку ({shopKey})" : "Открыть лавку";
+            shopQuickBuy?.RefreshKeyLabels();
         }
 
         void UpdateMasterCardKeyLabel(bool inMaster)
@@ -846,35 +851,75 @@ namespace Fbt.View
             {
                 string extra = defaultUpg
                     ? "Тёмная Сакура улучшена по умолчанию — осколок Грааля для улучшения не требуется."
-                    : "Тёмная Сакура автоматически пожирает все осколки Грааля своего игрока: дары Грааля недоступны, вместо этого каждый осколок навсегда даёт +1 к макс. печатям.";
+                    : "Тёмная Сакура автоматически пожирает все осколки Грааля своего игрока: дары Грааля недоступны, вместо этого каждый осколок навсегда даёт +1 к макс. печатям и усиливает R (слабее распад и +15% к здоровью и характеристикам призванного).";
                 body = string.IsNullOrEmpty(body) ? extra : $"{body}\n{DescriptionBlocks.Create().Note(extra)}";
             }
             SetTooltipBody(body);
         }
 
-        void OpenRelicOfferTooltip(VisualElement anchor)
+        void OpenQuickBuyEntryTooltip(ShopPinEntry entry, VisualElement anchor, bool isSticky)
+        {
+            if (entry.IsEmpty || anchor == null) return;
+            switch (entry.Kind)
+            {
+                case ShopPinKind.BaseItem:
+                    OpenShopItemTooltip(entry.Item, anchor, isSticky ? 2 : 1);
+                    break;
+                case ShopPinKind.HeroRelic:
+                    OpenRelicOfferTooltip(anchor, isSticky ? 2 : 1);
+                    break;
+                case ShopPinKind.MasterSeal:
+                    OpenMasterServiceTooltip(anchor, isRefresh: false, isSticky ? 2 : 1);
+                    break;
+                case ShopPinKind.MasterRefresh:
+                    OpenMasterServiceTooltip(anchor, isRefresh: true, isSticky ? 2 : 1);
+                    break;
+            }
+        }
+
+        string AppendQuickBuyTooltipHint(string body)
+        {
+            if (hoveredQuickBuyMode == 1)
+            {
+                string key = GameSettings.Current.GetActionBind(ActionBinding.QuickBuy).FormatShort();
+                string keyPart = !string.IsNullOrEmpty(key) ? $" · {key} — купить след." : "";
+                return DescriptionBlocks.AppendHint(body, $"Быстрая покупка: ЛКМ — купить · ПКМ — убрать · Alt+ЛКМ — в чат{keyPart}");
+            }
+            if (hoveredQuickBuyMode == 2)
+            {
+                string key = GameSettings.Current.GetActionBind(ActionBinding.StickyBuy).FormatShort();
+                string keyPart = !string.IsNullOrEmpty(key) ? $" · {key} — купить 1-й" : "";
+                return DescriptionBlocks.AppendHint(body, $"Закреплённый предмет: ЛКМ — купить · ПКМ — открепить · перетащить — поменять{keyPart}");
+            }
+            return body;
+        }
+
+        void OpenRelicOfferTooltip(VisualElement anchor, int quickBuyMode = 0)
         {
             var hero = economyHero ?? ownHero;
             if (hero == null || world == null) return;
-            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredRelicOffer;
+            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredRelicOffer && hoveredQuickBuyMode == quickBuyMode;
             ClearTooltipHoverState();
             if (!sameAnchor) ResetTooltipPosition();
             hoveredRelicOffer = true;
+            hoveredRelicOfferAnchor = anchor;
+            hoveredQuickBuyMode = quickBuyMode;
             RefreshRelicOfferTooltipContent();
             SetDisplay(tooltip, DisplayStyle.Flex);
             PositionTooltipAbove(anchor);
             nextTooltipRefresh = Time.unscaledTime + 0.1f;
         }
 
-        void OpenShopItemTooltip(ItemId itemId, VisualElement anchor)
+        void OpenShopItemTooltip(ItemId itemId, VisualElement anchor, int quickBuyMode = 0)
         {
             var hero = economyHero ?? ownHero;
             if (hero == null || world == null) return;
-            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredShopItem == itemId;
+            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredShopItem == itemId && hoveredQuickBuyMode == quickBuyMode;
             ClearTooltipHoverState();
             if (!sameAnchor) ResetTooltipPosition();
             hoveredShopItem = itemId;
             hoveredShopAnchor = anchor;
+            hoveredQuickBuyMode = quickBuyMode;
             RefreshShopItemTooltipContent(itemId);
             SetDisplay(tooltip, DisplayStyle.Flex);
             PositionTooltipAbove(anchor);
@@ -933,19 +978,21 @@ namespace Fbt.View
             {
                 body = DescriptionBlocks.AppendHint(body, "На чужой базе тайник недоступен — нужен свободный слот в инвентаре.");
             }
+            body = AppendQuickBuyTooltipHint(body);
             SetTooltipBody(body);
         }
 
-        internal void OpenMasterServiceTooltip(VisualElement anchor, bool isRefresh)
+        internal void OpenMasterServiceTooltip(VisualElement anchor, bool isRefresh, int quickBuyMode = 0)
         {
             var hero = economyHero ?? ownHero;
             if (hero == null || world == null) return;
-            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredMasterService && hoveredMasterServiceIsRefresh == isRefresh;
+            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredMasterService && hoveredMasterServiceIsRefresh == isRefresh && hoveredQuickBuyMode == quickBuyMode;
             ClearTooltipHoverState();
             if (!sameAnchor) ResetTooltipPosition();
             hoveredMasterService = true;
             hoveredMasterServiceIsRefresh = isRefresh;
             hoveredMasterServiceAnchor = anchor;
+            hoveredQuickBuyMode = quickBuyMode;
             RefreshMasterServiceTooltipContent(isRefresh);
             SetDisplay(tooltip, DisplayStyle.Flex);
             PositionTooltipAbove(anchor);
@@ -979,6 +1026,7 @@ namespace Fbt.View
                     .ToString();
             if (!world.IsInBaseShop(hero))
                 body = DescriptionBlocks.AppendHint(body, "Покупка доступна только на базе (своей или чужой).");
+            body = AppendQuickBuyTooltipHint(body);
             SetTooltipBody(body);
         }
 
@@ -1149,6 +1197,7 @@ namespace Fbt.View
             else if (!world.IsInOwnBase(hero) && relicId != ItemId.None && !hero.HasItem(relicId)
                 && !world.CanReceiveItem(hero, relicId, projected: false, allowStash: false))
                 body = DescriptionBlocks.AppendHint(body, "На чужой базе тайник недоступен — нужен свободный слот в инвентаре.");
+            body = AppendQuickBuyTooltipHint(body);
             SetTooltipBody(body);
         }
 
@@ -1218,7 +1267,8 @@ namespace Fbt.View
             float bottom;
             bool shopPopoverAnchor = shopOpen
                 && (hoveredShopItem != ItemId.None || hoveredMasterService || hoveredRelicOffer)
-                && relicShopPanel != null && relicShopPanel.worldBound.width > 10f;
+                && relicShopPanel != null && relicShopPanel.worldBound.width > 10f
+                && relicShopPanel.Contains(anchor);
             bool leftRailAnchor = !shopPopoverAnchor && shownFpModeHud && (anchorBounds.xMax - rootBounds.xMin) < 220f;
             if (shopPopoverAnchor)
             {

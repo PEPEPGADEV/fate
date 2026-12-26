@@ -230,7 +230,10 @@ namespace Fbt.Core
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            sim.ApplyMagicalDamage(caster, target, RawDamage(caster), isDirect: false);
+            float dealt = sim.ApplyMagicalDamage(caster, target, RawDamage(caster), isDirect: false);
+            if (sim.WasHitCountered(caster, target, dealt)) return;
+            sim.EmitEvent(caster.Id, SimEventKind.DashHit, caster.Dash?.AbilityIndex ?? caster.abilities.IndexOf(this),
+                position: target.Position, secondaryId: target.Id);
         }
 
         protected internal override void OnDashStep(Simulation sim, Unit caster, DashState dash, Vector2 fromPos, Vector2 toPos)

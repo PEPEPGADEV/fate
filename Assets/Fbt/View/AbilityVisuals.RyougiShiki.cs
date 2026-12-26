@@ -10,8 +10,10 @@ namespace Fbt.View
             Core.RyougiShikiW _ => RyougiShikiWVis,
             Core.RyougiShikiE _ => RyougiShikiEVis,
             Core.RyougiShikiD _ => RyougiShikiDVis,
+            Core.RyougiShikiF _ => RyougiShikiFVis,
             Core.RyougiShikiT _ => RyougiShikiTVis,
             Core.RyougiShikiR _ => RyougiShikiRVis,
+            Core.RyougiShikiG _ => RyougiShikiGVis,
             _ => null,
         };
 
@@ -19,8 +21,8 @@ namespace Fbt.View
         {
             Title = "Рикошетный бросок",
             PlayOutRate = -1f,
-            ProjectileHeight = 105f,
-            DrawProjectile = (pos, rot, elapsed) => RyougiShikiVfxEngine.DrawKnifeProjectile(pos, rot, elapsed, scarletAccent: false),
+            ProjectileHeight = 122f,
+            DrawProjectileState = (pos, rot, p) => RyougiShikiVfxEngine.DrawKnifeProjectile(pos, rot, p.Elapsed, scarletAccent: p.Ricocheted),
             Describe = a => DescribeRyougiShikiQ(a, null),
             DescribeWithUnit = DescribeRyougiShikiQ,
         };
@@ -62,8 +64,8 @@ namespace Fbt.View
         {
             Title = "Отскок с броском",
             PlayOutRate = -1f,
-            ProjectileHeight = 100f,
-            DrawProjectile = (pos, rot, elapsed) => RyougiShikiVfxEngine.DrawKnifeProjectile(pos, rot, elapsed, scarletAccent: false),
+            ProjectileHeight = 122f,
+            DrawProjectile = (pos, rot, elapsed) => RyougiShikiVfxEngine.DrawKnifeProjectile(pos, rot, elapsed, scarletAccent: true),
             Describe = a => DescribeRyougiShikiE(a, null),
             DescribeWithUnit = DescribeRyougiShikiE,
         };
@@ -72,7 +74,7 @@ namespace Fbt.View
         {
             if (!(a is Core.RyougiShikiE e)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Бросает нож вперёд и одновременно отскакивает немного назад. Нож остаётся на земле за спиной врага только при попадании.")
+                .Summary("Отскакивает назад и в прыжке бросает нож вперёд. Нож остаётся на земле за спиной врага только при попадании.")
                 .Stat("Урон", DescriptionBlocks.Damage(e.RawDamage(u), $"{DescriptionBlocks.Num(e.DamageAgiMult, "0.##")} × ЛОВ", isPure: false))
                 .Stat("Дальность броска", DescriptionBlocks.Val(DescriptionBlocks.Num(e.Range, "0")))
                 .Stat("Отскок назад", DescriptionBlocks.Val(DescriptionBlocks.Num(e.BackhopDistance, "0")))
@@ -81,7 +83,7 @@ namespace Fbt.View
 
         static readonly AbilityVisual RyougiShikiDVis = new AbilityVisual
         {
-            Title = "Клинки на земле",
+            Title = "Перепрыгивание и клинки на земле",
             PlayOutRate = -1f,
             Describe = a => DescribeRyougiShikiD(a, null),
             DescribeWithUnit = DescribeRyougiShikiD,
@@ -91,12 +93,35 @@ namespace Fbt.View
         {
             if (!(a is Core.RyougiShikiD d)) return null;
             return DescriptionBlocks.Create()
+                .Summary("Активно: перепрыгивает по высокой дуге через выбранного врага за его спину, оставляя прямо под ним нож на земле.")
                 .Summary($"Пассивно: ножи от способностей Рёги остаются на земле на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.KnifeLifetime, "0.#"))} (до {DescriptionBlocks.Val(d.MaxKnives.ToString())} одновременно). Подойдя к ножу или пройдя через него рывком W, Рёги подбирает клинок, наносит круговой удар вокруг себя и мгновенно сбрасывает перезарядку W.")
+                .Stat("Дальность прыжка", DescriptionBlocks.Val(DescriptionBlocks.Num(d.CastRange, "0")))
                 .Stat("Урон подбора", DescriptionBlocks.Damage(d.RawPickupSlashDamage(u), $"{DescriptionBlocks.Num(d.PickupSlashAgiMult, "0.##")} × ЛОВ", isPure: false))
                 .Stat("Радиус подбора", DescriptionBlocks.Val(DescriptionBlocks.Num(d.PickupRadius, "0")))
                 .Stat("Радиус удара", DescriptionBlocks.Val(DescriptionBlocks.Num(d.PickupSlashRadius, "0")))
-                .Stat("Время на земле", DescriptionBlocks.Val(DescriptionBlocks.Sec(d.KnifeLifetime, "0.#")))
                 .Note("Лежащие на земле ножи служат целями для рывка W и точками рикошета для броска Q.")
+                .ToString();
+        }
+
+        static readonly AbilityVisual RyougiShikiFVis = new AbilityVisual
+        {
+            Title = "Бумеранг клинка",
+            PlayOutRate = -1f,
+            ProjectileHeight = 110f,
+            DrawProjectileState = (pos, rot, p) => RyougiShikiVfxEngine.DrawBoomerangKnifeProjectile(pos, rot, p.Elapsed, returning: p.Variant == Core.RyougiShikiF.VariantReturning),
+            Describe = a => DescribeRyougiShikiF(a, null),
+            DescribeWithUnit = DescribeRyougiShikiF,
+        };
+
+        static string DescribeRyougiShikiF(Ability a, Unit u)
+        {
+            if (!(a is Core.RyougiShikiF f)) return null;
+            return DescriptionBlocks.Create()
+                .Summary("Запускает вращающийся нож на большую дистанцию: клинок обходит область по широкой дуге, заходит за выбранную точку и как бумеранг влетает в неё со спины, пронзая врагов на обоих участках пути.")
+                .Stat("Урон на обходе", DescriptionBlocks.Damage(f.RawOutboundDamage(u), $"{DescriptionBlocks.Num(f.OutboundAgiMult, "0.##")} × ЛОВ", isPure: false))
+                .Stat("Урон на заходе в точку", DescriptionBlocks.Damage(f.RawReturnDamage(u), $"{DescriptionBlocks.Num(f.ReturnAgiMult, "0.##")} × ЛОВ", isPure: false))
+                .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(f.Range, "0")))
+                .Note("Проходит сквозь препятствия и позволяет обходить фронтальные щиты и укрытия с фланга и спины.")
                 .ToString();
         }
 
@@ -122,7 +147,7 @@ namespace Fbt.View
         {
             Title = "Четыре шага к разрыву",
             PlayOutRate = -1f,
-            ProjectileHeight = 250f,
+            ProjectileHeight = 235f,
             DrawProjectile = (pos, rot, elapsed) => RyougiShikiVfxEngine.DrawKnifeProjectile(pos, rot, elapsed, scarletAccent: true),
             Describe = a => DescribeRyougiShikiR(a, null),
             DescribeWithUnit = DescribeRyougiShikiR,
@@ -139,6 +164,25 @@ namespace Fbt.View
                 .Stat("Бросок в воздухе", DescriptionBlocks.Damage(r.RawKnifeDamage(u), $"{DescriptionBlocks.Num(r.KnifeAgiMult, "0.##")} × ЛОВ", isPure: false))
                 .Stat("Контроль", $"подбрасывание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.LaunchAirDuration, "0.##"))} · отскок назад {DescriptionBlocks.Val(DescriptionBlocks.Num(r.VaultDistance, "0"))}")
                 .Note("При попадании воздушного ножа за спиной врага остаётся нож на земле.")
+                .ToString();
+        }
+
+        static readonly AbilityVisual RyougiShikiGVis = new AbilityVisual
+        {
+            Title = "Граница Пустоты",
+            PlayOutRate = -1f,
+            Describe = a => DescribeRyougiShikiG(a, null),
+            DescribeWithUnit = DescribeRyougiShikiG,
+        };
+
+        static string DescribeRyougiShikiG(Ability a, Unit u)
+        {
+            if (!(a is Core.RyougiShikiG g)) return null;
+            return DescriptionBlocks.Create()
+                .Summary("Переносит Рёги и ближайших противников в отдельное пространство «Границы Пустоты», пока на фоне бездны Воид Шики готовит и наносит рассекающий удар катаной.")
+                .Stat("Радиус переноса", DescriptionBlocks.Val(DescriptionBlocks.Num(g.PullRadius, "0")))
+                .Stat("Подготовка удара", DescriptionBlocks.Val(DescriptionBlocks.Sec(g.PrepareDuration, "0.#")))
+                .Note("Визуальный прототип для песочницы (без итогового урона и баланса).")
                 .ToString();
         }
     }

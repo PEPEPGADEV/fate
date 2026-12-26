@@ -188,6 +188,20 @@ namespace Fbt.Core
         public bool HasTriadCursor0 { get; internal set; }
         public bool HasTriadCursor1 { get; internal set; }
 
+        public const byte MinTriadCameraZoom = 15;
+        public const byte MaxTriadCameraZoom = 200;
+        public const byte DefaultTriadCameraZoom = 100;
+
+        /// <summary>Authoritative arena camera streamed by each team's Head pilot during Triad Duel (Hands and Legs follow it).</summary>
+        public Vector2 TriadCamera0 { get; internal set; }
+        public Vector2 TriadCamera1 { get; internal set; }
+        public byte TriadCameraZoom0 { get; internal set; } = DefaultTriadCameraZoom;
+        public byte TriadCameraZoom1 { get; internal set; } = DefaultTriadCameraZoom;
+        public bool TriadCameraLocked0 { get; internal set; }
+        public bool TriadCameraLocked1 { get; internal set; }
+        public bool HasTriadCamera0 { get; internal set; }
+        public bool HasTriadCamera1 { get; internal set; }
+
         /// <summary>True when Team 0 / Team 1 purchased the 10 000 g Motivating Horse buff (+15 all stats) for this duel.</summary>
         public bool HorseBuff0 { get; internal set; }
         public bool HorseBuff1 { get; internal set; }
@@ -300,6 +314,11 @@ namespace Fbt.Core
         public int TriadHoverTargetOf(int team) => team == 0 ? TriadHoverTarget0Id : team == 1 ? TriadHoverTarget1Id : -1;
         public bool HasTriadCursorOf(int team) => team == 0 ? HasTriadCursor0 : team == 1 && HasTriadCursor1;
 
+        public Vector2 TriadCameraOf(int team) => team == 0 ? TriadCamera0 : team == 1 ? TriadCamera1 : MapNavGrid.DuelArenaCenter;
+        public byte TriadCameraZoomOf(int team) => team == 0 ? TriadCameraZoom0 : team == 1 ? TriadCameraZoom1 : DefaultTriadCameraZoom;
+        public bool TriadCameraLockedOf(int team) => team == 0 ? TriadCameraLocked0 : team == 1 && TriadCameraLocked1;
+        public bool HasTriadCameraOf(int team) => team == 0 ? HasTriadCamera0 : team == 1 && HasTriadCamera1;
+
         internal void SetTriadCursor(int team, Vector2 point, int hoverTargetId)
         {
             if (!Simulation.IsFinite(point)) return;
@@ -317,6 +336,28 @@ namespace Fbt.Core
             }
         }
 
+        internal bool SetTriadCamera(int team, Vector2 focus, int zoomPercent, bool lockedOnHero)
+        {
+            if ((team != 0 && team != 1) || !Simulation.IsFinite(focus)) return false;
+            byte clampedZoom = (byte)(zoomPercent < MinTriadCameraZoom ? MinTriadCameraZoom
+                : (zoomPercent > MaxTriadCameraZoom ? MaxTriadCameraZoom : zoomPercent));
+            if (team == 0)
+            {
+                TriadCamera0 = focus;
+                TriadCameraZoom0 = clampedZoom;
+                TriadCameraLocked0 = lockedOnHero;
+                HasTriadCamera0 = true;
+            }
+            else
+            {
+                TriadCamera1 = focus;
+                TriadCameraZoom1 = clampedZoom;
+                TriadCameraLocked1 = lockedOnHero;
+                HasTriadCamera1 = true;
+            }
+            return true;
+        }
+
         void ClearTriadState()
         {
             TriadHead0Id = -1;
@@ -331,6 +372,14 @@ namespace Fbt.Core
             TriadHoverTarget1Id = -1;
             HasTriadCursor0 = false;
             HasTriadCursor1 = false;
+            TriadCamera0 = default;
+            TriadCamera1 = default;
+            TriadCameraZoom0 = DefaultTriadCameraZoom;
+            TriadCameraZoom1 = DefaultTriadCameraZoom;
+            TriadCameraLocked0 = false;
+            TriadCameraLocked1 = false;
+            HasTriadCamera0 = false;
+            HasTriadCamera1 = false;
         }
         public bool HasHorseBuff(int team) => team == 0 ? HorseBuff0 : team == 1 && HorseBuff1;
         public bool HasHorseDisrespect(int team) => team == 0 ? HorseDisrespect0 : team == 1 && HorseDisrespect1;
@@ -441,6 +490,7 @@ namespace Fbt.Core
             || TriadHead0Id != -1 || TriadHands0Id != -1 || TriadLegs0Id != -1
             || TriadHead1Id != -1 || TriadHands1Id != -1 || TriadLegs1Id != -1
             || HasTriadCursor0 || HasTriadCursor1
+            || HasTriadCamera0 || HasTriadCamera1
             || HorseBuff0 || HorseBuff1 || HorseDisrespect0 || HorseDisrespect1
             || SquashRainBought0 || SquashRainBought1 || SquashSquadBought0 || SquashSquadBought1
             || BigBobBought0 || BigBobBought1
@@ -632,6 +682,10 @@ namespace Fbt.Core
                 byte cursorFlags = 0;
                 if (HasTriadCursor0) cursorFlags |= 1 << 0;
                 if (HasTriadCursor1) cursorFlags |= 1 << 1;
+                if (HasTriadCamera0) cursorFlags |= 1 << 2;
+                if (HasTriadCamera1) cursorFlags |= 1 << 3;
+                if (HasTriadCamera0 && TriadCameraLocked0) cursorFlags |= 1 << 4;
+                if (HasTriadCamera1 && TriadCameraLocked1) cursorFlags |= 1 << 5;
                 w.Write(cursorFlags);
                 if (HasTriadCursor0)
                 {
@@ -644,6 +698,18 @@ namespace Fbt.Core
                     w.Write(TriadCursor1.X);
                     w.Write(TriadCursor1.Y);
                     w.Write((short)TriadHoverTarget1Id);
+                }
+                if (HasTriadCamera0)
+                {
+                    w.Write(TriadCamera0.X);
+                    w.Write(TriadCamera0.Y);
+                    w.Write(TriadCameraZoom0);
+                }
+                if (HasTriadCamera1)
+                {
+                    w.Write(TriadCamera1.X);
+                    w.Write(TriadCamera1.Y);
+                    w.Write(TriadCameraZoom1);
                 }
             }
         }
@@ -724,6 +790,9 @@ namespace Fbt.Core
             bool hc0 = false, hc1 = false;
             Vector2 c0 = default, c1 = default;
             int ht0 = -1, ht1 = -1;
+            bool hcam0 = false, hcam1 = false, lockCam0 = false, lockCam1 = false;
+            Vector2 cam0 = default, cam1 = default;
+            byte zoomCam0 = DefaultTriadCameraZoom, zoomCam1 = DefaultTriadCameraZoom;
             if (isTriadMode)
             {
                 th0 = r.ReadInt16();
@@ -733,10 +802,14 @@ namespace Fbt.Core
                 tha1 = r.ReadInt16();
                 tl1 = r.ReadInt16();
                 byte cFlags = r.ReadByte();
-                if (th0 < -1 || tha0 < -1 || tl0 < -1 || th1 < -1 || tha1 < -1 || tl1 < -1 || (cFlags & ~0x03) != 0)
+                if (th0 < -1 || tha0 < -1 || tl0 < -1 || th1 < -1 || tha1 < -1 || tl1 < -1 || (cFlags & ~0x3F) != 0)
                     throw new InvalidDataException("Bad triad duel state.");
                 hc0 = (cFlags & (1 << 0)) != 0;
                 hc1 = (cFlags & (1 << 1)) != 0;
+                hcam0 = (cFlags & (1 << 2)) != 0;
+                hcam1 = (cFlags & (1 << 3)) != 0;
+                lockCam0 = hcam0 && (cFlags & (1 << 4)) != 0;
+                lockCam1 = hcam1 && (cFlags & (1 << 5)) != 0;
                 if (hc0)
                 {
                     c0 = new Vector2(r.ReadSingle(), r.ReadSingle());
@@ -748,6 +821,20 @@ namespace Fbt.Core
                     c1 = new Vector2(r.ReadSingle(), r.ReadSingle());
                     ht1 = r.ReadInt16();
                     if (!Simulation.IsFinite(c1) || ht1 < -1) throw new InvalidDataException("Bad triad cursor 1.");
+                }
+                if (hcam0)
+                {
+                    cam0 = new Vector2(r.ReadSingle(), r.ReadSingle());
+                    zoomCam0 = r.ReadByte();
+                    if (!Simulation.IsFinite(cam0) || zoomCam0 < MinTriadCameraZoom || zoomCam0 > MaxTriadCameraZoom)
+                        throw new InvalidDataException("Bad triad camera 0.");
+                }
+                if (hcam1)
+                {
+                    cam1 = new Vector2(r.ReadSingle(), r.ReadSingle());
+                    zoomCam1 = r.ReadByte();
+                    if (!Simulation.IsFinite(cam1) || zoomCam1 < MinTriadCameraZoom || zoomCam1 > MaxTriadCameraZoom)
+                        throw new InvalidDataException("Bad triad camera 1.");
                 }
             }
 
@@ -774,6 +861,14 @@ namespace Fbt.Core
             TriadCursor1 = c1;
             TriadHoverTarget0Id = ht0;
             TriadHoverTarget1Id = ht1;
+            HasTriadCamera0 = hcam0;
+            HasTriadCamera1 = hcam1;
+            TriadCamera0 = cam0;
+            TriadCamera1 = cam1;
+            TriadCameraZoom0 = zoomCam0;
+            TriadCameraZoom1 = zoomCam1;
+            TriadCameraLocked0 = lockCam0;
+            TriadCameraLocked1 = lockCam1;
             HorseBuff0 = (offerFlags & (1 << 0)) != 0;
             HorseBuff1 = (offerFlags & (1 << 1)) != 0;
             IntroHorseEmitted = (offerFlags & (1 << 2)) != 0;

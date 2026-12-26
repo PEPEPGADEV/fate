@@ -193,7 +193,7 @@ namespace Fbt.Core
         {
             if (sim == null || !sim.IsAuthority || caster == null || victim == null) return;
             if (!HasHarmfulArt(caster)) return;
-            var heroVictim = victim.SharesOwnerHealth ? sim.GetHero(victim) : victim;
+            var heroVictim = victim.SharesOwnerHealth ? sim.HealthPoolUnit(victim) : victim;
             if (heroVictim == null || heroVictim.Kind != UnitKind.Hero) return;
 
             var mod = RohanHarmfulArtModifier.Of(heroVictim, caster);

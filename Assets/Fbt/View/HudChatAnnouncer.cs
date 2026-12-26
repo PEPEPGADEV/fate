@@ -365,7 +365,7 @@ namespace Fbt.View
                 int dev = MasterCoreAbility.Of(master)?.DevouredGrailShards ?? 0;
                 string darkMsg = boon == RoundState.BoonMasterUpgrade && master.MasterUpgraded
                     ? $"Дар Грааля «{title}» — Тёмная Сакура улучшена по умолчанию"
-                    : $"Тёмная Сакура поглощает осколки Грааля (+1 макс. печать за каждый; поглощено: {dev})";
+                    : $"Тёмная Сакура поглощает осколки Грааля (+1 макс. печать и усиление R за каждый; поглощено: {dev})";
                 return Send(net, darkMsg);
             }
             string msg = hero.HasGrailBoon(boon)

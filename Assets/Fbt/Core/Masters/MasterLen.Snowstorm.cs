@@ -618,6 +618,20 @@ namespace Fbt.Core
             return false;
         }
 
+        public static bool IsSnowSlotActive(Simulation sim, int slot)
+        {
+            if (sim == null || slot < 0 || slot >= MapNavGrid.MaxSnowArenaSlots) return false;
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Master) continue;
+                var storm = Of(u);
+                if (storm != null && storm.StormActive && storm.ArenaSlot == slot) return true;
+            }
+            return false;
+        }
+
         public static bool IsUnitInAnySnowstorm(Simulation sim, int unitId) =>
             SnowstormSlotOfUnit(sim, unitId) >= 0;
 
@@ -839,15 +853,16 @@ namespace Fbt.Core
             if (Stage == LenSnowstormStage.None) return;
             var hero = sim.GetUnit(HeroId);
             var enemy = sim.GetUnit(EnemyId);
-            if (hero == null || (!hero.IsAlive && !hero.RoundRevivePending)
-                || enemy == null || (!enemy.IsAlive && !enemy.RoundRevivePending))
-            {
-                EndStorm(sim, owner, teleportBack: Stage == LenSnowstormStage.Active);
-                return;
-            }
+            bool duelistLost = hero == null || (!hero.IsAlive && !hero.RoundRevivePending)
+                || enemy == null || (!enemy.IsAlive && !enemy.RoundRevivePending);
 
             if (Stage == LenSnowstormStage.Intro)
             {
+                if (duelistLost)
+                {
+                    EndStorm(sim, owner, teleportBack: false);
+                    return;
+                }
                 IntroElapsed += Simulation.TickDt * sim.GlobalTimeScale;
                 float shatterAt = MathF.Max(0f, IntroDuration - IntroShatterLeadTime);
                 if (!IntroShatterEmitted && IntroElapsed >= shatterAt)
@@ -862,12 +877,47 @@ namespace Fbt.Core
             }
 
             StormRemaining = MathF.Max(0f, StormRemaining - Simulation.TickDt * sim.GlobalTimeScale);
-            if (StormRemaining <= Simulation.Epsilon)
+            if (duelistLost || StormRemaining <= Simulation.Epsilon)
             {
+                // Defer arena exit while either living duelist is inside an active combo/cutscene/anchor
+                // so the storm neither cuts off G combos nor closes early while the combo still anchors
+                // positions in ZoneSnow and snaps the survivor back into the snow arena.
+                if (ShouldHoldStormExit(sim, hero, enemy))
+                {
+                    if (!duelistLost)
+                        SyncEnemyDebuff(sim, owner, enemy);
+                    return;
+                }
                 EndStorm(sim, owner, teleportBack: true);
                 return;
             }
             SyncEnemyDebuff(sim, owner, enemy);
+        }
+
+        static bool ShouldHoldStormExit(Simulation sim, Unit hero, Unit enemy) =>
+            IsDuelistHeldInStorm(sim, hero, enemy) || IsDuelistHeldInStorm(sim, enemy, hero);
+
+        static bool IsDuelistHeldInStorm(Simulation sim, Unit unit, Unit other)
+        {
+            if (unit == null || !unit.IsAlive) return false;
+            if (unit.IsComboProtected || unit.IsComboAnchored || unit.IsAnchored)
+                return true;
+            if (unit.Casting != null && unit.Casting.IsCombo)
+                return true;
+            if (other != null && other.IsAlive)
+            {
+                for (int i = 0; i < unit.abilities.Count; i++)
+                {
+                    var ab = unit.abilities[i];
+                    if (ab.IsCombo && ab.BlocksTargetKnockback(unit, other))
+                        return true;
+                }
+            }
+            var partner = sim.GetSharedHealthPartner(unit);
+            if (partner != null && partner.IsAlive
+                && (partner.IsComboProtected || partner.IsComboAnchored || partner.IsAnchored))
+                return true;
+            return false;
         }
 
         void EnterSnowArena(Simulation sim, Unit caster, Unit hero, Unit enemy)
@@ -927,12 +977,12 @@ namespace Fbt.Core
             EndStorm(sim, owner, teleportBack: false);
 
         internal override void CancelActive(Simulation sim, Unit owner) =>
-            EndStorm(sim, owner, teleportBack: true);
+            EndStorm(sim, owner, teleportBack: true, forceEndHeldCombos: true);
 
         internal override void OnOwnerKilled(Simulation sim, Unit owner) =>
-            EndStorm(sim, owner, teleportBack: true);
+            EndStorm(sim, owner, teleportBack: true, forceEndHeldCombos: true);
 
-        void EndStorm(Simulation sim, Unit owner, bool teleportBack)
+        void EndStorm(Simulation sim, Unit owner, bool teleportBack, bool forceEndHeldCombos = false)
         {
             var prevStage = Stage;
             int prevSlot = ArenaSlot >= 0 && ArenaSlot < MapNavGrid.MaxSnowArenaSlots ? ArenaSlot : 0;
@@ -983,8 +1033,8 @@ namespace Fbt.Core
             if (!teleportBack || (sim.Rounds.Enabled && (!sim.Rounds.Active || sim.Rounds.PendingNextRound)))
                 return;
 
-            ReturnDuelistFromSnow(sim, hero, heroRet);
-            ReturnDuelistFromSnow(sim, enemy, enemyRet);
+            ReturnDuelistFromSnow(sim, hero, enemy, heroRet, forceEndHeldCombos);
+            ReturnDuelistFromSnow(sim, enemy, hero, enemyRet, forceEndHeldCombos);
 
             if (owner != null)
             {
@@ -996,11 +1046,16 @@ namespace Fbt.Core
             }
         }
 
-        static void ReturnDuelistFromSnow(Simulation sim, Unit unit, Vector2 returnPos)
+        static void ReturnDuelistFromSnow(Simulation sim, Unit unit, Unit other, Vector2 returnPos, bool forceEndHeldCombos)
         {
             if (unit == null) return;
             if (unit.IsAlive)
+            {
+                // Teardown only (Master swap / kill): never called on normal StepAlways exit, which waits for combos to end naturally.
+                if (forceEndHeldCombos && IsDuelistHeldInStorm(sim, unit, other))
+                    sim.ForceEndHeroCombos(unit);
                 TransferDuelist(sim, unit, FindReturnSpace(sim, unit, returnPos), MasterCore.SafeForward(unit));
+            }
             else if (unit.RoundRevivePending)
                 MasterCore.SnapUnit(sim, unit, FindReturnSpace(sim, unit, returnPos));
         }
@@ -1038,11 +1093,12 @@ namespace Fbt.Core
         void SyncEnemyDebuff(Simulation sim, Unit owner, Unit enemy)
         {
             if (sim == null || !sim.IsAuthority || owner == null || enemy == null || !enemy.IsAlive) return;
+            float debuffDur = MathF.Max(Simulation.TickDt * 2f, StormRemaining);
             var existing = LenSnowstormDebuffModifier.Of(enemy, owner);
-            var mod = existing ?? sim.ApplyModifier<LenSnowstormDebuffModifier>(enemy, owner, StormRemaining);
+            var mod = existing ?? sim.ApplyModifier<LenSnowstormDebuffModifier>(enemy, owner, debuffDur);
             if (mod != null)
             {
-                mod.Remaining = MathF.Max(Simulation.TickDt * 2f, StormRemaining);
+                mod.Remaining = debuffDur;
                 mod.TotalDuration = StormTotalDuration > 0f ? StormTotalDuration : StormDuration;
                 mod.MoveSlowPercent = MoveSlowPct;
                 mod.VisionCap = EnemyVisionCap;
@@ -1089,7 +1145,7 @@ namespace Fbt.Core
 
         static void KeepInSnowArena(Simulation sim, Unit unit, int slot)
         {
-            if (sim == null || unit == null || !unit.IsAlive) return;
+            if (sim == null || unit == null || !unit.IsAlive || unit.IsHiddenFromMap) return;
             var center = GetSnowArenaCenter(sim, slot);
             if (sim.Nav != null && sim.Nav.IsLoaded)
             {

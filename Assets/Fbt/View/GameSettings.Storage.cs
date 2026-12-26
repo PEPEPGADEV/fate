@@ -99,6 +99,9 @@ namespace Fbt.View
             removePortalBind = LoadActionBind(KeyRemovePortalStr, null, Key.None, DefaultRemovePortalBind);
             severedHandBind = LoadActionBind(KeySeveredHandStr, null, Key.None, DefaultSeveredHandBind);
             shopBind = LoadActionBind(KeyShopStr, null, Key.None, DefaultShopBind);
+            quickBuyBind = LoadActionBind(KeyQuickBuyStr, null, Key.None, DefaultQuickBuyBind);
+            stickyBuyBind = LoadActionBind(KeyStickyBuyStr, null, Key.None, DefaultStickyBuyBind);
+            shopPinnedItemsRaw = getString(KeyShopPinnedItems, null);
             string rawSelfCast = getString(KeySelfCastStr, null);
             selfCastBind = rawSelfCast != null && InputBind.TryParseSelfCast(rawSelfCast, out var parsedSelfCast)
                 ? parsedSelfCast
@@ -165,6 +168,9 @@ namespace Fbt.View
             showCombatText = getInt(KeyCombatText, 1) != 0;
             showControlsHint = getInt(KeyControlsHint, 1) != 0;
             showPerformanceStats = getInt(KeyPerfStats, 0) != 0;
+            showShopQuickBuy = getInt(KeyShowShopQuickBuy, 1) != 0;
+            showShopPinned = getInt(KeyShowShopPinned, 1) != 0;
+            shopQuickBuyCollapsed = getInt(KeyShopQuickBuyCollapsed, 0) != 0;
             uiScalePercent = SnapStep(Mathf.Clamp(getInt(KeyUiScale, 100), MinUiScale, MaxUiScale), 5);
             uiStyle = ClampUiStyle((HudVisualStyle)getInt(KeyUiStyle, (int)HudVisualStyle.Grimoire));
 
@@ -285,6 +291,8 @@ namespace Fbt.View
                     WriteActionBind(ActionBinding.SeveredHand, DefaultSeveredHandBind);
                     WriteActionBind(ActionBinding.SelfCast, DefaultSelfCastBind);
                     WriteActionBind(ActionBinding.Shop, DefaultShopBind);
+                    WriteActionBind(ActionBinding.QuickBuy, DefaultQuickBuyBind);
+                    WriteActionBind(ActionBinding.StickyBuy, DefaultStickyBuyBind);
                     SyncLegacyKeyFields();
                     break;
                 case "firstperson":
@@ -361,6 +369,9 @@ namespace Fbt.View
                     uiStyle = HudVisualStyle.Grimoire; setInt(KeyUiStyle, (int)HudVisualStyle.Grimoire);
                     showControlsHint = true; setInt(KeyControlsHint, 1);
                     showPerformanceStats = false; setInt(KeyPerfStats, 0);
+                    showShopQuickBuy = true; setInt(KeyShowShopQuickBuy, 1);
+                    showShopPinned = true; setInt(KeyShowShopPinned, 1);
+                    shopQuickBuyCollapsed = false; setInt(KeyShopQuickBuyCollapsed, 0);
                     break;
             }
         }

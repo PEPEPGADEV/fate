@@ -47,6 +47,8 @@ namespace Fbt.View
             ActionBinding.SeveredHand => severedHandBind,
             ActionBinding.SelfCast => selfCastBind,
             ActionBinding.Shop => shopBind,
+            ActionBinding.QuickBuy => quickBuyBind,
+            ActionBinding.StickyBuy => stickyBuyBind,
             _ => InputBind.Empty,
         };
 
@@ -202,6 +204,8 @@ namespace Fbt.View
             ActionBinding.SeveredHand => "Отрезать руку (Кира)",
             ActionBinding.SelfCast => "Применение на себя",
             ActionBinding.Shop => "Лавка (магазин)",
+            ActionBinding.QuickBuy => "Быстрая покупка (очередь)",
+            ActionBinding.StickyBuy => "Купить закреплённый предмет",
             _ => action.ToString(),
         };
 
@@ -359,6 +363,14 @@ namespace Fbt.View
                 case ActionBinding.Shop:
                     shopBind = bind;
                     setString(KeyShopStr, bind.ToString());
+                    break;
+                case ActionBinding.QuickBuy:
+                    quickBuyBind = bind;
+                    setString(KeyQuickBuyStr, bind.ToString());
+                    break;
+                case ActionBinding.StickyBuy:
+                    stickyBuyBind = bind;
+                    setString(KeyStickyBuyStr, bind.ToString());
                     break;
             }
         }

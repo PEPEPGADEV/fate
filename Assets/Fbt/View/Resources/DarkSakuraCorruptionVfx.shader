@@ -12,7 +12,7 @@ Shader "Fbt/DarkSakuraCorruptionVfx"
     {
         _PrimaryColor ("Primary Color", Color) = (0.007, 0.002, 0.006, 0.99)
         _AccentColor ("Accent Color", Color) = (1.75, 0.032, 0.038, 1.0)
-        _Mode ("Mode (0=Mud, 1=Ribbon, 2=Wisp, 3=Crater, 5=Shard, 6=Telegraph, 7=CastPool)", Float) = 0.0
+        _Mode ("Mode (0=Mud, 1=Ribbon, 2=Wisp, 3=Crater, 5=Shard, 6=Telegraph, 7=CastPool, 8=CurseOrb, 9=SkyRift)", Float) = 0.0
         _Progress ("Progress", Range(0, 1)) = 0.5
         _Alpha ("Alpha", Range(0, 1)) = 1.0
         _Seed ("Seed", Float) = 0.0
@@ -297,6 +297,49 @@ Shader "Fbt/DarkSakuraCorruptionVfx"
 
                     alphaOut = saturate(mudMask * _PrimaryColor.a + outerRim * 0.65h + shockRing * 0.88h)
                         * _Alpha * input.color.a;
+                }
+                else if (mode == 8)
+                {
+                    // Mode 8: Angra Mainyu Black Curse Orb — pitch-black void singularity core + jagged fiery crimson Fresnel ring & outer wisps!
+                    float2 d = input.uv * 2.0 - 1.0;
+                    float r = length(d);
+                    float ang = atan2(d.y, d.x);
+                    float n1 = Fbm2(float2(cos(ang) * 2.4 + _Seed, sin(ang) * 2.4 - t * 2.6));
+                    float n2 = Fbm2(d * 3.8 + float2(t * 0.9, -t * 1.1) + _Seed * 1.3);
+                    float distortR = r + (n1 - 0.5) * 0.22 + (n2 - 0.5) * 0.10;
+
+                    half voidCore = 1.0h - (half)smoothstep(0.30, 0.44, distortR);
+                    half coronaRing = (half)exp(-pow((distortR - 0.48) * 10.5, 2.0));
+                    half outerFlame = (half)(exp(-pow((distortR - 0.62) * 5.2, 2.0)) * (0.45 + 0.55 * n2));
+                    half silhouette = 1.0h - (half)smoothstep(0.56, 0.96, distortR);
+
+                    half3 voidCol = _PrimaryColor.rgb * 0.20h;
+                    half3 fireCol = lerp(_AccentColor.rgb * 1.25h, half3(2.8h, 0.22h, 0.10h), coronaRing * 0.42h);
+                    rgbOut = lerp(voidCol, fireCol, saturate(coronaRing * 1.15h + outerFlame * 0.65h) * (1.0h - voidCore * 0.85h));
+                    alphaOut = saturate(voidCore * 0.98h + coronaRing * 0.95h + outerFlame * 0.68h * silhouette) * _Alpha * input.color.a;
+                }
+                else if (mode == 9)
+                {
+                    // Mode 9: Overhead Sky Eclipse Rift / Black Grail Eye in the sky — abyssal void hole + spinning crimson eclipse corona!
+                    float2 d = input.uv * 2.0 - 1.0;
+                    float r = length(d);
+                    float ang = atan2(d.y, d.x);
+                    float spin = ang + r * 3.2 - t * 0.45 + _Seed;
+                    float n1 = Fbm2(float2(cos(spin), sin(spin)) * (r * 3.0) + float2(t * 0.14, -t * 0.12));
+                    float n2 = Fbm2(d * 4.5 + float2(n1 * 1.8, -n1 * 1.5) - t * 0.18);
+                    float radial = r + (n1 - 0.5) * 0.14 + (n2 - 0.5) * 0.06;
+
+                    half voidHole = 1.0h - (half)smoothstep(0.24, 0.38, radial);
+                    half eclipseRing = (half)exp(-pow((radial - 0.37) * 16.0, 2.0));
+                    half corona = (half)(exp(-pow((radial - 0.52) * 5.0, 2.0)) * (0.40 + 0.60 * n2));
+                    float rayWave = 1.0 - abs(sin(ang * 5.0 + r * 4.2 - t * 0.65 + n1 * 2.5));
+                    half darkRays = (half)pow(saturate(rayWave), 10.0) * (1.0h - (half)smoothstep(0.32, 0.96, radial)) * (half)smoothstep(0.26, 0.40, radial);
+                    half outerShroud = (1.0h - (half)smoothstep(0.42, 0.98, radial)) * (half)(0.35 + 0.65 * n1);
+
+                    half3 voidRgb = half3(0.004h, 0.001h, 0.003h);
+                    half3 crimsonRgb = _AccentColor.rgb * (0.85h + 0.25h * (half)sin(t * 2.0 + _Seed));
+                    rgbOut = lerp(voidRgb, crimsonRgb, saturate(eclipseRing * 1.10h + corona * 0.58h + darkRays * 0.85h) * (1.0h - voidHole * 0.92h));
+                    alphaOut = saturate(voidHole * 0.96h + eclipseRing * 0.92h + corona * 0.62h + outerShroud * 0.72h) * _Alpha * input.color.a;
                 }
                 else
                 {

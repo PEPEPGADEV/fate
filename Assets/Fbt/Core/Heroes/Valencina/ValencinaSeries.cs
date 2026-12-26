@@ -101,7 +101,7 @@ namespace Fbt.Core
             RecastRemaining = ValencinaD.OpenWindowOf(caster, RecastWindow);
             var next = followUps[strike - 2];
             next.CooldownRemaining = 0f;
-            ValencinaD.Of(caster)?.StartRhythm(caster, Chain, next.ZoneStart);
+            ValencinaD.Of(caster)?.StartRhythm(sim, caster, Chain, next.ZoneStart);
             return true;
         }
 
@@ -211,7 +211,7 @@ namespace Fbt.Core
         protected internal override void PrepareCast(Simulation sim, Unit caster, CastTarget target)
         {
             if (!(ValencinaD.Of(caster) is ValencinaD d)) return;
-            Golden = d.JudgePress(caster, Series.Chain);
+            Golden = d.JudgePress(sim, caster, Series.Chain);
             // Pressed under control = struck like a lost clash, once: a clash lost on top of it takes nothing more.
             if (caster.IsStunned || caster.IsSilenced) d.WeakenNextStrike();
         }

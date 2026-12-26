@@ -17,13 +17,16 @@ namespace Fbt.View
     internal static class TriadCursorView
     {
         const int RingSegments = 48;
+        const int ScopeFovSegments = 64;
         const float GroundHoverM = 0.08f;
-        const float OuterRadiusM = 0.82f;
-        const float InnerRadiusM = 0.34f;
-        const float CrossHalfM = 1.05f;
-        const float CrossGapM = 0.42f;
+        const float ScopeFovRadiusM = 3.75f;
+        const float OuterRadiusM = 0.86f;
+        const float InnerRadiusM = 0.30f;
+        const float CrossHalfM = 1.15f;
+        const float CrossGapM = 0.36f;
         const float TargetRingRadiusM = 1.15f;
 
+        static readonly Color ScopeFovColor = new Color(0.24f, 0.88f, 1.00f, 0.24f);
         static readonly Color ReticleCyan = new Color(0.24f, 0.90f, 1.00f, 0.96f);
         static readonly Color ReticleGold = new Color(1.00f, 0.84f, 0.34f, 0.95f);
         static readonly Color SightLineStart = new Color(0.24f, 0.90f, 1.00f, 0.14f);
@@ -31,6 +34,7 @@ namespace Fbt.View
         static readonly Color TargetLockColor = new Color(1.00f, 0.32f, 0.34f, 0.96f);
 
         static GameObject rootGo;
+        static LineRenderer scopeFovRing;
         static LineRenderer outerRing;
         static LineRenderer innerRing;
         static LineRenderer[] crossLines;
@@ -90,22 +94,35 @@ namespace Fbt.View
             }
 
             Vector3 cursorWs = WorldScale.ToWorld(smoothedCursor, GroundHoverM);
+            var localRole = views != null && views.Input != null
+                ? views.Input.LocalTriadRole
+                : (ownUnit != null ? duel.GetTriadRole(ownUnit) : TriadRole.None);
+            bool localIsHands = localRole == TriadRole.Hands;
 
             float now = Time.unscaledTime;
-            float pulse = 1f + 0.06f * Mathf.Sin(now * 5.2f);
-            float spin = now * 1.15f;
+            float pulse = 1f + 0.05f * Mathf.Sin(now * 5.2f);
 
-            // Outer ring
-            UpdateCircle(outerRing, cursorWs, OuterRadiusM * pulse, ReticleCyan);
-            // Inner gold ring
-            UpdateCircle(innerRing, cursorWs, InnerRadiusM, ReticleGold);
+            // For Head, Legs, and spectators: show Hands' sniper scope aperture ring + crisp cardinal crosshair.
+            // For Hands: the full-screen 2D AWP scope overlay already occupies screen center, so hide duplicate 3D center rings.
+            bool showCenterReticle = !localIsHands;
+            scopeFovRing.enabled = showCenterReticle;
+            outerRing.enabled = showCenterReticle;
+            innerRing.enabled = showCenterReticle;
+            if (showCenterReticle)
+            {
+                UpdateCircle(scopeFovRing, cursorWs, ScopeFovRadiusM, ScopeFovColor, ScopeFovSegments);
+                UpdateCircle(outerRing, cursorWs, OuterRadiusM * pulse, ReticleCyan, RingSegments);
+                UpdateCircle(innerRing, cursorWs, InnerRadiusM, ReticleGold, RingSegments);
+            }
 
-            // Rotating 4-spoke crosshair
+            // Crisp cardinal sniper crosshair spokes
             for (int i = 0; i < 4; i++)
             {
-                float ang = spin + i * (Mathf.PI * 0.5f);
-                var dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
                 var lr = crossLines[i];
+                lr.enabled = showCenterReticle;
+                if (!showCenterReticle) continue;
+                float ang = i * (Mathf.PI * 0.5f);
+                var dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
                 lr.positionCount = 2;
                 lr.SetPosition(0, cursorWs + dir * CrossGapM);
                 lr.SetPosition(1, cursorWs + dir * (CrossHalfM * pulse));
@@ -142,7 +159,7 @@ namespace Fbt.View
                 targetWs.y = WorldScale.ToWorld(lockedTarget.Position, GroundHoverM + 0.02f).y;
                 float lockPulse = 1f + 0.08f * Mathf.Sin(now * 8.0f);
                 targetRing.enabled = true;
-                UpdateCircle(targetRing, targetWs, TargetRingRadiusM * lockPulse, TargetLockColor);
+                UpdateCircle(targetRing, targetWs, TargetRingRadiusM * lockPulse, TargetLockColor, RingSegments);
             }
             else
             {
@@ -175,12 +192,12 @@ namespace Fbt.View
             return best;
         }
 
-        static void UpdateCircle(LineRenderer lr, Vector3 center, float radius, Color color)
+        static void UpdateCircle(LineRenderer lr, Vector3 center, float radius, Color color, int segments)
         {
-            lr.positionCount = RingSegments;
-            for (int i = 0; i < RingSegments; i++)
+            lr.positionCount = segments;
+            for (int i = 0; i < segments; i++)
             {
-                float a = (i / (float)RingSegments) * (Mathf.PI * 2f);
+                float a = (i / (float)segments) * (Mathf.PI * 2f);
                 lr.SetPosition(i, center + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius));
             }
             lr.startColor = color;
@@ -199,6 +216,7 @@ namespace Fbt.View
             lineMat = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
             rootGo = new GameObject("TriadCursorView") { hideFlags = HideFlags.HideAndDontSave };
 
+            scopeFovRing = CreateLine(rootGo.transform, "ScopeFovRing", 0.055f, loop: true);
             outerRing = CreateLine(rootGo.transform, "OuterRing", 0.085f, loop: true);
             innerRing = CreateLine(rootGo.transform, "InnerRing", 0.055f, loop: true);
             sightLine = CreateLine(rootGo.transform, "SightLine", 0.055f, loop: false);
@@ -249,6 +267,7 @@ namespace Fbt.View
                 ViewRuntimeUtils.DestroySafe(rootGo);
                 rootGo = null;
             }
+            scopeFovRing = null;
             outerRing = null;
             innerRing = null;
             sightLine = null;

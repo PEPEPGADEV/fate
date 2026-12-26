@@ -53,12 +53,15 @@ namespace Fbt.Core
 
         public static Order None => default;
         public static Order Move(Vector2 point) => new Order(OrderKind.Move, point, -1);
+        /// <summary>Direct directional movement (e.g. Triad Legs WASD/arrows): <see cref="Point"/> is the desired movement direction.</summary>
+        public static Order MoveDirection(Vector2 direction) => new Order(OrderKind.Move, direction, 8);
         /// <summary>First-person direct movement carrying camera yaw in <see cref="Angle"/> (AbilityIndex: 1=walk, 2=jump, 5=crouch, 6=sprint).</summary>
         public static Order MoveFacing(Vector2 point, float yawRad, bool jump = false, bool crouch = false, bool sprint = false) =>
             new Order(OrderKind.Move, point, jump ? 2 : (crouch ? 5 : (sprint ? 6 : 1)), -1, yawRad);
         // Resolve a released movement key at the server's current position, including after buffering (3=stand, 4=jump, 7=crouch).
         public static Order StandFacing(float yawRad, bool jump = false, bool crouch = false) =>
             new Order(OrderKind.Move, default, jump ? 4 : (crouch ? 7 : 3), -1, yawRad);
+        internal bool IsDirectionalMove => Kind == OrderKind.Move && AbilityIndex == 8;
         internal bool IsStandFacing => Kind == OrderKind.Move && (AbilityIndex == 3 || AbilityIndex == 4 || AbilityIndex == 7);
         internal bool HasFirstPersonFacing => Kind == OrderKind.Move && AbilityIndex >= 1 && AbilityIndex <= 7;
         internal bool RequestsJump => Kind == OrderKind.Move && (AbilityIndex == 2 || AbilityIndex == 4);
@@ -79,6 +82,19 @@ namespace Fbt.Core
         public static Order Stop() => new Order(OrderKind.Stop, default, -1);
         public const int InteractAllyAbilityIndex = -2;
         public static Order Aim(Vector2 point, int targetUnitId = -1) => new Order(OrderKind.Aim, point, -1, targetUnitId);
+        internal const int TriadCameraLockedFlag = 1 << 12;
+        /// <summary>Streams the Triad Head pilot's arena camera focus, zoom percent, and hero-lock flag to teammates.</summary>
+        public static Order TriadCamera(Vector2 focusPoint, int zoomPercent, bool lockedOnHero)
+        {
+            int clampedZoom = zoomPercent < DuelState.MinTriadCameraZoom ? DuelState.MinTriadCameraZoom
+                : (zoomPercent > DuelState.MaxTriadCameraZoom ? DuelState.MaxTriadCameraZoom : zoomPercent);
+            int packed = clampedZoom | (lockedOnHero ? TriadCameraLockedFlag : 0);
+            return new Order(OrderKind.Aim, focusPoint, -1, packed);
+        }
+        internal bool TriadCameraLocked => Kind == OrderKind.Aim && TargetUnitId >= 0 && (TargetUnitId & TriadCameraLockedFlag) != 0;
+        internal int TriadCameraZoomPercent => Kind == OrderKind.Aim && TargetUnitId >= 0
+            ? (TargetUnitId & ~TriadCameraLockedFlag)
+            : DuelState.DefaultTriadCameraZoom;
         public static Order Interact(Vector2 point, int abilityIndex = -1) => new Order(OrderKind.Interact, point, abilityIndex);
         public static Order ReleaseCast(int abilityIndex, Vector2 point) => new Order(OrderKind.ReleaseCast, point, abilityIndex);
         /// <summary>Switches first-person weapon (mode: 0 = toggle, 1 = primary/revolver, 2 = secondary/knife).</summary>

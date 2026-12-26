@@ -230,6 +230,18 @@
                         </ui:VisualElement>
                     </ui:VisualElement>
 
+                    <ui:VisualElement name="shop-quickbuy-bar" class="shop-quickbuy-bar chamfer-host">
+                        <ui:VisualElement name="qb-queue-col" class="qb-group qb-queue-col">
+                            <ui:VisualElement name="qb-slots-row" class="qb-slots-row" />
+                            <ui:Button name="qb-clear-btn" text="✕" class="qb-clear-btn" tooltip="Очистить очередь быстрой покупки" />
+                        </ui:VisualElement>
+                        <ui:VisualElement name="qb-divider" class="qb-divider" picking-mode="Ignore" />
+                        <ui:VisualElement name="qb-sticky-col" class="qb-group qb-sticky-col">
+                            <ui:VisualElement name="qb-sticky-row" class="qb-slots-row" />
+                        </ui:VisualElement>
+                        <ui:Button name="qb-hide-btn" text="▾" class="qb-hide-btn" tooltip="Скрыть панель быстрой покупки и закреплённых (вернуть можно в шапке лавки или в Настройках → Интерфейс)" />
+                    </ui:VisualElement>
+
                     <ui:VisualElement name="right-top-actions" class="right-top-actions">
                         <ui:Button name="grail-toggle-btn" text="ГРААЛЬ" class="grail-top-btn" />
                         <ui:Button name="talent-toggle-btn" text="ТАЛАНТЫ" class="talent-top-btn" />
@@ -296,6 +308,7 @@
                         </ui:VisualElement>
                     </ui:VisualElement>
                     <ui:VisualElement class="shop-header-right">
+                        <ui:Button name="shop-quickbuy-toggle-btn" text="" class="shop-qb-toggle-btn" tooltip="Показать / скрыть панель быстрой покупки и закреплённых на HUD" />
                         <ui:VisualElement class="shop-gold-pill" picking-mode="Ignore">
                             <ui:VisualElement name="shop-gold-icon" class="shop-gold-icon" picking-mode="Ignore" />
                             <ui:Label name="shop-gold-label" text="0" class="shop-gold-label" picking-mode="Ignore" />
@@ -324,12 +337,13 @@
                                         <ui:VisualElement name="relic-progress-fill" class="relic-progress-fill" picking-mode="Ignore" />
                                     </ui:VisualElement>
                                 </ui:VisualElement>
+                                <ui:Button name="relic-pin-btn" text="" class="shop-pin-btn relic-pin-btn" tooltip="Закрепить реликвию в быстром доступе" />
                                 <ui:Button name="buy-relic-btn" text="КУПИТЬ" class="primary relic-buy-btn" />
                             </ui:VisualElement>
                         </ui:VisualElement>
                     </ui:VisualElement>
                 </ui:ScrollView>
-                <ui:Label name="shop-footer-hint" text="ЛКМ / ПКМ — купить   ·   Перетащите предмет сюда для продажи" class="shop-footer-hint" picking-mode="Ignore" />
+                <ui:Label name="shop-footer-hint" text="ЛКМ / ПКМ — купить · Shift+ЛКМ — быстрая покупка · Ctrl+ЛКМ / перетащить — закрепить" class="shop-footer-hint" picking-mode="Ignore" />
             </ui:VisualElement>
         </ui:VisualElement>
 
@@ -663,6 +677,24 @@
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
                                     <ui:Button name="event-mansion-encyclopedia-btn" text="ЭНЦИКЛОПЕДИЯ" tooltip="Открыть «Поместье Тоно» в энциклопедии ивентов" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
+                            <ui:VisualElement name="event-angra-card" class="drawer-card">
+                                <ui:VisualElement class="drawer-card-head">
+                                    <ui:Label text="5 СТАДИЯ САКУРЫ · АНГРА МАЙНЬЮ" class="drawer-title" />
+                                    <ui:Label name="event-angra-status" text="СТАДИЯ 0/5 · 0" class="drawer-meta-pill" tooltip="Общий прогресс стадий Тёмной Сакуры и фаза ивента Ангра Майнью" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row">
+                                    <ui:Button name="event-angra-start-btn" text="С БРИФИНГОМ" class="drawer-accent" tooltip="Запустить ивент «Призыв Ангра Майнью» с экраном брифинга" />
+                                    <ui:Button name="event-angra-quick-btn" text="БЫСТРЫЙ СТАРТ" tooltip="Запустить ивент «Призыв Ангра Майнью» сразу без брифинга" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row">
+                                    <ui:Button name="event-angra-skip-btn" text="ПРОП. ФАЗУ" tooltip="Пропустить интро (5 с) или сразу перейти во 2-ю фазу Ангра Майнью" />
+                                    <ui:Button name="event-angra-dmg-btn" text="+25 000 УРОНА" tooltip="Добавить +25 000 в общий счётчик стадий Тёмной Сакуры (10k/25k/50k/75k/100k)" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
+                                    <ui:Button name="event-angra-briefing-btn" text="БРИФИНГ" tooltip="Показать стартовый брифинг «Призыва Ангра Майнью» без паузы" />
+                                    <ui:Button name="event-angra-encyclopedia-btn" text="ЭНЦИКЛОПЕДИЯ" tooltip="Открыть «Призыв Ангра Майнью» в энциклопедии ивентов" />
                                 </ui:VisualElement>
                             </ui:VisualElement>
                             <ui:VisualElement class="drawer-card">

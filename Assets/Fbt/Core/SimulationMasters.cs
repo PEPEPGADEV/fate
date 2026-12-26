@@ -217,7 +217,8 @@ namespace Fbt.Core
             master.MasterState = MasterState.Parked;
             master.MasterUpgraded = MasterCore.IsUpgradedByDefault(masterLoadout);
             int roundNum = Rounds.Enabled ? Math.Max(1, Rounds.RoundNumber) : 1;
-            master.MasterMaxMana = MasterCore.MaxManaForRound(masterLoadout, roundNum, master.MasterUpgraded);
+            int sakuraStageBonus = masterLoadout == Loadouts.DarkSakura ? Rounds.AngraMainyu.SakuraStage : 0;
+            master.MasterMaxMana = MasterCore.MaxManaForRound(masterLoadout, roundNum, master.MasterUpgraded, sakuraStageBonus);
             master.MasterMana = master.MasterMaxMana;
             hero.MasterUnitId = master.Id;
             if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
@@ -291,7 +292,8 @@ namespace Fbt.Core
                 core.HoldingPosition = hold;
             MasterCore.SnapUnit(this, master, hold);
             int roundNum = Rounds.Enabled ? Math.Max(1, Rounds.RoundNumber) : 1;
-            int bonusMax = MasterCoreAbility.Of(master)?.DevouredGrailShards ?? 0;
+            int bonusMax = (MasterCoreAbility.Of(master)?.DevouredGrailShards ?? 0)
+                + (masterLoadout == Loadouts.DarkSakura ? Rounds.AngraMainyu.SakuraStage : 0);
             master.MasterMaxMana = MasterCore.MaxManaForRound(masterLoadout, roundNum, master.MasterUpgraded, bonusMax);
             master.MasterMana = refill ? master.MasterMaxMana : Math.Min(master.MasterMana, master.MasterMaxMana);
             if (refill) master.Health = master.MaxHealth;

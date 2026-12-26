@@ -282,38 +282,56 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(Loadouts.DarkSakura, Loadouts.FromWireId(wire));
 
             var slots = Loadouts.Slots(Loadouts.DarkSakura);
-            Assert.AreEqual(4, slots[4], "Dark Sakura F maps to DarkSakuraShadowGiant at ability index 4");
+            Assert.AreEqual(-1, slots[4], "Dark Sakura F is temporarily commented out");
+            Assert.AreEqual(7, slots[5], "Dark Sakura R maps to DarkSakuraDevourCorpse at ability index 7");
 
-            // Snapshot round-trip during DarkSakuraShadowGiant windup and post-slam linger.
+            // Snapshot round-trip during DarkSakuraDevourCorpse pull cast, post-devour HoT, and Stage 5 Angra Mainyu event!
             {
                 var server = new Simulation();
                 var hero = server.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
                 var sakura = server.SpawnMaster(hero, Loadouts.DarkSakura);
-                var giant = DarkSakuraShadowGiant.Of(sakura);
-                Assert.IsNotNull(giant);
-                Assert.IsTrue(server.Apply(hero, Order.Cast(4, new Vector2(450f, 0f)).WithMaster()));
-                for (int i = 0; i < Ticks(giant.CastTime + 0.45); i++) server.Step();
-                Assert.IsTrue(giant.GiantActive);
-                Assert.IsFalse(giant.SlamDone);
+                var enemy = server.Spawn(1, new Vector2(360f, 0f), 1800f, 300f, Loadouts.Ricardo);
+                server.ApplyDamage(hero, enemy, 5000f);
+                var devour = DarkSakuraDevourCorpse.Of(sakura);
+                Assert.IsNotNull(devour);
+                hero.Health = 800f;
+                sakura.MasterMana = 0;
 
-                var windupBytes = Snapshot(server);
+                Assert.IsTrue(server.Apply(hero, Order.Cast(7, enemy.Position).WithMaster()));
+                for (int i = 0; i < Ticks(0.45); i++) server.Step();
+                Assert.AreEqual(enemy.Id, devour.TargetCorpseUnitId);
+
+                var pullBytes = Snapshot(server);
                 var mirror = new Simulation(isAuthority: false);
-                Restore(mirror, windupBytes);
-                CollectionAssert.AreEqual(windupBytes, Snapshot(mirror), "DarkSakuraShadowGiant windup snapshot must round-trip byte-identically");
-                var mGiant = DarkSakuraShadowGiant.Of(mirror.GetUnit(sakura.Id));
-                Assert.IsTrue(mGiant.GiantActive);
-                Assert.AreEqual(giant.GiantElapsed, mGiant.GiantElapsed, 1e-4f);
+                Restore(mirror, pullBytes);
+                CollectionAssert.AreEqual(pullBytes, Snapshot(mirror), "DarkSakuraDevourCorpse mid-pull snapshot must round-trip byte-identically");
+                var mDevour = DarkSakuraDevourCorpse.Of(mirror.GetUnit(sakura.Id));
+                Assert.AreEqual(enemy.Id, mDevour.TargetCorpseUnitId);
 
-                for (int i = 0; i < Ticks(giant.SlamDelay); i++)
-                {
-                    server.Step();
-                    mirror.Step();
-                }
-                Assert.IsTrue(giant.SlamDone);
-                Assert.IsTrue(mGiant.SlamDone);
+                for (int i = 0; i < Ticks(devour.CastTime); i++) server.Step();
+                Assert.IsTrue(enemy.CorpseDevoured);
+                Assert.IsNotNull(DarkSakuraDevourHealModifier.Of(hero));
+
                 var postBytes = Snapshot(server);
                 Restore(mirror, postBytes);
-                CollectionAssert.AreEqual(postBytes, Snapshot(mirror), "DarkSakuraShadowGiant post-slam snapshot must round-trip byte-identically");
+                CollectionAssert.AreEqual(postBytes, Snapshot(mirror), "Post-devour CorpseDevoured + HoT + SakuraStage snapshot must round-trip byte-identically");
+                Assert.IsTrue(mirror.GetUnit(enemy.Id).CorpseDevoured);
+                Assert.IsNotNull(DarkSakuraDevourHealModifier.Of(mirror.GetUnit(hero.Id)));
+                Assert.AreEqual(server.Rounds.AngraMainyu.SharedSakuraDamage, mirror.Rounds.AngraMainyu.SharedSakuraDamage, 1e-3f);
+
+                // Trigger Stage 5 Angra Mainyu event in bare sandbox and verify active boss + hazards snapshot round-trip!
+                server.AddSakuraStageDamage(100_000f, sakura);
+                server.StartAngraMainyuEventRound(showBriefing: false);
+                for (int i = 0; i < Ticks(AngraMainyuEventState.IntroDuration + 4.5); i++) server.Step();
+                Assert.IsTrue(server.Rounds.AngraMainyu.Active);
+                Assert.IsTrue(server.Rounds.AngraMainyu.BossAlive);
+
+                var angraBytes = Snapshot(server);
+                Restore(mirror, angraBytes);
+                CollectionAssert.AreEqual(angraBytes, Snapshot(mirror), "Active Angra Mainyu event snapshot must round-trip byte-identically");
+                Assert.IsTrue(mirror.Rounds.AngraMainyu.Active);
+                Assert.AreEqual(server.Rounds.AngraMainyu.BossUnitId, mirror.Rounds.AngraMainyu.BossUnitId);
+                Assert.AreEqual(5, mirror.Rounds.AngraMainyu.SakuraStage);
             }
 
             foreach (var masterLoadout in Loadouts.PlayableMasters)
@@ -341,15 +359,14 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void DarkSakuraR_Corruption_CompanionInputPacketAndSnapshotRoundTrip()
+        public void CompanionInputPacket_RoundTripsForCompanionOrders()
         {
-            // 1. InputPacket round-trip for ForCompanion orders (Move, Cast, Stop) alongside normal orders.
             var frames = new System.Collections.Generic.List<InputFrame>
             {
                 new InputFrame(1u, Order.Move(new Vector2(120f, -45f)).WithCompanion(), 10),
                 new InputFrame(2u, Order.Cast(0, new Vector2(340f, 80f)).WithCompanion(), 11),
                 new InputFrame(3u, Order.Stop().WithCompanion(), 12),
-                new InputFrame(4u, Order.Cast(8, new Vector2(200f, 0f)).WithMaster(), 13),
+                new InputFrame(4u, Order.Cast(7, new Vector2(200f, 0f)).WithMaster(), 13),
             };
             var packet = InputPacket.Write(frames);
             var parsed = new System.Collections.Generic.List<InputFrame>();
@@ -362,41 +379,6 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(frames[i].Order.ForCompanion, parsed[i].Order.ForCompanion);
                 Assert.AreEqual(frames[i].Order.AbilityIndex, parsed[i].Order.AbilityIndex);
             }
-
-            // 2. Snapshot round-trip for soul capture AND active decaying corrupted hero!
-            var server = new Simulation();
-            var hero = server.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
-            var sakura = server.SpawnMaster(hero, Loadouts.DarkSakura);
-            var enemy = server.Spawn(1, new Vector2(400f, 0f), 1600f, 340f, Loadouts.Ricardo);
-            server.ApplyDamage(hero, enemy, 5000f);
-
-            var corr = DarkSakuraCorruption.Of(sakura);
-            Assert.IsTrue(corr.HasSoulCharge);
-            Assert.AreEqual(Loadouts.Ricardo, corr.CapturedLoadout);
-
-            var capturedBytes = Snapshot(server);
-            var mirror = new Simulation(isAuthority: false);
-            Restore(mirror, capturedBytes);
-            CollectionAssert.AreEqual(capturedBytes, Snapshot(mirror), "Stored Dark Sakura soul snapshot must round-trip byte-identically");
-            var mCorr = DarkSakuraCorruption.Of(mirror.GetUnit(sakura.Id));
-            Assert.IsTrue(mCorr.HasSoulCharge);
-            Assert.AreEqual(Loadouts.Ricardo, mCorr.CapturedLoadout);
-
-            // Cast R -> active Corrupted Ricardo on field -> round-trip snapshot byte-identically!
-            Assert.IsTrue(server.Apply(hero, Order.Cast(8, new Vector2(300f, 0f)).WithMaster()));
-            for (int i = 0; i < Ticks(corr.CastTime + 0.50); i++) server.Step();
-
-            var summon = server.GetControlledCompanion(hero);
-            Assert.IsNotNull(summon);
-            Assert.IsTrue(summon.IsCorruptedHero);
-            var activeBytes = Snapshot(server);
-            Restore(mirror, activeBytes);
-            CollectionAssert.AreEqual(activeBytes, Snapshot(mirror), "Active Corrupted Hero snapshot must round-trip byte-identically");
-            var mSummon = mirror.GetControlledCompanion(mirror.GetUnit(hero.Id));
-            Assert.IsNotNull(mSummon);
-            Assert.AreEqual(Loadouts.Ricardo, mSummon.Loadout);
-            Assert.IsTrue(mSummon.IsCorruptedHero);
-            Assert.AreEqual(summon.Health, mSummon.Health, 0.01f);
         }
     }
 }

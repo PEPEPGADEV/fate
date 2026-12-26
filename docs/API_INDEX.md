@@ -607,6 +607,7 @@ static bool UsableInBuyPhase(ItemId id)
 
 ### Loadouts
 ```csharp
+const string AngraGrail = "angra_grail"
 const string BigPepsiCanVehicle = "big_pepsi_can_vehicle"
 const string Billy = "billy"
 const string BillyHero = "npc_dota_hero_billy_template"
@@ -910,6 +911,7 @@ virtual bool FakesDeathToEnemies { get; }
 virtual bool GrantsCamouflage { get; }
 virtual bool GrantsComboProtection { get; }
 virtual bool GrantsFreePathing { get; }
+virtual bool GrantsProtection { get; }
 virtual bool GrantsUncancelableInvisibility { get; }
 virtual int HardCombatLevelCap { get; }
 virtual bool HidesFromMap { get; }
@@ -1013,12 +1015,14 @@ static Order CastVector(int abilityIndex, Vector2 point, float angle)
 static Order DrawStroke(Vector2 point, int op)
 static Order Interact(Vector2 point, int abilityIndex = -1)
 static Order Move(Vector2 point)
+static Order MoveDirection(Vector2 direction)
 static Order MoveFacing(Vector2 point, float yawRad, bool jump = false, bool crouch = false, bool sprint = false)
 static Order QteInput(QteKey key)
 static Order ReleaseCast(int abilityIndex, Vector2 point)
 static Order RemoveZone(Vector2 point)
 static Order StandFacing(float yawRad, bool jump = false, bool crouch = false)
 static Order Stop()
+static Order TriadCamera(Vector2 focusPoint, int zoomPercent, bool lockedOnHero)
 static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1)
 static Order WeaponSwitch(int mode = 0)
 readonly int AbilityIndex
@@ -1038,13 +1042,14 @@ Order WithNoCancel(bool noCancel = true)
 ### RhythmScaleState
 ```csharp
 static Ability StrikingOnBeat(Unit unit)
-static bool TryFind(Unit unit, out RhythmScaleState state, out bool running)
-static bool TryGet(Unit unit, out RhythmScaleState state)
+static bool TryFind(Unit unit, out RhythmScaleState state, out bool running, float subTicks = 0f)
+static bool TryGet(Unit unit, out RhythmScaleState state, float subTicks = 0f)
 readonly bool InSecond
 readonly bool InZone
 readonly float Length
 readonly bool Loaded
 readonly float Position
+readonly float RatePerTick
 readonly bool Reversed
 readonly int Rounds
 readonly float SecondEnd
@@ -1055,6 +1060,7 @@ readonly int Streak
 readonly float ZoneEnd
 readonly float ZoneStart
 bool HasSecond { get; }
+RhythmScaleState Advance(float subTicks, out bool running)
 RhythmScaleState AsOneZone()
 RhythmScaleState WithSecond(Ability slot, Ability secondSlot, float start, float end, bool inSecond)
 ```
@@ -1132,7 +1138,7 @@ readonly int UnitId
 
 ### SimEventKind
 ```csharp
-CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, DefensePierced, ItemUse, RelicAcquired, ItemEffect, HeroKilled, CastCancel, AttackClash, DashHit, AbilityCue, FakeHeroKilled, PropShocked, ItemBroken, GoldTransferred, ItemTransferred, ItemCombined, DuelCue, PepsimanCue, MansionCue
+CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, DefensePierced, ItemUse, RelicAcquired, ItemEffect, HeroKilled, CastCancel, AttackClash, DashHit, AbilityCue, FakeHeroKilled, PropShocked, ItemBroken, GoldTransferred, ItemTransferred, ItemCombined, DuelCue, PepsimanCue, MansionCue, AngraCue
 ```
 
 ### Simulation
@@ -1159,7 +1165,7 @@ const float MasterVisionRange = 1200f
 const int MaxEvents = 64
 const int MaxHeroGold = 10000000
 const int MaxPinnedWorldRewindCheckpoints = 8
-const int MaxPressLag = 24
+const int MaxPressLag = 36
 const int MaxRewindTicks = 12
 const int MaxTemporaryDynamicProps = 96
 const float ObserverWardVisionRange = 1600f
@@ -1250,6 +1256,7 @@ IReadOnlyList<DynamicMapProp> DynamicProps { get; }
 IReadOnlyList<ElectrifiedMapProp> ElectrifiedProps { get; }
 IReadOnlyList<SimEvent> Events { get; }
 bool HideSecretSoloSandboxContent { get; }
+bool IsAngraIntroActive { get; }
 bool IsCombatFrozenByRoundEvent { get; }
 internal bool IsCurrentActionCombo { get; }
 bool IsEventBriefingPaused { get; }
@@ -1259,6 +1266,7 @@ bool IsMansionFinaleActive { get; }
 bool IsNight { get; }
 bool IsNightForced { get; }
 bool IsSimulationPaused { get; }
+internal bool IsStartingForcedAngraMainyu { get; }
 internal bool IsStartingForcedPepsimanRace { get; }
 internal bool IsStartingForcedTohnoMansionEvent { get; }
 MapNavGrid Nav { get; set; }
@@ -1272,6 +1280,7 @@ internal void ActivateVanishHide(Unit hero, VanishStepModifier vanish)
 Ability ActiveForm(Unit unit, int index)
 void AddHolyGrailShards(Unit hero, int amount)
 bool AddRoundWin(int team)
+void AddSakuraStageDamage(float delta, Unit sourceMaster = null)
 bool AddTalentCurrency(Unit hero, TalentTier tier, int amount)
 bool AllowsAbilityInVoidTrial(Unit unit, Ability ability)
 bool Apply(Unit unit, InputFrame frame)
@@ -1293,6 +1302,7 @@ internal int AttackingAbilityIndex(Unit attacker, Ability hint)
 internal int BatProjectilesInArc(Unit batter, Vector2 aimDirection, float radius, float angle, int maxEnemyLevel, float minSpeed, float speedMultiplier, float minRemainingDistance, float bonusDuration, int levelBonus, int maxLevelCap, bool includeOwn, bool includeAlly, bool includeEnemy, List<Projectile> outBatted = null, bool skipUnitTargetedEnemy = false, List<int> skipProjectileIds = null)
 internal Simulation.DamageAttributionScope BeginAbilityDamageScope(Unit owner, Ability ability)
 internal Simulation.DamageAttributionScope BeginAbilityDamageScope(Unit owner, int abilityIndex)
+internal void BeginAngraMainyuEvent(bool openBriefing = true)
 internal Simulation.DamageAttributionScope BeginDamageScope(int code, bool fromMaster = false, bool isCombo = false)
 internal Simulation.DamageAttributionScope BeginDamageScope(int code, DamageSourceKind source, bool fromMaster = false, bool isCombo = false)
 internal Simulation.DamageAttributionScope BeginDamageSourceScope(DamageSourceKind source)
@@ -1325,6 +1335,7 @@ bool CaptureWorldRewindCheckpoint(Unit owner, int abilityIndex)
 internal Vector2 ClampBlink(Vector2 from, Vector2 desired)
 internal Vector2 ClampFreePathToArena(Vector2 from, Vector2 desired)
 internal void CleanupActiveBigPepsiCansOnRoundReset()
+internal void CleanupAngraMainyuEvent()
 internal void CleanupPepsimanRace(bool keepLastResult)
 internal void ClearAllMasterDuelState()
 internal void ClearDustTrueSightZones()
@@ -1339,6 +1350,7 @@ int ComputeGoldGain(Unit hero, int baseAmount)
 internal Vector2 ComputeTeamBaseSpawn(Unit hero)
 internal int CountActiveHallucinationSquashes(int victimUnitId, bool bigBobOnly = false, bool regularOnly = false)
 int CountTeamRoundHeroes(int team)
+internal void CreditSakuraEvolutionDamage(Unit attackerHero, float delta)
 CastRef CurrentCast(Unit unit, Ability ability)
 CastRef CurrentCast(Unit unit, int abilityIndex)
 internal void DamageWardHit(Unit hero, Unit ward)
@@ -1403,6 +1415,7 @@ internal bool GrantProjectedItem(Unit hero, ItemId id)
 internal void HandlePepsimanVendingHit(Unit machine, Unit source)
 internal bool HasActiveHallucinationSquash(int victimUnitId, bool bigBobOnly = false, bool regularOnly = false)
 internal bool HasActiveTerrainBypass(Unit mover)
+bool HasAnyDarkSakuraInMatch()
 internal bool HasAnySharedBuildingRift()
 bool HasDirectTeamVisionOfPoint(Vector2 pos, int viewerTeam)
 bool HasInteractivePropBatter()
@@ -1476,7 +1489,7 @@ bool IsVisibleToTeam(Unit target, int viewerTeam)
 bool IsVisionIsolated(Unit viewer)
 bool IssueAttackMove(Unit unit, Vector2 point, bool allowCancel = true)
 bool IssueCast(Unit unit, Ability ability, CastTarget target)
-bool IssueMove(Unit unit, Vector2 point, bool allowCancel = true, bool hasFacingAngle = false, float facingAngle = 0f, bool jumpRequested = false)
+bool IssueMove(Unit unit, Vector2 point, bool allowCancel = true, bool hasFacingAngle = false, float facingAngle = 0f, bool jumpRequested = false, bool directDirectionalMove = false)
 bool IssueStop(Unit unit)
 internal bool KeepsUnbreakableDash(Unit unit, bool lost, int opponentAttackId, bool opponentIsCombo = false)
 void LandMapProp(int propId, Vector2 landingPos, float yawRad)
@@ -1542,6 +1555,7 @@ DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vecto
 internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false, bool ignoreMatchupLevelBonus = false, bool allowDegradedZero = true)
 internal Vector2 ResolveNearestInCurrentZone(Vector2 origin, Vector2 desired)
 int ResolveTriadCastTargetId(Unit duelist, Ability ability, Vector2 handsPos, int handsHoverId)
+int ResolveTriadItemEnemyTargetId(Unit duelist, Vector2 handsPos, int handsHoverId)
 void RestartRound()
 void RestoreTrainingUnits()
 internal void ReturnHeroToDuelLobbyFromVoid(Unit hero, Vector2? overridePos = null, Vector2? overrideFacing = null)
@@ -1564,8 +1578,10 @@ internal Vector2 SettleOnNav(Vector2 pos, byte requiredZone = 0, ushort required
 internal void SettleUnit(Unit unit)
 internal float SharedCooldownRemaining(Unit hero, ItemId id)
 internal bool ShouldCarryVoidTrialAcrossRound(Unit hero)
+internal bool ShouldTriggerAngraMainyuRound()
 internal bool ShouldTriggerPepsimanRaceRound()
 internal bool ShouldTriggerTohnoMansionRound(out int triggerUnitId, out float chancePct, out float rollPct)
+bool SkipAngraMainyuPhase()
 bool SkipDuelEventTimer()
 void SkipPepsimanStartDelay()
 bool SkipTohnoMansionTimer()
@@ -1580,6 +1596,7 @@ internal Unit SpawnOrReuseCompanion(Unit ownerMaster, UnitKind kind, string load
 internal Unit SpawnOrReuseCorruptedHero(Unit ownerMaster, string heroLoadout, float maxHealth, float moveSpeed, float strength, float agility, float intelligence, Unit controllerUnit = null)
 DynamicMapProp SpawnRestingProp(MapPropKind kind, Vector2 position, float yawRad, DynamicPropFlags flags = DynamicPropFlags.None)
 bool SpendHolyGrailShard(Unit hero, int boon)
+void StartAngraMainyuEventRound(bool showBriefing = true)
 void StartBlackMarketAuction()
 internal void StartDash(Unit unit, Ability source, Vector2[] waypoints, float speed, DashParams p)
 void StartDash(Unit unit, Ability source, Vector2 destination, float speed, DashParams p, bool slowImmune = false)
@@ -1592,6 +1609,7 @@ internal void StartTeamItemCooldown(Unit caster, ItemId id, float cd)
 void StartTohnoMansionEventRound(bool showBriefing = true)
 void StartTriadDuelEventRound(bool showBriefing = true)
 void Step()
+internal void StepAngraMainyuEvent(float dt)
 internal bool StepChaseMove(Unit unit, Vector2 goal)
 internal void StepDustTrueSightZones(float dt)
 internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir, bool updateFacing = true)
@@ -1606,6 +1624,7 @@ internal void SummonStrashilkaSquash(Unit ownerHero, Unit mine, Unit victim)
 internal bool SurvivedHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
 bool SwapItemSlots(Unit hero, int fromSlot, int toSlot)
 internal void SyncAbilityDefense(Unit target, Ability source, int level, float angle)
+internal void SyncAllDarkSakuraMaxMana()
 internal void SyncDynamicPropNav()
 bool SyncEventBriefingRequiredMask(ulong connectedHumanMask)
 internal void SyncHistoryFrom(RemoteInterpolation remote, int ownUnitId)
@@ -1653,6 +1672,7 @@ void TweenProjectileDirection(Projectile p, float degrees, float duration)
 float UnitHeight(Unit unit)
 bool UnlockTalent(Unit hero, int nodeIndex)
 void UpdateCarriedProp(int propId, Vector2 pos, float aboveGround, float yawRad)
+internal float UpdatePressLag(Unit unit, double viewTick)
 bool UseItem(Unit unit, int slot, Vector2 point = default, int targetUnitId = -1)
 bool VoteSkipEventBriefing(Unit hero)
 void WarmupNavigation()
@@ -1829,6 +1849,7 @@ int CombatLevelBonus { get; }
 Ability ComboProtectedSourceAbility { get; }
 int CompanionControllerHeroId { get; }
 float CooldownMultiplier { get; }
+bool CorpseDevoured { get; set; }
 float CurrentMoveSpeed { get; }
 float CurrentTurnRate { get; }
 float DashSpeedMultiplier { get; }
@@ -1848,6 +1869,7 @@ bool HasPendingItem { get; }
 bool HasUnitCollision { get; }
 bool HealingDisabled { get; }
 float HealingMultiplier { get; }
+float Health { get; set; }
 bool HidesHealthFromEnemies { get; }
 bool IgnoresTrueSight { get; }
 bool InFreeForAll { get; }
@@ -1898,7 +1920,7 @@ internal int VisualSnapCount { get; }
 internal float AbsorbBarrierDamage(float amount, Unit source = null, bool isDamageOverTime = false, Vector2? attackTravel = null, Simulation sim = null)
 T AddAbility<T>(T ability)
 internal float BarrierFor(Unit source, bool isDamageOverTime = false, Vector2? attackTravel = null)
-internal void BufferOrder(Order order)
+internal void BufferOrder(Order order, double viewTick = -1)
 internal void ClearAbilities()
 void ClearAllChannelMultipliers()
 internal void ClearBufferedOrders()
@@ -1911,6 +1933,7 @@ internal void ClearRollingDamageLog()
 internal void ClearTalents()
 int CombatLevelBonusFor(int baseLevel, Modifier exclude = null)
 int DefenseLevelBonusFor(int baseLevel)
+internal Order DequeueBufferedOrderAt(int index, out double viewTick)
 T FindAbility<T>()
 int FindItemSlot(ItemId id)
 T FindModifier<T>()
@@ -1940,6 +1963,7 @@ internal void RebuildModifierCaches()
 internal void RecordIncomingDamage(int attackerHeroId, DeathRecapSourceKind sourceKind, short sourceIndex, DeathRecapDamageType damageType, float dealt, float barrierAbsorbed, long tick)
 internal void RefreshCooldownTimeScale()
 internal float RefundBarrierDamage(float amount)
+internal void RemoveBufferedOrderAt(int index)
 internal Modifier RentPooledModifier(int modTypeId)
 internal void ReturnPooledModifier(Modifier m)
 void SetChannelMultiplier(TimeChannel channel, float multiplier)
@@ -2320,6 +2344,7 @@ static readonly InputBind[] DefaultItemBinds
 static readonly InputBind DefaultMatchMenuBind
 static readonly InputBind DefaultPauseMatchBind
 static readonly InputBind DefaultPingBind
+static readonly InputBind DefaultQuickBuyBind
 static readonly InputBind DefaultRemovePortalBind
 static readonly InputBind DefaultScoreboardBind
 static readonly InputBind DefaultSelectHeroBind
@@ -2329,6 +2354,7 @@ static readonly InputBind DefaultSeveredHandBind
 static readonly InputBind DefaultShopBind
 static readonly InputBind[] DefaultSlotBinds
 static readonly Key[] DefaultSlotKeys
+static readonly InputBind DefaultStickyBuyBind
 static readonly InputBind DefaultStopBind
 static readonly InputBind DefaultSwitchControlBind
 static readonly int FirstPersonBindCount
@@ -2346,6 +2372,7 @@ const int MinFirstPersonSensitivity = 20
 const int MinFreeCameraSpeed = 1000
 const int MinRenderScale = 50
 const int MinUiScale = 70
+const int ShopPinnedSlotCount = 3
 const int SlotCount = 8
 const int ThemeDefaultColorRgb = -1
 static GameSettings Current { get; }
@@ -2419,11 +2446,15 @@ bool SelectionRings { get; set; }
 float SfxVolume { get; }
 int SfxVolumePercent { get; set; }
 int ShadowQuality { get; set; }
+string ShopPinnedItemsRaw { get; set; }
+bool ShopQuickBuyCollapsed { get; set; }
 bool ShowBarNumbers { get; set; }
 bool ShowCombatText { get; set; }
 bool ShowControlsHint { get; set; }
 bool ShowHealthBars { get; set; }
 bool ShowPerformanceStats { get; set; }
+bool ShowShopPinned { get; set; }
+bool ShowShopQuickBuy { get; set; }
 Key[] SlotKeys { get; }
 bool Ssao { get; set; }
 int TextureQuality { get; set; }
@@ -2475,6 +2506,8 @@ string SetSlotBind(int slot, InputBind bind)
 ```csharp
 static HeroVisual For(string loadout)
 static HeroVisual For(Unit unit, bool isOwnerViewer = true)
+static HeroVisual For(string loadout, Simulation world)
+static HeroVisual For(Unit unit, Simulation world, bool isOwnerViewer = true)
 Texture2D GlitchPortraitTexture { get; }
 Texture2D PortraitTexture { get; }
 Texture2D TopBannerTexture { get; }
@@ -2801,6 +2834,7 @@ internal bool IsOtherComboMusicActive { get; }
 internal int LocalOwnTeam { get; }
 internal int LocalOwnUnitId { get; }
 double RemoteDelayMs { get; }
+internal float RhythmSubTicks { get; }
 internal UnitViews.SideComboCamera SideCamera { get; }
 internal void AddCallout(int unitId, Vector3 worldPosition, CombatCalloutKind kind)
 internal void ApplyFlightZoomBoost(float boost)
@@ -2831,17 +2865,19 @@ internal void RequestHeroStencilMask()
 internal Unit ResolveDrawnUnit(int unitId)
 internal GameObject ResolveHeroPrefab(string loadout)
 internal GameObject ResolveHeroPrefabForCinematic(string loadout)
+internal GameObject ResolveVoidShikiModel()
 internal void SetAmbientMinimapGhost(bool active, Vector2 simPos)
 internal void SetAmbientWorldLinesPulse(float pulse01)
 internal void SetFirstPersonCamera(in UnitViews.FirstPersonCameraState state, int hiddenUnitId = -1)
 internal void SetFirstPersonInspectHeld(bool held)
+internal void SetGameplayCameraTilt(in UnitViews.GameplayCameraTiltState state)
 internal void SetHoveredRenderers(Renderer[] renderers, Color outlineColor)
 internal void SetHoveredUnit(int unitId, Color outlineColor)
 internal void SetPreviewActorFx(string loadout, GameObject actor, Animation anim, AnimationClip clip)
 internal bool ShouldSuppressGlobalComboCue(Unit caster, bool hidden)
 internal void Spawn(UnitViews.Entry e, Unit unit, string path, bool follow, Action<VfxPlayer.Effect, Unit> setControlPoints, float ahead = 0f)
 internal void SpawnAfterimage(GameObject prefab, Vector3 position, Quaternion rotation, string clipName, float clipTime, int entryIndex = -1, float unitTimeScale = 1f, float animRate = -1f, float freezeDuration = 0.1f, float startAlpha = 0.72f, float fadeDelay = 0f, float fadeDuration = 0.95f, Color? tint = null, bool hideHarpoon = false, Color? glow = null)
-internal VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation, bool boneAttachment = false, bool destroyImmediate = false, bool positionOnly = false, bool followDashClock = false)
+internal VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation, bool boneAttachment = false, bool destroyImmediate = false, bool positionOnly = false, bool followDashClock = false, float clockMultiplier = 1f)
 internal VfxPlayer.Effect SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, float duration, float scale = 1.6f, bool destroyImmediate = false)
 internal VfxPlayer.Effect SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, UnitViews.Entry victim, float duration, float scale = 1.6f, bool destroyImmediate = false)
 internal void TriggerFirstPersonInspect(Unit unit, bool freshPress)

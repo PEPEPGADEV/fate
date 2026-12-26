@@ -540,6 +540,63 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case DarkSakuraDevourHealModifier devourHeal:
+                    {
+                        var icon = HudAssets.LoadTexture("Hud/dark_sakura_r");
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "sakura-devour-heal",
+                            Kind = HudBuffKind.Buff,
+                            Icon = icon,
+                            Glyph = icon == null ? "ТЕНЬ" : null,
+                            Badge = $"+{Mathf.RoundToInt(devourHeal.HealPerSecond)}/с",
+                            Remaining = devourHeal.Remaining,
+                            Fraction = devourHeal.TotalDuration > 0f ? Mathf.Clamp01(devourHeal.Remaining / devourHeal.TotalDuration) : -1f,
+                            Title = "Пожирание трупа",
+                            Description = includeTooltipText
+                                ? $"Поглощённая тень постепенно восстанавливает здоровье ({devourHeal.HealPerSecond:0} в секунду)."
+                                : null,
+                        });
+                        break;
+                    }
+                    case AngraMudSlowModifier mudSlow:
+                    {
+                        var icon = HudAssets.LoadTexture("Hud/dark_sakura_passive");
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "angra-mud-slow",
+                            Kind = HudBuffKind.Debuff,
+                            Icon = icon,
+                            Glyph = icon == null ? "ГРЯЗЬ" : null,
+                            Badge = FormatMinusPct(Mathf.RoundToInt(AngraMainyuEventState.MudSlowPercent)),
+                            Remaining = mudSlow.Remaining,
+                            Fraction = -1f,
+                            Title = "Чёрная грязь Грааля",
+                            Description = includeTooltipText
+                                ? $"Скорость движения снижена на {AngraMainyuEventState.MudSlowPercent:0}%, внутри лужи наносится {AngraMainyuEventState.MudDps:0} магического урона в секунду."
+                                : null,
+                        });
+                        break;
+                    }
+                    case AngraGrailBossModifier bossMod:
+                    {
+                        var icon = HudAssets.LoadTexture("Hud/dark_sakura_r");
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "angra-grail-boss",
+                            Kind = HudBuffKind.Buff,
+                            Icon = icon,
+                            Glyph = icon == null ? "ГРААЛЬ" : null,
+                            Badge = bossMod.Phase2 ? "ФАЗА II" : "ФАЗА I",
+                            Remaining = -1f,
+                            Fraction = -1f,
+                            Title = "Ангра Майнью · Великий Грааль",
+                            Description = includeTooltipText
+                                ? "Неподвижный сосуд проклятий. Обе команды могут атаковать Грааль, чтобы развеять затмение и прекратить атаки теней."
+                                : null,
+                        });
+                        break;
+                    }
                     case KiritsuguBulletModifier bullet:
                     {
                         results.Add(new HudBuffInfo

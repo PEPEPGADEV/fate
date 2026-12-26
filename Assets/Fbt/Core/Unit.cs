@@ -28,6 +28,7 @@ namespace Fbt.Core
         internal ulong activeItemCooldownMask;
         internal readonly float[] channelScales = { 1f, 1f, 1f, 1f, 1f };
         internal readonly List<Order> bufferedOrders = new List<Order>(MaxBufferedOrders);
+        internal readonly List<double> bufferedViewTicks = new List<double>(MaxBufferedOrders);
         internal Simulation ownerSim;
         internal bool hasHeightAbility;
         internal bool hasCrossUnitHeightAbility;
@@ -102,7 +103,7 @@ namespace Fbt.Core
         /// </summary>
         public float ViewLag { get; internal set; }
         /// <summary>Server only: how many ticks old the picture was on which this unit's player gave its last order, 0..<see cref="Simulation.MaxPressLag"/>.</summary>
-        internal int PressLag;
+        internal float PressLag;
         // Position at the end of each recent tick, indexed by tick modulo the length (Simulation.SeenPosition).
         internal readonly Vector2[] history = new Vector2[Simulation.HistoryLength];
 
@@ -411,8 +412,24 @@ namespace Fbt.Core
             }
             internal set => BaseMaxHealth = value;
         }
-        public float Health { get; internal set; }
-        public bool IsAlive => Health > 0f;
+        float health;
+        bool corpseDevoured;
+        public float Health
+        {
+            get => health;
+            internal set
+            {
+                health = value;
+                if (value > 0f) corpseDevoured = false;
+            }
+        }
+        /// <summary>True after this dead hero's corpse has been devoured (e.g. Dark Sakura R); clears automatically on revive.</summary>
+        public bool CorpseDevoured
+        {
+            get => corpseDevoured && !IsAlive;
+            internal set => corpseDevoured = value;
+        }
+        public bool IsAlive => health > 0f;
         public bool IsTargetable =>
             IsAlive && Kind != UnitKind.Summon && Kind != UnitKind.Ward && !IsHiddenFromMap
             && (Kind != UnitKind.Master || MasterState == MasterState.Active || MasterState == MasterState.LenLastStand);
@@ -433,7 +450,17 @@ namespace Fbt.Core
         public bool HasUnitCollision =>
             IsAlive && (Kind == UnitKind.Hero || IsCorruptedHero || (Kind == UnitKind.Master && MasterState == MasterState.Active))
             && !IsHiddenFromMap && !IsComboProtected && !HasFreePathing && !IsCamouflaged;
-        public bool IsProtected => ProtectionModifier.Of(this) != null || IsHiddenFromMap;
+        public bool IsProtected => ProtectionModifier.Of(this) != null || IsHiddenFromMap || HasProtectionModifier;
+
+        bool HasProtectionModifier
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].GrantsProtection) return true;
+                return false;
+            }
+        }
         public bool IsAnchored =>
             IsComboAnchored || HasAnchorModifier || (Kind == UnitKind.Master && MasterState != MasterState.Active);
 
@@ -810,13 +837,57 @@ namespace Fbt.Core
         public IReadOnlyList<Order> BufferedOrders => bufferedOrders;
         public int BufferedOrderCount => bufferedOrders.Count;
 
-        internal void BufferOrder(Order order)
+        internal void BufferOrder(Order order, double viewTick = -1.0)
         {
-            if (bufferedOrders.Count >= MaxBufferedOrders) bufferedOrders.RemoveAt(0);
+            while (bufferedViewTicks.Count < bufferedOrders.Count) bufferedViewTicks.Add(-1.0);
+            if (order.IsDirectionalMove)
+            {
+                for (int i = bufferedOrders.Count - 1; i >= 0; i--)
+                {
+                    if (bufferedOrders[i].IsDirectionalMove)
+                    {
+                        bufferedOrders[i] = order;
+                        bufferedViewTicks[i] = viewTick;
+                        return;
+                    }
+                }
+                if (bufferedOrders.Count >= MaxBufferedOrders) return;
+                bufferedOrders.Add(order);
+                bufferedViewTicks.Add(viewTick);
+                return;
+            }
+            if (bufferedOrders.Count >= MaxBufferedOrders)
+            {
+                int dirIdx = -1;
+                for (int i = 0; i < bufferedOrders.Count; i++)
+                {
+                    if (bufferedOrders[i].IsDirectionalMove) { dirIdx = i; break; }
+                }
+                RemoveBufferedOrderAt(dirIdx >= 0 ? dirIdx : 0);
+            }
             bufferedOrders.Add(order);
+            bufferedViewTicks.Add(viewTick);
         }
 
-        internal void ClearBufferedOrders() => bufferedOrders.Clear();
+        internal void RemoveBufferedOrderAt(int index)
+        {
+            bufferedOrders.RemoveAt(index);
+            if (index < bufferedViewTicks.Count) bufferedViewTicks.RemoveAt(index);
+        }
+
+        internal Order DequeueBufferedOrderAt(int index, out double viewTick)
+        {
+            var order = bufferedOrders[index];
+            viewTick = index < bufferedViewTicks.Count ? bufferedViewTicks[index] : -1.0;
+            RemoveBufferedOrderAt(index);
+            return order;
+        }
+
+        internal void ClearBufferedOrders()
+        {
+            bufferedOrders.Clear();
+            bufferedViewTicks.Clear();
+        }
 
         /// <summary>Unit vector the unit faces; turns toward <see cref="FacingGoal"/> at <see cref="TurnRate"/>.</summary>
         public Vector2 Facing { get; internal set; } = Vector2.UnitX;

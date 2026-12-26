@@ -189,13 +189,17 @@ namespace Fbt.View
                 var entry = entries[i];
                 var id = entry.Id;
                 var itemBtn = new Button(() => { GameAudioManager.PlayUiClick(); SelectEvent(id); });
+                itemBtn.AddToClassList("hud-card-btn");
+                itemBtn.style.height = StyleKeyword.Auto;
+                itemBtn.style.minHeight = 54;
                 itemBtn.style.flexDirection = FlexDirection.Row;
                 itemBtn.style.alignItems = Align.Center;
+                itemBtn.style.justifyContent = Justify.FlexStart;
                 itemBtn.style.marginBottom = 7;
                 itemBtn.style.overflow = Overflow.Hidden;
                 HudChrome.StyleBox(
                     itemBtn,
-                    padV: 9,
+                    padV: 7,
                     padH: 9,
                     bg: HudTheme.PanelColor,
                     border: HudTheme.Line,
@@ -238,6 +242,8 @@ namespace Fbt.View
                     bold: true,
                     spacing: 0.6f);
                 roundLbl.pickingMode = PickingMode.Ignore;
+                roundLbl.style.whiteSpace = WhiteSpace.Normal;
+                roundLbl.style.marginBottom = 2;
                 var nameLbl = HudChrome.AddLabel(
                     col,
                     entry.ShortTitle,

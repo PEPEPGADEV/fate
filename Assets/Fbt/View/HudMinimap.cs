@@ -308,9 +308,10 @@ namespace Fbt.View
                     if (u.Loadout == Loadouts.PepsiVending) objStyle = 1;
                     else if (u.Loadout == Loadouts.ColaVending) objStyle = 2;
                     else if (u.Loadout == Loadouts.Pepsiman) objStyle = 3;
+                    else if (u.Loadout == Loadouts.AngraGrail) objStyle = 4;
                 }
                 bool sameOwnTeam = own != null && drawnWorld.AreAllies(u, own);
-                bool alwaysShowObjective = objStyle == 1 || objStyle == 2 || objStyle == 3;
+                bool alwaysShowObjective = objStyle == 1 || objStyle == 2 || objStyle == 3 || objStyle == 4;
                 if (own != null && !isOwn && !alwaysShowObjective)
                 {
                     if (sameOwnTeam)
@@ -924,6 +925,11 @@ namespace Fbt.View
                     else pingController.BeginMouseGesture(e.position, simPos, -1);
                     return;
                 }
+                if (playerInput != null && playerInput.IsTriadCameraFollower)
+                {
+                    ReleaseDragCapture();
+                    return;
+                }
                 ReleaseDragCapture();
                 dragging = true;
                 capturedPointerId = e.pointerId;
@@ -933,7 +939,9 @@ namespace Fbt.View
             else if (e.button == 1)
             {
                 e.StopPropagation();
-                bool canMove = canIssueMoveOrders && (playerInput != null ? playerInput.CommandHeroId >= 0 : net?.Client?.OwnUnit != null);
+                bool canMove = canIssueMoveOrders
+                    && !(playerInput != null && playerInput.IsTriadLegsMoveActive)
+                    && (playerInput != null ? playerInput.CommandHeroId >= 0 : net?.Client?.OwnUnit != null);
                 if (!canMove) return;
                 if (playerInput != null)
                     playerInput.QueueCommandOrder(Order.Move(simPos).WithMaster(playerInput.IsCommandingMaster));
@@ -950,7 +958,7 @@ namespace Fbt.View
         void OnPointerMove(PointerMoveEvent e)
         {
             if (!dragging || canvasHost == null) return;
-            if ((e.pressedButtons & 1) == 0)
+            if ((e.pressedButtons & 1) == 0 || (playerInput != null && playerInput.IsTriadCameraFollower))
             {
                 ReleaseDragCapture();
                 if (canvasHost.HasPointerCapture(e.pointerId))
@@ -1088,6 +1096,14 @@ namespace Fbt.View
                     overlayMesh.AddRectFilled(pt.x - 4.2f, pt.y - 4.2f, pt.x + 4.2f, pt.y + 4.2f, new Color(0.03f, 0.04f, 0.07f, 0.92f));
                     overlayMesh.AddRectFilled(pt.x - 3.0f, pt.y - 3.0f, pt.x + 3.0f, pt.y + 3.0f, vmCol);
                     overlayMesh.AddRectOutline(new Vector2(pt.x - 3.6f, pt.y - 3.6f), 7.2f, 7.2f, 1.0f, new Color(1f, 1f, 1f, 0.78f));
+                }
+                else if (m.ObjectiveStyle == 4)
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.2f);
+                    overlayMesh.AddDisc(pt, 7.6f + pulse * 2.2f, new Color(0.92f, 0.10f, 0.18f, 0.36f), segments: 16);
+                    overlayMesh.AddDisc(pt, 5.8f, new Color(0.04f, 0.01f, 0.02f, 0.96f), segments: 16);
+                    overlayMesh.AddDisc(pt, 4.1f, new Color(0.95f, 0.12f, 0.22f, 1f), segments: 16);
+                    overlayMesh.AddDisc(pt, 1.8f, new Color(1.0f, 0.85f, 0.88f, 0.95f), segments: 10);
                 }
                 else if (m.IsHero)
                 {

@@ -134,7 +134,7 @@ namespace Fbt.Core
             if (IsExecuteThresholdMet(caster, victim, ExecuteHpPercent)) return true;
             float baseFinal = EstimateDirectPureDamage(sim, caster, victim, RawDamage(caster));
             float deferredPool = TohnoDeferredDamageModifier.TotalOn(victim, caster);
-            var hpUnit = victim.SharesOwnerHealth ? (sim?.GetHero(victim) ?? victim) : victim;
+            var hpUnit = victim.SharesOwnerHealth ? (sim?.HealthPoolUnit(victim) ?? victim) : victim;
             float hpAndBarrier = hpUnit.Health + hpUnit.BarrierFor(caster, isDamageOverTime: false);
             return baseFinal + deferredPool >= hpAndBarrier - 1e-3f;
         }

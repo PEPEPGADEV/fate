@@ -35,6 +35,8 @@ namespace Fbt.Core
             ClearAllMasterDuelState();
             if (Rounds.PepsimanRace.IsActive)
                 CleanupPepsimanRace(keepLastResult: false);
+            if (Rounds.AngraMainyu.Active)
+                CleanupAngraMainyuEvent();
             CleanupActiveBigPepsiCansOnRoundReset();
             Rounds.Active = false;
             Rounds.PendingNextRound = false;
@@ -207,6 +209,14 @@ namespace Fbt.Core
                 Rounds.TohnoMansionEvent.EndActive();
                 Rounds.TohnoMansionEvent.RolledChancePercent = finalChance;
                 Rounds.TohnoMansionEvent.RollPercent = rollPct;
+                RestoreNormalRoundClockAndZone();
+                if (!Rounds.BlackMarket.Open)
+                    StartBlackMarketAuction();
+            }
+            else if (Rounds.AngraMainyu.Active)
+            {
+                CleanupAngraMainyuEvent();
+                ReturnSkippedEventHeroesToNormalBase();
                 RestoreNormalRoundClockAndZone();
                 if (!Rounds.BlackMarket.Open)
                     StartBlackMarketAuction();

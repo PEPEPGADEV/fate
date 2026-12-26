@@ -1359,200 +1359,171 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void DarkSakuraF_ShadowGiant_DelayedLvl3SlamDamagesStunsAndKnocksBackRespectingDefensesAndGuards()
+        public void LenSnowstorm_ComboKillAndTimerOverrun_HoldsArenaUntilComboEndsThenReturnsSurvivorToFuyuki()
         {
-            var (hero, sakura) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: 0f);
-            hero.BaseAgility = 80f; // Highest stat = 80 -> raw dmg = 80 * 3.5 = 280
-            var giant = DarkSakuraShadowGiant.Of(sakura);
-            Assert.IsNotNull(giant);
-            Assert.AreEqual(3, giant.CombatLevel);
+            var nav = TestData.FuyukiNav();
+            sim = new Simulation(nav: nav);
 
-            // 1. Regular enemy inside 340 u takes magical damage, stun, and outward knockback.
-            var target = sim.Spawn(1, new Vector2(560f, 0f), 2000f, 300f, Loadouts.Ikki);
-            IkkiD.Of(target).Radius = 0f;
-            target.MagicResistance = 0f;
+            // Case 1: Enemy with Master Len pulls Tohno Shiki into Snowstorm; Tohno kills enemy with 23 s Nanaya G
+            // (exceeds 20 s storm timer AND has a 0.90 s post-kill tail that anchors caster to CasterAnchorPos).
+            var enemyPos = nav.NearestFree(new Vector2(-200f, 150f), MapNavGrid.ZoneArena);
+            var tohnoPos = nav.NearestFree(new Vector2(200f, 150f), MapNavGrid.ZoneArena);
+            var enemy = sim.Spawn(0, enemyPos, 2000f, 340f, Loadouts.Ikki);
+            var len0 = sim.SpawnMaster(enemy, Loadouts.Len);
+            var tohno = sim.Spawn(1, tohnoPos, 2000f, 340f, Loadouts.TohnoShiki);
+            sim.SpawnMaster(tohno, Loadouts.Rin);
 
-            // 2. Enemy holding LVL 2 defense is PIERCED by LVL 3 Shadow Giant.
-            var lvl2Enemy = sim.Spawn(1, new Vector2(460f, 180f), 2000f, 300f, Loadouts.Ikki);
-            IkkiD.Of(lvl2Enemy).Radius = 0f;
-            lvl2Enemy.MagicResistance = 0f;
-            sim.ApplyDefense(lvl2Enemy, lvl2Enemy, level: 2, duration: 5f, angle: 360f, parry: ParryKind.None);
+            StartSnowstormBetween(enemy, len0, tohno);
+            var storm = LenSnowstorm.Of(len0);
+            Assert.AreEqual(MapNavGrid.ZoneSnow, nav.ZoneId(tohno.Position.X, tohno.Position.Y));
 
-            // 3. Enemy holding LVL 3 defense BLOCKS damage, stun, and knockback.
-            var lvl3Enemy = sim.Spawn(1, new Vector2(460f, -180f), 2000f, 300f, Loadouts.Ikki);
-            IkkiD.Of(lvl3Enemy).Radius = 0f;
-            lvl3Enemy.MagicResistance = 0f;
-            sim.ApplyDefense(lvl3Enemy, lvl3Enemy, level: 3, duration: 5f, angle: 360f, parry: ParryKind.None);
+            // Switch Tohno to Nanaya stance and cast NanayaCombo (G4) at lethal HP.
+            var d = TohnoShikiD.Of(tohno);
+            d.NanayaStance = true;
+            var nanayaG = NanayaCombo.Of(tohno);
+            Assert.IsNotNull(nanayaG);
+            int gSlot = SimTest.AbilityIndex<NanayaCombo>(tohno);
 
-            // 4. Enemy outside 340 u radius (at 380 u from center, inside old 450 u) is unaffected.
-            var farEnemy = sim.Spawn(1, new Vector2(880f, 0f), 2000f, 300f, Loadouts.Ikki);
-            IkkiD.Of(farEnemy).Radius = 0f;
+            enemy.Health = 120f;
+            tohno.Position = nav.NearestFree(enemy.Position + new Vector2(120f, 0f), MapNavGrid.ZoneSnow);
+            Assert.IsTrue(sim.Apply(tohno, Order.CastOn(gSlot, enemy.Id, enemy.Position)),
+                "Nanaya G must start inside Len Snowstorm");
+            Run(nanayaG.CastTime + 0.25);
+            Assert.IsTrue(nanayaG.Active, "Nanaya G cutscene must be active");
 
-            var aim = new Vector2(500f, 0f);
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, aim).WithMaster()));
-            Assert.AreEqual(MasterState.Active, sakura.MasterState);
+            // Advance past the 20 s Snowstorm timer while Nanaya G is still running: storm must hold open and snapshot cleanly.
+            Run(storm.StormDuration + 0.5);
+            Assert.AreEqual(LenSnowstormStage.Active, storm.Stage,
+                "Snowstorm must stay active while Nanaya G is running past the 20 s timer");
+            Assert.AreEqual(0f, storm.StormRemaining, 1e-4f);
+            Assert.IsTrue(nanayaG.Active, "Snowstorm timer must never cancel an active G combo");
+            Assert.AreEqual(MapNavGrid.ZoneSnow, nav.ZoneId(tohno.Position.X, tohno.Position.Y));
 
-            // Mid-windup: nobody damaged yet!
-            Run(giant.CastTime + giant.SlamDelay - 0.15);
-            Assert.IsTrue(giant.GiantActive);
-            Assert.IsFalse(giant.SlamDone);
-            Assert.AreEqual(2000f, target.Health, 0.01f, "Must not deal damage before delayed slam completes");
+            var snap = SimTest.Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false, nav: nav);
+            SimTest.Restore(mirror, snap);
+            Assert.AreEqual(LenSnowstormStage.Active, LenSnowstorm.Of(mirror.GetUnit(len0.Id)).Stage);
 
-            // Step past slam impact!
-            Run(0.25);
-            Assert.IsTrue(giant.SlamDone);
+            // Step to completion of Nanaya G (kills enemy at 22.10 s, finishes post-kill tail at 23.00 s).
+            Run(4.0);
+            Assert.IsFalse(enemy.IsAlive, "Nanaya G must kill Len's hero");
+            Assert.IsFalse(nanayaG.Active, "Nanaya G must finish cleanly");
+            Assert.AreEqual(LenSnowstormStage.None, storm.Stage,
+                "Snowstorm must close once Nanaya G finishes");
+            Assert.AreEqual(MapNavGrid.ZoneArena, nav.ZoneId(tohno.Position.X, tohno.Position.Y),
+                "Tohno must return to Fuyuki instead of staying trapped in ZoneSnow");
+            Assert.Less(Vector2.Distance(tohno.Position, tohnoPos), 350f,
+                "Tohno must return near his pre-storm Fuyuki position");
 
-            float expectedDmg = DarkSakuraShadowGiant.PrimaryStatOf(hero) * giant.StatMultiplier;
-            Assert.AreEqual(2000f - expectedDmg, target.Health, 0.5f, "Regular enemy in zone takes full LVL 3 slam damage");
-            Assert.IsTrue(target.IsStunned, "Regular enemy is stunned by Shadow Giant slam");
-            Assert.IsNotNull(target.Knockback, "Regular enemy is knocked back outward from slam center");
-            Assert.Greater(target.Knockback.End.X, target.Knockback.Start.X + 100f, "Knockback pushes outward (+X) from slam center (500,0)");
+            // Case 2: True Tohno G (4.20 s) cast with < 2 s left on Snowstorm kills enemy after 20 s boundary.
+            sim = new Simulation(nav: nav);
+            enemy = sim.Spawn(0, enemyPos, 2000f, 340f, Loadouts.Ikki);
+            len0 = sim.SpawnMaster(enemy, Loadouts.Len);
+            tohno = sim.Spawn(1, tohnoPos, 2000f, 340f, Loadouts.TohnoShiki);
+            sim.SpawnMaster(tohno, Loadouts.Rin);
+            TohnoShikiD.Of(tohno).CompleteEvolution(sim, tohno, TohnoEvolution.TrueTohno);
 
-            Assert.AreEqual(2000f - expectedDmg, lvl2Enemy.Health, 0.5f, "LVL 3 Shadow Giant pierces LVL 2 defense");
-            Assert.IsTrue(lvl2Enemy.IsStunned);
+            StartSnowstormBetween(enemy, len0, tohno);
+            storm = LenSnowstorm.Of(len0);
+            Run(storm.StormDuration - 1.5);
+            Assert.AreEqual(LenSnowstormStage.Active, storm.Stage);
 
-            Assert.AreEqual(2000f, lvl3Enemy.Health, 0.01f, "LVL 3 defense blocks LVL 3 Shadow Giant damage");
-            Assert.IsFalse(lvl3Enemy.IsStunned, "LVL 3 defense blocks Shadow Giant stun");
-            Assert.IsNull(lvl3Enemy.Knockback, "LVL 3 defense blocks Shadow Giant knockback");
+            var trueG = TrueTohnoCombo.Of(tohno);
+            Assert.IsNotNull(trueG);
+            int trueGSlot = SimTest.AbilityIndex<TrueTohnoCombo>(tohno);
+            enemy.Health = enemy.MaxHealth * 0.2f; // Below execute threshold
+            tohno.Position = nav.NearestFree(enemy.Position + new Vector2(120f, 0f), MapNavGrid.ZoneSnow);
+            Assert.IsTrue(sim.Apply(tohno, Order.CastOn(trueGSlot, enemy.Id, enemy.Position)),
+                "True Tohno G must start inside Len Snowstorm");
+            Run(trueG.CastTime + 2.0); // Past 20 s storm timer, mid-cutscene
+            Assert.AreEqual(LenSnowstormStage.Active, storm.Stage,
+                "Snowstorm must stay active through True Tohno G cutscene past 20 s timer");
+            Assert.IsTrue(trueG.Active);
 
-            Assert.AreEqual(2000f, farEnemy.Health, 0.01f, "Enemy outside AoeRadius is unaffected");
-            Assert.IsFalse(farEnemy.IsStunned);
+            Run(trueG.TotalDuration);
+            Assert.IsFalse(enemy.IsAlive, "True Tohno G must execute Len's hero");
+            Assert.IsFalse(trueG.Active);
+            Assert.AreEqual(LenSnowstormStage.None, storm.Stage);
+            Assert.AreEqual(MapNavGrid.ZoneArena, nav.ZoneId(tohno.Position.X, tohno.Position.Y),
+                "True Tohno must return to Fuyuki after killing Len's hero with G");
 
-            // Step past post-slam linger -> Giant cleans up cleanly.
-            Run(giant.LingerAfterSlam + 0.15);
-            Assert.IsFalse(giant.GiantActive);
+            // Case 3: Pure Nanaya G (2.72 s counter cutscene) triggered with < 1 s left on Snowstorm kills enemy after 20 s boundary.
+            sim = new Simulation(nav: nav);
+            enemy = sim.Spawn(0, enemyPos, 2000f, 340f, Loadouts.Ikki);
+            len0 = sim.SpawnMaster(enemy, Loadouts.Len);
+            tohno = sim.Spawn(1, tohnoPos, 2000f, 340f, Loadouts.TohnoShiki);
+            sim.SpawnMaster(tohno, Loadouts.Rin);
+            TohnoShikiD.Of(tohno).CompleteEvolution(sim, tohno, TohnoEvolution.PureNanaya);
+
+            StartSnowstormBetween(enemy, len0, tohno);
+            storm = LenSnowstorm.Of(len0);
+            Run(storm.StormDuration - 0.8);
+            Assert.AreEqual(LenSnowstormStage.Active, storm.Stage);
+
+            var pureG = PureNanayaCombo.Of(tohno);
+            Assert.IsNotNull(pureG);
+            int gHudSlot = Loadouts.Slots(Loadouts.TohnoShiki)[7];
+            Assert.AreSame(pureG, sim.ActiveForm(tohno, gHudSlot));
+            enemy.Health = 120f;
+            tohno.Position = nav.NearestFree(enemy.Position + new Vector2(120f, 0f), MapNavGrid.ZoneSnow);
+            Assert.IsTrue(sim.Apply(tohno, Order.Cast(gHudSlot, tohno.Position)),
+                "Pure Nanaya G stance must start inside Len Snowstorm");
+            Assert.IsTrue(pureG.IsStanceActive);
+            sim.ApplyDamage(enemy, tohno, pureG.CounterMinDamage + 25f);
+            Assert.IsTrue(pureG.IsCutsceneStage, "Pure Nanaya G counter cutscene must trigger");
+
+            Run(1.2); // Past 20 s storm timer, mid-cutscene
+            Assert.AreEqual(LenSnowstormStage.Active, storm.Stage,
+                "Snowstorm must stay active through Pure Nanaya G cutscene past 20 s timer");
+            Assert.IsTrue(pureG.IsCutsceneStage);
+
+            Run(pureG.TotalDuration);
+            Assert.IsFalse(enemy.IsAlive, "Pure Nanaya G must kill Len's hero");
+            Assert.IsFalse(pureG.Active);
+            Assert.AreEqual(LenSnowstormStage.None, storm.Stage);
+            Assert.AreEqual(MapNavGrid.ZoneArena, nav.ZoneId(tohno.Position.X, tohno.Position.Y),
+                "Pure Nanaya must return to Fuyuki after killing Len's hero with G");
+
+            // Case 4: Post-kill combo hold with plenty of storm remaining (Lei Heng G FinisherHold + OriginZone settle).
+            sim = new Simulation(nav: nav);
+            enemy = sim.Spawn(0, enemyPos, 2000f, 340f, Loadouts.Ikki);
+            len0 = sim.SpawnMaster(enemy, Loadouts.Len);
+            var leiHeng = sim.Spawn(1, tohnoPos, 2000f, 340f, Loadouts.LeiHeng);
+            sim.SpawnMaster(leiHeng, Loadouts.Rin);
+
+            StartSnowstormBetween(enemy, len0, leiHeng);
+            storm = LenSnowstorm.Of(len0);
+            var lhG = LeiHengCombo.Of(leiHeng);
+            Assert.IsNotNull(lhG);
+            int lhGSlot = SimTest.AbilityIndex<LeiHengCombo>(leiHeng);
+            enemy.Health = 80f;
+            leiHeng.Position = nav.NearestFree(enemy.Position + new Vector2(180f, 0f), MapNavGrid.ZoneSnow);
+            Assert.IsTrue(sim.Apply(leiHeng, Order.Cast(lhGSlot, enemy.Position)),
+                "Lei Heng G must start inside Len Snowstorm");
+
+            Run(12.0);
+            Assert.IsFalse(enemy.IsAlive, "Lei Heng G must kill Len's hero");
+            Assert.IsFalse(lhG.Active);
+            Assert.AreEqual(LenSnowstormStage.None, storm.Stage);
+            Assert.AreEqual(MapNavGrid.ZoneArena, nav.ZoneId(leiHeng.Position.X, leiHeng.Position.Y),
+                "Lei Heng must return to Fuyuki instead of being snapped back to ZoneSnow by FinisherHold OriginZone settle");
         }
 
         [Test]
-        public void DarkSakuraF_ShadowGiant_InterruptDuringCastCancelsSummon()
-        {
-            var (hero, sakura) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: 0f);
-            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 300f, Loadouts.Ikki);
-            var giant = DarkSakuraShadowGiant.Of(sakura);
-
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, new Vector2(400f, 0f)).WithMaster()));
-            Run(0.15);
-            Assert.AreSame(giant, sakura.Casting);
-
-            // Stun Dark Sakura during her 0.45 s cast windup -> cancels summon!
-            sim.ApplyModifier<StunModifier>(sakura, enemy, 0.5f);
-            Run(0.5);
-            Assert.IsFalse(giant.GiantActive, "Stunned cast must not spawn Shadow Giant");
-            Assert.AreEqual(2000f, enemy.Health, 0.01f);
-        }
-
-        [Test]
-        public void DarkSakuraR_Corruption_KillCaptureSummonControlLevelCapNoGAndRapidDecay()
-        {
-            var (hero, sakura) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: 0f);
-            IkkiD.Of(hero).Radius = 0f;
-            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 1600f, 340f, Loadouts.Ikki);
-            IkkiD.Of(enemy).Radius = 0f;
-            enemy.BaseStrength = 45f;
-            enemy.BaseAgility = 70f;
-            enemy.BaseIntelligence = 30f;
-
-            var corr = DarkSakuraCorruption.Of(sakura);
-            Assert.IsNotNull(corr);
-            Assert.IsFalse(corr.HasSoulCharge);
-            Assert.IsFalse(sim.Apply(hero, Order.Cast(8, new Vector2(300f, 0f)).WithMaster()), "Cannot cast R without a captured soul");
-
-            // Kill enemy hero -> Dark Sakura captures its soul!
-            sim.ApplyDamage(hero, enemy, 5000f);
-            Assert.IsFalse(enemy.IsAlive);
-            Assert.IsTrue(corr.HasSoulCharge, "Killing an enemy hero must capture a corrupted soul");
-            Assert.AreEqual(Loadouts.Ikki, corr.CapturedLoadout);
-
-            // Unused soul charge survives round return/reset (critical for 1v1).
-            corr.OnRoundReturn(sim, sakura);
-            corr.OnRoundReset(sim, sakura);
-            Assert.IsTrue(corr.HasSoulCharge, "Unused soul charge must persist across round reset");
-
-            // Cast R (ability index 8) -> summons controllable corrupted Ikki at aimed point.
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(8, new Vector2(320f, 0f)).WithMaster()));
-            Run(corr.CastTime + 0.05);
-            Assert.IsFalse(corr.HasSoulCharge, "Summoning consumes the soul charge");
-
-            var summon = sim.GetControlledCompanion(hero);
-            Assert.IsNotNull(summon, "Corrupted summon must be returned by GetControlledCompanion");
-            Assert.AreEqual(UnitKind.Decoy, summon.Kind);
-            Assert.AreEqual(Loadouts.Ikki, summon.Loadout);
-            Assert.IsTrue(summon.IsCorruptedHero);
-            Assert.IsTrue(summon.BlocksComboAbilities);
-            Assert.AreEqual(1, summon.HardCombatLevelCap);
-            Assert.AreEqual(70f, summon.BaseAgility, 0.01f);
-            IkkiD.Of(summon).Radius = 0f;
-
-            // Full player control via Order.WithCompanion(true): Move + regular Q cast work.
-            var startPos = summon.Position;
-            Assert.IsTrue(sim.Apply(hero, Order.Move(startPos + new Vector2(0f, 300f)).WithCompanion()));
-            Run(0.35);
-            Assert.Greater(summon.Position.Y, startPos.Y + 40f, "Corrupted summon must obey WithCompanion Move orders");
-
-            // G combo (IsCombo) is strictly blocked!
-            int comboIdx = -1;
-            for (int i = 0; i < summon.Abilities.Count; i++)
-                if (summon.Abilities[i].IsCombo) { comboIdx = i; break; }
-            Assert.GreaterOrEqual(comboIdx, 0);
-            Assert.IsTrue(sim.IsAbilityBlockedInDuel(summon, summon.Abilities[comboIdx]));
-            Assert.IsFalse(sim.Apply(hero, Order.Cast(comboIdx, summon.Position + new Vector2(200f, 0f)).WithCompanion()),
-                "Corrupted hero must NEVER be able to cast G combo");
-
-            // Regular non-G skill (Ikki Q, index 0) works via WithCompanion!
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, summon.Position + new Vector2(250f, 0f)).WithCompanion()),
-                "Corrupted hero must be able to cast non-G skills");
-            Run(0.15);
-
-            // LVL 1 cap on all LVL >= 1 attacks/dashes/projectiles/defenses, while LVL 0 non-clashable stays LVL 0!
-            Assert.AreEqual(1, Simulation.BoostCombatLevel(summon, 3));
-            Assert.AreEqual(1, Simulation.BoostCombatLevel(summon, 6));
-            Assert.AreEqual(1, Simulation.BoostDefenseLevel(summon, 4));
-            Assert.AreEqual(0, Simulation.ClampUnitLevelCap(summon, 0), "LVL 0 must remain 0");
-
-            var defEnemy = sim.Spawn(1, summon.Position + new Vector2(180f, 0f), 2000f, 300f, Loadouts.Ikki);
-            IkkiD.Of(defEnemy).Radius = 0f;
-            sim.ApplyDefense(defEnemy, defEnemy, level: 2, duration: 5f, angle: 360f, parry: ParryKind.None);
-
-            var blockedRes = sim.ResolveDefense(defEnemy, attackLevel: 3, Vector2.UnitX, summon.Position,
-                canParry: false, out _, attacker: summon);
-            Assert.AreEqual(DefenseResult.Blocked, blockedRes, "Corrupted LVL 3 attack capped to LVL 1 must be blocked by LVL 2 defense");
-
-            var zeroRes = sim.ResolveDefense(defEnemy, attackLevel: 0, Vector2.UnitX, summon.Position,
-                canParry: false, out _, attacker: summon);
-            Assert.AreEqual(DefenseResult.NoDefense, zeroRes, "Corrupted LVL 0 non-clashable attack must stay LVL 0 non-clashable");
-
-            var clampedProj = sim.LaunchProjectile(summon, null, Vector2.UnitX, 1200f, 600f, 0.5f,
-                ProjectileParams.Linear(radius: 40f, level: 3, destroyOnHit: true));
-            Assert.AreEqual(1, clampedProj.Params.Level, "Corrupted LVL 3 projectile must clamp to LVL 1");
-
-            var zeroProj = sim.LaunchProjectile(summon, null, Vector2.UnitX, 1200f, 600f, 0.5f,
-                new ProjectileParams { Radius = 40f, Level = 0, HitUnits = true, CollideWithAttacks = false });
-            Assert.AreEqual(0, zeroProj.Params.Level, "Corrupted LVL 0 non-clashable projectile must stay LVL 0");
-            Assert.IsFalse(zeroProj.Params.CollideWithAttacks, "Corrupted LVL 0 projectile must stay non-clashable");
-
-            var selfDef = sim.ApplyDefense(summon, summon, level: 3, duration: 2f, angle: 360f, parry: ParryKind.None);
-            Assert.IsNotNull(selfDef);
-            Assert.AreEqual(1, selfDef.Level, "Corrupted LVL 3 defense must clamp to LVL 1");
-
-            // Rapid HP decay (7.5%/s by default since Dark Sakura starts upgraded) kills corrupted hero within ~14 s total without awarding hero deaths.
-            Assert.IsTrue(sakura.MasterUpgraded, "Dark Sakura must start upgraded by default");
-            float hpBeforeDecay = summon.Health;
-            Run(3.0);
-            Assert.Less(summon.Health, hpBeforeDecay - summon.MaxHealth * 0.20f, "Corrupted hero must lose HP rapidly");
-            Run(11.5);
-            Assert.IsFalse(summon.IsAlive, "Corrupted hero must die once rapid HP decay reaches 0");
-            Assert.IsNull(sim.GetControlledCompanion(hero));
-            Assert.AreEqual(0, hero.Deaths);
-        }
-
-        [Test]
-        public void DarkSakura_StartsUpgradedByDefault_DevoursOwnGrailShardsForMaxMana_PreservesYellowTalent_AndPersistsAcrossRounds()
+        public void DarkSakura_StartsUpgradedByDefault_DevoursOwnGrailShardsForMaxMana_PreservesYellowTalent_AndRemovesRScaling()
         {
             var s0 = new Vector2(-1200f, 0f);
             var s1 = new Vector2(1200f, 0f);
             var (hero, sakura) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: -1200f);
             var (enemy, rin) = SpawnPair(Loadouts.Zenitsu, Loadouts.Rin, team: 1, x: 1200f);
             sim.StartMatch(s0, s1, Vector2.Zero);
+
+            var slots = Loadouts.Slots(Loadouts.DarkSakura);
+            Assert.AreEqual(-1, slots[4], "Dark Sakura F (Shadow Giant) is temporarily commented out");
+            Assert.AreEqual(7, slots[5], "Dark Sakura R maps to DarkSakuraDevourCorpse at ability index 7");
+            Assert.IsNull(DarkSakuraShadowGiant.Of(sakura));
+            Assert.IsNull(DarkSakuraCorruption.Of(sakura));
+            Assert.IsNotNull(DarkSakuraDevourCorpse.Of(sakura));
 
             Assert.IsTrue(sakura.MasterUpgraded, "Dark Sakura must start upgraded by default");
             Assert.IsFalse(rin.MasterUpgraded, "Other Masters must not start upgraded by default");
@@ -1576,30 +1547,13 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.SpendHolyGrailShard(hero, RoundState.BoonStats), "Dark Sakura's player cannot spend Grail boons");
             Assert.AreEqual(1, enemy.GrailShards, "Other players must still receive their own Grail shards normally");
 
-            // Extra Grail shards (e.g. sandbox / multi-shard) keep stacking +1 max seal each and survive round transitions.
+            // Verify R scaling on legacy DarkSakuraCorruption is stripped even with 3 devoured shards.
             sim.AddHolyGrailShards(hero, 2);
-            Assert.AreEqual(0, hero.GrailShards);
             Assert.AreEqual(3, MasterCoreAbility.Of(sakura).DevouredGrailShards);
             Assert.AreEqual(8, sakura.MasterMaxMana);
-
-            sim.EndRound(-1);
-            sim.Step();
-            Assert.AreEqual(RoundState.GrailGrantRound + 1, sim.Rounds.RoundNumber);
-            Assert.AreEqual(8, sakura.MasterMaxMana, "Devoured Grail shard max-mana bonus must survive round start");
-            Assert.IsTrue(sakura.MasterUpgraded);
-
-            // Snapshot round-trip preserves DevouredGrailShards, MasterUpgraded, and MasterMaxMana byte-identically.
-            using (var ms = new System.IO.MemoryStream())
-            {
-                using (var w = new System.IO.BinaryWriter(ms)) sim.WriteState(w);
-                var mirror = new Simulation(isAuthority: false);
-                using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(ms.ToArray())))
-                    Assert.DoesNotThrow(() => mirror.ReadState(r));
-                var mSakura = mirror.GetUnit(sakura.Id);
-                Assert.IsTrue(mSakura.MasterUpgraded);
-                Assert.AreEqual(8, mSakura.MasterMaxMana);
-                Assert.AreEqual(3, MasterCoreAbility.Of(mSakura).DevouredGrailShards);
-            }
+            var legacyCorr = DarkSakuraCorruption.FromData();
+            Assert.AreEqual(0f, legacyCorr.EffectiveStatBonusPct(sakura), 1e-4f, "Grail shard stat scaling on R must be removed");
+            Assert.AreEqual(legacyCorr.UpgradedHpDecayPctPerSec, legacyCorr.EffectiveDecayPctPerSec(sakura), 1e-4f, "Grail shard decay scaling on R must be removed");
 
             // Switching enemy (holding 1 unspent shard) to Dark Sakura devours that shard immediately;
             // switching Dark Sakura away to Rin clears Dark Sakura's default upgrade cleanly.
@@ -1615,136 +1569,220 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void DarkSakuraR_Corruption_StandInheritsLevel1Cap_AndUpgradeSlowsDecay()
+        public void DarkSakuraR_DevourCorpse_Heals50PctGradually_RestoresAllMana_Adds5000StageDamage_WorksOnAllyAndEnemyOnce()
         {
             var (hero, sakura) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: 0f);
-            sakura.MasterUpgraded = true;
-            var enemyBruno = sim.Spawn(1, new Vector2(400f, 0f), 1800f, 320f, Loadouts.Bruno);
-            sim.ApplyDamage(hero, enemyBruno, 5000f);
+            var (allyHero, _) = SpawnPair(Loadouts.Zenitsu, Loadouts.Rin, team: 0, x: 240f);
+            var enemy = sim.Spawn(1, new Vector2(380f, 0f), 2000f, 300f, Loadouts.MetalBat);
+            IkkiD.Of(hero).Radius = 0f;
 
-            var corr = DarkSakuraCorruption.Of(sakura);
-            Assert.IsTrue(corr.HasSoulCharge);
-            Assert.AreEqual(Loadouts.Bruno, corr.CapturedLoadout);
+            var devour = DarkSakuraDevourCorpse.Of(sakura);
+            Assert.IsNotNull(devour);
+            int devourIdx = Loadouts.Slots(Loadouts.DarkSakura)[5];
+            Assert.AreEqual(7, devourIdx);
+            Assert.AreSame(devour, sakura.Abilities[devourIdx]);
 
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(8, new Vector2(280f, 0f)).WithMaster()));
-            Run(corr.CastTime + 0.05);
+            // Cannot cast R when no hero corpse exists
+            Assert.IsFalse(devour.HasAnyDevourableCorpse(sim, sakura));
+            Assert.IsFalse(sim.Apply(hero, Order.Cast(devourIdx, enemy.Position).WithMaster()));
 
-            var summon = sim.GetControlledCompanion(hero);
-            Assert.IsNotNull(summon);
-            Assert.AreEqual(Loadouts.Bruno, summon.Loadout);
-            var mod = CorruptedHeroModifier.Of(summon);
-            Assert.IsNotNull(mod);
-            Assert.AreEqual(corr.UpgradedHpDecayPctPerSec, mod.DecayPctPerSec, 0.01f, "Upgraded Dark Sakura must slow decay rate");
+            // Kill enemy hero (note: hero dealt 2000 damage -> SharedSakuraDamage = 2000), drop hero HP to 20% and Sakura mana to 0
+            sim.ApplyDamage(hero, enemy, 5000f);
+            Assert.IsFalse(enemy.IsAlive);
+            Assert.IsFalse(enemy.CorpseDevoured);
+            float dmgBeforeDevour = sim.Rounds.AngraMainyu.SharedSakuraDamage;
 
-            // Cast Bruno Q (slot 0 -> ability index 1) to manifest Sticky Fingers stand and verify it inherits LVL 1 cap!
-            var brunoSlots = Loadouts.Slots(Loadouts.Bruno);
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(brunoSlots[0], summon.Position + new Vector2(200f, 0f)).WithCompanion()));
-            Run(0.35);
+            hero.Health = hero.MaxHealth * 0.20f;
+            float hpBefore = hero.Health;
+            sakura.MasterMana = 0;
 
-            Unit stand = null;
-            for (int i = 0; i < sim.Units.Count; i++)
-                if (sim.Units[i].Loadout == Loadouts.BrunoStand && sim.Units[i].OwnerUnitId == summon.Id && sim.Units[i].IsAlive)
-                    stand = sim.Units[i];
-            Assert.IsNotNull(stand, "Corrupted Bruno must be able to summon his Stand");
-            Assert.AreEqual(1, stand.HardCombatLevelCap, "Corrupted hero's Stand must inherit LVL 1 hard cap");
-            Assert.IsTrue(stand.IsCorruptedOrOwnedByCorrupted, "Stand must inherit corrupted visual styling");
+            // Cast R on enemy corpse (within snap radius)
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(devourIdx, enemy.Position + new Vector2(50f, 15f)).WithMaster()));
+            Assert.AreEqual(enemy.Id, devour.TargetCorpseUnitId);
+            Assert.AreEqual(MasterState.Active, sakura.MasterState);
+
+            Run(devour.CastTime + 0.05);
+            Assert.IsTrue(enemy.CorpseDevoured, "Devoured enemy corpse must be flagged CorpseDevoured");
+            Assert.AreEqual(sakura.MasterMaxMana, sakura.MasterMana, "Devouring a corpse must restore ALL Master mana");
+            Assert.AreEqual(dmgBeforeDevour + AngraMainyuEventState.CorpseDevourDamageBonus,
+                sim.Rounds.AngraMainyu.SharedSakuraDamage, 0.5f, "Devouring a corpse must add +5,000 shared Sakura stage damage");
+
+            var healMod = DarkSakuraDevourHealModifier.Of(hero);
+            Assert.IsNotNull(healMod, "Hero must receive gradual 50% max HP heal modifier");
+            Assert.Less(hero.Health, hpBefore + hero.MaxHealth * 0.15f, "Heal must be gradual, not instant");
+
+            // After full 5 s HoT duration, hero recovers +50% max HP!
+            Run(devour.HealDuration + 0.10);
+            Assert.IsNull(DarkSakuraDevourHealModifier.Of(hero));
+            Assert.AreEqual(hpBefore + hero.MaxHealth * 0.50f, hero.Health, 2f, "Gradual heal must total 50% of hero max HP");
+
+            // Same corpse cannot be devoured a second time!
+            devour.CooldownRemaining = 0f;
+            Assert.IsFalse(devour.IsDevourableCorpse(sim, sakura, enemy));
+            Assert.IsFalse(sim.Apply(hero, Order.Cast(devourIdx, enemy.Position).WithMaster()));
+
+            // Devouring a fallen ALLY corpse works too — and if +5,000 crosses Stage 1 (10,000), full mana restore fills the NEW +1 max mana!
+            var killer = sim.Spawn(1, new Vector2(620f, 0f), 2000f, 300f, Loadouts.Ikki);
+            sim.ApplyDamage(killer, allyHero, 5000f);
+            Assert.IsFalse(allyHero.IsAlive);
+            sim.AddSakuraStageDamage(9_000f - sim.Rounds.AngraMainyu.SharedSakuraDamage, sakura);
+            Assert.AreEqual(0, sim.Rounds.AngraMainyu.SakuraStage);
+            Assert.AreEqual(5, sakura.MasterMaxMana);
+            sakura.MasterMana = 0;
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(devourIdx, allyHero.Position).WithMaster()));
+            Run(devour.CastTime + 0.05);
+            Assert.IsTrue(allyHero.CorpseDevoured, "Fallen ally corpse must also be devourable");
+            Assert.AreEqual(1, sim.Rounds.AngraMainyu.SakuraStage, "Devour +5,000 crossing 10,000 must reach Stage 1");
+            Assert.AreEqual(6, sakura.MasterMaxMana, "Stage 1 must immediately grant +1 max mana");
+            Assert.AreEqual(6, sakura.MasterMana, "Mana refill must fill the new Stage-Up max mana");
         }
 
         [Test]
-        public void DarkSakuraR_Corruption_CanRaiseDeadAllyBody_ControlledByAllyWith150sCooldown_AndPreservesEnemySoul()
+        public void DarkSakura_SharedFiveStages_Attribution_ModelUnlock_AndStage5AngraEventScheduling()
         {
-            var (sakuraHero, sakura) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: 0f);
-            var (allyHero, _) = SpawnPair(Loadouts.Zenitsu, Loadouts.Rin, team: 0, x: 260f);
-            var enemy = sim.Spawn(1, new Vector2(600f, 0f), 1800f, 320f, Loadouts.MetalBat);
-            IkkiD.Of(sakuraHero).Radius = 0f;
+            var s0 = new Vector2(-1200f, 0f);
+            var s1 = new Vector2(1200f, 0f);
+            var (heroA, sakuraA) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: -1200f);
+            var (heroB, sakuraB) = SpawnPair(Loadouts.Zenitsu, Loadouts.DarkSakura, team: 1, x: 1200f);
+            var (nonSakuraHero, _) = SpawnPair(Loadouts.MetalBat, Loadouts.Rin, team: 0, x: -1000f);
+            var dummy = sim.Spawn(1, new Vector2(600f, 0f), 500000f, 300f, Loadouts.Ricardo);
+            IkkiD.Of(heroA).Radius = 0f;
+            sim.StartMatch(s0, s1, Vector2.Zero);
+            nonSakuraHero.BaseMaxHealth = 20000f;
+            nonSakuraHero.Health = 20000f;
 
-            var corr = DarkSakuraCorruption.Of(sakura);
-            Assert.IsNotNull(corr);
-            Assert.IsFalse(corr.HasSoulCharge);
-            Assert.IsFalse(corr.HasAnyRaisableDeadAlly(sim, sakura));
+            // Non-Sakura player damage must NOT feed the shared Sakura evolution meter!
+            sim.ApplyDamage(nonSakuraHero, dummy, 4000f);
+            Assert.AreEqual(0f, sim.Rounds.AngraMainyu.SharedSakuraDamage, 0.01f);
+            Assert.AreEqual(0, sim.Rounds.AngraMainyu.SakuraStage);
 
-            // Kill allied hero -> body lies at (260, 0). Dark Sakura has NO enemy soul yet, so empty ground must reject
-            // while targeting near the fallen ally's body succeeds!
-            sim.ApplyDamage(enemy, allyHero, 5000f);
-            Assert.IsFalse(allyHero.IsAlive);
-            Assert.IsTrue(corr.HasAnyRaisableDeadAlly(sim, sakura));
-            Assert.IsFalse(sim.Apply(sakuraHero, Order.Cast(8, new Vector2(-200f, 0f)).WithMaster()),
-                "Without an enemy soul, R must reject empty ground far from any fallen ally body");
+            // Damage dealt by BOTH Dark Sakura players sums into one shared meter across all 5 stages!
+            sim.ApplyDamage(heroA, dummy, 6000f);
+            sim.ApplyDamage(heroB, nonSakuraHero, 4500f); // enemy Sakura dealing damage adds to shared pool too
+            Assert.AreEqual(1, sim.Rounds.AngraMainyu.SakuraStage, "10,500 shared Sakura damage reaches Stage 1");
+            Assert.AreEqual(6, sakuraA.MasterMaxMana);
+            Assert.AreEqual(6, sakuraB.MasterMaxMana);
+            Assert.IsFalse(sim.Rounds.AngraMainyu.IsDarkSakuraModelUnlocked, "Black Shadow form remains active on Stage 1");
 
-            // Also capture an enemy soul to verify raising an ally preserves it untouched.
-            sim.ApplyDamage(sakuraHero, enemy, 5000f);
-            Assert.IsTrue(corr.HasSoulCharge);
-            Assert.AreEqual(Loadouts.MetalBat, corr.CapturedLoadout);
+            // Stage 2 (25,000) -> +2 max mana, still Black Shadow
+            sim.ApplyDamage(heroA, dummy, 15000f);
+            Assert.AreEqual(2, sim.Rounds.AngraMainyu.SakuraStage);
+            Assert.AreEqual(7, sakuraA.MasterMaxMana);
+            Assert.IsFalse(sim.Rounds.AngraMainyu.IsDarkSakuraModelUnlocked);
 
-            // Cast R near the fallen ally's body (within snap radius): 1.2 s cast, 150 s cooldown!
-            Assert.IsTrue(sim.Apply(sakuraHero, Order.Cast(8, allyHero.Position + new Vector2(40f, 20f)).WithMaster()));
-            Assert.IsTrue(corr.LastCastWasAllyRaise);
-            Assert.Greater(corr.CooldownRemaining, 140f, "Ally raise must start on 150 s cooldown");
-            corr.GetDisplayedCooldown(sim, sakura, out float dispRem, out float dispTotal);
-            Assert.AreEqual(150f, dispTotal, 0.5f, "Displayed cooldown denominator must reflect 150 s ally raise CD");
-            Assert.Greater(dispRem, 140f);
+            // Stage 3 (50,000) -> +3 max mana, unlocks Dark Sakura model!
+            sim.ApplyDamage(heroA, dummy, 25000f);
+            Assert.AreEqual(3, sim.Rounds.AngraMainyu.SakuraStage);
+            Assert.AreEqual(8, sakuraA.MasterMaxMana);
+            Assert.AreEqual(8, sakuraB.MasterMaxMana);
+            Assert.IsTrue(sim.Rounds.AngraMainyu.IsDarkSakuraModelUnlocked, "Stage 3 (50,000) must unlock Dark Sakura model");
 
-            // Snapshot round-trip mid-cast preserves PendingAllyUnitId, LastCastWasAllyRaise, and 150 s CD.
-            using (var ms = new System.IO.MemoryStream())
-            {
-                using (var w = new System.IO.BinaryWriter(ms)) sim.WriteState(w);
-                var mirror = new Simulation(isAuthority: false);
-                using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(ms.ToArray())))
-                    Assert.DoesNotThrow(() => mirror.ReadState(r));
-                var mCorr = DarkSakuraCorruption.Of(mirror.GetUnit(sakura.Id));
-                Assert.IsTrue(mCorr.LastCastWasAllyRaise);
-                Assert.AreEqual(allyHero.Id, mCorr.PendingAllyUnitId);
-                Assert.AreEqual(corr.CooldownRemaining, mCorr.CooldownRemaining, 0.05f);
-            }
+            // Stage 4 (75,000) -> +4 max mana
+            sim.ApplyDamage(heroA, dummy, 25000f);
+            Assert.AreEqual(4, sim.Rounds.AngraMainyu.SakuraStage);
+            Assert.AreEqual(9, sakuraA.MasterMaxMana);
+            Assert.IsFalse(sim.Rounds.AngraMainyu.EventPending);
 
-            // Finish 1.2 s cast -> raises blackened ally body controlled ONLY by the allied player!
-            Run(corr.CastTime + 0.05);
-            Assert.IsTrue(corr.HasSoulCharge, "Raising a fallen ally body must NOT consume Sakura's captured enemy soul");
-            Assert.AreEqual(Loadouts.MetalBat, corr.CapturedLoadout);
-            Assert.Greater(corr.CooldownRemaining, 145f, "Ally raise cooldown must remain ~148.8 s after 1.2 s cast");
+            // Stage 5 (100,000) -> +5 max mana and queues Angra Mainyu event for the NEXT eligible round!
+            sim.ApplyDamage(heroA, dummy, 25000f);
+            Assert.AreEqual(5, sim.Rounds.AngraMainyu.SakuraStage);
+            Assert.AreEqual(10, sakuraA.MasterMaxMana);
+            Assert.AreEqual(10, sakuraB.MasterMaxMana);
+            Assert.IsTrue(sim.Rounds.AngraMainyu.EventPending, "Stage 5 must queue the Angra Mainyu special event");
+            Assert.IsFalse(sim.Rounds.AngraMainyu.Active, "Event must wait for the next round rather than interrupting mid-round");
 
-            Assert.IsNull(sim.GetControlledCompanion(sakuraHero), "Sakura's player must NOT take control of a raised ally body");
-            var raisedAlly = sim.GetControlledCompanion(allyHero);
-            Assert.IsNotNull(raisedAlly, "Dead allied player must immediately receive control of their raised corrupted body");
-            Assert.AreEqual(UnitKind.Decoy, raisedAlly.Kind);
-            Assert.AreEqual(Loadouts.Zenitsu, raisedAlly.Loadout);
-            Assert.AreEqual(allyHero.Id, raisedAlly.CompanionControllerHeroId);
-            Assert.AreEqual(allyHero.Id, sim.GetHero(raisedAlly)?.Id, "Raised ally kill/damage credit must belong to the allied hero");
-            Assert.IsTrue(raisedAlly.IsCorruptedHero);
-            Assert.IsTrue(raisedAlly.BlocksComboAbilities);
-            Assert.AreEqual(1, raisedAlly.HardCombatLevelCap);
+            // Next round (Round 2) triggers Angra Mainyu Special Event (with briefing)!
+            sim.EndRound(0);
+            sim.Step();
+            Assert.AreEqual(2, sim.Rounds.RoundNumber);
+            Assert.IsTrue(sim.Rounds.AngraMainyu.Active, "Next eligible round must launch Angra Mainyu event");
+            Assert.IsTrue(sim.Rounds.AngraMainyu.EventConsumed);
+            Assert.IsFalse(sim.Rounds.AngraMainyu.EventPending);
+            Assert.IsTrue(sim.Rounds.AngraMainyu.BossAlive);
+            Assert.AreEqual(RoundEventId.AngraMainyu, sim.Rounds.EventBriefing.EventId);
+            Assert.IsTrue(sim.IsEventBriefingPaused);
 
-            // Dead allied player can move and cast regular non-G skills via Order.WithCompanion(), while G is blocked!
-            var startPos = raisedAlly.Position;
-            Assert.IsTrue(sim.Apply(allyHero, Order.Move(startPos + new Vector2(0f, 300f)).WithCompanion()),
-                "Dead allied player must be able to issue Move orders to their raised corrupted body");
-            Run(0.35);
-            Assert.Greater(raisedAlly.Position.Y, startPos.Y + 40f);
+            // All round heroes vote to skip the Event Briefing -> unpauses Round 2 cleanly!
+            sim.VoteSkipEventBriefing(heroA);
+            sim.VoteSkipEventBriefing(heroB);
+            sim.VoteSkipEventBriefing(nonSakuraHero);
+            sim.VoteSkipEventBriefing(dummy);
+            Assert.IsFalse(sim.IsEventBriefingPaused, "Unanimous briefing skip must unpause Angra Mainyu round");
 
-            int comboIdx = -1;
-            for (int i = 0; i < raisedAlly.Abilities.Count; i++)
-                if (raisedAlly.Abilities[i].IsCombo) { comboIdx = i; break; }
-            Assert.GreaterOrEqual(comboIdx, 0);
-            Assert.IsFalse(sim.Apply(allyHero, Order.Cast(comboIdx, raisedAlly.Position + new Vector2(200f, 0f)).WithCompanion()),
-                "Raised corrupted ally must NEVER be able to cast G combo");
+            // Ending Round 2 -> Round 3 must NOT re-trigger Angra Mainyu (once per match) and preserves +5 stage max mana!
+            sim.EndRound(0);
+            sim.Step();
+            Assert.AreEqual(3, sim.Rounds.RoundNumber);
+            Assert.IsFalse(sim.Rounds.AngraMainyu.Active, "Angra Mainyu must trigger only once per match");
+            Assert.AreEqual(5, sim.Rounds.AngraMainyu.SakuraStage);
+            Assert.AreEqual(10, sakuraA.MasterMaxMana);
+        }
 
-            var zenSlots = Loadouts.Slots(Loadouts.Zenitsu);
-            Assert.IsTrue(sim.Apply(allyHero, Order.Cast(zenSlots[0], raisedAlly.Position + new Vector2(260f, 0f)).WithCompanion()),
-                "Raised corrupted ally must be able to cast regular skills");
+        [Test]
+        public void AngraMainyuEvent_BossLifecycle_DefensesAndComboSafety_AndClearOnBossDeath()
+        {
+            var s0 = new Vector2(-1200f, 0f);
+            var s1 = new Vector2(1200f, 0f);
+            var (hero0, _) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: -1200f);
+            var (hero1, _) = SpawnPair(Loadouts.Zenitsu, Loadouts.Rin, team: 1, x: 1200f);
+            IkkiD.Of(hero0).Radius = 0f;
+            sim.StartMatch(s0, s1, Vector2.Zero);
+            sim.StartAngraMainyuEventRound(showBriefing: false);
 
-            // Snapshot round-trip after summon preserves ControllerHeroId on the mirror so client control matches authority.
-            using (var ms = new System.IO.MemoryStream())
-            {
-                using (var w = new System.IO.BinaryWriter(ms)) sim.WriteState(w);
-                var mirror = new Simulation(isAuthority: false);
-                using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(ms.ToArray())))
-                    Assert.DoesNotThrow(() => mirror.ReadState(r));
-                var mAlly = mirror.GetUnit(allyHero.Id);
-                var mRaised = mirror.GetControlledCompanion(mAlly);
-                Assert.IsNotNull(mRaised);
-                Assert.AreEqual(raisedAlly.Id, mRaised.Id);
-                Assert.IsNull(mirror.GetControlledCompanion(mirror.GetUnit(sakuraHero.Id)));
-            }
+            var ev = sim.Rounds.AngraMainyu;
+            Assert.IsTrue(ev.Active);
+            Assert.IsTrue(ev.BossAlive);
+            var boss = sim.GetUnit(ev.BossUnitId);
+            Assert.IsNotNull(boss);
+            Assert.AreEqual(Loadouts.AngraGrail, boss.Loadout);
+            Assert.AreEqual(UnitKind.Objective, boss.Kind);
+            Assert.IsTrue(boss.IsAlive);
+
+            // Advance past Buy Phase & 5 s Intro into Phase 1 combat!
+            Run(sim.Rounds.BuyTimeRemaining + AngraMainyuEventState.IntroDuration + 1.0);
+            Assert.IsFalse(sim.Rounds.InBuyPhase);
+            Assert.AreEqual(0f, ev.IntroRemaining, 0.01f);
+            Assert.IsFalse(ev.Phase2);
+
+            // Verify both teams can damage the Greater Grail and dropping <=50% HP triggers Phase 2!
+            float halfHp = boss.MaxHealth * 0.55f;
+            sim.ApplyDamage(hero0, boss, halfHp);
+            Run(0.10);
+            Assert.IsTrue(ev.Phase2, "Dropping Greater Grail below 50% HP must awaken Phase 2");
+
+            // Place hero0 with LVL 2 defense right at Grail center and trigger Phase 2 Shockwave -> LVL 2 defense BLOCKS LVL 2 shockwave!
+            hero0.Position = ev.ArenaCenter + new Vector2(220f, 0f);
+            hero0.Health = hero0.MaxHealth;
+            hero0.MagicResistance = 0f;
+            sim.ApplyDefense(hero0, hero0, level: 2, duration: 5f, angle: 360f, parry: ParryKind.None);
+
+            // Also place hero1 with active Reaction Charm stun-guard right next to center -> must NOT be knocked back!
+            hero1.Position = ev.ArenaCenter + new Vector2(-220f, 0f);
+            hero1.Health = hero1.MaxHealth;
+            hero1.MagicResistance = 0f;
+            var rc = sim.ApplyModifier<ReactionCharmModifier>(hero1, hero1, 5f);
+            rc.StunGuardActive = true;
+
+            ev.ShockwaveActive = true;
+            ev.ShockwaveElapsed = AngraMainyuEventState.ShockwaveTelegraphDuration - 0.05f;
+            Run(0.12);
+            Assert.IsFalse(ev.ShockwaveActive, "Shockwave must execute and clear");
+            Assert.AreEqual(hero0.MaxHealth, hero0.Health, 0.1f, "LVL 2 defense must block LVL 2 Angra Shockwave");
+            Assert.IsNull(hero0.Knockback);
+            Assert.Less(hero1.Health, hero1.MaxHealth, "Unprotected Reaction Charm hero takes damage");
+            Assert.IsNull(hero1.Knockback, "Reaction Charm must prevent Angra Shockwave knockback");
+
+            // Killing the Greater Grail clears all hazards, sets BossDefeated, and does NOT end the round prematurely!
+            sim.ApplyDamage(hero0, boss, boss.MaxHealth * 2f);
+            Run(0.10);
+            Assert.IsFalse(ev.BossAlive);
+            Assert.IsTrue(ev.BossDefeated);
+            Assert.IsTrue(sim.Rounds.Active, "Defeating the Grail must not force-end the teamfight round");
+            for (int i = 0; i < AngraMainyuEventState.MaxMudPools; i++)
+                Assert.IsFalse(ev.MudPools[i].Active);
+            for (int i = 0; i < AngraMainyuEventState.MaxGiantStrikes; i++)
+                Assert.IsFalse(ev.GiantStrikes[i].Active);
         }
     }
 }

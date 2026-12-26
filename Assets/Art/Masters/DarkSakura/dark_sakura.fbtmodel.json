@@ -102,6 +102,60 @@
         { "frame": 0, "node": "0008_Rhand01", "visible": false },
         { "frame": 0, "node": "0009_Rhand02", "visible": true }
       ]
+    },
+    {
+      "name": "agony_kneel",
+      "source": "dark_sakura_cinema.fbx",
+      "startFrame": 0,
+      "endFrame": 120,
+      "framerate": 60,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.08,
+      "bodygroups": [
+        { "frame": 0, "node": "0003_Lhand00", "visible": false },
+        { "frame": 0, "node": "0004_Lhand01", "visible": true },
+        { "frame": 0, "node": "0005_Lhand02", "visible": false },
+        { "frame": 0, "node": "0007_Rhand00", "visible": false },
+        { "frame": 0, "node": "0008_Rhand01", "visible": true },
+        { "frame": 0, "node": "0009_Rhand02", "visible": false }
+      ]
+    },
+    {
+      "name": "agony_hunch",
+      "source": "dark_sakura_cinema.fbx",
+      "startFrame": 140,
+      "endFrame": 215,
+      "framerate": 60,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.08,
+      "bodygroups": [
+        { "frame": 0, "node": "0003_Lhand00", "visible": false },
+        { "frame": 0, "node": "0004_Lhand01", "visible": true },
+        { "frame": 0, "node": "0005_Lhand02", "visible": false },
+        { "frame": 0, "node": "0007_Rhand00", "visible": false },
+        { "frame": 0, "node": "0008_Rhand01", "visible": true },
+        { "frame": 0, "node": "0009_Rhand02", "visible": false }
+      ]
+    },
+    {
+      "name": "agony_burst",
+      "source": "dark_sakura_cinema.fbx",
+      "startFrame": 235,
+      "endFrame": 355,
+      "framerate": 60,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.08,
+      "bodygroups": [
+        { "frame": 0, "node": "0003_Lhand00", "visible": false },
+        { "frame": 0, "node": "0004_Lhand01", "visible": false },
+        { "frame": 0, "node": "0005_Lhand02", "visible": true },
+        { "frame": 0, "node": "0007_Rhand00", "visible": false },
+        { "frame": 0, "node": "0008_Rhand01", "visible": false },
+        { "frame": 0, "node": "0009_Rhand02", "visible": true }
+      ]
     }
   ]
 }

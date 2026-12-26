@@ -19,6 +19,12 @@ namespace Fbt.View
         float smoothedZoom, zoomVelocity;
         float flightZoom;
         Vector3 flightLead;
+        float cameraTiltWeight;
+        float cameraTiltPitch = 55f;
+        float cameraTiltDistScale = 1f;
+        float cameraTiltFov = 60f;
+        float cameraTiltNorthOffset;
+        bool cameraTiltFarApplied;
         bool hasSmoothedFocus;
         Quaternion normalRotation, baseRotation, cinematicRotation;
         float normalFov = 60f;
@@ -67,6 +73,30 @@ namespace Fbt.View
         internal Vector3 FocusPosition => focusPosition;
         bool hasInitializedFocus;
         bool panDrag;
+        bool isTriadCameraFollower;
+        bool isTriadHandsScope;
+        bool wasTriadHandsScope;
+        float triadScopeZoomPercent = DefaultTriadScopeZoom;
+        bool triadHeadFollowingDuelist;
+        internal bool IsTriadCameraFollowerActive => isTriadCameraFollower;
+        internal bool IsTriadHandsScopeActive => isTriadHandsScope;
+        internal float TriadHandsScopeZoomPercent => triadScopeZoomPercent;
+
+        const float DefaultTriadScopeZoom = 72f;
+        const float MinTriadScopeZoom = 45f;
+        const float MaxTriadScopeZoom = 92f;
+        const float TriadScopeMouseScale = 1.15f;
+
+        internal float TriadHandsScopeVisibleRadiusMeters
+        {
+            get
+            {
+                float fov = cam != null ? cam.fieldOfView : normalFov;
+                float dist = offset.magnitude * (triadScopeZoomPercent / 100f);
+                float screenWorldH = 2f * dist * Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+                return screenWorldH * TriadScopeOverlay.LensHeightFraction;
+            }
+        }
         byte lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
         int lastOwnSnowSlot = -1;
         int lastOwnUnitId = -1;
@@ -79,15 +109,32 @@ namespace Fbt.View
         internal const int MinDistancePercent = GameSettings.MinCameraDistance;
         internal const int MaxDistancePercent = GameSettings.MaxCameraDistance;
 
+        internal bool TryGetTriadHeadCameraState(out Vector3 focusWorld, out int zoomPercent, out bool lockedOnHero)
+        {
+            if (!hasInitializedFocus || (lastDuelPhase != Fbt.Core.DuelPhase.Intro && lastDuelPhase != Fbt.Core.DuelPhase.Fighting))
+            {
+                focusWorld = default;
+                zoomPercent = Fbt.Core.DuelState.DefaultTriadCameraZoom;
+                lockedOnHero = false;
+                return false;
+            }
+            focusWorld = focusPosition;
+            zoomPercent = DistancePercent;
+            lockedOnHero = triadHeadFollowingDuelist;
+            return true;
+        }
+
         /// <summary>Snaps the camera focus (including free camera) to a world position.</summary>
         public void CenterOn(Vector3 worldPos)
         {
+            if (isTriadCameraFollower) return;
             spectateUnitId = -1;
             CenterOnCore(worldPos);
         }
 
         internal void SpectateUnit(int unitId, Vector3 worldPos)
         {
+            if (isTriadCameraFollower) return;
             spectateUnitId = unitId;
             spectateEdgePanUnlockTime = Time.unscaledTime + 0.30f;
             CenterOnCore(worldPos);
@@ -177,6 +224,10 @@ namespace Fbt.View
                 Cursor.lockState = CursorLockMode.None;
             if (!Cursor.visible) Cursor.visible = true;
             wasFirstPerson = false;
+            isTriadCameraFollower = false;
+            isTriadHandsScope = false;
+            wasTriadHandsScope = false;
+            triadHeadFollowingDuelist = false;
             if (cam != null) cam.nearClipPlane = normalNearClip;
             RestoreSideBackdrop();
         }
@@ -254,6 +305,10 @@ namespace Fbt.View
                     Cursor.lockState = CursorLockMode.None;
                 if (!Cursor.visible) Cursor.visible = true;
                 panDrag = false;
+                isTriadCameraFollower = false;
+                isTriadHandsScope = false;
+                wasTriadHandsScope = false;
+                triadHeadFollowingDuelist = false;
                 wasCinematic = false;
                 wasVespaSide = false;
                 sideSnapOnExit = false;
@@ -330,6 +385,10 @@ namespace Fbt.View
             {
                 hasInitializedFocus = false;
                 wasForcedHeroLock = false;
+                isTriadCameraFollower = false;
+                isTriadHandsScope = false;
+                wasTriadHandsScope = false;
+                triadHeadFollowingDuelist = false;
                 lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
                 lastOwnSnowSlot = -1;
                 lastOwnUnitId = -1;
@@ -338,21 +397,41 @@ namespace Fbt.View
                 lastDuelPhase = Fbt.Core.DuelPhase.Inactive;
             }
 
+            var curDuelPhase = curWorld != null && curWorld.Rounds.Enabled
+                ? curWorld.Rounds.Duel.Phase
+                : Fbt.Core.DuelPhase.Inactive;
+            bool triadArenaActive = curWorld != null && curWorld.Rounds.Enabled && curWorld.Rounds.Duel.IsTriadArena;
+            var triadActorUnit = triadArenaActive && playerInput != null && playerInput.LocalTriadActorHeroId >= 0
+                ? (curWorld.GetUnit(playerInput.LocalTriadActorHeroId) ?? ownCoreUnit)
+                : ownCoreUnit;
+            var localTriadRole = triadArenaActive
+                ? (playerInput != null ? playerInput.LocalTriadRole : curWorld.GetTriadRole(triadActorUnit))
+                : Fbt.Core.TriadRole.None;
+            bool triadHandsScope = triadArenaActive && localTriadRole == Fbt.Core.TriadRole.Hands;
+            bool triadCameraFollower = triadArenaActive && localTriadRole == Fbt.Core.TriadRole.Legs;
+            isTriadCameraFollower = triadCameraFollower;
+            isTriadHandsScope = triadHandsScope;
+
             bool centerHeld = false;
             bool localConsumedWheel = false;
+            bool triadLegsKeyboardMove = playerInput != null && playerInput.IsTriadLegsMoveActive;
 
-            if (!uiBlocking && !units.ActiveFirstPersonCamera.Active && !units.ActiveSideCamera.Active && !forcedHeroLock)
+            if (!uiBlocking && !units.ActiveFirstPersonCamera.Active && !units.ActiveSideCamera.Active && !forcedHeroLock && !triadCameraFollower)
             {
-                var toggleBind = settings.GetActionBind(ActionBinding.CameraToggle);
-                if (toggleBind.WasPressedThisFrame(kb, mouse))
+                if (!triadHandsScope)
                 {
-                    if (toggleBind.UsesWheel) localConsumedWheel = true;
-                    settings.CameraLock = !settings.CameraLock;
+                    var toggleBind = settings.GetActionBind(ActionBinding.CameraToggle);
+                    if (!(triadLegsKeyboardMove && PlayerInput.IsTriadLegsMoveBind(toggleBind)) && toggleBind.WasPressedThisFrame(kb, mouse))
+                    {
+                        if (toggleBind.UsesWheel) localConsumedWheel = true;
+                        settings.CameraLock = !settings.CameraLock;
+                    }
                 }
 
                 var centerBind = settings.GetActionBind(ActionBinding.CameraCenter);
-                centerHeld = centerBind.IsHeld(kb, mouse);
-                if (centerBind.WasPressedThisFrame(kb, mouse))
+                bool centerBlocked = triadLegsKeyboardMove && PlayerInput.IsTriadLegsMoveBind(centerBind);
+                centerHeld = !centerBlocked && !triadHandsScope && centerBind.IsHeld(kb, mouse);
+                if (!centerBlocked && centerBind.WasPressedThisFrame(kb, mouse))
                 {
                     if (centerBind.UsesWheel) localConsumedWheel = true;
                     if (focusTarget != null) CenterOn(focusTarget.position);
@@ -447,6 +526,10 @@ namespace Fbt.View
                 FirstPersonCameraPos = finalPos;
                 velocity = Vector3.zero;
                 panDrag = false;
+                isTriadCameraFollower = false;
+                isTriadHandsScope = false;
+                wasTriadHandsScope = false;
+                triadHeadFollowingDuelist = false;
                 wasCinematic = false;
                 wasVespaSide = false;
                 bool fpVoidBlack = units.VoidBlackBackdropActive;
@@ -491,13 +574,52 @@ namespace Fbt.View
                 hasSmoothedFocus = false;
             }
 
-            var desiredLock = ShouldConfineCursor(Application.isFocused, uiBlocking, own != null || hasWorld, (settings.CameraLock || forcedHeroLock) && own != null, settings.EdgePan)
-                ? CursorLockMode.Confined
-                : CursorLockMode.None;
-            if (Cursor.lockState != desiredLock) Cursor.lockState = desiredLock;
-            if (!Cursor.visible) Cursor.visible = true;
+            bool triadFreeCursor = hud != null && hud.FreeCursorActive;
+            bool allowHandsScopeAim = triadHandsScope && Application.isFocused && !uiBlocking && !triadFreeCursor && !VfxPlayer.Paused && mouse != null;
+            bool hideTriadOwnCursor = triadArenaActive
+                && (localTriadRole == Fbt.Core.TriadRole.Head || localTriadRole == Fbt.Core.TriadRole.Legs)
+                && Application.isFocused && !uiBlocking && !triadFreeCursor && !VfxPlayer.Paused;
 
-            if (settings.WheelCameraZoom && !forcedHeroLock && combo?.Active != true && !units.ActiveSideCamera.Active && !localConsumedWheel
+            if (triadHandsScope)
+            {
+                if (allowHandsScopeAim)
+                {
+                    if (Cursor.lockState != CursorLockMode.Locked) Cursor.lockState = CursorLockMode.Locked;
+                    if (Cursor.visible) Cursor.visible = false;
+                }
+                else
+                {
+                    if (Cursor.lockState == CursorLockMode.Locked || Cursor.lockState == CursorLockMode.Confined)
+                        Cursor.lockState = CursorLockMode.None;
+                    if (!Cursor.visible) Cursor.visible = true;
+                }
+            }
+            else
+            {
+                if (wasTriadHandsScope)
+                {
+                    wasTriadHandsScope = false;
+                    if (Cursor.lockState == CursorLockMode.Locked) Cursor.lockState = CursorLockMode.None;
+                }
+                var desiredLock = ShouldConfineCursor(Application.isFocused, uiBlocking, own != null || hasWorld, (settings.CameraLock || forcedHeroLock || triadCameraFollower) && own != null, settings.EdgePan)
+                    ? CursorLockMode.Confined
+                    : CursorLockMode.None;
+                if (Cursor.lockState != desiredLock) Cursor.lockState = desiredLock;
+                bool desiredVisible = !hideTriadOwnCursor;
+                if (Cursor.visible != desiredVisible) Cursor.visible = desiredVisible;
+            }
+
+            if (triadHandsScope)
+            {
+                if (allowHandsScopeAim && !forcedHeroLock && combo?.Active != true && !units.ActiveSideCamera.Active && !localConsumedWheel
+                    && !(playerInput != null && playerInput.ConsumedWheelThisFrame) && !(hud != null && hud.ConsumedWheelThisFrame))
+                {
+                    float scroll = mouse.scroll.ReadValue().y;
+                    if (scroll != 0f)
+                        triadScopeZoomPercent = Mathf.Clamp(triadScopeZoomPercent * Mathf.Pow(1f - 0.12f, Mathf.Sign(scroll)), MinTriadScopeZoom, MaxTriadScopeZoom);
+                }
+            }
+            else if (settings.WheelCameraZoom && !forcedHeroLock && !triadCameraFollower && combo?.Active != true && !units.ActiveSideCamera.Active && !localConsumedWheel
                 && !(playerInput != null && playerInput.ConsumedWheelThisFrame) && !(hud != null && hud.ConsumedWheelThisFrame) && mouse != null)
             {
                 // The scroll unit differs by platform and Input System version (1 or 120 per notch): count a sign per frame.
@@ -550,9 +672,6 @@ namespace Fbt.View
                 hasInitializedFocus = true;
                 snapInitial = true;
             }
-            var curDuelPhase = curWorld != null && curWorld.Rounds.Enabled
-                ? curWorld.Rounds.Duel.Phase
-                : Fbt.Core.DuelPhase.Inactive;
             MapWorld.DuelArenaOnlyCamera = curWorld != null && curWorld.Rounds.Enabled
                 && (curDuelPhase == Fbt.Core.DuelPhase.Intro || curDuelPhase == Fbt.Core.DuelPhase.Fighting)
                 && ownCoreUnit != null && (curWorld.Rounds.Duel.IsTriadArena || curWorld.Rounds.Duel.IsDuelist(ownCoreUnit));
@@ -653,6 +772,14 @@ namespace Fbt.View
                 lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
                 lastOwnSnowSlot = -1;
                 lastOwnUnitId = -1;
+                if (curWorld != null && MapWorld.Current != null
+                    && string.Equals(MapWorld.Current.ShownZone, MapWorld.SnowZone, System.StringComparison.Ordinal)
+                    && !Fbt.Core.LenSnowstorm.IsSnowSlotActive(curWorld, MapWorld.Current.ShownSnowSlot))
+                {
+                    MapWorld.Current.ShowZone(MapWorld.ArenaZone);
+                    focusPosition = Vector3.zero;
+                    snapInitial = true;
+                }
             }
 
             float camDt = Time.unscaledDeltaTime;
@@ -705,42 +832,106 @@ namespace Fbt.View
                 }
             }
 
-            bool effectiveFollow = follow && !silhouettePull;
+            int triadTeam = triadActorUnit != null ? triadActorUnit.Team : -1;
+            bool hasHeadTriadCam = triadCameraFollower && (triadTeam == 0 || triadTeam == 1) && curWorld.Rounds.Duel.HasTriadCameraOf(triadTeam);
+            bool headTriadCamLocked = hasHeadTriadCam && curWorld.Rounds.Duel.TriadCameraLockedOf(triadTeam);
+            float effectiveDistancePercent = triadHandsScope
+                ? triadScopeZoomPercent
+                : (hasHeadTriadCam ? curWorld.Rounds.Duel.TriadCameraZoomOf(triadTeam) : DistancePercent);
+
+            bool effectiveFollow = follow && !silhouettePull && !triadHandsScope;
             if (!mansionFlash)
             {
-                if (!uiBlocking && !effectiveFollow && mouse != null && !IsMiddleMouseBound(settings))
+                if (triadHandsScope)
                 {
-                    if (mouse.middleButton.wasPressedThisFrame && (hud == null || !hud.BlocksWorldInput(mouse.position.ReadValue())))
-                        panDrag = true;
-                    if (!mouse.middleButton.isPressed)
-                        panDrag = false;
-                    if (panDrag)
+                    panDrag = false;
+                    effectiveFollow = false;
+                    if (!wasTriadHandsScope)
+                    {
+                        wasTriadHandsScope = true;
+                        triadScopeZoomPercent = DefaultTriadScopeZoom;
+                        if ((triadTeam == 0 || triadTeam == 1) && curWorld.Rounds.Duel.HasTriadCursorOf(triadTeam))
+                            focusPosition = WorldScale.ToWorld(curWorld.Rounds.Duel.TriadCursorOf(triadTeam));
+                        else if (focusTarget != null)
+                            focusPosition = focusTarget.position;
+                        hasInitializedFocus = true;
+                        snapInitial = true;
+                    }
+                    if (allowHandsScopeAim)
                     {
                         var delta = mouse.delta.ReadValue();
-                        if (delta.sqrMagnitude > 0.0001f)
+                        float dx = Mathf.Clamp(delta.x, -140f, 140f);
+                        float dy = Mathf.Clamp(delta.y, -140f, 140f);
+                        if (dx * dx + dy * dy > 0.0001f)
                         {
-                            float dragScale = (DistancePercent / 100f) * 0.025f;
-                            focusPosition -= (panRight * delta.x + panForward * delta.y) * dragScale;
+                            float fov = cam != null ? cam.fieldOfView : normalFov;
+                            float distM = offset.magnitude * (triadScopeZoomPercent / 100f);
+                            float metersPerPx = (2f * distM * Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad)) / Mathf.Max(480f, Screen.height);
+                            float scale = metersPerPx * TriadScopeMouseScale;
+                            focusPosition += (panRight * dx + panForward * dy) * scale;
                         }
+                    }
+                }
+                else if (triadCameraFollower)
+                {
+                    panDrag = false;
+                    if (hasHeadTriadCam)
+                    {
+                        if (headTriadCamLocked && focusTarget != null)
+                        {
+                            focusPosition = focusTarget.position;
+                            effectiveFollow = true;
+                        }
+                        else
+                        {
+                            focusPosition = WorldScale.ToWorld(curWorld.Rounds.Duel.TriadCameraOf(triadTeam));
+                            effectiveFollow = false;
+                        }
+                        hasInitializedFocus = true;
+                    }
+                    else if (focusTarget != null)
+                    {
+                        focusPosition = focusTarget.position;
+                        effectiveFollow = true;
+                        hasInitializedFocus = true;
                     }
                 }
                 else
                 {
-                    panDrag = false;
+                    if (!uiBlocking && !effectiveFollow && mouse != null && !IsMiddleMouseBound(settings))
+                    {
+                        if (mouse.middleButton.wasPressedThisFrame && (hud == null || !hud.BlocksWorldInput(mouse.position.ReadValue())))
+                            panDrag = true;
+                        if (!mouse.middleButton.isPressed)
+                            panDrag = false;
+                        if (panDrag)
+                        {
+                            var delta = mouse.delta.ReadValue();
+                            if (delta.sqrMagnitude > 0.0001f)
+                            {
+                                float dragScale = (DistancePercent / 100f) * 0.025f;
+                                focusPosition -= (panRight * delta.x + panForward * delta.y) * dragScale;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        panDrag = false;
+                    }
+
+                    if (focusTarget != null && effectiveFollow)
+                    {
+                        focusPosition = units.RouteCamera ?? focusTarget.position;
+                    }
+                    else if (!uiBlocking && (own != null || hasWorld))
+                    {
+                        var pan = ReadPanInput(kb, mouse, settings, hud, allowArrowPan: !triadLegsKeyboardMove);
+                        if (pan.sqrMagnitude > 0f)
+                            focusPosition += (panRight * pan.x + panForward * pan.z) * (settings.FreeCameraSpeed * WorldScale.MetersPerUnit * camDt);
+                    }
                 }
 
-                if (focusTarget != null && effectiveFollow)
-                {
-                    focusPosition = units.RouteCamera ?? focusTarget.position;
-                }
-                else if (!uiBlocking && (own != null || hasWorld))
-                {
-                    var pan = ReadPanInput(kb, mouse, settings, hud);
-                    if (pan.sqrMagnitude > 0f)
-                        focusPosition += (panRight * pan.x + panForward * pan.z) * (settings.FreeCameraSpeed * WorldScale.MetersPerUnit * camDt);
-                }
-
-                if (silhouettePull && !VfxPlayer.Paused)
+                if (!triadCameraFollower && !triadHandsScope && silhouettePull && !VfxPlayer.Paused)
                 {
                     Vector3 pullTarget = units.TryFindNearestVisibleHeroSilhouetteWorldPos(focusPosition, out var liveSil)
                         ? liveSil
@@ -758,10 +949,11 @@ namespace Fbt.View
                 else if (wasSilhouettePull)
                 {
                     wasSilhouettePull = false;
-                    if (follow && focusTarget != null)
+                    if (!triadCameraFollower && !triadHandsScope && follow && focusTarget != null)
                         focusPosition = focusTarget.position;
                 }
             }
+            triadHeadFollowingDuelist = !triadCameraFollower && !triadHandsScope && !mansionFlash && effectiveFollow && !units.RouteCamera.HasValue && focusTarget != null;
 
             if (units.ActiveSideCamera.Active)
             {
@@ -1010,11 +1202,66 @@ namespace Fbt.View
             wasCinematic = false;
             float smooth = settings.CameraSmoothTime;
             float rotRate = smooth > 0.0001f ? 1f - Mathf.Exp(-camDt / Mathf.Max(smooth, 0.14f)) : 1f;
+
+            var tilt = units != null ? units.GameplayCameraTilt : default;
+            float tiltRate = tilt.Active
+                ? Mathf.Max(1.5f, tilt.BlendRate > 0.01f ? tilt.BlendRate : 5.5f)
+                : 6.5f;
+            float tiltAlpha = 1f - Mathf.Exp(-tiltRate * camDt);
+            if (tilt.Active)
+            {
+                cameraTiltWeight = Mathf.Lerp(cameraTiltWeight, 1f, tiltAlpha);
+                float desiredPitch = Mathf.Clamp(tilt.PitchDegrees, 8f, 75f);
+                float desiredDist = tilt.DistanceScale > 0.1f ? tilt.DistanceScale : 1f;
+                float desiredFov = tilt.FieldOfView > 10f ? tilt.FieldOfView : normalFov;
+                if (cameraTiltWeight < 0.05f)
+                {
+                    cameraTiltPitch = desiredPitch;
+                    cameraTiltDistScale = desiredDist;
+                    cameraTiltFov = desiredFov;
+                    cameraTiltNorthOffset = tilt.FocusNorthOffsetMeters;
+                }
+                else
+                {
+                    cameraTiltPitch = Mathf.Lerp(cameraTiltPitch, desiredPitch, tiltAlpha);
+                    cameraTiltDistScale = Mathf.Lerp(cameraTiltDistScale, desiredDist, tiltAlpha);
+                    cameraTiltFov = Mathf.Lerp(cameraTiltFov, desiredFov, tiltAlpha);
+                    cameraTiltNorthOffset = Mathf.Lerp(cameraTiltNorthOffset, tilt.FocusNorthOffsetMeters, tiltAlpha);
+                }
+                if (cam != null && tilt.FarClipPlane > normalFarClip)
+                {
+                    cam.farClipPlane = tilt.FarClipPlane;
+                    cameraTiltFarApplied = true;
+                }
+            }
+            else if (cameraTiltWeight > 0.0005f || cameraTiltFarApplied)
+            {
+                cameraTiltWeight = Mathf.Lerp(cameraTiltWeight, 0f, tiltAlpha);
+                if (cameraTiltWeight < 0.002f)
+                {
+                    cameraTiltWeight = 0f;
+                    if (cameraTiltFarApplied && cam != null)
+                    {
+                        cam.farClipPlane = normalFarClip;
+                        cameraTiltFarApplied = false;
+                    }
+                }
+            }
+
+            Quaternion desiredBaseRot = normalRotation;
+            if (cameraTiltWeight > 0.0005f)
+            {
+                Vector3 ne = normalRotation.eulerAngles;
+                Quaternion tiltedRot = Quaternion.Euler(cameraTiltPitch, ne.y, 0f);
+                desiredBaseRot = Quaternion.Slerp(normalRotation, tiltedRot, cameraTiltWeight);
+            }
             baseRotation = smooth > 0.0001f
-                ? Quaternion.Slerp(baseRotation, normalRotation, rotRate)
-                : normalRotation;
+                ? Quaternion.Slerp(baseRotation, desiredBaseRot, Mathf.Max(rotRate, cameraTiltWeight > 0.0005f ? tiltAlpha : 0f))
+                : desiredBaseRot;
             transform.rotation = orbitYaw * baseRotation * disorientRoll;
-            float targetFov = normalFov;
+            float targetFov = cameraTiltWeight > 0.0005f
+                ? Mathf.Lerp(normalFov, cameraTiltFov, cameraTiltWeight)
+                : normalFov;
             if (units != null && !units.IllusionCameraFocus.SnapAtmosphere && units.IllusionCameraFocus.HeartbeatIntensity > 0.02f)
             {
                 float hb = units.IllusionCameraFocus.HeartbeatIntensity;
@@ -1031,7 +1278,7 @@ namespace Fbt.View
                 cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, targetFov, 1f - Mathf.Exp(-8.5f * camDt));
             if (MapWorld.Current != null)
             {
-                if (!mansionFlash && (follow || snapInitial || justExitedSideReveal))
+                if (!mansionFlash && (follow || triadCameraFollower || triadHandsScope || snapInitial || justExitedSideReveal))
                 {
                     string prevZone = MapWorld.Current.ShownZone;
                     int prevSnowSlot = MapWorld.Current.ShownSnowSlot;
@@ -1067,7 +1314,9 @@ namespace Fbt.View
 
             Vector3 renderFocus = !mansionFlash && MapWorld.Current != null ? MapWorld.Current.SoftenFocus(focusPosition) : focusPosition;
             renderFocus += flightLead;
-            float targetZoom = DistancePercent / 100f + flightZoom;
+            if (cameraTiltWeight > 0.0005f)
+                renderFocus += Vector3.forward * (cameraTiltNorthOffset * cameraTiltWeight);
+            float targetZoom = effectiveDistancePercent / 100f + flightZoom;
             if (!mansionFlash && units != null && units.IllusionCameraFocus.Active)
             {
                 var icf = units.IllusionCameraFocus;
@@ -1076,6 +1325,8 @@ namespace Fbt.View
                 targetZoom *= Mathf.Lerp(1f, icf.ZoomScale, w);
             }
             renderFocus.y = mansionFlash ? focusPosition.y : WorldScale.GroundY(renderFocus.x, renderFocus.z);
+            float focusSmooth = triadHandsScope ? 0f : (hasHeadTriadCam && !headTriadCamLocked ? Mathf.Max(smooth, 0.045f) : smooth);
+            float zoomSmoothBase = triadHandsScope ? 0.06f : (hasHeadTriadCam ? Mathf.Max(smooth, 0.08f) : smooth);
             if (justExitedSideReveal)
             {
                 smoothedFocus = renderFocus;
@@ -1084,28 +1335,36 @@ namespace Fbt.View
                 zoomVelocity = 0f;
                 hasSmoothedFocus = true;
             }
-            else if (snapInitial || !hasSmoothedFocus || units.RouteCamera.HasValue || smooth <= 0.0001f || panDrag)
+            else if (snapInitial || !hasSmoothedFocus || units.RouteCamera.HasValue || focusSmooth <= 0.0001f || panDrag)
             {
                 smoothedFocus = renderFocus;
                 velocity = Vector3.zero;
-                if (snapInitial || !hasSmoothedFocus || smooth <= 0.0001f)
+                if (snapInitial || !hasSmoothedFocus || zoomSmoothBase <= 0.0001f)
                 {
                     smoothedZoom = targetZoom;
                     zoomVelocity = 0f;
                 }
                 else
                 {
-                    smoothedZoom = Mathf.SmoothDamp(smoothedZoom, targetZoom, ref zoomVelocity, smooth, Mathf.Infinity, camDt);
+                    smoothedZoom = Mathf.SmoothDamp(smoothedZoom, targetZoom, ref zoomVelocity, zoomSmoothBase, Mathf.Infinity, camDt);
                 }
                 hasSmoothedFocus = true;
             }
             else
             {
-                smoothedFocus = Vector3.SmoothDamp(smoothedFocus, renderFocus, ref velocity, smooth, Mathf.Infinity, camDt);
-                float zoomSmooth = Mathf.Abs(smoothedZoom - targetZoom) > 0.15f ? Mathf.Max(smooth, 0.22f) : smooth;
+                smoothedFocus = Vector3.SmoothDamp(smoothedFocus, renderFocus, ref velocity, focusSmooth, Mathf.Infinity, camDt);
+                float zoomSmooth = Mathf.Abs(smoothedZoom - targetZoom) > 0.15f ? Mathf.Max(zoomSmoothBase, 0.22f) : zoomSmoothBase;
                 smoothedZoom = Mathf.SmoothDamp(smoothedZoom, targetZoom, ref zoomVelocity, zoomSmooth, Mathf.Infinity, camDt);
             }
-            basePosition = smoothedFocus + (orbitYaw * offset) * smoothedZoom;
+            Vector3 activeOffset = offset;
+            if (cameraTiltWeight > 0.0005f)
+            {
+                float pitchRad = cameraTiltPitch * Mathf.Deg2Rad;
+                float distM = offset.magnitude * cameraTiltDistScale;
+                Vector3 tiltedOffset = new Vector3(0f, Mathf.Sin(pitchRad) * distM, -Mathf.Cos(pitchRad) * distM);
+                activeOffset = Vector3.Lerp(offset, tiltedOffset, cameraTiltWeight);
+            }
+            basePosition = smoothedFocus + (orbitYaw * activeOffset) * smoothedZoom;
             float shakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;
             if (shakeRemaining > 0f && shakeDt > 0f)
             {
@@ -1197,10 +1456,10 @@ namespace Fbt.View
             return axis.sqrMagnitude > 1e-6f ? axis.normalized : fallback;
         }
 
-        static Vector3 ReadPanInput(Keyboard kb, Mouse mouse, GameSettings settings, GameHud hud)
+        static Vector3 ReadPanInput(Keyboard kb, Mouse mouse, GameSettings settings, GameHud hud, bool allowArrowPan = true)
         {
             Vector3 pan = Vector3.zero;
-            if (kb != null)
+            if (kb != null && allowArrowPan)
             {
                 if (kb.leftArrowKey.isPressed) pan.x -= 1f;
                 if (kb.rightArrowKey.isPressed) pan.x += 1f;

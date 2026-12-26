@@ -1,0 +1,53 @@
+{
+  "primaryMeshSource": "angra_grail.fbx",
+  "scale": 1.0,
+  "materials": [
+    { "from": "angra_daiseihai", "texture": "angra_daiseihai.png", "twoSided": true, "alphaClip": false },
+    { "from": "angra_eye", "texture": "angra_eye.png", "twoSided": true, "alphaClip": false },
+    { "from": "angra_spires", "texture": "angra_spires.png", "twoSided": true, "alphaClip": false }
+  ],
+  "clips": [
+    {
+      "name": "idle",
+      "source": "angra_grail.fbx",
+      "startFrame": 0,
+      "endFrame": 90,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.15,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "emerge",
+      "source": "angra_grail.fbx",
+      "startFrame": 100,
+      "endFrame": 190,
+      "looping": false,
+      "fadeIn": 0.05,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "phase2",
+      "source": "angra_grail.fbx",
+      "startFrame": 200,
+      "endFrame": 260,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.15,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "death",
+      "source": "angra_grail.fbx",
+      "startFrame": 270,
+      "endFrame": 330,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.1,
+      "bodygroups": []
+    }
+  ]
+}

@@ -78,7 +78,7 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             var d = ValencinaD.Of(caster);
-            var chain = d?.CounterpointChain(caster) ?? ValencinaRhythmChain.None;
+            var chain = d?.CounterpointChain(sim, caster) ?? ValencinaRhythmChain.None;
             if (chain != ValencinaRhythmChain.None && d.StrikeFromRead(sim, caster, chain, target, out bool golden))
             {
                 if (!golden) return; // a missed press has its own price and reads nothing

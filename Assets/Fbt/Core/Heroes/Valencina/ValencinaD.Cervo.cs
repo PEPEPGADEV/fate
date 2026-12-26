@@ -189,12 +189,12 @@ namespace Fbt.Core
             CervoHit++;
             Stage = ValencinaCervoStage.Open;
             StageRemaining = OpenWindow(caster, ChainWindow);
-            StartRhythm(caster, ValencinaRhythmChain.Cervo, hitZoneStart[CervoHit - 1]);
+            StartRhythm(sim, caster, ValencinaRhythmChain.Cervo, hitZoneStart[CervoHit - 1]);
         }
 
         void BeginWindup(Simulation sim, Unit caster, Vector2 point)
         {
-            PressGolden = JudgePress(caster, ValencinaRhythmChain.Cervo);
+            PressGolden = JudgePress(sim, caster, ValencinaRhythmChain.Cervo);
             OnSkillStart(sim, caster, this);
             Stage = ValencinaCervoStage.Windup;
             StageRemaining = HitWindup(CervoHit);

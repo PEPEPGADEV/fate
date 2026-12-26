@@ -69,7 +69,7 @@ namespace Fbt.Core
             MeleeStep.Forward(sim, caster, dir, Step);
             d.Cue(sim, caster, ValencinaCue.Spin);
             d.ExecuteArc(sim, caster, this, dir, Radius, Angle, DamageMultiplier, strike);
-            OpenRecast(caster, d);
+            OpenRecast(sim, caster, d);
         }
 
         // A weakened but unstruck spin must not weaken the next strike.
@@ -78,11 +78,11 @@ namespace Fbt.Core
             if (ValencinaD.Of(caster) is ValencinaD d) d.PendingScale = 1f;
         }
 
-        internal void OpenRecast(Unit caster, ValencinaD d)
+        internal void OpenRecast(Simulation sim, Unit caster, ValencinaD d)
         {
             RecastRemaining = d.OpenWindow(caster, RecastWindow);
             if (Recast != null) Recast.CooldownRemaining = 0f;
-            d.StartRhythm(caster, ValencinaRhythmChain.Q, RecastZoneStart);
+            d.StartRhythm(sim, caster, ValencinaRhythmChain.Q, RecastZoneStart);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
@@ -135,7 +135,7 @@ namespace Fbt.Core
         }
 
         protected internal override void PrepareCast(Simulation sim, Unit caster, CastTarget target) =>
-            Golden = ValencinaD.Of(caster)?.JudgePress(caster, ValencinaRhythmChain.Q) ?? false;
+            Golden = ValencinaD.Of(caster)?.JudgePress(sim, caster, ValencinaRhythmChain.Q) ?? false;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {

@@ -545,7 +545,7 @@ namespace Fbt.View
             if (displayLoadout == Loadouts.WardSentry) return ItemVisual.IconOf(ItemId.WardSentry);
             if (displayLoadout == Loadouts.BigPepsiCanVehicle) return ItemVisual.IconOf(ItemId.BigPepsiCan);
             bool isOwnerViewer = ownHero != null && displayUnit != null && displayUnit.Id == ownHero.Id;
-            var look = displayUnit != null ? HeroVisual.For(displayUnit, isOwnerViewer) : HeroVisual.For(displayLoadout);
+            var look = displayUnit != null ? HeroVisual.For(displayUnit, world, isOwnerViewer) : HeroVisual.For(displayLoadout, world);
             return look.PortraitTexture;
         }
 
@@ -573,7 +573,7 @@ namespace Fbt.View
             sealedShakeActiveMask = 0UL;
             comboSlot = null;
 
-            var look = HeroVisual.For(loadout);
+            var look = HeroVisual.For(loadout, world);
             if (loadout == Loadouts.WardObserver) heroName.text = "НАБЛЮДАТЕЛЬ";
             else if (loadout == Loadouts.WardSentry) heroName.text = "ЧАСОВОЙ";
             else if (loadout == Loadouts.BigPepsiCanVehicle) heroName.text = "БАНКА ПЕПСИ";

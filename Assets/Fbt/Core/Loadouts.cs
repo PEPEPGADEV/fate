@@ -87,6 +87,7 @@ namespace Fbt.Core
         public const string PepsiVending = "pepsi_vending";
         public const string ColaVending = "cola_vending";
         public const string BigPepsiCanVehicle = "big_pepsi_can_vehicle";
+        public const string AngraGrail = "angra_grail";
 
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada };
         public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada, RyougiShiki };
@@ -104,7 +105,7 @@ namespace Fbt.Core
             || loadout == WardObserver || loadout == WardSentry
             || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash || loadout == HitogamiRat
             || loadout == Pepsiman || loadout == PepsiVending || loadout == ColaVending
-            || loadout == BigPepsiCanVehicle;
+            || loadout == BigPepsiCanVehicle || loadout == AngraGrail;
 
         internal const byte WireIdEmpty = 0;
         internal const byte WireIdCustomString = 255;
@@ -149,6 +150,7 @@ namespace Fbt.Core
                 Okada => 33,
                 DarkSakura => 34,
                 RyougiShiki => 35,
+                AngraGrail => 36,
                 _ => WireIdCustomString,
             };
         }
@@ -191,6 +193,7 @@ namespace Fbt.Core
             33 => Okada,
             34 => DarkSakura,
             35 => RyougiShiki,
+            36 => AngraGrail,
             _ => null,
         };
 
@@ -243,6 +246,7 @@ namespace Fbt.Core
             Len => 148f,
             Shiro => 168f,
             DarkSakura => 173f,
+            AngraGrail => 440f,
             _ => 175f,
         };
 
@@ -400,14 +404,15 @@ namespace Fbt.Core
         static readonly int[] KiraSlots = { 1, 2, 3, 4, 5, 6, 7, 8 };
         // Q(0), W(1), E(2), D(3), F(4), R(7 = Shimatsuken Mimicry), T(5 = OkadaR Flurry), G(6).
         static readonly int[] OkadaSlots = { 0, 1, 2, 3, 4, 7, 5, 6 };
-        // Q(0), W(1), E(2), D(3), F(-1), R(4), T(5), G(-1).
-        static readonly int[] RyougiShikiSlots = { 0, 1, 2, 3, -1, 4, 5, -1 };
+        // Q(0), W(1), E(2), D(3), F(4), R(5), T(6), G(7).
+        static readonly int[] RyougiShikiSlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
         static readonly int[] IlyasvielSlots = { 0, 1, 2, 3, 4, 8, 5, 6 };
-        // Q W E D F R(DarkSakuraCorruption) T(Provision) G(ManaRestore).
-        static readonly int[] DarkSakuraSlots = { 0, 1, 2, 3, 4, 8, 5, 6 };
+        // Q W E D [F commented out] R(DarkSakuraDevourCorpse) T(Provision) G(ManaRestore).
+        // Legacy layout (with F ShadowGiant & R Corruption): { 0, 1, 2, 3, 4, 8, 5, 6 }.
+        static readonly int[] DarkSakuraSlots = { 0, 1, 2, 3, -1, 7, 4, 5 };
         // Q W E D F R(LenSleepOrb / LenSnowstorm, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
         static readonly int[] LenSlots = { 0, 1, 2, 3, 4, 10, 5, 6 };
         // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
@@ -775,8 +780,10 @@ namespace Fbt.Core
                     unit.AddAbility(RyougiShikiW.FromData());
                     unit.AddAbility(RyougiShikiE.FromData());
                     unit.AddAbility(RyougiShikiD.FromData());
+                    unit.AddAbility(RyougiShikiF.FromData());
                     unit.AddAbility(RyougiShikiR.FromData());
                     unit.AddAbility(RyougiShikiT.FromData());
+                    unit.AddAbility(RyougiShikiG.FromData());
                     return;
                 case Kiritsugu:
                 case Rin:
@@ -794,10 +801,12 @@ namespace Fbt.Core
                         Rin => RinBoundedField.FromData(),
                         Ilyasviel => IlyasvielBlessing.FromData(),
                         Shiro => ShiroSwordBarrage.FromData(),
-                        DarkSakura => DarkSakuraShadowGiant.FromData(),
+                        // DarkSakura F (Shadow Giant) temporarily commented out:
+                        // DarkSakura => DarkSakuraShadowGiant.FromData(),
+                        DarkSakura => null,
                         _ => LenDream.FromData(),
                     };
-                    unit.AddAbility(masterF);
+                    if (masterF != null) unit.AddAbility(masterF);
                     var provision = unit.AddAbility(new MasterProvisionPassive(unit.Loadout));
                     unit.AddAbility(ManaRestoreAbility.FromData(unit.Loadout));
                     unit.AddAbility(new MasterCoreAbility());
@@ -807,7 +816,9 @@ namespace Fbt.Core
                     }
                     else if (unit.Loadout == DarkSakura)
                     {
-                        unit.AddAbility(DarkSakuraCorruption.FromData());
+                        // Legacy DarkSakura R (Grail Corruption) temporarily commented out:
+                        // unit.AddAbility(DarkSakuraCorruption.FromData());
+                        unit.AddAbility(DarkSakuraDevourCorpse.FromData());
                     }
                     else if (unit.Loadout == Len)
                     {
@@ -858,6 +869,7 @@ namespace Fbt.Core
                     unit.AddAbility(new HitogamiRatAbility());
                     return;
                 case Pepsiman:
+                case AngraGrail:
                     return;
                 case BigPepsiCanVehicle:
                     unit.AddAbility(new BigPepsiCanDetonateAbility());

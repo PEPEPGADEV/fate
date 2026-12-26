@@ -224,8 +224,8 @@ namespace Fbt.Core
             }
             if (strike.Pins)
             {
-                // Long enough for the whole scale and the last strike; the end of the series takes the rest away.
-                float hold = RecastWindow + FollowUpSeconds(StrikeCount);
+                // Long enough for the whole scale (including remote connection grace) and the last strike; the end of the series takes the rest away.
+                float hold = RecastWindow + (ValencinaD.Of(caster)?.GraceRealSeconds(caster) ?? 0f) + FollowUpSeconds(StrikeCount);
                 var before = FindStunFrom(target, caster);
                 float prevRemaining = before?.Remaining ?? 0f;
                 var applied = sim.ApplyModifier<StunModifier>(target, caster, hold);

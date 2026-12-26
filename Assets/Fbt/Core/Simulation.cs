@@ -105,14 +105,17 @@ namespace Fbt.Core
         public bool IsEventBriefingPaused => Rounds.Enabled && Rounds.EventBriefing.IsActive;
         /// <summary>True while the Round 10 Tohno Mansion finale cinema movie is playing before transitioning to the next round.</summary>
         public bool IsMansionFinaleActive => Rounds.Enabled && Rounds.TohnoMansionEvent.Active && Rounds.TohnoMansionEvent.FinaleActive;
+        /// <summary>True while the Stage 5 Angra Mainyu awakening intro cutscene is playing in Fuyuki center.</summary>
+        public bool IsAngraIntroActive => Rounds.AngraMainyu.Active && Rounds.AngraMainyu.BossAlive && Rounds.AngraMainyu.IntroRemaining > 0f
+            && (!Rounds.Enabled || (Rounds.Active && !Rounds.InBuyPhase && !IsEventBriefingPaused));
         /// <summary>True while Free-For-All hostility is active (Round 10 Tohno Mansion Event: every hero is hostile to every other hero).</summary>
         public bool IsFreeForAll => Rounds.TohnoMansionEvent.Active;
         /// <summary>True when <paramref name="a"/> and <paramref name="b"/> are enemies (respecting Free-For-All and shared hero/stand/summon ownership).</summary>
         public bool AreHostile(Unit a, Unit b) => a.IsHostile(b);
         /// <summary>True when <paramref name="a"/> and <paramref name="b"/> are allies (self/own summons always allied; no teammates during Free-For-All).</summary>
         public bool AreAllies(Unit a, Unit b) => a.IsAlly(b);
-        /// <summary>True while combat is frozen by a post-event hold (post-Duel Void escape hold or Round 10 Mansion finale movie).</summary>
-        public bool IsCombatFrozenByRoundEvent => Rounds.Duel.IsVoidEscapeHold || IsMansionFinaleActive;
+        /// <summary>True while combat is frozen by an event cinematic hold (post-Duel Void escape, Mansion finale, or Angra Mainyu intro cutscene).</summary>
+        public bool IsCombatFrozenByRoundEvent => Rounds.Duel.IsVoidEscapeHold || IsMansionFinaleActive || IsAngraIntroActive;
         /// <summary>True when either manual/disconnect pause or an event briefing pause holds the simulation.</summary>
         public bool IsSimulationPaused => Paused || IsEventBriefingPaused;
         public TrainingDummyState Dummy { get; } = new TrainingDummyState();
@@ -1154,7 +1157,7 @@ namespace Fbt.Core
                     AdvanceMoveWaypoint(unit);
                     continue;
                 }
-                if (fpMode == null && !unit.MasterDirectFacingMove && !IsInVoidTrial(unit)) Face(unit, dir, instant: false);
+                if ((fpMode == null || Rounds.Duel.IsTriadArena) && !unit.MasterDirectFacingMove && !IsInVoidTrial(unit)) Face(unit, dir, instant: false);
                 bool arrived = dist <= budget;
                 var desired = arrived ? goal : unit.Position + dir * budget;
                 bool desiredInBypass = IsPointInTerrainBypass(unit, desired);
@@ -1313,7 +1316,7 @@ namespace Fbt.Core
                 unit.MoveTarget = null;
                 return;
             }
-            if (!HasFirstPersonMode(unit) && !unit.MasterDirectFacingMove && !IsInVoidTrial(unit)) Face(unit, dir, instant: false);
+            if ((!HasFirstPersonMode(unit) || Rounds.Duel.IsTriadArena) && !unit.MasterDirectFacingMove && !IsInVoidTrial(unit)) Face(unit, dir, instant: false);
             bool arrived = dist <= budget;
             var desired = arrived ? goal : unit.Position + dir * budget;
             byte zone = ResolveUnitZone(unit.Position);
@@ -1648,11 +1651,19 @@ namespace Fbt.Core
             return total;
         }
 
-        /// <summary>Returns the unit owning the shared HP and barrier pool (owner hero when <see cref="Unit.SharesOwnerHealth"/> is true, otherwise <paramref name="unit"/>).</summary>
+        /// <summary>Returns the unit owning the shared HP and barrier pool (direct combat owner when <see cref="Unit.SharesOwnerHealth"/> is true, otherwise <paramref name="unit"/>).</summary>
         public Unit HealthPoolUnit(Unit unit)
         {
             if (unit != null && unit.SharesOwnerHealth)
             {
+                var cur = GetUnit(unit.OwnerUnitId);
+                int guard = 0;
+                while (cur != null && guard++ < 8)
+                {
+                    if (cur.IsHeroCombatant || (cur.Kind == UnitKind.Decoy && Loadouts.HeroKey(cur.Loadout) != null))
+                        return cur;
+                    cur = GetUnit(cur.OwnerUnitId);
+                }
                 var owner = GetHero(unit);
                 if (owner != null) return owner;
             }
@@ -1667,7 +1678,7 @@ namespace Fbt.Core
                 if (unit.abilities[i].TryGetResourceBar(unit, out state, isOwnerViewer)) return true;
             if (unit.SharesOwnerHealth)
             {
-                var owner = GetHero(unit);
+                var owner = HealthPoolUnit(unit);
                 if (owner != null && owner != unit)
                     return TryGetResourceBar(owner, out state, isOwnerViewer);
             }

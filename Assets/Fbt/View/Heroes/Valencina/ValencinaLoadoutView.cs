@@ -743,7 +743,7 @@ namespace Fbt.View
                     if (visible) StepStates(owner, e, entryIndex, unit, d, dt);
                 }
                 // The glint at her hand is the golden zone itself, seen by everyone.
-                if (visible && RhythmScaleState.TryGet(unit, out var scale)) Fx(owner).Glint(Hand(e).position, scale.AsOneZone());
+                if (visible && RhythmScaleState.TryGet(unit, out var scale, owner.RhythmSubTicks)) Fx(owner).Glint(Hand(e).position, scale.AsOneZone());
             }
             StepIncisions(owner, e.CurrentUnit, frameDt, cam, backdrop);
             if (fx == null) return;

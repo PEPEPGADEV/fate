@@ -192,6 +192,7 @@ namespace Fbt.View
             return true;
         }
 
+        internal static Material GetAuraGroundMaterial() => EnsureMaterials() ? auraGroundMat : null;
         internal static Material GetBurstGroundMaterial() => EnsureMaterials() ? burstGroundMat : null;
         internal static Material GetCrownMaterial() => EnsureMaterials() ? crownMat : null;
         internal static Material GetAerialMaterial() => EnsureMaterials() ? aerialVfxMat : null;

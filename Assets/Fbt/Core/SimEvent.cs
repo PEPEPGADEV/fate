@@ -29,6 +29,7 @@ namespace Fbt.Core
         DuelCue,
         PepsimanCue,
         MansionCue,
+        AngraCue,
     }
 
     /// <summary>

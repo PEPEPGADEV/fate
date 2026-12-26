@@ -77,11 +77,12 @@ namespace Fbt.View
             HoverOutlineRenderFeature.ClearMangaDraw();
         }
 
-        bool HandleStoryDrawingMode(Simulation world, Unit commandHero, System.Collections.Generic.IReadOnlyList<int> slots,
+        bool HandleStoryDrawingMode(Simulation world, Unit commandHero, Unit controlled, System.Collections.Generic.IReadOnlyList<int> slots,
             bool combatActive, bool forMaster, GameSettings settings, Keyboard keyboard, Mouse mouse, bool pointerOverUi,
             int[] skillSlotMap, int[] itemSlotMap)
         {
-            if (!combatActive || forMaster || !TryFindInkDrawer(commandHero, out var drawer) || !drawer.CanDrawStory(world, commandHero))
+            var actor = controlled ?? commandHero;
+            if (!combatActive || forMaster || !TryFindInkDrawer(actor, out var drawer) || !drawer.CanDrawStory(world, actor))
             {
                 if (storyDrawActive || storyBrushMode != 0)
                     ExitStoryDrawingMode(sendLift: true);
@@ -137,16 +138,16 @@ namespace Fbt.View
                 int abilityIndex = slots[actualSlot];
                 if (altPressed)
                 {
-                    if (!(world.IsSlotVisible(commandHero, abilityIndex)
-                        && world.ActiveForm(commandHero, abilityIndex) is ICommandBookAbility cmdBook
-                        && cmdBook.TryGetCommandBookState(world, commandHero, out var cbState)
+                    if (!(world.IsSlotVisible(actor, abilityIndex)
+                        && world.ActiveForm(actor, abilityIndex) is ICommandBookAbility cmdBook
+                        && cmdBook.TryGetCommandBookState(world, actor, out var cbState)
                         && cbState.ReadySlotCount >= 2))
                         continue;
                 }
-                else if (!HasDirectSlotInterceptModifier(commandHero, actualSlot))
+                else if (!HasDirectSlotInterceptModifier(actor, actualSlot))
                 {
-                    if (!world.IsSlotVisible(commandHero, abilityIndex)
-                        || world.ActiveForm(commandHero, abilityIndex).IsPassiveFor(commandHero))
+                    if (!world.IsSlotVisible(actor, abilityIndex)
+                        || world.ActiveForm(actor, abilityIndex).IsPassiveFor(actor))
                         continue;
                 }
 
@@ -154,6 +155,7 @@ namespace Fbt.View
                 UpdateMangaDrawVisuals();
                 return false;
             }
+            if (commandHero != null && commandHero.IsAlive)
             for (int keySlot = 0; keySlot < GameSettings.ItemSlotCount; keySlot++)
             {
                 var itemBind = settings.GetItemBind(keySlot);

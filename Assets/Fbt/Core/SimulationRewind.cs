@@ -12,8 +12,25 @@ namespace Fbt.Core
         public const int MaxRewindTicks = TickRate / 5;
         internal const int HistoryLength = MaxRewindTicks + 2;
         bool applyingInputFrame;
-        /// <summary>Furthest back a timed press is judged (0.4 s): covers a ~300 ms round trip with its interpolation delay.</summary>
-        public const int MaxPressLag = TickRate * 2 / 5;
+        double applyingViewTick = -1.0;
+        /// <summary>Furthest back a timed press is judged (0.6 s): covers high RTT plus interpolation buffer and jitter spikes.</summary>
+        public const int MaxPressLag = TickRate * 3 / 5;
+
+        internal float UpdatePressLag(Unit unit, double viewTick)
+        {
+            float pressLag = viewTick >= 0.0 ? (float)Math.Clamp(Tick - viewTick, 0.0, MaxPressLag) : 0f;
+            if (unit == null) return pressLag;
+            unit.ViewLag = 0f;
+            unit.PressLag = pressLag;
+            if (Rounds.Duel.IsTriadFighting && unit.Kind == UnitKind.Hero
+                && Rounds.Duel.GetTriadRole(unit) == TriadRole.Head
+                && GetUnit(Rounds.Duel.DuelistOf(unit.Team)) is Unit triadDuelist)
+            {
+                triadDuelist.ViewLag = 0f;
+                triadDuelist.PressLag = pressLag;
+            }
+            return pressLag;
+        }
 
         /// <summary>
         /// Player input for one tick. Under the unified server timeline, lag-compensation rewind is disabled
@@ -22,19 +39,15 @@ namespace Fbt.Core
         /// </summary>
         public bool Apply(Unit unit, InputFrame frame)
         {
-            int pressLag = frame.ViewTick >= 0 ? (int)Math.Clamp(Tick - frame.ViewTick, 0, MaxPressLag) : 0;
-            unit.ViewLag = 0f;
-            unit.PressLag = pressLag;
+            float pressLag = UpdatePressLag(unit, frame.ViewTick);
             Unit timingUnit = unit;
             if (Rounds.Duel.IsTriadFighting && unit.Kind == UnitKind.Hero
                 && Rounds.Duel.GetTriadRole(unit) == TriadRole.Head
                 && GetUnit(Rounds.Duel.DuelistOf(unit.Team)) is Unit triadDuelist)
             {
-                triadDuelist.ViewLag = 0f;
-                triadDuelist.PressLag = pressLag;
                 timingUnit = triadDuelist;
             }
-            if (pressLag > 0 && IsPressBeforeItsTime(timingUnit, frame.Order)) return false;
+            if (pressLag > 0f && IsPressOutsideWindow(timingUnit, frame.Order)) return false;
             if (GetMaster(unit) is Unit master)
             {
                 master.ViewLag = 0f;
@@ -47,22 +60,25 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                     if (units[i].OwnerUnitId == triadMaster.Id) units[i].ViewLag = 0f;
             }
+            double prevViewTick = applyingViewTick;
             try
             {
                 applyingInputFrame = true;
+                applyingViewTick = frame.ViewTick;
                 return Apply(unit, frame.Order);
             }
             finally
             {
                 applyingInputFrame = false;
+                applyingViewTick = prevViewTick;
             }
         }
 
-        static bool IsPressBeforeItsTime(Unit unit, Order order)
+        bool IsPressOutsideWindow(Unit unit, Order order)
         {
             if (order.Kind != OrderKind.Cast || order.ForMaster || order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
-                if (unit.abilities[i] is IPressTiming timing && timing.IsPressBeforeItsTime(unit, unit.abilities[order.AbilityIndex])) return true;
+                if (unit.abilities[i] is IPressTiming timing && timing.IsPressOutsideWindow(this, unit, unit.abilities[order.AbilityIndex])) return true;
             return false;
         }
 

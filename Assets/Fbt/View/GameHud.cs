@@ -87,6 +87,7 @@ namespace Fbt.View
         BlackMarketPanel blackMarket;
         DuelMerchantPanel duelMerchant;
         TriadRolePanel triadRolePanel;
+        TriadScopeOverlay triadScopeOverlay;
         DuelVoidMirrorHud duelVoidMirror;
         EventBriefingPanel eventBriefing;
         EventEncyclopediaPanel eventEncyclopedia;
@@ -105,6 +106,7 @@ namespace Fbt.View
         QteTrialOverlay qteTrialOverlay;
         StandoffDuelOverlay standoffDuelOverlay;
         PepsimanRaceOverlayView pepsimanOverlay;
+        AngraCinematicOverlay angraOverlay;
         LocalIllusionOverlay localIllusionOverlay;
         MansionHeartbeatEdgeOverlay mansionHeartbeatEdgeOverlay;
         UnitBars bars;
@@ -401,6 +403,7 @@ namespace Fbt.View
             blackMarket = new BlackMarketPanel(root, net, bmThemeSource, bmSfxSource);
             duelMerchant = new DuelMerchantPanel(root, net);
             triadRolePanel = new TriadRolePanel(root, net, playerInput);
+            triadScopeOverlay = new TriadScopeOverlay(hudRootEl);
             duelVoidMirror = new DuelVoidMirrorHud(root, () => playerInput?.WalkToDuelVoidMirror());
             eventEncyclopedia = new EventEncyclopediaPanel(root, onBeforeOpen: () =>
             {
@@ -460,6 +463,7 @@ namespace Fbt.View
             qteTrialOverlay = new QteTrialOverlay(root, settings);
             standoffDuelOverlay = new StandoffDuelOverlay(root);
             pepsimanOverlay = new PepsimanRaceOverlayView(root);
+            angraOverlay = new AngraCinematicOverlay(root);
             localIllusionOverlay = new LocalIllusionOverlay(root, settings);
             mansionHeartbeatEdgeOverlay = new MansionHeartbeatEdgeOverlay(root);
 
@@ -669,10 +673,13 @@ namespace Fbt.View
             standoffDuelOverlay = null;
             pepsimanOverlay?.Dispose();
             pepsimanOverlay = null;
+            angraOverlay = null;
             localIllusionOverlay?.Dispose();
             localIllusionOverlay = null;
             mansionHeartbeatEdgeOverlay?.Dispose();
             mansionHeartbeatEdgeOverlay = null;
+            triadScopeOverlay?.Dispose();
+            triadScopeOverlay = null;
             menu?.DisposeStage(HudChrome.MainCamera);
             cutInOverlay?.Dispose();
             cutInOverlay = null;
@@ -1415,6 +1422,7 @@ namespace Fbt.View
             UpdateSpectatorColorBar(world, own, hideBar: LobbyBlocking || hideHudChrome);
             podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
             pepsimanOverlay?.Update(world, own, suppressHud: LobbyBlocking || hideHudChrome || victoryShown);
+            angraOverlay?.Update(LobbyBlocking || victoryShown ? null : world);
             qteTrialOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown);
             standoffDuelOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown || qteTrialOverlay?.IsActive == true);
             localIllusionOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown || sideCamHideHud || qteTrialOverlay?.IsActive == true);
@@ -1443,7 +1451,17 @@ namespace Fbt.View
                 topBar?.ClosePopover();
             bool illusionHideMinimap = views != null && views.IllusionCameraFocus.HideMinimap;
             bool mansionFinale = ownInMansionEvent && world.Rounds.TohnoMansionEvent.FinaleActive;
-            minimap?.Update(world, remote, own, visible: !LobbyBlocking && !hideHudChrome && !ownInVoidTrial && !illusionHideMinimap && !mansionFinale);
+            bool triadHandsScopeHud = triadArenaOwn && triadRole == TriadRole.Hands
+                && !LobbyBlocking && !victoryShown && !hideHudChrome && qteTrialOverlay?.IsActive != true;
+            triadScopeOverlay?.Update(
+                world,
+                triadDuelist,
+                views,
+                active: triadHandsScopeHud,
+                isTargetLocked: playerInput != null && playerInput.TriadHandsScopeTargetLocked,
+                isFreeCursor: FreeCursorActive,
+                zoomPercent: playerInput != null ? playerInput.TriadHandsScopeZoomPercent : 72f);
+            minimap?.Update(world, remote, own, visible: !LobbyBlocking && !hideHudChrome && !ownInVoidTrial && !illusionHideMinimap && !mansionFinale && !triadHandsScopeHud);
             if (!StartupIntroVideo.IsPlaying && !LobbyBlocking && !EditingMenuText
                 && !hideHudChrome && !cinematicHideHud && !realMatchEnded
                 && qteTrialOverlay?.IsActive != true && own != null)
@@ -1455,6 +1473,18 @@ namespace Fbt.View
                     if (inspecting && !canCommandInspected && playerInput != null && playerInput.TryClearInspect())
                         inspecting = false;
                     hero?.ToggleShop();
+                }
+                var quickBuyBind = settings.GetActionBind(ActionBinding.QuickBuy);
+                if (settings.IsBindPressed(quickBuyBind, kb, mouse))
+                {
+                    if (quickBuyBind.UsesWheel) ConsumedWheelThisFrame = true;
+                    hero?.TryQuickBuyHotkey();
+                }
+                var stickyBuyBind = settings.GetActionBind(ActionBinding.StickyBuy);
+                if (settings.IsBindPressed(stickyBuyBind, kb, mouse))
+                {
+                    if (stickyBuyBind.UsesWheel) ConsumedWheelThisFrame = true;
+                    hero?.TryStickyBuyHotkey();
                 }
             }
             bool inspectingEnemyInTriad = triadArenaOwn && inspecting && inspected != null && inspected.Team != own.Team;

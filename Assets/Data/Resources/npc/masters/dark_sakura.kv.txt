@@ -21,10 +21,10 @@
 			"aoe_radius"                                "340"
 			"slam_delay"                                "1.25"
 			"linger_after_slam"                         "0.85"
-			"stat_multiplier"                           "3.5"
-			"stun_duration"                             "1.1"
-			"knockback_distance"                        "320"
-			"knockback_duration"                        "0.3"
+			"stat_multiplier"                           "5.0"
+			"stun_duration"                             "1.75"
+			"knockup_height"                            "260"
+			"knockup_duration"                          "0.85"
 		}
 	}
 	"player_support_dark_sakura_corruption"
@@ -49,6 +49,34 @@
 			"cast_range"                                "750"
 			"hp_decay_pct_per_sec"                      "10"
 			"hp_decay_pct_per_sec_upgraded"             "7.5"
+			"decay_reduction_pct_per_shard"             "1.5"
+			"min_hp_decay_pct_per_sec"                  "3.0"
+			"stat_bonus_pct_per_shard"                  "15"
+			"max_stat_bonus_pct"                        "75"
+		}
+	}
+	"player_support_dark_sakura_devour"
+	{
+		"BaseClass"                                 "ability_lua"
+		"CombatLevel"                               "0"
+		"ScriptFile"                                "abilities/masters/dark_sakura/dark_sakura_devour"
+		"AbilityTextureName"                        "custom/master/dark_sakura/dark_sakura_r"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING"
+		"AbilityCastRange"                          "850"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "0"
+		"AbilityValues"
+		{
+			"custom_cast_time"                          "1.15"
+			"linger_duration"                           "0.45"
+			"custom_cooldown"                           "25"
+			"cast_range"                                "850"
+			"corpse_snap_radius"                        "220"
+			"heal_pct"                                  "50"
+			"heal_duration"                             "5.0"
+			"stage_damage_bonus"                        "5000"
 		}
 	}
 	"player_support_dark_sakura_passive"

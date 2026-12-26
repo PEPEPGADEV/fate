@@ -172,6 +172,7 @@ namespace Fbt.Core
         public EventBriefingState EventBriefing { get; } = new EventBriefingState();
         public PepsimanRaceState PepsimanRace { get; } = new PepsimanRaceState();
         public TohnoMansionEventState TohnoMansionEvent { get; } = new TohnoMansionEventState();
+        public AngraMainyuEventState AngraMainyu { get; } = new AngraMainyuEventState();
         public IReadOnlyList<PendingContract> PendingContracts => pendingContracts;
 
         public bool MatchEnded => MatchWinner >= 0;
@@ -605,6 +606,7 @@ namespace Fbt.Core
             EventBriefing.Reset();
             PepsimanRace.Reset();
             TohnoMansionEvent.Reset();
+            AngraMainyu.Reset();
             ResetWardStock();
             pendingContracts.Clear();
         }
@@ -674,9 +676,12 @@ namespace Fbt.Core
             if (writeWardStock) head |= 1 << 1;
             bool writeContracts = pendingContracts.Count > 0;
             if (writeContracts) head |= 1 << 2;
+            bool writeAngra = AngraMainyu.HasSnapshotState;
+            if (writeAngra) head |= 1 << 3;
             w.Write(head);
             if (writeWardStock) WriteWardStock(w);
             if (writeContracts) WritePendingContracts(w);
+            if (writeAngra) AngraMainyu.Write(w);
             if (!Enabled) return;
             byte flags = 0;
             if (Active) flags |= 1 << 0;
@@ -742,19 +747,22 @@ namespace Fbt.Core
         internal void Read(BinaryReader r)
         {
             byte head = r.ReadByte();
-            if ((head & ~0x07) != 0) throw new InvalidDataException("Bad round header.");
+            if ((head & ~0x0F) != 0) throw new InvalidDataException("Bad round header.");
             bool enabled = (head & (1 << 0)) != 0;
             bool hasWardStock = (head & (1 << 1)) != 0;
             bool hasContracts = (head & (1 << 2)) != 0;
+            bool hasAngra = (head & (1 << 3)) != 0;
             if (!enabled)
             {
                 Reset();
                 if (hasWardStock) ReadWardStock(r);
                 if (hasContracts) ReadPendingContracts(r);
+                if (hasAngra) AngraMainyu.Read(r);
                 return;
             }
             if (hasWardStock) ReadWardStock(r); else ResetWardStock();
             if (hasContracts) ReadPendingContracts(r); else pendingContracts.Clear();
+            if (hasAngra) AngraMainyu.Read(r); else AngraMainyu.Reset();
             Enabled = true;
             byte flags = r.ReadByte();
             Active = (flags & (1 << 0)) != 0;

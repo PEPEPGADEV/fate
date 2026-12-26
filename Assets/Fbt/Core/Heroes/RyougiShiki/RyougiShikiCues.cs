@@ -6,9 +6,12 @@ namespace Fbt.Core
     /// </summary>
     public static class RyougiShikiCues
     {
-        // D — Ground knife lifecycle
+        // D — Ground knife lifecycle & targeted vault-over
         public const int KnifeSpawn = 1;
         public const int KnifePickup = 2;
+        public const int DVault = 3;
+        public const int DKnifeDrop = 4;
+        public const int DLand = 5;
 
         // Q — Ricochet knife
         public const int QThrow = 10;
@@ -23,6 +26,7 @@ namespace Fbt.Core
         // E — Backhop knife throw
         public const int EThrow = 30;
         public const int EHit = 31;
+        public const int EBackhop = 32;
 
         // T — Overhead falling knife
         public const int TToss = 40;
@@ -36,5 +40,18 @@ namespace Fbt.Core
         public const int RVault = 54;
         public const int RKnifeThrow = 55;
         public const int RKnifeHit = 56;
+
+        // F — Boomerang curved knife throw
+        public const int FThrow = 60;
+        public const int FTurn = 61;
+        public const int FHitOut = 62;
+        public const int FHitReturn = 63;
+        public const int FArrive = 64;
+
+        // G — Boundary of Emptiness (Void Shiki sky strike realm)
+        public const int GBoundaryCast = 70;
+        public const int GBoundaryEnter = 71;
+        public const int GBoundaryStrike = 72;
+        public const int GBoundaryReturn = 73;
     }
 }

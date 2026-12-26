@@ -281,7 +281,7 @@ namespace Fbt.Core
                     ext.MoveTarget = null;
                     ext.Casting = null;
                     ext.ClearPendingCast();
-                    ext.bufferedOrders.Clear();
+                    ext.ClearBufferedOrders();
                     ext.LockRemaining = 0f;
                     for (int a = 0; a < ext.abilities.Count; a++)
                     {
@@ -323,7 +323,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                u.bufferedOrders.Clear();
+                u.ClearBufferedOrders();
                 u.LastTeleportTick = preRewindTick;
                 if (u.LastBlinkTick > preRewindTick) u.LastBlinkTick = preRewindTick;
                 if (u.LastDamagedTick > preRewindTick) u.LastDamagedTick = -1;

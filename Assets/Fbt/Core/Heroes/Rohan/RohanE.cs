@@ -310,7 +310,7 @@ namespace Fbt.Core
             pickedHudSlot = 0xF;
             if (sim == null || !sim.IsAuthority || caster == null || victim == null || !victim.IsAlive || !(duration > 0f))
                 return false;
-            var ripTarget = victim.SharesOwnerHealth ? (sim.GetHero(victim) ?? victim) : victim;
+            var ripTarget = victim.SharesOwnerHealth ? (sim.HealthPoolUnit(victim) ?? victim) : victim;
             if (!ripTarget.IsAlive) return false;
             if (!TryPickRippableSlot(sim, caster, ripTarget, salt, out int chosenAbIdx, out int hudSlot))
                 return false;

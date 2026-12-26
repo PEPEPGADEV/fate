@@ -15,6 +15,8 @@ namespace Fbt.Core
     {
         /// <summary>24 frames (~400 ms at 60 Hz continuous moves, <= 601 B worst-case Casts): covers high RTT + loss bursts well inside 1 MTU.</summary>
         public const int MaxFrames = 24;
+        /// <summary>Sub-tick fixed-point scale for wire <see cref="InputFrame.ViewTick"/> (1/16 tick = 1.04 ms precision inside the existing 4-byte Int32).</summary>
+        public const int ViewTickScale = 16;
         const int MaxFrameBytes = 4 + 1 + 1 + 8 + 1 + 2 + 4 + 4; // Companion Cast: Seq(4) + Prefix(1) + Kind(1) + Point(8) + Ability(1) + Target(2) + Angle(4) + ViewTick(4) = 25 B
         /// <summary>Maximum encoded byte size of one <see cref="InputPacket"/>.</summary>
         public const int MaxEncodedBytes = 1 + MaxFrames * MaxFrameBytes;
@@ -306,7 +308,10 @@ namespace Fbt.Core
                     BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Angle)); at += 4;
                     break;
             }
-            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), f.ViewTick >= 0 && f.ViewTick <= int.MaxValue ? (int)f.ViewTick : -1); at += 4;
+            int encodedViewTick = f.ViewTick >= 0.0 && f.ViewTick <= int.MaxValue / (double)ViewTickScale
+                ? (int)Math.Round(f.ViewTick * ViewTickScale)
+                : -1;
+            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), encodedViewTick); at += 4;
         }
 
         /// <summary>Client data: false for a malformed packet. Order values are validated later by Simulation.Apply.</summary>
@@ -425,7 +430,8 @@ namespace Fbt.Core
                         break;
                 }
                 if (at + 4 > span.Length) { into.Clear(); return false; }
-                int viewTick = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
+                int rawViewTick = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
+                double viewTick = rawViewTick >= 0 ? rawViewTick / (double)ViewTickScale : -1.0;
                 into.Add(new InputFrame(seq, new Order(kind, new Vector2(px, py), ability, target, angle, forMaster, noCancel, isVector, forCompanion), viewTick));
             }
             if (at != span.Length)

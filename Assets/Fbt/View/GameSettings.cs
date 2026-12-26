@@ -142,6 +142,9 @@ namespace Fbt.View
         public static readonly InputBind DefaultSeveredHandBind = InputBind.FromKey(Key.Z);
         public static readonly InputBind DefaultSelfCastBind = InputBind.FromSelfCastKey(Key.LeftAlt);
         public static readonly InputBind DefaultShopBind = InputBind.FromKey(Key.B);
+        public static readonly InputBind DefaultQuickBuyBind = InputBind.FromKey(Key.F5);
+        public static readonly InputBind DefaultStickyBuyBind = InputBind.FromKey(Key.F6);
+        public const int ShopPinnedSlotCount = 3;
 
         public static readonly int FirstPersonBindCount = Enum.GetValues(typeof(FirstPersonBinding)).Length;
         public static readonly InputBind[] DefaultFirstPersonBinds =
@@ -193,6 +196,9 @@ namespace Fbt.View
         const string KeySeveredHandStr = "Fbt.BindStr.SeveredHand";
         const string KeySelfCastStr = "Fbt.BindStr.SelfCast";
         const string KeyShopStr = "Fbt.BindStr.Shop";
+        const string KeyQuickBuyStr = "Fbt.BindStr.QuickBuy";
+        const string KeyStickyBuyStr = "Fbt.BindStr.StickyBuy";
+        const string KeyShopPinnedItems = "Fbt.Shop.PinnedItems";
         const string KeyItemBindStrPrefix = "Fbt.BindStr.Item";
         const string KeyItemCastPrefix = "Fbt.CastMode.Item";
         const string KeyAttackMoveCastMode = "Fbt.CastMode.AttackMove";
@@ -240,6 +246,9 @@ namespace Fbt.View
         const string KeyCombatText = "Fbt.Hud.CombatText";
         const string KeyControlsHint = "Fbt.Hud.ControlsHint";
         const string KeyPerfStats = "Fbt.Hud.PerfStats";
+        const string KeyShowShopQuickBuy = "Fbt.Hud.ShowShopQuickBuy";
+        const string KeyShowShopPinned = "Fbt.Hud.ShowShopPinned";
+        const string KeyShopQuickBuyCollapsed = "Fbt.Hud.ShopQuickBuyCollapsed";
         const string KeyUiScale = "Fbt.Hud.UiScalePercent";
         const string KeyUiStyle = "Fbt.Hud.UiStyle";
 
@@ -722,6 +731,27 @@ namespace Fbt.View
             set => SetBool(ref showPerformanceStats, value, KeyPerfStats);
         }
 
+        bool showShopQuickBuy;
+        public bool ShowShopQuickBuy
+        {
+            get => showShopQuickBuy;
+            set => SetBool(ref showShopQuickBuy, value, KeyShowShopQuickBuy);
+        }
+
+        bool showShopPinned;
+        public bool ShowShopPinned
+        {
+            get => showShopPinned;
+            set => SetBool(ref showShopPinned, value, KeyShowShopPinned);
+        }
+
+        bool shopQuickBuyCollapsed;
+        public bool ShopQuickBuyCollapsed
+        {
+            get => shopQuickBuyCollapsed;
+            set => SetBool(ref shopQuickBuyCollapsed, value, KeyShopQuickBuyCollapsed);
+        }
+
         int uiScalePercent;
         public int UiScalePercent
         {
@@ -1006,8 +1036,27 @@ namespace Fbt.View
             return 3;
         }
 
-        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind, pingBind, drawStoryBind, removePortalBind, severedHandBind, selfCastBind, shopBind;
+        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind, pingBind, drawStoryBind, removePortalBind, severedHandBind, selfCastBind, shopBind, quickBuyBind, stickyBuyBind;
+        string shopPinnedItemsRaw;
         CastMode attackMoveCastMode;
+
+        /// <summary>
+        /// Serialized persistent pinned shop slots (null when never configured by the user so defaults apply;
+        /// empty string preserves an explicitly cleared pin bar).
+        /// </summary>
+        public string ShopPinnedItemsRaw
+        {
+            get => shopPinnedItemsRaw;
+            set
+            {
+                string next = value ?? "";
+                if (string.Equals(shopPinnedItemsRaw, next, StringComparison.Ordinal)) return;
+                shopPinnedItemsRaw = next;
+                setString(KeyShopPinnedItems, next);
+                saveStore();
+                Changed?.Invoke();
+            }
+        }
         bool lastFocused = true;
 
         // URP runtime asset snapshot (restored automatically when Play Mode exits).
@@ -1091,7 +1140,9 @@ namespace Fbt.View
                 || IsExactModifiedBindPress(drawStoryBind, exclude, kb, mouse)
                 || IsExactModifiedBindPress(removePortalBind, exclude, kb, mouse)
                 || IsExactModifiedBindPress(severedHandBind, exclude, kb, mouse)
-                || IsExactModifiedBindPress(shopBind, exclude, kb, mouse);
+                || IsExactModifiedBindPress(shopBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(quickBuyBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(stickyBuyBind, exclude, kb, mouse);
         }
 
         bool HasMoreSpecificRawBindPress(InputBind candidate, Keyboard kb, Mouse mouse)
@@ -1114,7 +1165,9 @@ namespace Fbt.View
                 || IsMoreSpecificRawBindPress(drawStoryBind, candidate, kb, mouse)
                 || IsMoreSpecificRawBindPress(removePortalBind, candidate, kb, mouse)
                 || IsMoreSpecificRawBindPress(severedHandBind, candidate, kb, mouse)
-                || IsMoreSpecificRawBindPress(shopBind, candidate, kb, mouse);
+                || IsMoreSpecificRawBindPress(shopBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(quickBuyBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(stickyBuyBind, candidate, kb, mouse);
         }
 
         /// <summary>True when any configured modified bind (Ctrl/Alt/Shift + key/mouse) matched its exact modifiers this frame.</summary>

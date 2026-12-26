@@ -254,30 +254,44 @@ namespace Fbt.View
         {
             Icon = "Hud/dark_sakura_passive",
             Title = "Подготовка Тёмной Сакуры",
-            DescribeWithUnit = DescribeDarkSakuraProvision,
+            DescribeWithWorld = DescribeDarkSakuraProvision,
         };
 
-        static string DescribeDarkSakuraProvision(Ability a, Unit u)
+        static string DescribeDarkSakuraProvision(Ability a, Simulation sim, Unit u)
         {
-            var corr = DarkSakuraCorruption.Of(u);
-            float upgDecay = corr?.UpgradedHpDecayPctPerSec ?? 7.5f;
             int baseMax = MasterCore.DefaultMaxMana(Loadouts.DarkSakura);
             int devoured = u != null ? (MasterCoreAbility.Of(u)?.DevouredGrailShards ?? 0) : 0;
+            var angra = sim?.Rounds.AngraMainyu;
+            int stage = angra?.SakuraStage ?? 0;
+            float dmg = angra?.SharedSakuraDamage ?? 0f;
+            float nextThr = angra?.NextStageThreshold ?? AngraMainyuEventState.StageThresholds[0];
             int liveMax = u != null && u.MasterMaxMana > 0 ? u.MasterMaxMana : baseMax;
-            string sealsText = devoured > 0
-                ? $"{DescriptionBlocks.Guard($"{liveMax}")} макс. {DescriptionBlocks.Muted($"(база {baseMax} + {devoured} от Грааля)")} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.DarkSakura), "0")}")}"
+            string bonusParts = (devoured > 0 && stage > 0)
+                ? $"база {baseMax} + {devoured} Грааль + {stage} стадии"
+                : devoured > 0 ? $"база {baseMax} + {devoured} от Грааля"
+                : stage > 0 ? $"база {baseMax} + {stage} от стадий"
+                : null;
+            string sealsText = !string.IsNullOrEmpty(bonusParts)
+                ? $"{DescriptionBlocks.Guard($"{liveMax}")} макс. {DescriptionBlocks.Muted($"({bonusParts})")} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.DarkSakura), "0")}")}"
                 : $"{DescriptionBlocks.Val($"{liveMax}")} макс. {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.DarkSakura), "0")}")}";
 
+            string stageLine = stage >= AngraMainyuEventState.MaxStage
+                ? $"{DescriptionBlocks.Guard("5 / 5")} {DescriptionBlocks.Muted($"({dmg:N0} урона · Ангра Майнью пробуждён)")}"
+                : $"{DescriptionBlocks.Val($"{stage} / 5")} {DescriptionBlocks.Muted($"({dmg:N0} / {nextThr:N0} урона)")}";
+
             var b = DescriptionBlocks.Create()
-                .Summary("Тёмная Сакура — Чёрный Грааль: улучшена по умолчанию и пожирает все осколки Грааля своего игрока, навсегда увеличивая собственный запас Командных Печатей.")
+                .Summary("Тёмная Сакура — сосуд Чёрного Грааля: поглощает осколки Грааля своего игрока и накапливает общие для всех Сакур в матче 5 стадий пробуждения от урона и пожирания трупов.")
                 .Stat("Печати", sealsText)
+                .Stat("Общая стадия", stageLine)
                 .Stat("Поглощено осколков", devoured > 0
                     ? $"{DescriptionBlocks.Guard($"{devoured}")} {DescriptionBlocks.Muted($"(+{devoured} к макс. печатям)")}"
-                    : $"{DescriptionBlocks.Muted("0")} {DescriptionBlocks.Muted("(+1 макс. печать за осколок)")}")
-                .TalentPoints("yellow", "ЧЁРНЫЙ ГРААЛЬ · УЛУЧШЕНА ПО УМОЛЧАНИЮ", "Hud/dark_sakura_r",
-                    $"Потеря здоровья осквернённого героя (R) изначально снижена до {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(upgDecay, "0.#")}%/с")}.",
-                    $"Каждый осколок Грааля, полученный игроком, мгновенно пожирается Сакурой: {DescriptionBlocks.Guard("+1")} к макс. печатям и {DescriptionBlocks.Guard("+1")} печать сразу.",
-                    $"Обычные дары Грааля недоступны; жёлтый талант 6-го раунда герою сохраняется.");
+                    : $"{DescriptionBlocks.Muted("0")} {DescriptionBlocks.Muted("(+1 макс. печать и +1 печать сразу за осколок)")}")
+                .TalentPoints("yellow", "5 СТАДИЙ ЧЁРНОГО ГРААЛЯ (ОБЩИЕ В МАТЧЕ)", "Hud/dark_sakura_r",
+                    $"Пороги стадий: {DescriptionBlocks.Val("10 000")} / {DescriptionBlocks.Val("25 000")} / {DescriptionBlocks.Val("50 000")} / {DescriptionBlocks.Val("75 000")} / {DescriptionBlocks.Val("100 000")} урона от игроков на Сакуре и пожирания трупов (R).",
+                    $"Каждая стадия навсегда даёт {DescriptionBlocks.Guard("+1")} к максимальному запасу Командных Печатей (до +5).",
+                    $"До 3-й стадии Мастер выступает в облике Чёрной Тени; на {DescriptionBlocks.Guard("3-й стадии (50 000)")} пробуждается истинный облик Тёмной Сакуры.",
+                    $"На {DescriptionBlocks.Ctrl("5-й стадии (100 000)")} в следующем подходящем раунде запускается особый ивент «Призыв Ангра Майнью».",
+                    "Каждый полученный игроком осколок Грааля пожирается Сакурой (+1 макс. печать и +1 печать сразу); жёлтый талант 6-го раунда герою сохраняется.");
             return b.ToString();
         }
 
@@ -313,6 +327,43 @@ namespace Fbt.View
             DescribeWithUnit = DescribeDarkSakuraR,
         };
 
+        static readonly AbilityVisual DarkSakuraDevourR = new AbilityVisual
+        {
+            Icon = "Hud/dark_sakura_r",
+            Title = "Пожирание трупа",
+            UnavailableStatus = "нет трупов",
+            RejectReason = (sim, own, caster, ab) =>
+            {
+                if (sim != null && sim.Rounds.Duel.IsTriadArena) return "НЕ В ТРИУМВИРАТЕ";
+                if (own != null && own.IsStunned) return "ГЕРОЙ ОГЛУШЁН";
+                if (ab is DarkSakuraDevourCorpse d && !d.HasAnyDevourableCorpse(sim, caster))
+                    return "НЕТ ПОДХОДЯЩИХ ТРУПОВ";
+                return null;
+            },
+            PointRejectReason = (sim, caster, ab, point) =>
+            {
+                if (!(ab is DarkSakuraDevourCorpse d)) return null;
+                var corpse = d.FindDevourableCorpseNear(sim, caster, point, out bool outOfRange);
+                if (corpse != null) return null;
+                return outOfRange ? "ДАЛЕКО ОТ ТРУПА" : "НАВЕДИТЕ НА ТРУП ГЕРОЯ";
+            },
+            DescribeWithUnit = DescribeDarkSakuraDevourR,
+        };
+
+        static string DescribeDarkSakuraDevourR(Ability a, Unit u)
+        {
+            if (!(a is DarkSakuraDevourCorpse d)) return null;
+            return DescriptionBlocks.Create()
+                .Summary("Сакура выпускает теневые щупальца к телу любого павшего героя (союзника или врага), притягивает его в бездну и поглощает.")
+                .Stat("Лечение героя", $"{DescriptionBlocks.Guard($"{DescriptionBlocks.Num(d.HealPercent, "0")}%")} от макс. здоровья постепенно за {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.HealDuration, "0.#"))}")
+                .Stat("Мана Мастера", DescriptionBlocks.Guard("полное восстановление всех печатей"))
+                .Stat("Прогресс стадий", $"{DescriptionBlocks.Guard($"+{d.StageDamageBonus:N0}")} в общий счётчик стадий Сакуры")
+                .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(d.CastRange, "0")))
+                .Stat("Подготовка и перезарядка", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(d.CastTime, "0.##"))} {DescriptionBlocks.Muted("· перезарядка")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.Cooldown, "0"))}")
+                .Note("Можно поглотить труп как павшего союзника, так и павшего врага; каждое тело можно сожрать один раз за смерть. Поглощённый труп исчезает в тени.")
+                .ToString();
+        }
+
         static string DescribeDarkSakuraR(Ability a, Unit u)
         {
             if (!(a is DarkSakuraCorruption c)) return null;
@@ -330,7 +381,7 @@ namespace Fbt.View
                 .Stat("Ограничения силы", $"все способности и защиты {DescriptionBlocks.Val("LVL 1")} {DescriptionBlocks.Muted("(LVL 0 без столкновений не меняется)")}")
                 .Stat("Комбо (G)", DescriptionBlocks.Ctrl("заблокировано"))
                 .Stat("Дальность призыва", DescriptionBlocks.Val(DescriptionBlocks.Num(c.CastRange, "0")))
-                .Note("Подъём тела союзника не расходует захваченную вражескую душу и передаёт управление игроку-союзнику. Для вражеской души переключение идёт автоматически (обратно — F1 / F2 / Tab или клик), неиспользованная душа сохраняется до следующего раунда.")
+                .Note("Подъём тела союзника не расходует вражескую душу и передаёт управление игроку-союзнику; неиспользованная душа сохраняется до следующего раунда.")
                 .ToString();
         }
 
@@ -338,11 +389,11 @@ namespace Fbt.View
         {
             if (!(a is DarkSakuraShadowGiant g)) return null;
             return DescriptionBlocks.Create()
-                .Summary("Призывает из тени колоссального Гиганта в выбранной области. После медленного замаха он обрушивает кулак по большой площади, нанося урон, оглушая и отбрасывая врагов от центра.")
+                .Summary("Призывает из тени колоссального Гиганта в выбранной области. После медленного замаха он обрушивает кулак по большой площади, нанося тяжёлый урон, оглушая и подбрасывая врагов вверх на месте.")
                 .Stat("Урон", DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(g.StatMultiplier, "0.#")} × макс. хар-ка героя", isPure: false))
                 .Stat("Зона и дальность", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(g.AoeRadius, "0"))} {DescriptionBlocks.Muted("· дальность")} {DescriptionBlocks.Val(DescriptionBlocks.Num(g.CastRange, "0"))}")
                 .Stat("Задержка удара", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(g.SlamDelay, "0.##"))} {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Sec(g.CastTime, "0.##")} призыв)")}")
-                .Stat("Контроль", $"{DescriptionBlocks.Ctrl($"оглушение {DescriptionBlocks.Sec(g.StunDuration, "0.#")}")} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Ctrl($"отбрасывание {DescriptionBlocks.Num(g.KnockbackDistance, "0")}")}")
+                .Stat("Контроль", $"{DescriptionBlocks.Ctrl($"оглушение {DescriptionBlocks.Sec(g.StunDuration, "0.##")}")} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Ctrl($"подбрасывание {DescriptionBlocks.Sec(g.KnockupDuration, "0.##")}")}")
                 .Note("Пробивает защиту ниже LVL 3; блокируется защитой LVL 3+ и неуязвимостью.")
                 .ToString();
         }

@@ -293,7 +293,9 @@ namespace Fbt.View
                     }
                     else
                     {
-                        bool allowPopup = !unit.IsCorruptedHero
+                        bool isCorruptedDecay = unit.IsCorruptedOrOwnedByCorrupted
+                            || (hpPoolPopup != null && hpPoolPopup.IsCorruptedHero);
+                        bool allowPopup = !isCorruptedDecay
                             || (unit.LastDamagedTick > bar.LastDummyDamageTick && unit.LastDamagedTick >= 0);
                         if (allowPopup && bar.HasLastHp && unit.Health < bar.LastHp - 0.5f)
                             popupDmg = Mathf.RoundToInt(bar.LastHp - unit.Health);
@@ -456,7 +458,7 @@ namespace Fbt.View
 
         internal static bool ShouldShowUnit(Unit unit, Simulation world = null, int viewerTeam = -1, Unit viewer = null) =>
             unit != null && unit.IsAlive
-            && (unit.Kind != UnitKind.Objective || unit.Loadout == Loadouts.BigPepsiCanVehicle)
+            && (unit.Kind != UnitKind.Objective || unit.Loadout == Loadouts.BigPepsiCanVehicle || unit.Loadout == Loadouts.AngraGrail)
             && (unit.IsTargetable || unit.Kind == UnitKind.Ward || IsGroundedSquash(unit) || IsArmedStrashilkaMine(unit))
             && !unit.IsProtected
             && (!unit.IsCamouflaged || (world != null && (viewer != null
@@ -573,13 +575,14 @@ namespace Fbt.View
             bool disguisedHostile = !isOwnBar && IsLocallyDisguisedAsHostile(own, unit);
             bool perceivedEnemy = isWardEnemy || disguisedHostile;
             // 0 = own (green), 1 = ally (blue), 2 = enemy (red), 3 = ally/own corrupted (HF dark crimson), 4 = enemy corrupted (HF blood crimson).
-            int teamStyle = unit.IsCorruptedHero
+            bool isCorruptedBar = unit.IsCorruptedOrOwnedByCorrupted;
+            int teamStyle = isCorruptedBar
                 ? (perceivedEnemy ? 4 : 3)
                 : isOwnBar ? 0
                 : isTeamColorMode ? (unit.Team == 0 ? 1 : 2)
                 : isAlly ? (own == null ? 0 : 1)
                 : 2;
-            if (disguisedHostile && !unit.IsCorruptedHero)
+            if (disguisedHostile && !isCorruptedBar)
                 teamStyle = 2;
             bool hideEnemyHp = perceivedEnemy && unit.Kind != UnitKind.Ward && unit.HidesHealthFromEnemies;
             var settings = GameSettings.Current;
@@ -1043,6 +1046,8 @@ namespace Fbt.View
                 return StrashilkaMineAbility.Of(unit)?.HasSquashPayload == true ? "СТРАШИЛКА+" : "СТРАШИЛКА";
             if (unit.Loadout == Loadouts.BigPepsiCanVehicle)
                 return "БАНКА ПЕПСИ";
+            if (unit.Loadout == Loadouts.AngraGrail)
+                return "АНГРА МАЙНЬЮ";
             if (unit.Kind == UnitKind.Summon)
                 return "";
             string loadout = unit.Loadout == Loadouts.HeroDecoy
@@ -1052,7 +1057,7 @@ namespace Fbt.View
                 return "";
             var vis = HeroVisual.For(loadout);
             string baseName = vis.ShortName ?? vis.Name ?? "";
-            return unit.IsCorruptedHero && !string.IsNullOrEmpty(baseName)
+            return unit.IsCorruptedOrOwnedByCorrupted && !string.IsNullOrEmpty(baseName)
                 ? $"ИСК. {baseName}"
                 : baseName;
         }

@@ -535,7 +535,7 @@ namespace Fbt.Core
             }
 
             if (attacker == null || !attacker.IsAlive || !caster.IsSkillOpponent(attacker)) return;
-            var markTarget = attacker.SharesOwnerHealth ? sim.GetHero(attacker) : attacker;
+            var markTarget = attacker.SharesOwnerHealth ? sim.HealthPoolUnit(attacker) : attacker;
             if (markTarget == null || !markTarget.IsAlive) return;
             if (markTarget.Kind != UnitKind.Hero && markTarget.Kind != UnitKind.Master) return;
             if (Vector2.DistanceSquared(caster.Position, markTarget.Position) > EvadeMarkRadius * EvadeMarkRadius) return;
@@ -597,7 +597,7 @@ namespace Fbt.Core
                 if (rawDmg > 0f && sim.WasHitCountered(caster, target, dealt)) return;
             }
 
-            var markTarget = target.SharesOwnerHealth ? sim.GetHero(target) : target;
+            var markTarget = target.SharesOwnerHealth ? sim.HealthPoolUnit(target) : target;
             if (markTarget == null || !markTarget.IsAlive || !caster.IsSkillOpponent(markTarget)) return;
             if (markTarget.Kind != UnitKind.Hero && markTarget.Kind != UnitKind.Master) return;
             if (markTarget.IsComboProtected || markTarget.IsProtected || markTarget.IsHiddenFromMap) return;

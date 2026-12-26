@@ -43,6 +43,8 @@ namespace Fbt.View
         SeveredHand,
         SelfCast,
         Shop,
+        QuickBuy,
+        StickyBuy,
     }
 
     public enum FirstPersonBinding

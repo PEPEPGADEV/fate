@@ -36,7 +36,7 @@ namespace Fbt.Core
         public override bool IsPassive => true;
         internal override bool SharesOwnerHealth => true;
         internal override bool IgnoresSharedCompanionHit(Simulation sim, Unit caster) =>
-            BrunoCombo.Of(sim?.GetHero(caster))?.Stage == BrunoComboStage.StandDash;
+            BrunoCombo.Of(sim?.HealthPoolUnit(caster))?.Stage == BrunoComboStage.StandDash;
         internal override bool AllowsDashWhileComboAnchored => true;
         internal override bool IsComboAnchoredActive(Unit caster) => IsComboAction;
         internal override bool IsComboProtectedActive(Unit caster) =>
@@ -47,14 +47,14 @@ namespace Fbt.Core
         bool ISameTickStunGuardAbility.BlocksSameTickStun(Simulation sim, Unit target, Modifier stun)
         {
             if (sim == null || sim.IsComboStun(stun?.Caster, stun)) return false;
-            var owner = sim.GetHero(target);
+            var owner = sim.HealthPoolUnit(target);
             var arr = BrunoTArrivederci.Of(owner);
             return arr != null && arr.Phase != BrunoArrivederciPhase.None;
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
-            var owner = sim?.GetHero(caster);
+            var owner = sim?.HealthPoolUnit(caster);
             var arr = BrunoTArrivederci.Of(owner);
             if (arr != null && arr.Phase != BrunoArrivederciPhase.None)
                 arr.Abort(sim, owner, settleVictim: true);
@@ -74,7 +74,7 @@ namespace Fbt.Core
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
         {
-            var owner = sim?.GetHero(caster);
+            var owner = sim?.HealthPoolUnit(caster);
             if (BrunoCombo.Of(owner) is BrunoCombo combo && combo.Stage == BrunoComboStage.StandDash)
                 return combo.EstimateStandDashHitDamage(sim, owner, caster, dash, target);
             return BrunoR.Of(owner)?.EstimateStandDashHitDamage(sim, owner, caster, dash, target) ?? 0f;
@@ -82,7 +82,7 @@ namespace Fbt.Core
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            var owner = sim?.GetHero(caster);
+            var owner = sim?.HealthPoolUnit(caster);
             if (BrunoCombo.Of(owner) is BrunoCombo combo && combo.Stage == BrunoComboStage.StandDash)
             {
                 combo.OnStandDashHit(sim, owner, caster, target);
@@ -93,7 +93,7 @@ namespace Fbt.Core
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
-            var owner = sim?.GetHero(caster);
+            var owner = sim?.HealthPoolUnit(caster);
             if (BrunoCombo.Of(owner) is BrunoCombo combo && combo.Stage == BrunoComboStage.StandDash)
             {
                 combo.OnStandDashFinish(sim, owner, caster, dash, reason);
@@ -104,7 +104,7 @@ namespace Fbt.Core
 
         internal override bool TryResolveDelegatedAttackAbility(Simulation sim, Unit unit, out Unit ownerHero, out Ability heroAbility)
         {
-            ownerHero = sim?.GetHero(unit);
+            ownerHero = sim?.HealthPoolUnit(unit);
             if (ownerHero == null) { heroAbility = null; return false; }
             if (BrunoCombo.Of(ownerHero) is BrunoCombo combo && combo.Stage == BrunoComboStage.StandDash)
             {

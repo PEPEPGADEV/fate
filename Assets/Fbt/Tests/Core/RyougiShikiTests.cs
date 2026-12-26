@@ -36,10 +36,10 @@ namespace Fbt.Core.Tests
             Assert.IsInstanceOf<RyougiShikiW>(hero.Abilities[slots[1]]);
             Assert.IsInstanceOf<RyougiShikiE>(hero.Abilities[slots[2]]);
             Assert.IsInstanceOf<RyougiShikiD>(hero.Abilities[slots[3]]);
-            Assert.AreEqual(-1, slots[4], "F slot is empty for now");
+            Assert.IsInstanceOf<RyougiShikiF>(hero.Abilities[slots[4]]);
             Assert.IsInstanceOf<RyougiShikiR>(hero.Abilities[slots[5]]);
             Assert.IsInstanceOf<RyougiShikiT>(hero.Abilities[slots[6]]);
-            Assert.AreEqual(-1, slots[7], "G slot is empty for now");
+            Assert.IsInstanceOf<RyougiShikiG>(hero.Abilities[slots[7]]);
         }
 
         [Test]
@@ -205,19 +205,34 @@ namespace Fbt.Core.Tests
         [Test]
         public void E_BackhopsCaster_AndSpawnsKnifeOnlyOnEnemyHit()
         {
-            // Miss: hops back, spawns NO knife.
+            // Miss: immediately jumps backwards before throwing mid-air, spawns NO knife.
             var sim = new Simulation();
             var shiki = SpawnRyougi(sim, 0, Vector2.Zero);
             int eIdx = SimTest.AbilityIndex<RyougiShikiE>(shiki);
+            var eAb = RyougiShikiE.Of(shiki);
             var d = RyougiShikiD.Of(shiki);
 
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(eIdx, new Vector2(500f, 0f))));
-            SimTest.StepSeconds(sim, 0.8f);
+            Assert.AreEqual(RyougiShikiEPhase.Backhop, eAb.Phase, "E must launch into Backhop immediately on cast");
+            Assert.IsFalse(eAb.KnifeThrown, "E must begin jumping before throwing the knife");
 
-            Assert.Less(shiki.Position.X, -100f, "E must hop Ryougi backwards away from the throw direction");
+            SimTest.StepSeconds(sim, 0.06f);
+            Assert.Less(shiki.Position.X, -20f, "Ryougi must already be moving backwards before the throw");
+            Assert.Greater(sim.UnitHeight(shiki), 15f, "Ryougi must already be airborne before the throw");
+            Assert.IsFalse(eAb.KnifeThrown, "Knife must wait until mid-jump throw time");
+
+            SimTest.StepSeconds(sim, 0.08f);
+            Assert.IsTrue(eAb.KnifeThrown, "Ryougi must throw the knife mid-jump");
+            Assert.AreEqual(RyougiShikiEPhase.Backhop, eAb.Phase, "Ryougi must still be finishing the backhop after throwing");
+            Assert.IsNotNull(sim.ProjectileOf(shiki, eAb), "Thrown E knife must be in flight");
+
+            SimTest.StepSeconds(sim, 0.7f);
+            Assert.AreEqual(RyougiShikiEPhase.None, eAb.Phase, "E must finish cleanly back to None");
+            Assert.AreEqual(0f, sim.UnitHeight(shiki), 1e-3f, "Caster height must return to 0 on touchdown");
+            Assert.Less(shiki.Position.X, -180f, "E must hop Ryougi backwards away from the throw direction");
             Assert.AreEqual(0, d.Knives.Count, "Missed E must NOT spawn a ground knife");
 
-            // Hit: hops back, damages enemy, spawns 1 knife behind enemy.
+            // Hit: hops back and throws mid-air, damages enemy, spawns 1 knife behind enemy.
             var sim2 = new Simulation();
             var shiki2 = SpawnRyougi(sim2, 0, Vector2.Zero);
             var enemy = sim2.Spawn(1, new Vector2(360f, 0f), 10000f, 300f, Loadouts.Proto);
@@ -228,10 +243,43 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim2.Apply(shiki2, Order.Cast(eIdx2, enemy.Position)));
             SimTest.StepSeconds(sim2, 0.8f);
 
-            Assert.Less(shiki2.Position.X, -100f, "E must hop Ryougi backwards on hit too");
+            Assert.Less(shiki2.Position.X, -180f, "E must hop Ryougi backwards on hit too");
             Assert.Less(enemy.Health, hpBefore, "E knife must damage the enemy");
             Assert.AreEqual(1, d2.Knives.Count, "E must spawn a ground knife when it hits an enemy");
             Assert.Greater(d2.Knives[0].Position.X, enemy.Position.X, "E ground knife should land behind the hit target");
+
+            // Interrupt safety: stunning mid-backhop before throw cancels the knife and descends cleanly.
+            var sim3 = new Simulation();
+            var shiki3 = SpawnRyougi(sim3, 0, Vector2.Zero);
+            var stunner = sim3.Spawn(1, new Vector2(300f, 0f), 10000f, 300f, Loadouts.Proto);
+            int eIdx3 = SimTest.AbilityIndex<RyougiShikiE>(shiki3);
+            var eAb3 = RyougiShikiE.Of(shiki3);
+            Assert.IsTrue(sim3.Apply(shiki3, Order.Cast(eIdx3, stunner.Position)));
+            SimTest.StepSeconds(sim3, 0.05f);
+            Assert.AreEqual(RyougiShikiEPhase.Backhop, eAb3.Phase);
+            Assert.IsFalse(eAb3.KnifeThrown);
+
+            sim3.ApplyModifier<StunModifier>(shiki3, stunner, 0.5f, isDirect: false);
+            sim3.Step();
+            Assert.AreEqual(RyougiShikiEPhase.FallingInterrupted, eAb3.Phase, "Stun mid-backhop must enter FallingInterrupted");
+            Assert.IsNull(sim3.ProjectileOf(shiki3, eAb3), "Stun before throw time must cancel the unthrown knife");
+            SimTest.StepSeconds(sim3, 0.25f);
+            Assert.AreEqual(RyougiShikiEPhase.None, eAb3.Phase);
+            Assert.AreEqual(0f, sim3.UnitHeight(shiki3), 1e-3f);
+
+            // Rooted E still throws in place without hopping backwards.
+            var sim4 = new Simulation();
+            var shiki4 = SpawnRyougi(sim4, 0, Vector2.Zero);
+            var enemy4 = sim4.Spawn(1, new Vector2(360f, 0f), 10000f, 300f, Loadouts.Proto);
+            int eIdx4 = SimTest.AbilityIndex<RyougiShikiE>(shiki4);
+            var eAb4 = RyougiShikiE.Of(shiki4);
+            sim4.ApplyModifier<RootModifier>(shiki4, enemy4, 1.0f, isDirect: false);
+            float hpBeforeRooted = enemy4.Health;
+            Assert.IsTrue(sim4.Apply(shiki4, Order.Cast(eIdx4, enemy4.Position)));
+            Assert.IsFalse(eAb4.IsHopping, "Rooted E must not backhop");
+            SimTest.StepSeconds(sim4, 0.5f);
+            Assert.AreEqual(0f, shiki4.Position.X, 1e-3f, "Rooted E must stay at cast position");
+            Assert.Less(enemy4.Health, hpBeforeRooted, "Rooted E must still throw and damage enemy");
         }
 
         [Test]
@@ -358,37 +406,242 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void D_VaultsOverTargetedEnemy_DropsKnifeUnderTarget_AndInterruptsCleanlyOnStun()
+        {
+            var sim = new Simulation();
+            var shiki = SpawnRyougi(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(260f, 0f), 10000f, 300f, Loadouts.Proto);
+            int dIdx = SimTest.AbilityIndex<RyougiShikiD>(shiki);
+            var d = RyougiShikiD.Of(shiki);
+            var w = RyougiShikiW.Of(shiki);
+
+            Assert.IsFalse(d.IsPassive, "D must be actively castable");
+            Assert.IsTrue(d.RequiresUnitTarget, "D must require a targeted unit");
+            Assert.IsFalse(sim.Apply(shiki, Order.Cast(dIdx, enemy.Position)),
+                "D must reject ground casts without a target unit");
+
+            // Out-of-range enemy triggers chase (PendingCast) instead of vaulting from afar.
+            var farEnemy = sim.Spawn(1, new Vector2(900f, 0f), 10000f, 300f, Loadouts.Proto);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastOn(dIdx, farEnemy.Id, farEnemy.Position)));
+            Assert.AreEqual(dIdx, shiki.PendingCastAbilityIndex, "Out-of-range D must chase into CastRange");
+            Assert.IsNull(shiki.Casting, "D must not start casting from 900u away");
+            shiki.ClearPendingCast();
+            shiki.MoveTarget = null;
+            farEnemy.Position = new Vector2(3000f, 0f);
+
+            Assert.IsTrue(sim.Apply(shiki, Order.CastOn(dIdx, enemy.Id, enemy.Position)));
+
+            float peakHeight = 0f;
+            bool sawVaulting = false;
+            for (int i = 0; i < TestTime.Ticks(1.0f); i++)
+            {
+                sim.Step();
+                if (d.Phase == RyougiShikiDPhase.Vaulting)
+                    sawVaulting = true;
+                float h = sim.UnitHeight(shiki);
+                if (h > peakHeight) peakHeight = h;
+            }
+
+            Assert.IsTrue(sawVaulting, "D must enter Vaulting phase");
+            Assert.Greater(peakHeight, 60f, "D must lift Ryougi cleanly during the somersault vault");
+            Assert.AreEqual(RyougiShikiDPhase.None, d.Phase, "D must finish cleanly back to None");
+            Assert.AreEqual(0f, sim.UnitHeight(shiki), 1e-3f, "Caster height must return to 0 on landing");
+            Assert.Greater(shiki.Position.X, enemy.Position.X + 80f, "D must land behind the targeted enemy");
+            Assert.AreEqual(1, d.Knives.Count, "D must leave a ground knife underneath the enemy without self-picking it up");
+            Assert.Less(Vector2.Distance(d.Knives[0].Position, enemy.Position), 40f,
+                "Knife dropped by D must sit directly underneath the enemy");
+            Assert.Greater(d.CooldownRemaining, 0f, "Active D must go on cooldown after vaulting");
+
+            // Passive still works while D active is on cooldown: W onto the dropped knife resets W and slashes enemy.
+            w.CooldownRemaining = 6f;
+            float hpBefore = enemy.Health;
+            Assert.IsTrue(sim.Apply(shiki, Order.Move(d.Knives[0].Position)));
+            SimTest.StepSeconds(sim, 0.9f);
+            Assert.AreEqual(0, d.Knives.Count, "Walking back onto D's knife must pick it up while D is on cooldown");
+            Assert.AreEqual(0f, w.CooldownRemaining, 1e-4f, "Picking up D's knife must reset W cooldown");
+            Assert.Less(enemy.Health, hpBefore, "Picking up D's knife next to the enemy must trigger passive pickup slash");
+
+            // Interrupt safety: stunning mid-vault descends cleanly without hanging in midair.
+            var sim2 = new Simulation();
+            var shiki2 = SpawnRyougi(sim2, 0, Vector2.Zero);
+            var enemy2 = sim2.Spawn(1, new Vector2(300f, 0f), 10000f, 300f, Loadouts.Proto);
+            int dIdx2 = SimTest.AbilityIndex<RyougiShikiD>(shiki2);
+            var d2 = RyougiShikiD.Of(shiki2);
+            Assert.IsTrue(sim2.Apply(shiki2, Order.CastOn(dIdx2, enemy2.Id, enemy2.Position)));
+
+            for (int i = 0; i < TestTime.Ticks(0.4f); i++)
+            {
+                sim2.Step();
+                if (d2.Phase == RyougiShikiDPhase.Vaulting && sim2.UnitHeight(shiki2) > 40f) break;
+            }
+            Assert.AreEqual(RyougiShikiDPhase.Vaulting, d2.Phase);
+            sim2.ApplyModifier<StunModifier>(shiki2, enemy2, 0.4f);
+            sim2.Step();
+            Assert.AreEqual(RyougiShikiDPhase.FallingInterrupted, d2.Phase, "Stun mid-vault must enter FallingInterrupted");
+
+            SimTest.StepSeconds(sim2, 0.35f);
+            Assert.AreEqual(RyougiShikiDPhase.None, d2.Phase);
+            Assert.AreEqual(0f, sim2.UnitHeight(shiki2), 1e-3f, "Interrupted D vault must land back to height 0");
+        }
+
+        [Test]
+        public void F_BoomerangCurvesLongRangeAroundAndIntoClickedTarget_NotBackToCaster_AndHandlesParry()
+        {
+            // Part A: long-range (1400u) boomerang sweeps wide right, wraps behind target, and hooks into clicked position even if Ryougi moves away.
+            var sim = new Simulation();
+            var shiki = SpawnRyougi(sim, 0, Vector2.Zero);
+            var targetPos = new Vector2(1400f, 0f);
+            var targetEnemy = sim.Spawn(1, targetPos, 10000f, 300f, Loadouts.Proto);
+            var rightFlankEnemy = sim.Spawn(1, new Vector2(1040f, -310f), 10000f, 300f, Loadouts.Proto);
+            var apexEnemy = sim.Spawn(1, new Vector2(1650f, 0f), 10000f, 300f, Loadouts.Proto);
+            int fIdx = SimTest.AbilityIndex<RyougiShikiF>(shiki);
+            var f = RyougiShikiF.Of(shiki);
+
+            Assert.GreaterOrEqual(f.Range, 1400f, "F must have long cast range");
+
+            float targetHp0 = targetEnemy.Health;
+            float rightHp0 = rightFlankEnemy.Health;
+            float apexHp0 = apexEnemy.Health;
+
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(fIdx, targetPos)));
+
+            float minY = 0f;
+            float maxY = 0f;
+            float maxX = 0f;
+            bool sawReturnVariant = false;
+            bool sawArriveCue = false;
+            Vector2 lastProjPos = default;
+            var movedSpot = new Vector2(-400f, 300f);
+
+            for (int i = 0; i < TestTime.Ticks(2.2f); i++)
+            {
+                if (i == TestTime.Ticks(0.30f))
+                    shiki.Position = movedSpot;
+                sim.Step();
+                var p = sim.ProjectileOf(shiki, f);
+                if (p != null)
+                {
+                    lastProjPos = p.Position;
+                    if (p.Position.Y < minY) minY = p.Position.Y;
+                    if (p.Position.Y > maxY) maxY = p.Position.Y;
+                    if (p.Position.X > maxX) maxX = p.Position.X;
+                    if (p.Variant == RyougiShikiF.VariantReturning) sawReturnVariant = true;
+                }
+                for (int e = 0; e < sim.Events.Count; e++)
+                {
+                    var ev = sim.Events[e];
+                    if (ev.Kind == SimEventKind.AbilityCue && ev.UnitId == shiki.Id && ev.SecondaryId == RyougiShikiCues.FArrive)
+                        sawArriveCue = true;
+                }
+            }
+
+            Assert.Less(minY, -220f, "Long-range boomerang must curve wide around the right flank");
+            Assert.Greater(maxX, targetPos.X + 150f, "Boomerang must wrap past the clicked target before hooking back");
+            Assert.Greater(maxY, 80f, "Boomerang hook-in must curve around the far left side into the target");
+            Assert.IsTrue(sawReturnVariant, "Boomerang must transition to VariantReturning after wrapping the apex");
+            Assert.IsTrue(sawArriveCue, "Boomerang must arrive at the clicked position and emit FArrive");
+            Assert.Less(Vector2.Distance(lastProjPos, targetPos), 45f,
+                "Boomerang must finish at the clicked target position rather than returning to Ryougi");
+            Assert.Greater(Vector2.Distance(lastProjPos, movedSpot), 1000f,
+                "Boomerang must NOT return into Ryougi's position");
+            Assert.IsNull(sim.ProjectileOf(shiki, f), "Boomerang projectile must terminate cleanly on arrival");
+
+            Assert.Less(rightFlankEnemy.Health, rightHp0, "Outbound boomerang curve must damage enemies on the wide right flank");
+            Assert.Less(targetEnemy.Health, targetHp0, "Hook-in boomerang must strike the clicked target position");
+            float rightDmg = rightHp0 - rightFlankEnemy.Health;
+            float targetDmg = targetHp0 - targetEnemy.Health;
+            float apexDmg = apexHp0 - apexEnemy.Health;
+            Assert.Greater(targetDmg, rightDmg, "Hook-in strike into target must deal higher damage than outbound sweep");
+            Assert.Greater(apexDmg, rightDmg + targetDmg * 0.5f, "Enemy at turnaround apex must be hit on both segments");
+
+            // Part B: parrying the boomerang detaches curve tracking and terminates within finite range.
+            var sim2 = new Simulation();
+            var shiki2 = SpawnRyougi(sim2, 0, Vector2.Zero);
+            var parrier = sim2.Spawn(1, new Vector2(650f, -260f), 10000f, 300f, Loadouts.Proto);
+            int fIdx2 = SimTest.AbilityIndex<RyougiShikiF>(shiki2);
+            var f2 = RyougiShikiF.Of(shiki2);
+            Assert.IsTrue(sim2.Apply(shiki2, Order.Cast(fIdx2, targetPos)));
+
+            Projectile proj = null;
+            for (int i = 0; i < TestTime.Ticks(0.5f); i++)
+            {
+                sim2.Step();
+                proj = sim2.ProjectileOf(shiki2, f2);
+                if (proj != null) break;
+            }
+            Assert.IsNotNull(proj);
+            Assert.IsTrue(sim2.ParryProjectile(proj, parrier.Team, -proj.Direction, parrier));
+            Assert.Less(proj.Distance - proj.Traveled, 2500f, "Parried boomerang must clamp its remaining linear travel distance");
+            SimTest.StepSeconds(sim2, 1.5f);
+            Assert.IsNull(sim2.ProjectileOf(shiki2, f2), "Parried boomerang must finish cleanly");
+        }
+
+        [Test]
         public void Snapshot_RoundTripsAllKnifeAndRState_AndRoundResetClearsCleanly()
         {
             var sim = new Simulation();
             var shiki = SpawnRyougi(sim, 0, Vector2.Zero);
-            var enemy = sim.Spawn(1, new Vector2(180f, 0f), 10000f, 300f, Loadouts.Proto);
-            sim.StartMatch(Vector2.Zero, new Vector2(180f, 0f), Vector2.Zero, buyTime: 0f);
+            var enemy = sim.Spawn(1, new Vector2(240f, 0f), 10000f, 300f, Loadouts.Proto);
+            sim.StartMatch(Vector2.Zero, new Vector2(240f, 0f), Vector2.Zero, buyTime: 0f);
 
             var d = RyougiShikiD.Of(shiki);
+            var eAb = RyougiShikiE.Of(shiki);
+            var f = RyougiShikiF.Of(shiki);
             var t = RyougiShikiT.Of(shiki);
             var r = RyougiShikiR.Of(shiki);
+            int dIdx = SimTest.AbilityIndex<RyougiShikiD>(shiki);
+            int eIdx = SimTest.AbilityIndex<RyougiShikiE>(shiki);
+            int fIdx = SimTest.AbilityIndex<RyougiShikiF>(shiki);
             int tIdx = SimTest.AbilityIndex<RyougiShikiT>(shiki);
             int rIdx = SimTest.AbilityIndex<RyougiShikiR>(shiki);
 
             d.SpawnKnife(sim, shiki, new Vector2(360f, 120f), 1.2f, armDelay: 0f);
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(tIdx, shiki.Position)));
-            Assert.IsTrue(sim.Apply(shiki, Order.CastOn(rIdx, enemy.Id, enemy.Position)));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(fIdx, new Vector2(650f, 0f))));
             SimTest.StepSeconds(sim, 0.25f);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastOn(dIdx, enemy.Id, enemy.Position)));
+            SimTest.StepSeconds(sim, 0.20f);
 
             SimTest.RoundTrip(sim);
             var mirror = new Simulation(isAuthority: false);
             SimTest.Restore(mirror, SimTest.Snapshot(sim));
             var mShiki = mirror.GetUnit(shiki.Id);
             Assert.AreEqual(d.Knives.Count, RyougiShikiD.Of(mShiki).Knives.Count);
+            Assert.AreEqual(d.Phase, RyougiShikiD.Of(mShiki).Phase);
+            Assert.AreEqual(d.CasterHeight, RyougiShikiD.Of(mShiki).CasterHeight, 1e-3f);
             Assert.AreEqual(t.FallingKnives.Count, RyougiShikiT.Of(mShiki).FallingKnives.Count);
-            Assert.AreEqual(r.Phase, RyougiShikiR.Of(mShiki).Phase);
+            Assert.IsNotNull(mirror.ProjectileOf(mShiki, RyougiShikiF.Of(mShiki)), "Boomerang projectile must round-trip in snapshots");
+
+            // Verify E mid-backhop snapshot round-trip too.
+            SimTest.StepSeconds(sim, 0.6f);
+            shiki.Position = Vector2.Zero;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(eIdx, new Vector2(400f, 0f))));
+            SimTest.StepSeconds(sim, 0.06f);
+            Assert.AreEqual(RyougiShikiEPhase.Backhop, eAb.Phase);
+            var mirrorE = new Simulation(isAuthority: false);
+            SimTest.Restore(mirrorE, SimTest.Snapshot(sim));
+            var mShikiE = mirrorE.GetUnit(shiki.Id);
+            Assert.AreEqual(eAb.Phase, RyougiShikiE.Of(mShikiE).Phase);
+            Assert.AreEqual(eAb.CasterHeight, RyougiShikiE.Of(mShikiE).CasterHeight, 1e-3f);
+            Assert.AreEqual(eAb.IsHopping, RyougiShikiE.Of(mShikiE).IsHopping);
+            Assert.AreEqual(eAb.KnifeThrown, RyougiShikiE.Of(mShikiE).KnifeThrown);
+
+            // Also verify R snapshot + round reset clears D, E, F, T, and R cleanly.
+            SimTest.StepSeconds(sim, 0.5f);
+            shiki.Position = Vector2.Zero;
+            enemy.Position = new Vector2(160f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastOn(rIdx, enemy.Id, enemy.Position)));
+            SimTest.StepSeconds(sim, 0.25f);
+            SimTest.RoundTrip(sim);
 
             sim.EndRound(0, RoundEndReason.Forced);
             sim.Step();
             Assert.AreEqual(0, d.Knives.Count);
+            Assert.AreEqual(RyougiShikiDPhase.None, d.Phase);
+            Assert.AreEqual(RyougiShikiEPhase.None, eAb.Phase);
             Assert.AreEqual(0, t.FallingKnives.Count);
             Assert.AreEqual(RyougiShikiRPhase.None, r.Phase);
+            Assert.IsNull(sim.ProjectileOf(shiki, f));
             SimTest.RoundTrip(sim);
         }
 
@@ -434,6 +687,40 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(10, blackCuts);
             Assert.AreEqual(0x3FF, blackMask);
             Assert.AreEqual(0.5f, weight, 1e-4f);
+        }
+
+        [Test]
+        public void G_BoundaryRealm_PullsIntoVoidArena_RoundTripsSnapshot_AndReturnsCleanly()
+        {
+            var sim = new Simulation();
+            var startPos = new Vector2(120f, 80f);
+            var enemyStart = new Vector2(460f, 120f);
+            var shiki = SpawnRyougi(sim, 0, startPos);
+            var enemy = sim.Spawn(1, enemyStart, 8000f, 350f, Loadouts.Proto);
+            int gIdx = SimTest.AbilityIndex<RyougiShikiG>(shiki);
+            var g = RyougiShikiG.Of(shiki);
+            Assert.IsNotNull(g);
+
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(gIdx, Vector2.Zero)));
+            SimTest.StepSeconds(sim, g.CastTime + g.EntryDuration + 0.10f);
+
+            Assert.AreEqual(RyougiShikiGStage.Preparing, g.Stage);
+            Assert.IsTrue(g.IsInsideSpace);
+            Assert.AreEqual(1, g.ParticipantCount);
+            Assert.IsTrue(g.ContainsParticipant(enemy.Id));
+            Assert.Less(Vector2.Distance(shiki.Position, MapNavGrid.VoidArenaCenter), MapNavGrid.VoidArenaWalkRadius);
+            Assert.Less(Vector2.Distance(enemy.Position, MapNavGrid.VoidArenaCenter), MapNavGrid.VoidArenaWalkRadius);
+            SimTest.RoundTrip(sim);
+
+            SimTest.StepSeconds(sim, g.PrepareDuration + 0.15f);
+            Assert.AreEqual(RyougiShikiGStage.Striking, g.Stage);
+            SimTest.RoundTrip(sim);
+
+            SimTest.StepSeconds(sim, g.StrikeDuration + g.ReturnDuration + 0.20f);
+            Assert.AreEqual(RyougiShikiGStage.None, g.Stage);
+            Assert.AreEqual(0, g.ParticipantCount);
+            Assert.Less(Vector2.Distance(shiki.Position, startPos), 5f);
+            Assert.Less(Vector2.Distance(enemy.Position, enemyStart), 5f);
         }
     }
 }

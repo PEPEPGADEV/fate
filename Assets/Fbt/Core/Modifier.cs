@@ -82,6 +82,8 @@ namespace Fbt.Core
         public virtual bool BlocksActions => false;
         /// <summary>True when this modifier protects <see cref="Parent"/> like an active combo (untargetable, invulnerable, no unit collision).</summary>
         public virtual bool GrantsComboProtection => false;
+        /// <summary>True when this modifier grants invulnerable protection like <see cref="ProtectionModifier"/>.</summary>
+        public virtual bool GrantsProtection => false;
         public virtual bool Anchors => false;
         public virtual bool GrantsUncancelableInvisibility => false;
         /// <summary>True when this modifier makes invisibility immune to True Sight (wards, Dust, reveal marks).</summary>
@@ -1289,6 +1291,9 @@ namespace Fbt.Core
             Register<OkadaDomainSlowModifier>();
             Register<BuildingRiftModifier>();
             Register<CorruptedHeroModifier>();
+            Register<DarkSakuraDevourHealModifier>();
+            Register<AngraGrailBossModifier>();
+            Register<AngraMudSlowModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

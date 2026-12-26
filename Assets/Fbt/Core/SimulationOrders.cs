@@ -203,7 +203,7 @@ namespace Fbt.Core
 
         public bool Apply(Unit unit, Order order)
         {
-            if (IsSimulationPaused || IsMansionFinaleActive || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
+            if (IsSimulationPaused || IsMansionFinaleActive || IsAngraIntroActive || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
             if (Rounds.Duel.IsTriadArena && unit.Kind == UnitKind.Hero && (unit.Team == 0 || unit.Team == 1))
                 return ApplyTriadOrder(unit, order);
             return ApplyInternal(unit, order);
@@ -294,6 +294,61 @@ namespace Fbt.Core
             return new Order(OrderKind.Cast, handsPos, order.AbilityIndex, targetId, angle, forMaster: false, noCancel: order.NoCancel, isVector: isVector);
         }
 
+        /// <summary>
+        /// Resolves the authoritative enemy target for a Head unit-targeted item in Round 16 Triad Duel
+        /// using Hands' hovered unit or a snap search (<see cref="DuelState.TriadCursorTargetSnapRadius"/>) around Hands' scope.
+        /// </summary>
+        public int ResolveTriadItemEnemyTargetId(Unit duelist, Vector2 handsPos, int handsHoverId)
+        {
+            if (duelist == null) return -1;
+            if (handsHoverId >= 0 && GetUnit(handsHoverId) is Unit hovered && hovered.IsAlive
+                && CanHitEnemy(duelist, hovered, isDirect: true) && IsVisibleTo(hovered, duelist))
+                return hovered.Id;
+            float maxR2 = DuelState.TriadCursorTargetSnapRadius * DuelState.TriadCursorTargetSnapRadius;
+            int bestId = -1;
+            float bestD2 = float.PositiveInfinity;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == null || !u.IsAlive || !CanHitEnemy(duelist, u, isDirect: true) || !IsVisibleTo(u, duelist)) continue;
+                float d2 = Vector2.DistanceSquared(u.Position, handsPos);
+                if (d2 > maxR2) continue;
+                if (bestId < 0 || d2 < bestD2 - 1e-3f || (MathF.Abs(d2 - bestD2) <= 1e-3f && u.Kind == UnitKind.Hero))
+                {
+                    bestId = u.Id;
+                    bestD2 = d2;
+                }
+            }
+            return bestId;
+        }
+
+        Order RewriteTriadHeadItemOrder(Unit duelist, Order order)
+        {
+            int slot = order.AbilityIndex;
+            if (duelist == null || slot < 0 || slot >= ItemCatalog.MainSlotCount) return order;
+            var item = duelist.inventory[slot];
+            if (item.IsEmpty) return order;
+            var handsPos = ResolveTriadCursorPoint(duelist);
+            int handsHoverId = Rounds.Duel.TriadHoverTargetOf(duelist.Team);
+            var targetKind = ItemCatalog.TargetKindOf(item.Id);
+            switch (targetKind)
+            {
+                case ItemTargetKind.UnitEnemy:
+                    return new Order(OrderKind.UseItem, handsPos, slot, ResolveTriadItemEnemyTargetId(duelist, handsPos, handsHoverId), order.Angle, false, order.NoCancel);
+                case ItemTargetKind.Point:
+                case ItemTargetKind.Building:
+                {
+                    var pt = order.TargetUnitId == duelist.Id ? duelist.Position : handsPos;
+                    return new Order(OrderKind.UseItem, pt, slot, -1, order.Angle, false, order.NoCancel);
+                }
+                case ItemTargetKind.EnemyHeroPicker:
+                case ItemTargetKind.PepsimanTarget:
+                    return order;
+                default:
+                    return new Order(OrderKind.UseItem, handsPos, slot, order.TargetUnitId, order.Angle, false, order.NoCancel);
+            }
+        }
+
         bool ApplyTriadOrder(Unit actor, Order order)
         {
             var role = Rounds.Duel.GetTriadRole(actor);
@@ -307,6 +362,10 @@ namespace Fbt.Core
                 {
                     Rounds.Duel.SetTriadCursor(actor.Team, order.Point, ValidateTriadHoverTarget(actor.Team, order.TargetUnitId));
                     return true;
+                }
+                if (role == TriadRole.Head && !order.ForMaster && order.Kind == OrderKind.Aim)
+                {
+                    return Rounds.Duel.SetTriadCamera(actor.Team, order.Point, order.TriadCameraZoomPercent, order.TriadCameraLocked);
                 }
                 return false;
             }
@@ -324,12 +383,6 @@ namespace Fbt.Core
                             IssueCastAim(duelistMaster, MirrorPointIfActive(duelistMaster, order.Point));
                         IssueCastAim(duelist, MirrorPointIfActive(duelist, order.Point));
                         return true;
-                    }
-                    if (order.Kind == OrderKind.UseItem)
-                    {
-                        if (order.Point != default)
-                            Rounds.Duel.SetTriadCursor(actor.Team, order.Point, ValidateTriadHoverTarget(actor.Team, order.TargetUnitId));
-                        return ApplyInternal(duelist, order);
                     }
                     if (order.ForMaster)
                     {
@@ -362,6 +415,8 @@ namespace Fbt.Core
                             var rel = new Order(OrderKind.ReleaseCast, handsPos, order.AbilityIndex, -1, order.Angle, false, order.NoCancel);
                             return ApplyInternal(duelist, rel);
                         }
+                        case OrderKind.UseItem:
+                            return ApplyInternal(duelist, RewriteTriadHeadItemOrder(duelist, order));
                         case OrderKind.RemoveZone:
                             return ApplyInternal(duelist, Order.RemoveZone(ResolveTriadCursorPoint(duelist)));
                         case OrderKind.WeaponSwitch:
@@ -369,6 +424,8 @@ namespace Fbt.Core
                             return ApplyInternal(duelist, order);
                         case OrderKind.Stop:
                             return IssueTriadHeadStop(duelist);
+                        case OrderKind.Aim:
+                            return Rounds.Duel.SetTriadCamera(actor.Team, order.Point, order.TriadCameraZoomPercent, order.TriadCameraLocked);
                         default:
                             return false;
                     }
@@ -379,9 +436,12 @@ namespace Fbt.Core
                     switch (order.Kind)
                     {
                         case OrderKind.Move:
+                            // Triad Legs moves exclusively via WASD/arrow directional input, never click-to-move.
+                            if (!order.IsDirectionalMove) return false;
+                            return ApplyInternal(duelist, order.WithNoCancel(true));
                         case OrderKind.AttackMove:
                         case OrderKind.Interact:
-                            // Prevent Legs' continuous walk/attack clicks from cancelling Head's active cast windup or channel.
+                            // Prevent Legs' continuous walk/attack inputs from cancelling Head's active cast windup or channel.
                             return ApplyInternal(duelist, order.WithNoCancel(true));
                         case OrderKind.Stop:
                             return IssueTriadLegsStop(duelist);
@@ -403,7 +463,7 @@ namespace Fbt.Core
                 var k = unit.bufferedOrders[i].Kind;
                 if (k == OrderKind.Cast || k == OrderKind.ReleaseCast || k == OrderKind.RemoveZone || k == OrderKind.WeaponSwitch || k == OrderKind.QteInput)
                 {
-                    unit.bufferedOrders.RemoveAt(i);
+                    unit.RemoveBufferedOrderAt(i);
                     hadBuffered = true;
                 }
             }
@@ -434,7 +494,7 @@ namespace Fbt.Core
             {
                 var k = unit.bufferedOrders[i].Kind;
                 if (k == OrderKind.Move || k == OrderKind.AttackMove || k == OrderKind.Interact)
-                    unit.bufferedOrders.RemoveAt(i);
+                    unit.RemoveBufferedOrderAt(i);
             }
             unit.MoveTarget = null;
             unit.moveWaypoints.Clear();
@@ -448,7 +508,7 @@ namespace Fbt.Core
 
         bool ApplyInternal(Unit unit, Order order)
         {
-            if (IsSimulationPaused || IsMansionFinaleActive || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
+            if (IsSimulationPaused || IsMansionFinaleActive || IsAngraIntroActive || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
             bool inVoidTrial = IsInVoidTrial(unit);
             if (!inVoidTrial && Rounds.Duel.IsVoidEscapeHold) return false;
             bool mansionBuyPause = Rounds.TohnoMansionEvent.Active && Rounds.InBuyPhase;
@@ -595,21 +655,36 @@ namespace Fbt.Core
                     if (mansionBuyPause || IsMasterWithDeadHero(unit)) return false;
                     if (!CanMoveOrInteract(unit) && !OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
                     {
-                        unit.BufferOrder(order);
+                        unit.BufferOrder(order, applyingViewTick);
                         return true;
                     }
-                    var movePoint = order.IsStandFacing
-                        ? unit.Position
-                        : MirrorPointIfActive(unit, order.Point);
+                    Vector2 movePoint;
+                    if (order.IsStandFacing)
+                    {
+                        movePoint = unit.Position;
+                    }
+                    else if (order.IsDirectionalMove)
+                    {
+                        float lenSq = order.Point.LengthSquared();
+                        if (lenSq <= 1e-6f)
+                            return Rounds.Duel.IsTriadArena ? IssueTriadLegsStop(unit) : IssueStop(unit);
+                        var dir = order.Point / MathF.Sqrt(lenSq);
+                        movePoint = MirrorPointIfActive(unit, unit.Position + dir * 240f);
+                    }
+                    else
+                    {
+                        movePoint = MirrorPointIfActive(unit, order.Point);
+                    }
                     return IssueMove(unit, movePoint, allowCancel,
                         hasFacingAngle: order.HasFirstPersonFacing,
                         facingAngle: order.Angle,
-                        jumpRequested: order.RequestsJump);
+                        jumpRequested: order.RequestsJump,
+                        directDirectionalMove: order.IsDirectionalMove);
                 case OrderKind.AttackMove:
                     if (inVoidTrial || Rounds.Duel.IsPreFight || mansionBuyPause || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
                     if (!OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
                     {
-                        unit.BufferOrder(order);
+                        unit.BufferOrder(order, applyingViewTick);
                         return true;
                     }
                     if (unit.IsHeroCombatant && order.TargetUnitId >= 0)
@@ -661,7 +736,7 @@ namespace Fbt.Core
                     if (inVoidTrial || Rounds.InBuyPhase || Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
                     if (!CanMoveOrInteract(unit) && !OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
                     {
-                        unit.BufferOrder(order);
+                        unit.BufferOrder(order, applyingViewTick);
                         return true;
                     }
                     if (allowCancel)
@@ -883,7 +958,7 @@ namespace Fbt.Core
         void DropStunnedOrders(Unit unit)
         {
             for (int i = unit.bufferedOrders.Count - 1; i >= 0; i--)
-                if (!IsCastThroughControl(unit, unit.bufferedOrders[i])) unit.bufferedOrders.RemoveAt(i);
+                if (!IsCastThroughControl(unit, unit.bufferedOrders[i])) unit.RemoveBufferedOrderAt(i);
         }
 
         bool ReplayBufferedOrder(Unit unit)
@@ -894,15 +969,35 @@ namespace Fbt.Core
                 if ((IsEffectivelyStunned(unit) && !IsCastThroughControl(unit, order)) || (next > 0 && order.Kind != OrderKind.Cast)) return false;
                 if (order.Kind == OrderKind.Cast && order.AbilityIndex >= 0 && order.AbilityIndex < unit.abilities.Count
                     && IsCastDelayed(unit, ActiveForm(unit, order.AbilityIndex))) { next++; continue; }
-                unit.bufferedOrders.RemoveAt(next);
+                order = unit.DequeueBufferedOrderAt(next, out double bufferedViewTick);
                 if (Rounds.Duel.IsTriadFighting && unit.Kind == UnitKind.Hero && Rounds.Duel.IsDuelist(unit))
                 {
                     if (order.Kind == OrderKind.Cast)
                         order = RewriteTriadHeadCastOrder(unit, order);
                     else if (order.Kind == OrderKind.ReleaseCast)
                         order = new Order(OrderKind.ReleaseCast, ResolveTriadCursorPoint(unit), order.AbilityIndex, -1, order.Angle, false, order.NoCancel);
+                    else if (order.Kind == OrderKind.UseItem)
+                        order = RewriteTriadHeadItemOrder(unit, order);
                 }
-                if (ApplyInternal(unit, order)) return true;
+                if (bufferedViewTick >= 0.0)
+                {
+                    float prevPressLag = unit.PressLag;
+                    double prevViewTick = applyingViewTick;
+                    float replayedLag = (float)Math.Clamp(Tick - bufferedViewTick, 0.0, MaxPressLag);
+                    unit.PressLag = replayedLag;
+                    applyingViewTick = bufferedViewTick;
+                    try
+                    {
+                        if (replayedLag > 0f && IsPressOutsideWindow(unit, order)) continue;
+                        if (ApplyInternal(unit, order)) return true;
+                    }
+                    finally
+                    {
+                        applyingViewTick = prevViewTick;
+                        unit.PressLag = prevPressLag;
+                    }
+                }
+                else if (ApplyInternal(unit, order)) return true;
             }
             return false;
         }
@@ -1022,7 +1117,7 @@ namespace Fbt.Core
             return false;
         }
 
-        public bool IssueMove(Unit unit, Vector2 point, bool allowCancel = true, bool hasFacingAngle = false, float facingAngle = 0f, bool jumpRequested = false)
+        public bool IssueMove(Unit unit, Vector2 point, bool allowCancel = true, bool hasFacingAngle = false, float facingAngle = 0f, bool jumpRequested = false, bool directDirectionalMove = false)
         {
             if (Paused) return false;
             if (unit.Kind == UnitKind.Master)
@@ -1107,7 +1202,7 @@ namespace Fbt.Core
             bool directFpsMove = UsesDirectFirstPersonMovement(unit) || directMasterFpsMove || directVoidFpsMove;
             if (unit.Kind == UnitKind.Master)
                 unit.MasterDirectFacingMove = directMasterFpsMove;
-            if (directFpsMove)
+            if (directFpsMove || directDirectionalMove)
             {
                 unit.moveWaypoints.Clear();
                 if (Vector2.DistanceSquared(unit.Position, point) <= 1f)
@@ -1270,7 +1365,7 @@ namespace Fbt.Core
 
         bool IssueCastInternal(Unit unit, Ability ability, CastTarget target, bool bufferOnBusy, Order rawOrder, bool allowCancel = true)
         {
-            if (IsSimulationPaused || IsMansionFinaleActive) return false;
+            if (IsSimulationPaused || IsMansionFinaleActive || IsAngraIntroActive) return false;
             ability = ability.ResolveCastAbility(this, unit, target);
             bool allowedInVoid = IsInVoidTrial(unit) && AllowsAbilityInVoidTrial(unit, ability);
             if (!allowedInVoid)
@@ -1337,7 +1432,7 @@ namespace Fbt.Core
                 && IsCastDelayed(unit, ability)
                 && ((ability.IsReadyFor(this, unit) && ability.CanCast(this, unit)) || ability.CanInterceptCast(this, unit)))
             {
-                if (bufferOnBusy) unit.BufferOrder(rawOrder);
+                if (bufferOnBusy) unit.BufferOrder(rawOrder, applyingViewTick);
                 return bufferOnBusy;
             }
             using (BeginAbilityDamageScope(unit, ability))
@@ -1370,7 +1465,7 @@ namespace Fbt.Core
             {
                 if (bufferOnBusy && CanBufferOrder(unit, throughControl: !controlled))
                 {
-                    unit.BufferOrder(rawOrder);
+                    unit.BufferOrder(rawOrder, applyingViewTick);
                     return true;
                 }
                 return false;
@@ -1503,6 +1598,8 @@ namespace Fbt.Core
             if (!Rounds.InBuyPhase && unit.IsHeroCombatant && CanAct(unit)
                 && FindAttackMoveTarget(unit, point) is Unit target)
                 return IssueAttackTarget(unit, target, allowCancel, fromAttackCommand: true);
+            if (Rounds.Duel.IsTriadFighting && unit.Kind == UnitKind.Hero && Rounds.Duel.IsDuelist(unit))
+                return false;
             return IssueMove(unit, point, allowCancel);
         }
 
@@ -2032,7 +2129,7 @@ namespace Fbt.Core
             for (int i = unit.abilities.Count - 1; i >= 0; i--) if (unit.abilities[i].TryGetSecondaryResourceBar(unit, out state, isOwnerViewer)) return true;
             if (unit.SharesOwnerHealth)
             {
-                var owner = GetHero(unit);
+                var owner = HealthPoolUnit(unit);
                 if (owner != null && owner != unit)
                     return TryGetSecondaryResourceBar(owner, out state, isOwnerViewer);
             }

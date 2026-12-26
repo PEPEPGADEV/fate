@@ -291,11 +291,11 @@ namespace Fbt.Core
 
     /// <summary>
     /// Role interface for skills that judge the moment of a press by the frame its player saw (<see cref="Unit.PressLag"/>):
-    /// a press made before its window was on the screen is dropped, as one queued before the window opens is.
+    /// a press made before its window appeared on screen, or after the visual window already closed during server grace, is dropped.
     /// </summary>
     internal interface IPressTiming
     {
-        bool IsPressBeforeItsTime(Unit owner, Ability pressed);
+        bool IsPressOutsideWindow(Simulation sim, Unit owner, Ability pressed);
     }
 
     /// <summary>Role interface for passive abilities that grant dynamic stat, magic-resistance, healing, incoming-damage, or stealth effects.</summary>

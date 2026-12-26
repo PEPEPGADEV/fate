@@ -86,12 +86,16 @@ namespace Fbt.Core.Tests
             Press(index, at);
         }
 
+        static bool SeenInZone(SyncTests.Link link) =>
+            RhythmScaleState.TryGet(link.Client.OwnUnit, out var scale, link.Client.Remote.TicksPastWorld)
+            && (scale.InZone || scale.InSecond);
+
         /// <summary>Presses at the first frame on which the player sees the zone; the last strike must be off the screen first.</summary>
         static void LinkGolden(SyncTests.Link link, int index, Vector2 at)
         {
-            for (int i = 0; i < Ticks(2) && ValencinaD.Of(link.Client.OwnUnit).InRhythmZone; i++) link.Tick(Order.None);
-            for (int i = 0; i < Ticks(2) && !ValencinaD.Of(link.Client.OwnUnit).InRhythmZone; i++) link.Tick(Order.None);
-            Assert.IsTrue(ValencinaD.Of(link.Client.OwnUnit).InRhythmZone, "No zone to press in.");
+            for (int i = 0; i < Ticks(2) && SeenInZone(link); i++) link.Tick(Order.None);
+            for (int i = 0; i < Ticks(2) && !SeenInZone(link); i++) link.Tick(Order.None);
+            Assert.IsTrue(SeenInZone(link), "No zone to press in.");
             link.Tick(Order.Cast(index, at));
         }
 
@@ -357,7 +361,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void Rhythm_PressIsJudgedByThePictureOfThePlayer_ThroughDelay()
         {
-            // Press ticks around both edges of the zone: the server must agree with what was on the screen on each of them.
+            // Press ticks around both edges of the zone: the server must agree with the smooth interpolated bar on every tick.
             int goldens = 0;
             for (int press = Ticks(0.75); press <= Ticks(1.05); press++)
             {
@@ -367,7 +371,7 @@ namespace Fbt.Core.Tests
                 link.Tick(Order.Cast(Q, East));
                 link.Idle(press);
                 link.Tick(Order.Cast(Q, East));
-                bool golden = ValencinaD.Of(link.Client.OwnUnit).InRhythmZone;
+                bool golden = SeenInZone(link);
                 if (golden) goldens++;
                 link.Idle(Ticks(0.9));
                 Assert.AreEqual(golden ? 30 : 27, ValencinaD.Of(link.ServerUnit).Eye, $"a miss costs the eye, press {press}");
@@ -375,6 +379,119 @@ namespace Fbt.Core.Tests
                 Assert.Less(link.MaxCorrection, 0.01f, $"press {press}");
             }
             Assert.That(goldens, Is.InRange(8, Ticks(1.05) - Ticks(0.75) - 2), "Both edges of the zone are covered.");
+        }
+
+        [Test]
+        public void Rhythm_LateZonePressSurvivesJitterSpike_AndPostWindowPressIsDropped()
+        {
+            // 200 ms RTT (6 ticks one-way) + 4-tick (~67 ms) UDP input loss burst right on the final visible tick of Q2's golden zone.
+            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(0f, 1000f));
+            link.Idle(Ticks(0.5));
+            link.Tick(Order.Cast(Q, East));
+            // Wait until the golden zone opens on the client's smooth bar, then advance near its trailing edge.
+            for (int i = 0; i < Ticks(2) && !SeenInZone(link); i++) link.Tick(Order.None);
+            Assert.IsTrue(SeenInZone(link), "Golden zone must appear on client.");
+            for (int i = 0; i < Ticks(0.16); i++) link.Tick(Order.None);
+            Assert.IsTrue(SeenInZone(link), "Press must still be inside the trailing edge of the golden zone.");
+            int spikeStart = link.Now + 1;
+            link.DropInput = tick => tick >= spikeStart && tick < spikeStart + 4;
+            link.Tick(Order.Cast(Q, East));
+            Assert.IsTrue(SeenInZone(link), "Pressed frame itself was inside the golden zone.");
+            link.Idle(Ticks(1.0));
+            Assert.AreEqual(30, ValencinaD.Of(link.ServerUnit).Eye, "Jitter spike at the trailing edge of the zone must still land golden.");
+            Assert.Greater(link.ServerUnit.Position.X, 200f, "Q2 dash must execute despite the jitter spike.");
+
+            // Pressing after the visual scale has ended (during server jitter grace) must be dropped instead of firing a phantom miss.
+            var lateLink = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(0f, 1000f));
+            lateLink.Idle(Ticks(0.5));
+            lateLink.Tick(Order.Cast(Q, East));
+            for (int i = 0; i < Ticks(2) && !RhythmScaleState.TryGet(lateLink.Client.OwnUnit, out _, lateLink.Client.Remote.TicksPastWorld); i++)
+                lateLink.Tick(Order.None);
+            for (int i = 0; i < Ticks(2) && RhythmScaleState.TryGet(lateLink.Client.OwnUnit, out _, lateLink.Client.Remote.TicksPastWorld); i++)
+                lateLink.Tick(Order.None);
+            // One tick after the bar visually closed, Q.RecastRemaining is still > 0 on the server because of RhythmGrace.
+            float xBefore = lateLink.ServerUnit.Position.X;
+            lateLink.Tick(Order.Cast(Q, East));
+            lateLink.Idle(Ticks(0.8));
+            Assert.AreEqual(30, ValencinaD.Of(lateLink.ServerUnit).Eye, "Pressing after the bar visually disappeared must not cause a phantom miss.");
+            Assert.AreEqual(xBefore, lateLink.ServerUnit.Position.X, 1f, "Post-window press during server grace must not cast Q2.");
+
+            // With Candela in overheat, a remote client still lands golden hits on ViewTick and keeps the full overheatWindow past RhythmLength.
+            var candelaLink = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(0f, 1000f));
+            Assert.IsTrue(candelaLink.Server.AddTalentCurrency(candelaLink.ServerUnit, TalentTier.Red, 1));
+            Assert.IsTrue(candelaLink.Server.UnlockTalent(candelaLink.ServerUnit, ValencinaTalents.Candela));
+            candelaLink.Idle(Ticks(0.1));
+            var serverD = ValencinaD.Of(candelaLink.ServerUnit);
+            serverD.LoseEye(candelaLink.Server, candelaLink.ServerUnit, serverD.Eye);
+            candelaLink.Idle(Ticks(0.5));
+            Assert.IsTrue(serverD.Overheated && !serverD.NoRhythm, "Candela keeps rhythm active in overheat.");
+            candelaLink.Tick(Order.Cast(Q, East));
+            LinkGolden(candelaLink, Q, East);
+            candelaLink.Idle(Ticks(0.8));
+            Assert.AreEqual(1, serverD.Streak, "Candela in overheat must judge remote golden press by ViewTick.");
+
+            // Past RhythmLength during overheatWindow, a Candela overheat recast still executes (not dropped by post-window grace filter).
+            candelaLink.ServerUnit.Abilities[Q].CooldownRemaining = 0f;
+            candelaLink.Idle(Ticks(0.3));
+            candelaLink.Tick(Order.Cast(Q, East));
+            for (int i = 0; i < Ticks(2) && !RhythmScaleState.TryGet(candelaLink.Client.OwnUnit, out _, candelaLink.Client.Remote.TicksPastWorld); i++)
+                candelaLink.Tick(Order.None);
+            for (int i = 0; i < Ticks(2) && RhythmScaleState.TryGet(candelaLink.Client.OwnUnit, out _, candelaLink.Client.Remote.TicksPastWorld); i++)
+                candelaLink.Tick(Order.None);
+            float candelaXBefore = candelaLink.ServerUnit.Position.X;
+            candelaLink.Tick(Order.Cast(Q, East));
+            candelaLink.Idle(Ticks(0.8));
+            Assert.Greater(candelaLink.ServerUnit.Position.X, candelaXBefore + 200f, "Candela overheat recast past RhythmLength must still cast inside overheatWindow.");
+        }
+
+        [Test]
+        public void Rhythm_TimeSlow_ReadSlashPause_AndBufferedPress_JudgeAtTrueViewTick()
+        {
+            // 1. TimeScale slow-motion: exact server rhythm history must match the slowed client frame.
+            v.BaseTimeScale = 0.5f;
+            v.PressLag = 12f;
+            Press(Q);
+            Until(() => ValencinaQ.Of(v).RecastRemaining > 0f);
+            Until(() => d.InRhythmZone);
+            double goldenViewTick = sim.Tick + 0.5; // inside the golden zone
+            for (int i = 0; i < 12; i++) sim.Step();
+            Assert.IsTrue(sim.Apply(v, new InputFrame(1, Order.Cast(Q, East), goldenViewTick)));
+            Until(() => v.Dash != null);
+            Assert.IsTrue(v.FindAbility<ValencinaQRecast>().Golden, "Time-slowed press at golden ViewTick must judge golden.");
+
+            // 2. ReadSlash dash pauses RhythmElapsed on server: pressing at a golden ViewTick across the dash pause must stay golden.
+            SetUp();
+            enemy.Position = new Vector2(350f, 0f);
+            v.PressLag = 14f;
+            Press(Q);
+            Until(() => ValencinaQ.Of(v).RecastRemaining > 0f);
+            Until(() => d.InRhythmZone);
+            double prePauseGoldenTick = sim.Tick;
+            v.FindAbility<ValencinaE>().Empower();
+            Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)));
+            Until(() => v.Dash != null);
+            Until(() => v.Dash == null);
+            Assert.IsTrue(sim.Apply(v, new InputFrame(2, Order.Cast(Q, East), prePauseGoldenTick)));
+            Until(() => v.Dash != null);
+            Assert.IsTrue(v.FindAbility<ValencinaQRecast>().Golden, "Press at golden ViewTick across a ReadSlash dash pause must stay golden.");
+
+            // 3. Buffered recast press preserves its original ViewTick even when an intervening Move updates unit.PressLag.
+            SetUp();
+            v.PressLag = 10f;
+            Press(Q);
+            Until(() => ValencinaQ.Of(v).RecastRemaining > 0f);
+            Until(() => d.InRhythmZone);
+            double bufferedGoldenTick = sim.Tick;
+            // Advance past the golden zone (still inside RhythmLength + RhythmGrace), lock briefly so Q2 buffers.
+            for (int i = 0; i < 14; i++) sim.Step();
+            v.LockRemaining = Simulation.TickDt * 3f;
+            Assert.IsTrue(sim.Apply(v, new InputFrame(3, Order.Cast(Q, East), bufferedGoldenTick)));
+            Assert.AreEqual(1, v.BufferedOrderCount, "Q2 press during brief lock must buffer with its original ViewTick.");
+            // An intervening Move with a much newer ViewTick (PressLag = 1) must not corrupt the buffered Q2's ViewTick.
+            sim.Step();
+            sim.Apply(v, new InputFrame(4, Order.Move(new Vector2(0f, 300f)), sim.Tick - 1));
+            Until(() => v.Dash != null);
+            Assert.IsTrue(v.FindAbility<ValencinaQRecast>().Golden, "Buffered Q2 must be judged by its own saved ViewTick, not the newer Move's PressLag.");
         }
 
         [Test]

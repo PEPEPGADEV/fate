@@ -107,7 +107,12 @@ namespace Fbt.Core
             OnRoundStart();
             carryingVoidTrialAcrossRound = false;
             OnHolyGrailRound(Rounds.RoundNumber);
-            if (DuelState.IsEventRound(Rounds.RoundNumber))
+            if (forceNextAngraMainyu)
+            {
+                StartBlackMarketAuction();
+                BeginAngraMainyuEvent();
+            }
+            else if (DuelState.IsEventRound(Rounds.RoundNumber))
             {
                 ResolveBlackMarketAuction();
                 BeginDuelEventSelection();
@@ -120,6 +125,11 @@ namespace Fbt.Core
             else if (TryEnterTohnoMansionRound())
             {
                 StartBlackMarketAuction();
+            }
+            else if (ShouldTriggerAngraMainyuRound())
+            {
+                StartBlackMarketAuction();
+                BeginAngraMainyuEvent();
             }
             else
             {
@@ -157,6 +167,8 @@ namespace Fbt.Core
                 NotifyMansionEventEnded(-1, restarted: true);
                 Rounds.TohnoMansionEvent.EndActive();
             }
+            if (Rounds.AngraMainyu.Active)
+                CleanupAngraMainyuEvent();
             CleanupActiveBigPepsiCansOnRoundReset();
             Rounds.EventBriefing.ClearActive();
             ReturnRoundHeroes();
@@ -185,6 +197,8 @@ namespace Fbt.Core
             CleanupActiveBigPepsiCansOnRoundReset();
             Rounds.PepsimanRace.Reset();
             Rounds.TohnoMansionEvent.Reset();
+            CleanupAngraMainyuEvent();
+            Rounds.AngraMainyu.Reset();
             Rounds.NoTimeLimit = false;
             Rounds.ResetWardStock();
             ResetAllUnitsForFreshMatch();
@@ -361,6 +375,8 @@ namespace Fbt.Core
                 NotifyMansionEventEnded(mansionOutcome);
                 Rounds.TohnoMansionEvent.EndActive();
             }
+            if (Rounds.AngraMainyu.Active)
+                CleanupAngraMainyuEvent();
             CleanupActiveBigPepsiCansOnRoundReset();
             ReturnRoundHeroes();
 
@@ -410,6 +426,8 @@ namespace Fbt.Core
             CleanupActiveBigPepsiCansOnRoundReset();
             Rounds.PepsimanRace.Reset();
             Rounds.TohnoMansionEvent.Reset();
+            CleanupAngraMainyuEvent();
+            Rounds.AngraMainyu.Reset();
             Rounds.NoTimeLimit = false;
             Rounds.ResetWardStock();
 
@@ -707,7 +725,12 @@ namespace Fbt.Core
 
         void StepRound()
         {
-            if (!Rounds.Enabled) return;
+            if (!Rounds.Enabled)
+            {
+                if (Rounds.AngraMainyu.Active)
+                    StepAngraMainyuEvent(TickDt * GlobalTimeScale);
+                return;
+            }
             if (!IsAuthority)
             {
                 if (Rounds.Active)
@@ -738,6 +761,10 @@ namespace Fbt.Core
                     {
                         Rounds.BuyTimeRemaining = Rounds.BuyTimeRemaining - clientDt <= Epsilon
                             ? 0f : Rounds.BuyTimeRemaining - clientDt;
+                    }
+                    else if (Rounds.AngraMainyu.Active)
+                    {
+                        StepAngraMainyuEvent(clientDt);
                     }
                 }
                 return;
@@ -804,6 +831,8 @@ namespace Fbt.Core
 
             if (Rounds.PepsimanRace.IsActive)
                 StepPepsimanRace(globalDt);
+            if (Rounds.AngraMainyu.Active)
+                StepAngraMainyuEvent(globalDt);
 
             // Defeat confirmation windows (7 simulated seconds per team).
             if (Rounds.DefeatRemaining0 >= 0f && !IsTeamDefeated(0))
@@ -1286,7 +1315,7 @@ namespace Fbt.Core
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
             if (Rounds.Duel.IsTriadArena)
             {
-                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(hero) != TriadRole.Hands) return false;
+                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(hero) != TriadRole.Head) return false;
                 hero = GetTriadControlledHero(hero);
                 if (hero == null) return false;
             }
@@ -1433,7 +1462,7 @@ namespace Fbt.Core
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || IsInVoidTrial(hero)) return false;
             if (Rounds.Duel.IsTriadArena)
             {
-                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(hero) != TriadRole.Hands) return false;
+                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(hero) != TriadRole.Head) return false;
                 hero = GetTriadControlledHero(hero);
                 if (hero == null) return false;
             }
@@ -1543,7 +1572,7 @@ namespace Fbt.Core
             if (!IsAuthority) return false;
             if (Rounds.Duel.IsTriadArena)
             {
-                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(hero) != TriadRole.Hands) return false;
+                if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(hero) != TriadRole.Head) return false;
                 hero = GetTriadControlledHero(hero);
                 if (hero == null) return false;
             }
@@ -1857,17 +1886,30 @@ namespace Fbt.Core
             int gained = core.DevouredGrailShards - prev;
             if (gained <= 0) return;
             int roundNum = Rounds.Enabled ? Math.Max(1, Rounds.RoundNumber) : 1;
-            master.MasterMaxMana = MasterCore.MaxManaForRound(master.Loadout, roundNum, master.MasterUpgraded, core.DevouredGrailShards);
+            int stageBonus = master.Loadout == Loadouts.DarkSakura ? Rounds.AngraMainyu.SakuraStage : 0;
+            master.MasterMaxMana = MasterCore.MaxManaForRound(master.Loadout, roundNum, master.MasterUpgraded, core.DevouredGrailShards + stageBonus);
             if (!MasterCore.IsPermanentlyDead(master))
                 master.MasterMana = Math.Min(master.MasterMaxMana, master.MasterMana + gained);
-            var corr = DarkSakuraCorruption.Of(master);
-            int abIdx = corr != null ? master.abilities.IndexOf(corr) : -1;
-            if (abIdx >= 0)
+            var devour = DarkSakuraDevourCorpse.Of(master);
+            int devourIdx = devour != null ? master.abilities.IndexOf(devour) : -1;
+            if (devourIdx >= 0)
             {
                 var hero = GetHero(master);
-                EmitEvent(master.Id, SimEventKind.AbilityCue, abIdx,
+                EmitEvent(master.Id, SimEventKind.AbilityCue, devourIdx,
                     position: hero != null ? hero.Position : master.Position,
-                    secondaryId: DarkSakuraCorruption.CueGrailDevoured);
+                    secondaryId: DarkSakuraDevourCorpse.CueGrailDevoured);
+            }
+            else
+            {
+                var corr = DarkSakuraCorruption.Of(master);
+                int abIdx = corr != null ? master.abilities.IndexOf(corr) : -1;
+                if (abIdx >= 0)
+                {
+                    var hero = GetHero(master);
+                    EmitEvent(master.Id, SimEventKind.AbilityCue, abIdx,
+                        position: hero != null ? hero.Position : master.Position,
+                        secondaryId: DarkSakuraCorruption.CueGrailDevoured);
+                }
             }
         }
 

@@ -217,8 +217,20 @@ namespace Fbt.Core
         }
 
         /// <summary>The chain an E pressed now would continue. G is not one of them: there E stays what it is.</summary>
-        internal ValencinaRhythmChain CounterpointChain(Unit owner) =>
-            !Overheated && Rhythm != ValencinaRhythmChain.G && ValencinaTalents.HasContrappunto(owner) ? Rhythm : ValencinaRhythmChain.None;
+        internal ValencinaRhythmChain CounterpointChain(Simulation sim, Unit owner)
+        {
+            if (Overheated || Rhythm == ValencinaRhythmChain.None || Rhythm == ValencinaRhythmChain.G
+                || !ValencinaTalents.HasContrappunto(owner))
+                return ValencinaRhythmChain.None;
+            if (owner != null && owner.PressLag > 0f)
+            {
+                float at = SampleRhythmElapsed(sim ?? owner.ownerSim, owner, out bool beforeStart);
+                if (beforeStart || at >= RhythmLength - TimeEps) return ValencinaRhythmChain.None;
+            }
+            return Rhythm;
+        }
+
+        internal ValencinaRhythmChain CounterpointChain(Unit owner) => CounterpointChain(owner?.ownerSim, owner);
 
         /// <summary>Makes the next strike of the open chain in place of its own key. Golden = pressed in the zone; false when there was no strike to make.</summary>
         internal bool StrikeFromRead(Simulation sim, Unit owner, ValencinaRhythmChain chain, CastTarget target, out bool golden)

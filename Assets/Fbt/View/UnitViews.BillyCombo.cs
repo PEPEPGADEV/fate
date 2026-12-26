@@ -285,13 +285,14 @@ namespace Fbt.View
             if (w != null && w.IsBenchedInDuel(unit) && playerInput != null && playerInput.ControllingMaster)
                 return false;
             bool masterBlocks = playerInput != null
-                && (playerInput.CanCommandInspected || (playerInput.ControllingMaster && !GameSettings.Current.FirstPersonMaster));
+                && (playerInput.CanCommandInspected || playerInput.ControllingCompanion || (playerInput.ControllingMaster && !GameSettings.Current.FirstPersonMaster));
             return !masterBlocks;
         }
 
         bool IsBillyComboFirstPersonBlockedByMaster(Unit unit) =>
             playerInput != null
             && (playerInput.CanCommandInspected
+                || playerInput.ControllingCompanion
                 || (playerInput.ControllingMaster && (!GameSettings.Current.FirstPersonMaster || !BillyTalents.HasFirstPerson(unit))));
 
         bool TryGetOwnFirstPersonMasterCat(Simulation world, Unit ownHero, out Unit lenCat, out Entry catEntry)

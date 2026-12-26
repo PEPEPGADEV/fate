@@ -25,6 +25,9 @@ namespace Fbt.View
 
         readonly GameNet net;
         readonly PlayerInput playerInput;
+        readonly VisualElement rootEl;
+        VisualElement roundCountdownEl;
+        VisualElement matchBannersEl;
 
         // Selection role picker
         readonly VisualElement selectionWrap;
@@ -45,16 +48,19 @@ namespace Fbt.View
 
         int lastSelSig = int.MinValue;
         int lastArenaSig = int.MinValue;
+        float lastSelTop = float.NaN;
+        float lastArenaTop = float.NaN;
 
         public TriadRolePanel(VisualElement root, GameNet net, PlayerInput playerInput)
         {
             this.net = net;
             this.playerInput = playerInput;
+            rootEl = root;
 
-            // ── Selection role picker (centered below #round-countdown) ──────
+            // ── Selection role picker (centered cleanly below #round-countdown) ──
             selectionWrap = new VisualElement { name = "triad-role-picker", pickingMode = PickingMode.Ignore };
             selectionWrap.style.position = Position.Absolute;
-            selectionWrap.style.top = 152;
+            selectionWrap.style.top = 162;
             selectionWrap.style.left = 0;
             selectionWrap.style.right = 0;
             selectionWrap.style.alignItems = Align.Center;
@@ -63,13 +69,13 @@ namespace Fbt.View
             var pickerBox = new VisualElement { pickingMode = PickingMode.Position };
             pickerBox.style.flexDirection = FlexDirection.Column;
             pickerBox.style.alignItems = Align.Stretch;
-            pickerBox.style.minWidth = 540;
-            pickerBox.style.maxWidth = 660;
+            pickerBox.style.width = 720;
+            pickerBox.style.maxWidth = Length.Percent(92);
             HudChrome.StyleBox(
                 pickerBox,
-                padV: 8,
-                padH: 12,
-                bg: new Color(HudTheme.PanelColor.r, HudTheme.PanelColor.g, HudTheme.PanelColor.b, 0.94f),
+                padV: 10,
+                padH: 14,
+                bg: new Color(HudTheme.PanelColor.r, HudTheme.PanelColor.g, HudTheme.PanelColor.b, 0.95f),
                 border: HudTheme.Gold,
                 radius: 8);
             pickerBox.style.borderTopWidth = 2f;
@@ -78,18 +84,12 @@ namespace Fbt.View
             headerRow.style.flexDirection = FlexDirection.Row;
             headerRow.style.alignItems = Align.Center;
             headerRow.style.justifyContent = Justify.SpaceBetween;
-            headerRow.style.marginBottom = 6;
+            headerRow.style.marginBottom = 8;
 
-            var title = new Label("ТРИУМВИРАТ · ВЫБОР РОЛЕЙ") { pickingMode = PickingMode.Ignore };
-            title.style.fontSize = 11.5f;
+            var title = HudChrome.Lbl("ТРИУМВИРАТ · ВЫБОР РОЛЕЙ", 11.5f, HudTheme.GoldBright, FontStyle.Bold);
             title.style.letterSpacing = 0.8f;
-            title.style.unityFontStyleAndWeight = FontStyle.Bold;
-            title.style.color = HudTheme.GoldBright;
 
-            selectionSealLabel = new Label("ГЕРОЙ НА КРУГЕ: СЛУЧАЙНЫЙ") { pickingMode = PickingMode.Ignore };
-            selectionSealLabel.style.fontSize = 10.5f;
-            selectionSealLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            selectionSealLabel.style.color = HudTheme.Steel;
+            selectionSealLabel = HudChrome.Lbl("ГЕРОЙ НА КРУГЕ: СЛУЧАЙНЫЙ", 10.5f, HudTheme.Steel, FontStyle.Bold);
 
             headerRow.Add(title);
             headerRow.Add(selectionSealLabel);
@@ -97,6 +97,7 @@ namespace Fbt.View
 
             var cardsRow = new VisualElement { pickingMode = PickingMode.Ignore };
             cardsRow.style.flexDirection = FlexDirection.Row;
+            cardsRow.style.alignItems = Align.Stretch;
             cardsRow.style.justifyContent = Justify.SpaceBetween;
 
             for (int i = 0; i < 3; i++)
@@ -107,53 +108,63 @@ namespace Fbt.View
                 {
                     name = $"triad-role-btn-{i}",
                 };
+                btn.AddToClassList("hud-card-btn");
+                btn.style.height = StyleKeyword.Auto;
+                btn.style.minHeight = 0;
                 btn.style.flexGrow = 1;
                 btn.style.flexBasis = 0;
+                btn.style.minWidth = 0;
                 btn.style.flexDirection = FlexDirection.Column;
                 btn.style.alignItems = Align.Stretch;
-                btn.style.marginLeft = i == 0 ? 0 : 6;
+                btn.style.justifyContent = Justify.SpaceBetween;
+                btn.style.marginLeft = i == 0 ? 0 : 8;
                 btn.style.marginRight = 0;
                 btn.style.marginTop = 0;
                 btn.style.marginBottom = 0;
                 HudChrome.StyleBox(
                     btn,
-                    padV: 6,
-                    padH: 8,
+                    padV: 8,
+                    padH: 10,
                     bg: new Color(HudTheme.PanelSoft.r, HudTheme.PanelSoft.g, HudTheme.PanelSoft.b, 0.96f),
                     border: new Color(accent.r, accent.g, accent.b, 0.45f),
                     radius: 6);
+
+                var topContent = new VisualElement { pickingMode = PickingMode.Ignore };
+                topContent.style.flexDirection = FlexDirection.Column;
+                topContent.style.alignItems = Align.Stretch;
 
                 var topLine = new VisualElement { pickingMode = PickingMode.Ignore };
                 topLine.style.flexDirection = FlexDirection.Row;
                 topLine.style.alignItems = Align.Center;
                 topLine.style.justifyContent = Justify.SpaceBetween;
-                topLine.style.marginBottom = 3;
+                topLine.style.marginBottom = 5;
 
-                var roleTitle = new Label(RoleShortTitle(role)) { pickingMode = PickingMode.Ignore };
-                roleTitle.style.fontSize = 12f;
+                var roleTitle = HudChrome.Lbl(RoleShortTitle(role), 12f, accent, FontStyle.Bold);
                 roleTitle.style.letterSpacing = 0.6f;
-                roleTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
-                roleTitle.style.color = accent;
+                roleTitle.style.flexShrink = 0;
 
-                var stateLbl = new Label("СВОБОДНО") { pickingMode = PickingMode.Ignore };
-                stateLbl.style.fontSize = 9.5f;
-                stateLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
-                stateLbl.style.color = HudTheme.Steel;
+                var stateLbl = HudChrome.Lbl("СВОБОДНО", 9.5f, HudTheme.Steel, FontStyle.Bold);
+                stateLbl.style.flexShrink = 0;
+                stateLbl.style.marginLeft = 6;
 
                 topLine.Add(roleTitle);
                 topLine.Add(stateLbl);
-                btn.Add(topLine);
+                topContent.Add(topLine);
 
-                var desc = new Label(RoleShortDuty(role)) { pickingMode = PickingMode.Ignore };
-                desc.style.fontSize = 10f;
-                desc.style.color = HudTheme.Text;
+                var desc = HudChrome.Lbl(RoleShortDuty(role), 10.5f, HudTheme.Text, FontStyle.Normal);
                 desc.style.whiteSpace = WhiteSpace.Normal;
-                desc.style.marginBottom = 5;
-                btn.Add(desc);
+                desc.style.unityTextAlign = TextAnchor.UpperLeft;
+                topContent.Add(desc);
+                btn.Add(topContent);
 
                 var holderRow = new VisualElement { pickingMode = PickingMode.Ignore };
                 holderRow.style.flexDirection = FlexDirection.Row;
                 holderRow.style.alignItems = Align.Center;
+                holderRow.style.minHeight = 24;
+                holderRow.style.marginTop = 8;
+                holderRow.style.paddingTop = 6;
+                holderRow.style.borderTopWidth = 1;
+                holderRow.style.borderTopColor = new Color(HudTheme.Line.r, HudTheme.Line.g, HudTheme.Line.b, 0.78f);
 
                 var icon = new VisualElement { pickingMode = PickingMode.Ignore };
                 icon.style.width = 20;
@@ -165,10 +176,10 @@ namespace Fbt.View
                 icon.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Cover);
                 icon.style.display = DisplayStyle.None;
 
-                var holderLbl = new Label("Нажмите, чтобы занять") { pickingMode = PickingMode.Ignore };
-                holderLbl.style.fontSize = 10f;
-                holderLbl.style.color = HudTheme.Steel;
-                holderLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+                var holderLbl = HudChrome.Lbl("Нажмите, чтобы занять", 10f, HudTheme.Steel, FontStyle.Bold);
+                holderLbl.style.flexGrow = 1;
+                holderLbl.style.flexShrink = 1;
+                holderLbl.style.minWidth = 0;
                 holderLbl.style.overflow = Overflow.Hidden;
                 holderLbl.style.textOverflow = TextOverflow.Ellipsis;
                 holderLbl.style.whiteSpace = WhiteSpace.NoWrap;
@@ -186,11 +197,10 @@ namespace Fbt.View
 
             pickerBox.Add(cardsRow);
 
-            var footHint = new Label("Встаньте на круг в зале, чтобы выбрать героя. Незанятые роли распределятся случайно.") { pickingMode = PickingMode.Ignore };
-            footHint.style.fontSize = 9.5f;
-            footHint.style.color = HudTheme.Steel;
+            var footHint = HudChrome.Lbl("Встаньте на круг в зале, чтобы выбрать героя. Незанятые роли распределятся случайно.", 10f, HudTheme.Steel);
+            footHint.style.whiteSpace = WhiteSpace.Normal;
             footHint.style.unityTextAlign = TextAnchor.MiddleCenter;
-            footHint.style.marginTop = 5;
+            footHint.style.marginTop = 7;
             pickerBox.Add(footHint);
 
             selectionWrap.Add(pickerBox);
@@ -199,7 +209,7 @@ namespace Fbt.View
             // ── Arena live role banner (non-blocking) ────────────────────────
             arenaWrap = new VisualElement { name = "triad-arena-banner", pickingMode = PickingMode.Ignore };
             arenaWrap.style.position = Position.Absolute;
-            arenaWrap.style.top = 152;
+            arenaWrap.style.top = 128;
             arenaWrap.style.left = 0;
             arenaWrap.style.right = 0;
             arenaWrap.style.alignItems = Align.Center;
@@ -208,29 +218,30 @@ namespace Fbt.View
             arenaCard = new VisualElement { pickingMode = PickingMode.Ignore };
             arenaCard.style.flexDirection = FlexDirection.Column;
             arenaCard.style.alignItems = Align.Center;
+            arenaCard.style.maxWidth = 680;
             HudChrome.StyleBox(
                 arenaCard,
-                padV: 5,
+                padV: 6,
                 padH: 14,
-                bg: new Color(HudTheme.PanelColor.r, HudTheme.PanelColor.g, HudTheme.PanelColor.b, 0.88f),
+                bg: new Color(HudTheme.PanelColor.r, HudTheme.PanelColor.g, HudTheme.PanelColor.b, 0.90f),
                 border: HudTheme.Gold,
                 radius: 7);
 
-            arenaOwnRoleLabel = new Label("") { pickingMode = PickingMode.Ignore };
-            arenaOwnRoleLabel.style.fontSize = 12f;
+            arenaOwnRoleLabel = HudChrome.Lbl("", 12f, HudTheme.GoldBright, FontStyle.Bold);
             arenaOwnRoleLabel.style.letterSpacing = 0.7f;
-            arenaOwnRoleLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            arenaOwnRoleLabel.style.color = HudTheme.GoldBright;
+            arenaOwnRoleLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
 
-            arenaOwnHintLabel = new Label("") { pickingMode = PickingMode.Ignore };
-            arenaOwnHintLabel.style.fontSize = 10f;
-            arenaOwnHintLabel.style.color = HudTheme.Steel;
-            arenaOwnHintLabel.style.marginTop = 1;
+            arenaOwnHintLabel = HudChrome.Lbl("", 10.5f, HudTheme.Steel);
+            arenaOwnHintLabel.style.whiteSpace = WhiteSpace.Normal;
+            arenaOwnHintLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
+            arenaOwnHintLabel.style.marginTop = 2;
 
             var chipsRow = new VisualElement { pickingMode = PickingMode.Ignore };
             chipsRow.style.flexDirection = FlexDirection.Row;
+            chipsRow.style.flexWrap = Wrap.Wrap;
             chipsRow.style.alignItems = Align.Center;
-            chipsRow.style.marginTop = 4;
+            chipsRow.style.justifyContent = Justify.Center;
+            chipsRow.style.marginTop = 5;
 
             for (int i = 0; i < 3; i++)
             {
@@ -241,22 +252,22 @@ namespace Fbt.View
                     name = $"triad-pilot-chip-{i}",
                     pickingMode = PickingMode.Ignore,
                 };
+                chip.AddToClassList("hud-card-btn");
+                chip.style.height = StyleKeyword.Auto;
+                chip.style.minHeight = 22;
                 chip.style.marginLeft = i == 0 ? 0 : 6;
                 chip.style.marginRight = 0;
                 chip.style.marginTop = 0;
                 chip.style.marginBottom = 0;
                 HudChrome.StyleBox(
                     chip,
-                    padV: 2,
-                    padH: 7,
+                    padV: 3,
+                    padH: 9,
                     bg: new Color(HudTheme.PanelSoft.r, HudTheme.PanelSoft.g, HudTheme.PanelSoft.b, 0.90f),
                     border: new Color(accent.r, accent.g, accent.b, 0.45f),
                     radius: 4);
 
-                var lbl = new Label("") { pickingMode = PickingMode.Ignore };
-                lbl.style.fontSize = 9.5f;
-                lbl.style.unityFontStyleAndWeight = FontStyle.Bold;
-                lbl.style.color = HudTheme.Text;
+                var lbl = HudChrome.Lbl("", 9.5f, HudTheme.Text, FontStyle.Bold);
                 chip.Add(lbl);
 
                 pilotChips[i] = chip;
@@ -295,6 +306,8 @@ namespace Fbt.View
                 HudChrome.SetDisplay(arenaWrap, DisplayStyle.None);
                 lastSelSig = int.MinValue;
                 lastArenaSig = int.MinValue;
+                lastSelTop = float.NaN;
+                lastArenaTop = float.NaN;
                 return;
             }
 
@@ -308,6 +321,8 @@ namespace Fbt.View
                 HudChrome.SetDisplay(arenaWrap, DisplayStyle.None);
                 HudChrome.SetDisplay(selectionWrap, DisplayStyle.Flex);
                 lastArenaSig = int.MinValue;
+                lastArenaTop = float.NaN;
+                ApplySelectionTopOffset();
                 UpdateSelectionUi(world, viewHero, team);
                 return;
             }
@@ -317,12 +332,77 @@ namespace Fbt.View
                 HudChrome.SetDisplay(selectionWrap, DisplayStyle.None);
                 HudChrome.SetDisplay(arenaWrap, DisplayStyle.Flex);
                 lastSelSig = int.MinValue;
+                lastSelTop = float.NaN;
+                ApplyArenaTopOffset(world, duel);
                 UpdateArenaUi(world, viewHero, team);
                 return;
             }
 
             HudChrome.SetDisplay(selectionWrap, DisplayStyle.None);
             HudChrome.SetDisplay(arenaWrap, DisplayStyle.None);
+            lastSelTop = float.NaN;
+            lastArenaTop = float.NaN;
+        }
+
+        void ResolveTopBannerElements()
+        {
+            if (roundCountdownEl == null) roundCountdownEl = rootEl?.Q("round-countdown");
+            if (matchBannersEl == null) matchBannersEl = rootEl?.Q("match-banners");
+        }
+
+        static bool IsElementVisible(VisualElement el) =>
+            el != null && el.style.display != DisplayStyle.None && el.resolvedStyle.display != DisplayStyle.None;
+
+        static float BannerBottomOrFallback(VisualElement el, float fallbackBottom)
+        {
+            if (el != null)
+            {
+                float yMax = el.worldBound.yMax;
+                if (!float.IsNaN(yMax) && yMax > 125f)
+                    return Mathf.Ceil(yMax);
+            }
+            return fallbackBottom;
+        }
+
+        void ApplySelectionTopOffset()
+        {
+            ResolveTopBannerElements();
+            float top = 162f;
+            if (IsElementVisible(roundCountdownEl))
+            {
+                float fallback = roundCountdownEl.ClassListContains("overtime") ? 154f : 168f;
+                top = Mathf.Max(top, BannerBottomOrFallback(roundCountdownEl, fallback) + 8f);
+            }
+            if (float.IsNaN(lastSelTop) || Mathf.Abs(top - lastSelTop) > 0.5f)
+            {
+                lastSelTop = top;
+                selectionWrap.style.top = top;
+            }
+        }
+
+        void ApplyArenaTopOffset(Simulation world, DuelState duel)
+        {
+            ResolveTopBannerElements();
+            float top = duel.IsIntro ? 188f : 128f;
+            if (IsElementVisible(matchBannersEl))
+            {
+                float fallback = duel.IsIntro ? 180f : 166f;
+                top = Mathf.Max(top, BannerBottomOrFallback(matchBannersEl, fallback) + 8f);
+            }
+            if (IsElementVisible(roundCountdownEl))
+            {
+                float fallback = roundCountdownEl.ClassListContains("overtime") ? 154f : 168f;
+                top = Mathf.Max(top, BannerBottomOrFallback(roundCountdownEl, fallback) + 8f);
+            }
+            else if (world.Rounds.OvertimeActive)
+            {
+                top = Mathf.Max(top, 162f);
+            }
+            if (float.IsNaN(lastArenaTop) || Mathf.Abs(top - lastArenaTop) > 0.5f)
+            {
+                lastArenaTop = top;
+                arenaWrap.style.top = top;
+            }
         }
 
         void UpdateSelectionUi(Simulation world, Unit actorHero, int team)
@@ -432,17 +512,17 @@ namespace Fbt.View
             arenaOwnRoleLabel.style.color = accent;
             arenaOwnRoleLabel.text = myRole switch
             {
-                TriadRole.Head => "ВАША РОЛЬ: ГОЛОВА · СПОСОБНОСТИ ГЕРОЯ",
-                TriadRole.Hands => "ВАША РОЛЬ: РУКИ · КУРСОР · ПРЕДМЕТЫ · МАСТЕР",
+                TriadRole.Head => "ВАША РОЛЬ: ГОЛОВА · КАМЕРА · СПОСОБНОСТИ · ПРЕДМЕТЫ",
+                TriadRole.Hands => "ВАША РОЛЬ: РУКИ · СНАЙПЕРСКИЙ ПРИЦЕЛ И МАСТЕР",
                 TriadRole.Legs => "ВАША РОЛЬ: НОГИ · ПЕРЕДВИЖЕНИЕ И АВТОАТАКИ",
                 _ => "ЗРИТЕЛЬ ТРИУМВИРАТА",
             };
             arenaOwnHintLabel.text = myRole switch
             {
-                TriadRole.Head => "Нажимайте Q/W/E/D/F/R/T — умения летят в точку прицела Рук (S отменяет каст).",
-                TriadRole.Hands => "Ведите курсор для Головы, прожимайте 1–6 (предметы) и единственного Мастера героя.",
-                TriadRole.Legs => "Кликайте ПКМ для перемещения и А-клик для автоатак (S останавливает шаг).",
-                _ => "Вы наблюдаете за общим героем команды и курсором Рук.",
+                TriadRole.Head => "Ведите камеру для себя и Ног, нажимайте Q/W/E/D/F/R/T и предметы 1–6 — всё летит в прицел Рук (свой курсор скрыт, Alt — показать).",
+                TriadRole.Hands => "Мышь двигает прицел, колесо — зум, Пробел — на героя; управляйте Мастером (вокруг темно, Alt — курсор).",
+                TriadRole.Legs => "Двигайтесь на WASD или стрелках; ПКМ — автоатака и зоны в прицел Рук (камера за Головой, свой курсор скрыт, Alt — показать).",
+                _ => "Вы наблюдаете за общим героем команды и прицелом Рук.",
             };
 
             int[] holders = { hId, haId, lId };
@@ -497,9 +577,9 @@ namespace Fbt.View
 
         internal static string RoleShortDuty(TriadRole role) => role switch
         {
-            TriadRole.Head => "Нажимает кнопки героя (Q/W/E/D/F/R/T). Прицел идёт по курсору Рук.",
-            TriadRole.Hands => "Водит общий курсор, прожимает предметы (1–6) и единственного Мастера.",
-            TriadRole.Legs => "Управляет шагами (ПКМ), автоатаками (А-клик) и зонами на земле.",
+            TriadRole.Head => "Ведёт камеру Головы и Ног, прожимает способности (Q/W/E/D/F/R/T) и предметы (1–6) в прицел Рук; курсор скрыт.",
+            TriadRole.Hands => "Смотрит на бой через снайперский прицел со своей камерой (вокруг темно), наводит цель и управляет Мастером.",
+            TriadRole.Legs => "Управляет шагами (WASD / стрелки), автоатаками и зонами (ПКМ) по прицелу Рук; камера за Головой, курсор скрыт.",
             _ => "",
         };
     }

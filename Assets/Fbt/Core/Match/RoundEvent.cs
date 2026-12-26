@@ -10,6 +10,7 @@ namespace Fbt.Core
         Round12Pepsiman = 2,
         Round10TohnoMansion = 3,
         Round16TriadDuel = 4,
+        AngraMainyu = 5,
     }
 
     /// <summary>Outcome produced when an event briefing pause finishes.</summary>
@@ -188,7 +189,7 @@ namespace Fbt.Core
             byte idByte = r.ReadByte();
             byte seq = r.ReadByte();
             byte skipSeq = r.ReadByte();
-            if (idByte > (byte)RoundEventId.Round16TriadDuel)
+            if (idByte > (byte)RoundEventId.AngraMainyu)
                 throw new InvalidDataException("Bad event briefing id.");
             EventId = (RoundEventId)idByte;
             OpenSeq = seq;
@@ -197,7 +198,7 @@ namespace Fbt.Core
             {
                 byte lastSkipByte = r.ReadByte();
                 sbyte mansionOutcome = r.ReadSByte();
-                if (lastSkipByte > (byte)RoundEventId.Round16TriadDuel || mansionOutcome < -1 || mansionOutcome > 1)
+                if (lastSkipByte > (byte)RoundEventId.AngraMainyu || mansionOutcome < -1 || mansionOutcome > 1)
                     throw new InvalidDataException("Bad event briefing skip result.");
                 LastSkippedEventId = (RoundEventId)lastSkipByte;
                 LastSkipMansionOutcome = mansionOutcome;

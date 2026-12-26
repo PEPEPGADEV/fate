@@ -160,6 +160,8 @@ namespace Fbt.Core
                 TryBeginOrStrikeTarget(hero, target);
                 return true;
             }
+            if (Rounds.Duel.IsTriadFighting && hero.Kind == UnitKind.Hero && Rounds.Duel.IsDuelist(hero))
+                return false;
             if (IssueMove(hero, target.Position, allowCancel))
             {
                 hero.AttackWardId = target.Id;
@@ -223,6 +225,11 @@ namespace Fbt.Core
                 Face(hero, seen - hero.Position, instant: false);
                 TryBeginOrStrikeTarget(hero, target);
                 return true;
+            }
+            if (Rounds.Duel.IsTriadFighting && hero.Kind == UnitKind.Hero && Rounds.Duel.IsDuelist(hero))
+            {
+                hero.AttackWardId = -1;
+                return false;
             }
             var finalGoal = hero.moveWaypoints.Count > 0
                 ? hero.moveWaypoints[hero.moveWaypoints.Count - 1]

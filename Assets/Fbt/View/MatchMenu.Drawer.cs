@@ -83,12 +83,12 @@ namespace Fbt.View
         int shownSpeedHundredths = int.MinValue;
 
         int shownSelectedHeroId = int.MinValue;
-        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText, shownEventDuelStatus, shownEventTriadStatus, shownEventPepsiStatus, shownEventMansionStatus;
-        Label eventPepsiStatusLabel, eventMansionStatusLabel;
-        Button eventPepsiSkipBtn, eventMansionSkipBtn;
+        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText, shownEventDuelStatus, shownEventTriadStatus, shownEventPepsiStatus, shownEventMansionStatus, shownEventAngraStatus;
+        Label eventPepsiStatusLabel, eventMansionStatusLabel, eventAngraStatusLabel;
+        Button eventPepsiSkipBtn, eventMansionSkipBtn, eventAngraSkipBtn;
         VisualElement eventMansionCard;
         int shownEventMansionVisible = -1;
-        int shownEventDuelSkipEnabled = -1, shownEventPepsiSkipEnabled = -1, shownEventMansionSkipEnabled = -1;
+        int shownEventDuelSkipEnabled = -1, shownEventPepsiSkipEnabled = -1, shownEventMansionSkipEnabled = -1, shownEventAngraSkipEnabled = -1;
         int shownMasterUpgraded = -1, shownSealsEmpowered = -1, shownTargetIsEnemy = -1, shownMatchTargetIsEnemy = -1, shownVisibleHeroCount = -1;
         int shownTalentMask = -1, shownTalentWhite = -1, shownTalentYellow = -1, shownTalentRed = -1;
         int shownTalentUnlockable = -1, shownTalentTreeOpen = -1;
@@ -120,6 +120,8 @@ namespace Fbt.View
             eventMansionCard = root.Q("event-mansion-card");
             eventMansionStatusLabel = root.Q<Label>("event-mansion-status");
             eventMansionSkipBtn = root.Q<Button>("event-mansion-skip-btn");
+            eventAngraStatusLabel = root.Q<Label>("event-angra-status");
+            eventAngraSkipBtn = root.Q<Button>("event-angra-skip-btn");
             wtf = root.Q<Toggle>("wtf");
             restoreHeroesBtn = root.Q<Button>("restore-heroes");
             openTalentTreeBtn = root.Q<Button>("open-talent-tree-btn");
@@ -238,6 +240,16 @@ namespace Fbt.View
             BindClick(root, "event-mansion-skip-btn", () => net?.RequestTestAction(TestActionKind.SkipMansionTimer));
             BindClick(root, "event-mansion-briefing-btn", () => { Show(false); previewEventBriefing?.Invoke(RoundEventId.Round10TohnoMansion); });
             BindClick(root, "event-mansion-encyclopedia-btn", () => { Show(false); openEventEncyclopedia?.Invoke(RoundEventId.Round10TohnoMansion); });
+            BindClick(root, "event-angra-start-btn", () =>
+            {
+                Show(false);
+                net?.RequestTestAction(TestActionKind.StartAngraBriefing);
+            });
+            BindClick(root, "event-angra-quick-btn", () => net?.RequestTestAction(TestActionKind.StartAngraQuick));
+            BindClick(root, "event-angra-skip-btn", () => net?.RequestTestAction(TestActionKind.SkipAngraPhase));
+            BindClick(root, "event-angra-dmg-btn", () => net?.RequestTestAction(TestActionKind.AddSakuraStageDamage, arg0: 25000));
+            BindClick(root, "event-angra-briefing-btn", () => { Show(false); previewEventBriefing?.Invoke(RoundEventId.AngraMainyu); });
+            BindClick(root, "event-angra-encyclopedia-btn", () => { Show(false); openEventEncyclopedia?.Invoke(RoundEventId.AngraMainyu); });
             BindClick(root, "win-blue-btn", () => net?.RequestTestAction(TestActionKind.AddRoundWin, arg0: 0));
             BindClick(root, "win-red-btn", () => net?.RequestTestAction(TestActionKind.AddRoundWin, arg0: 1));
             BindClick(root, "give-gold-btn", () => net?.RequestTestAction(TestActionKind.GiveGold10k, targetUnitId: CurrentDrawerTargetHeroId()));
@@ -675,6 +687,28 @@ namespace Fbt.View
             {
                 shownEventPepsiSkipEnabled = canSkipPepsi;
                 eventPepsiSkipBtn?.SetEnabled(canSkipPepsi != 0);
+            }
+
+            var angra = rounds.AngraMainyu;
+            string angraStatus = angra.Active
+                ? (rounds.EventBriefing.IsActive ? briefingSummary
+                    : !angra.BossAlive ? "ГРААЛЬ УНИЧТОЖЕН"
+                    : angra.IntroRemaining > 0f ? $"ПРОБУЖДЕНИЕ · {Mathf.CeilToInt(angra.IntroRemaining)} С"
+                    : angra.Phase2 ? "ФАЗА 2 · АПОКАЛИПСИС"
+                    : "ФАЗА 1 · ПРОРЫВ")
+                : (angra.EventPending ? $"СТАДИЯ 5/5 · СЛЕД. РАУНД"
+                    : $"СТАДИЯ {angra.SakuraStage}/5 · {Mathf.RoundToInt(angra.SharedSakuraDamage):N0}");
+            if (angraStatus != shownEventAngraStatus)
+            {
+                shownEventAngraStatus = angraStatus;
+                if (eventAngraStatusLabel != null) eventAngraStatusLabel.text = angraStatus;
+            }
+            int canSkipAngra = (rounds.EventBriefing.IsActive && rounds.EventBriefing.EventId == RoundEventId.AngraMainyu)
+                || (angra.Active && angra.BossAlive && (rounds.InBuyPhase || angra.IntroRemaining > 0f || !angra.Phase2)) ? 1 : 0;
+            if (canSkipAngra != shownEventAngraSkipEnabled)
+            {
+                shownEventAngraSkipEnabled = canSkipAngra;
+                eventAngraSkipBtn?.SetEnabled(canSkipAngra != 0);
             }
 
             int mansionVisible = (net != null && net.IsSoloSandbox && !Simulation.AllowSoloSecretShowcase) ? 0 : 1;

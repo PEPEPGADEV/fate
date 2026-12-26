@@ -51,6 +51,10 @@ namespace Fbt.Net
         SkipMansionTimer = 38,
         StartTriadDuelBriefing = 39,
         StartTriadDuelQuick = 40,
+        StartAngraBriefing = 41,
+        StartAngraQuick = 42,
+        SkipAngraPhase = 43,
+        AddSakuraStageDamage = 44,
     }
 
     /// <summary>Reliable sandbox tool action sent by clients in host-enabled Multiplayer Test Mode (strictly rejected when TestMode is off).</summary>
@@ -347,6 +351,17 @@ namespace Fbt.Net
                 case TestActionKind.SkipMansionTimer:
                     if (soloSandboxSession && !Simulation.AllowSoloSecretShowcase) return false;
                     return server.SkipTohnoMansionTimer();
+                case TestActionKind.StartAngraBriefing:
+                    server.StartAngraMainyuEventRound(showBriefing: true);
+                    return true;
+                case TestActionKind.StartAngraQuick:
+                    server.StartAngraMainyuEventRound(showBriefing: false);
+                    return true;
+                case TestActionKind.SkipAngraPhase:
+                    return server.SkipAngraMainyuPhase();
+                case TestActionKind.AddSakuraStageDamage:
+                    server.AddSakuraStageDamage(arg0 > 0 ? arg0 : 25000f);
+                    return true;
                 case TestActionKind.GiveBigPepsiCan:
                     return target != null && server.GiveBigPepsiCanForTesting(target);
                 case TestActionKind.DuelGold20kAll:

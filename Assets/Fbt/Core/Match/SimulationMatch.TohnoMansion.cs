@@ -133,6 +133,8 @@ namespace Fbt.Core
             }
             if (Rounds.PepsimanRace.IsActive)
                 CleanupPepsimanRace(keepLastResult: false);
+            if (Rounds.AngraMainyu.Active)
+                CleanupAngraMainyuEvent();
             if (Rounds.TohnoMansionEvent.Active)
             {
                 RestoreMansionZoneOverrides();

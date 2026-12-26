@@ -92,6 +92,7 @@ namespace Fbt.View
         public string ProjectileEffect;
         // Optional procedural geometry, drawn on the same interpolated trajectory and fog mask as effects.
         internal System.Action<Vector3, Quaternion, float> DrawProjectile;
+        internal System.Action<Vector3, Quaternion, Projectile> DrawProjectileState;
         public float ProjectileHeight;
         public float ProjectileScale = 1f;
         public bool ProjectileStopOnDestroy;
@@ -336,7 +337,7 @@ namespace Fbt.View
                 Core.TrueTohnoT _ => TrueTohnoT,
                 Core.PureNanayaCombo _ => PureNanayaCombo,
                 Core.OkadaQ _ or Core.OkadaW _ or Core.OkadaE _ or Core.OkadaD _ or Core.OkadaF _ or Core.OkadaR _ or Core.OkadaShimatsuken _ or Core.OkadaCombo _ => ResolveOkadaAbility(ability),
-                Core.RyougiShikiQ _ or Core.RyougiShikiW _ or Core.RyougiShikiE _ or Core.RyougiShikiD _ or Core.RyougiShikiT _ or Core.RyougiShikiR _ => ResolveRyougiShikiAbility(ability),
+                Core.RyougiShikiQ _ or Core.RyougiShikiW _ or Core.RyougiShikiE _ or Core.RyougiShikiD _ or Core.RyougiShikiF _ or Core.RyougiShikiT _ or Core.RyougiShikiR _ => ResolveRyougiShikiAbility(ability),
                 IkkiBookDash b => b.Name == IkkiBookDash.Q ? IkkiRQ : b.Name == IkkiBookDash.W ? IkkiRW : IkkiRE,
                 SealDelayedTeleport _ => SealQ,
                 SealShortTeleport _ => SealW,
@@ -368,6 +369,7 @@ namespace Fbt.View
                 ShiroAzoth _ => ShiroAzothF,
                 DarkSakuraShadowGiant _ => DarkSakuraF,
                 DarkSakuraCorruption _ => DarkSakuraR,
+                DarkSakuraDevourCorpse _ => DarkSakuraDevourR,
                 ShiroProjection _ => ShiroProjectionVis,
                 BigPepsiCanDetonateAbility _ => BigPepsiCanQ,
                 BigPepsiCanShrinkAbility _ => BigPepsiCanW,

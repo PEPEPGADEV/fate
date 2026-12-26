@@ -44,7 +44,7 @@ namespace Fbt.Core
 
         static IKiraStandDashOwner ResolveDashOwner(Simulation sim, Unit stand)
         {
-            var owner = sim?.GetHero(stand);
+            var owner = sim?.HealthPoolUnit(stand);
             if (owner == null) return null;
             for (int i = 0; i < owner.abilities.Count; i++)
             {
@@ -55,20 +55,20 @@ namespace Fbt.Core
         }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
-            ResolveDashOwner(sim, caster)?.EstimateStandDashDamage(sim, sim?.GetHero(caster), caster, dash, target) ?? 0f;
+            ResolveDashOwner(sim, caster)?.EstimateStandDashDamage(sim, sim?.HealthPoolUnit(caster), caster, dash, target) ?? 0f;
 
         protected internal override void OnDashStep(Simulation sim, Unit caster, DashState dash, Vector2 fromPos, Vector2 toPos) =>
-            ResolveDashOwner(sim, caster)?.OnStandDashStep(sim, sim?.GetHero(caster), caster, dash, fromPos, toPos);
+            ResolveDashOwner(sim, caster)?.OnStandDashStep(sim, sim?.HealthPoolUnit(caster), caster, dash, fromPos, toPos);
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target) =>
-            ResolveDashOwner(sim, caster)?.OnStandDashHit(sim, sim?.GetHero(caster), caster, target);
+            ResolveDashOwner(sim, caster)?.OnStandDashHit(sim, sim?.HealthPoolUnit(caster), caster, target);
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) =>
-            ResolveDashOwner(sim, caster)?.OnStandDashFinish(sim, sim?.GetHero(caster), caster, dash, reason);
+            ResolveDashOwner(sim, caster)?.OnStandDashFinish(sim, sim?.HealthPoolUnit(caster), caster, dash, reason);
 
         internal override bool TryResolveDelegatedAttackAbility(Simulation sim, Unit unit, out Unit ownerHero, out Ability heroAbility)
         {
-            ownerHero = sim?.GetHero(unit);
+            ownerHero = sim?.HealthPoolUnit(unit);
             heroAbility = ResolveDashOwner(sim, unit) as Ability;
             return ownerHero != null && heroAbility != null;
         }

@@ -814,5 +814,131 @@ namespace Fbt.View.Tests
             StringAssert.Contains("пропал с карты", enemyMissing);
             StringAssert.DoesNotContain("%", enemyMissing);
         }
+
+        [Test]
+        public void ShopQuickBuyModel_StickyPersistenceQuickBuyQueueRttGuardAndExternalAutoPop()
+        {
+            var ints = new Dictionary<string, int>();
+            var strs = new Dictionary<string, string>();
+            var settings = new GameSettings(
+                (k, d) => ints.TryGetValue(k, out var v) ? v : d,
+                (k, v) => ints[k] = v,
+                (k, d) => strs.TryGetValue(k, out var v) ? v : d,
+                (k, v) => strs[k] = v,
+                () => { });
+
+            // Default binds & initial unconfigured sticky pins (null -> defaults).
+            Assert.AreEqual(GameSettings.DefaultQuickBuyBind, settings.GetActionBind(ActionBinding.QuickBuy));
+            Assert.AreEqual(GameSettings.DefaultStickyBuyBind, settings.GetActionBind(ActionBinding.StickyBuy));
+            Assert.IsTrue(settings.ShowShopQuickBuy);
+            Assert.IsTrue(settings.ShowShopPinned);
+            Assert.IsFalse(settings.ShopQuickBuyCollapsed);
+            Assert.IsNull(settings.ShopPinnedItemsRaw);
+
+            // Hiding quickbuy/pinned or collapsing persists across GameSettings reloads and resets with Interface tab.
+            settings.ShowShopQuickBuy = false;
+            settings.ShowShopPinned = false;
+            settings.ShopQuickBuyCollapsed = true;
+            var reloadedHidden = new GameSettings(
+                (k, d) => ints.TryGetValue(k, out var v) ? v : d,
+                (k, v) => ints[k] = v,
+                (k, d) => strs.TryGetValue(k, out var v) ? v : d,
+                (k, v) => strs[k] = v,
+                () => { });
+            Assert.IsFalse(reloadedHidden.ShowShopQuickBuy);
+            Assert.IsFalse(reloadedHidden.ShowShopPinned);
+            Assert.IsTrue(reloadedHidden.ShopQuickBuyCollapsed);
+            reloadedHidden.ResetTab("interface");
+            Assert.IsTrue(reloadedHidden.ShowShopQuickBuy);
+            Assert.IsTrue(reloadedHidden.ShowShopPinned);
+            Assert.IsFalse(reloadedHidden.ShopQuickBuyCollapsed);
+
+            var model = new ShopQuickBuyModel(settings.ShopPinnedItemsRaw, raw => settings.ShopPinnedItemsRaw = raw);
+            Assert.AreEqual(ShopPinEntry.FromBaseItem(ItemId.WardObserver), model.GetSticky(0));
+            Assert.AreEqual(ShopPinEntry.FromBaseItem(ItemId.TeterivBeer), model.GetSticky(1));
+            Assert.IsTrue(model.GetSticky(2).IsEmpty);
+
+            // Clearing all 3 sticky slots persists empty string so reload does NOT revert to defaults.
+            Assert.IsTrue(model.ClearStickySlot(0));
+            Assert.IsTrue(model.ClearStickySlot(1));
+            Assert.IsNotNull(settings.ShopPinnedItemsRaw);
+
+            var reloadedEmpty = new GameSettings(
+                (k, d) => ints.TryGetValue(k, out var v) ? v : d,
+                (k, v) => ints[k] = v,
+                (k, d) => strs.TryGetValue(k, out var v) ? v : d,
+                (k, v) => strs[k] = v,
+                () => { });
+            var model2 = new ShopQuickBuyModel(reloadedEmpty.ShopPinnedItemsRaw, raw => reloadedEmpty.ShopPinnedItemsRaw = raw);
+            Assert.IsTrue(model2.GetSticky(0).IsEmpty);
+            Assert.IsTrue(model2.GetSticky(1).IsEmpty);
+            Assert.IsTrue(model2.GetSticky(2).IsEmpty);
+
+            // Pinning BaseItem, HeroRelic, MasterSeal round-trips through GameSettings; 4th toggle reports full.
+            Assert.IsTrue(model2.ToggleStickyPin(ShopPinEntry.FromBaseItem(ItemId.GuardCharm), out bool p1, out bool full1) && p1 && !full1);
+            Assert.IsTrue(model2.ToggleStickyPin(ShopPinEntry.HeroRelic, out bool p2, out bool full2) && p2 && !full2);
+            Assert.IsTrue(model2.ToggleStickyPin(ShopPinEntry.MasterSeal, out bool p3, out bool full3) && p3 && !full3);
+            Assert.IsFalse(model2.ToggleStickyPin(ShopPinEntry.FromBaseItem(ItemId.VanishStep), out _, out bool full4));
+            Assert.IsTrue(full4);
+            Assert.IsTrue(model2.SetStickySlot(0, ShopPinEntry.HeroRelic)); // Swaps slots 0 and 1 without duplicate.
+            Assert.AreEqual(ShopPinEntry.HeroRelic, model2.GetSticky(0));
+            Assert.AreEqual(ShopPinEntry.FromBaseItem(ItemId.GuardCharm), model2.GetSticky(1));
+
+            var model3 = new ShopQuickBuyModel(reloadedEmpty.ShopPinnedItemsRaw, _ => { });
+            Assert.AreEqual(ShopPinEntry.HeroRelic, model3.GetSticky(0));
+            Assert.AreEqual(ShopPinEntry.FromBaseItem(ItemId.GuardCharm), model3.GetSticky(1));
+            Assert.AreEqual(ShopPinEntry.MasterSeal, model3.GetSticky(2));
+
+            // Quickbuy queue, RTT pendingSpendGold guard, and external acquisition auto-pop without double-pop.
+            var sim = new Simulation();
+            var hero = sim.Spawn(0, new Vector2(0f, 0f), 2000f, 300f, Loadouts.Ikki);
+            int guardCost = sim.GetBaseShopItemCost(hero, ItemId.GuardCharm);
+            int beerCost = sim.GetBaseShopItemCost(hero, ItemId.TeterivBeer);
+            hero.Gold = guardCost + beerCost - 1; // Enough for GuardCharm OR Beer, NOT both.
+
+            model3.ObserveHero(sim, hero, now: 1f, matchReset: false);
+            Assert.IsTrue(model3.EnqueueQuickBuy(ShopPinEntry.FromBaseItem(ItemId.GuardCharm), sim, hero, out _));
+            Assert.IsTrue(model3.EnqueueQuickBuy(ShopPinEntry.FromBaseItem(ItemId.TeterivBeer), sim, hero, out _));
+            Assert.IsTrue(model3.EnqueueQuickBuy(ShopPinEntry.FromBaseItem(ItemId.TeterivBeer), sim, hero, out _));
+            Assert.IsTrue(model3.EnqueueQuickBuy(ShopPinEntry.HeroRelic, sim, hero, out _));
+            Assert.IsFalse(model3.EnqueueQuickBuy(ShopPinEntry.HeroRelic, sim, hero, out _), "Duplicate HeroRelic must not enqueue.");
+
+            // First F5 buys GuardCharm; immediate second F5 before snapshot updates Gold is blocked by pendingSpendGold.
+            Assert.IsTrue(model3.TryBuyFirstQuickBuy(sim, hero, now: 1.05f, out var bought1, out _));
+            Assert.AreEqual(ShopPinEntry.FromBaseItem(ItemId.GuardCharm), bought1);
+            Assert.AreEqual(3, model3.QuickBuyCount);
+            Assert.IsFalse(model3.TryBuyFirstQuickBuy(sim, hero, now: 1.08f, out _, out string fail2));
+            Assert.IsNotNull(fail2);
+            Assert.AreEqual(3, model3.QuickBuyCount);
+
+            // Simulate server confirming GuardCharm purchase: expectedAcquired absorbs it without popping other items.
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.GuardCharm));
+            model3.ObserveHero(sim, hero, now: 1.12f, matchReset: false);
+            Assert.AreEqual(0, model3.PendingSpendGold);
+            Assert.AreEqual(3, model3.QuickBuyCount);
+
+            // External Beer purchase directly from shop auto-pops exactly ONE of the two queued Beers.
+            hero.Gold = beerCost * 2;
+            model3.ObserveHero(sim, hero, now: 1.2f, matchReset: false);
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.TeterivBeer));
+            model3.ObserveHero(sim, hero, now: 1.25f, matchReset: false);
+            Assert.AreEqual(2, model3.QuickBuyCount);
+            Assert.AreEqual(ShopPinEntry.FromBaseItem(ItemId.TeterivBeer), model3.GetQuickBuy(0));
+            Assert.AreEqual(ShopPinEntry.HeroRelic, model3.GetQuickBuy(1));
+
+            // Buying HeroRelic externally auto-pops HeroRelic from Quickbuy while keeping Sticky slot intact.
+            hero.Gold = sim.GetHeroRelicCost(hero);
+            Assert.IsTrue(sim.BuyHeroRelic(hero));
+            model3.ObserveHero(sim, hero, now: 1.3f, matchReset: false);
+            Assert.AreEqual(1, model3.QuickBuyCount);
+            Assert.AreEqual(ShopPinEntry.HeroRelic, model3.GetSticky(0));
+            ShopQuickBuyModel.EvaluateEntry(sim, hero, ShopPinEntry.HeroRelic, hero.Gold, out var relicSt);
+            Assert.AreEqual(ShopEntryState.Owned, relicSt.State);
+
+            // Match reset clears Quickbuy queue while preserving persistent Sticky slots.
+            model3.ObserveHero(sim, hero, now: 2f, matchReset: true);
+            Assert.AreEqual(0, model3.QuickBuyCount);
+            Assert.AreEqual(ShopPinEntry.HeroRelic, model3.GetSticky(0));
+        }
     }
 }

@@ -126,6 +126,7 @@ namespace Fbt.View
                 foreach (var e in entries)
                     e.Double?.CopyPose(e);
                 TohnoMansionEventView.ApplyAtmosphereIfActive();
+                AngraMainyuEventView.ApplyAtmosphereIfActive();
             }
             finally
             {
@@ -381,6 +382,7 @@ namespace Fbt.View
             Loadouts.Len => lenModel != null ? lenModel : unitModel,
             Loadouts.Shiro => shiroModel != null ? shiroModel : unitModel,
             Loadouts.DarkSakura => darkSakuraModel != null ? darkSakuraModel : unitModel,
+            Loadouts.AngraGrail => angraGrailModel != null ? angraGrailModel : unitModel,
             _ => unitModel,
         };
 

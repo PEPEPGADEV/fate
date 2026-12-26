@@ -438,7 +438,13 @@ namespace Fbt.View
                 }
                 if (!hit)
                 {
-                    if (MathF.Abs(along.Z) < 0.0001f) { simPoint = default; return false; }
+                    if (along.Z >= -0.01f)
+                    {
+                        float hLen = MathF.Sqrt(along.X * along.X + along.Y * along.Y);
+                        if (hLen < 1e-4f) { simPoint = default; return false; }
+                        simPoint = new Num.Vector2(start.X + along.X / hLen * 2400f, start.Y + along.Y / hLen * 2400f);
+                        return true;
+                    }
                     var flat = start - along * (start.Z / along.Z);
                     simPoint = new Num.Vector2(flat.X, flat.Y);
                     return true;
@@ -465,7 +471,13 @@ namespace Fbt.View
                 }
                 if (!hit)
                 {
-                    if (MathF.Abs(along.Z) < 0.0001f) { simPoint = default; return false; }
+                    if (along.Z >= -0.01f)
+                    {
+                        float hLen = MathF.Sqrt(along.X * along.X + along.Y * along.Y);
+                        if (hLen < 1e-4f) { simPoint = default; return false; }
+                        simPoint = new Num.Vector2(start.X + along.X / hLen * 2400f, start.Y + along.Y / hLen * 2400f);
+                        return true;
+                    }
                     var flat = start - along * (start.Z / along.Z);
                     simPoint = new Num.Vector2(flat.X, flat.Y);
                     return true;

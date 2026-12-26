@@ -104,7 +104,7 @@ namespace Fbt.Core
         {
             if (caster == null || victim == null || !victim.IsAlive) return false;
             float finalDmg = TrueTohnoCombo.EstimateDirectPureDamage(sim, caster, victim, RawDamage(caster));
-            var hpUnit = victim.SharesOwnerHealth ? (sim?.GetHero(victim) ?? victim) : victim;
+            var hpUnit = victim.SharesOwnerHealth ? (sim?.HealthPoolUnit(victim) ?? victim) : victim;
             float hpAndBarrier = hpUnit.Health + hpUnit.BarrierFor(caster, isDamageOverTime: false);
             return finalDmg >= hpAndBarrier - 1e-3f;
         }

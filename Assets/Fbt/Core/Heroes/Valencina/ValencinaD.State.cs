@@ -119,6 +119,7 @@ namespace Fbt.Core
             Streak = streak;
             StreakRemaining = streakLeft;
             RhythmGrace = grace;
+            ClearRhythmHistory();
             ReadTalents(r);
         }
 

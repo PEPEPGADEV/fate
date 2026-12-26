@@ -7,6 +7,7 @@ using Fbt.Core;
 using Fbt.View;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 using Vec2 = System.Numerics.Vector2;
 
@@ -66,6 +67,13 @@ namespace Fbt.Tools
         readonly string previousMainCamTag;
         readonly float savedNightShare;
         readonly float savedFowEnabled;
+        readonly bool modifiedNightLighting;
+        readonly List<(Light light, float intensity, Color color)> savedDirLights = new List<(Light, float, Color)>(2);
+        readonly AmbientMode savedAmbientMode;
+        readonly Color savedAmbientLight;
+        readonly Color savedAmbientSky;
+        readonly Color savedAmbientEquator;
+        readonly Color savedAmbientGround;
 
         GameObject vfxGo;
         VfxPlayer vfxPlayer;
@@ -79,8 +87,9 @@ namespace Fbt.Tools
         {
             savedNightShare = Shader.GetGlobalFloat(NightShareId);
             savedFowEnabled = Shader.GetGlobalFloat(FowEnabledId);
+            float clampedNight = Mathf.Clamp01(nightShare);
             Shader.SetGlobalFloat(FowEnabledId, 0f);
-            Shader.SetGlobalFloat(NightShareId, Mathf.Clamp01(nightShare));
+            Shader.SetGlobalFloat(NightShareId, clampedNight);
 
             SimOrigin = new Vec2(50000f, 50000f);
             float floorY = WorldScale.GroundY(SimOrigin.X * WorldScale.MetersPerUnit, SimOrigin.Y * WorldScale.MetersPerUnit);
@@ -112,16 +121,13 @@ namespace Fbt.Tools
             ConfigureRealPostProcessing(Camera, enablePostProcessing);
 
             // Reuse the scene's real directional light if present (Fuyuki lighting); create fallback only if none exists.
-            bool hasDirLight = false;
+            var activeDirLights = new List<Light>(2);
             foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
             {
                 if (l != null && l.enabled && l.gameObject.activeInHierarchy && l.type == LightType.Directional)
-                {
-                    hasDirLight = true;
-                    break;
-                }
+                    activeDirLights.Add(l);
             }
-            if (!hasDirLight && allowFallbackLight)
+            if (activeDirLights.Count == 0 && allowFallbackLight)
             {
                 fallbackLightGo = new GameObject("_VisualAuditArenaLight") { hideFlags = HideFlags.HideAndDontSave };
                 fallbackLightGo.transform.SetParent(rootGo.transform, false);
@@ -130,6 +136,38 @@ namespace Fbt.Tools
                 light.intensity = 1.35f;
                 light.color = new Color(1.00f, 0.94f, 0.86f, 1f);
                 fallbackLightGo.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
+                activeDirLights.Add(light);
+            }
+
+            if (clampedNight > 0.001f)
+            {
+                modifiedNightLighting = true;
+                savedAmbientMode = RenderSettings.ambientMode;
+                savedAmbientLight = RenderSettings.ambientLight;
+                savedAmbientSky = RenderSettings.ambientSkyColor;
+                savedAmbientEquator = RenderSettings.ambientEquatorColor;
+                savedAmbientGround = RenderSettings.ambientGroundColor;
+
+                // Match real Fuyuki night preset (FuyukiImporter / MapSky): cool moonlight + dark blue trilight ambient.
+                var nightSunColor = new Color(0.55f, 0.66f, 1.00f, 1f);
+                const float nightSunIntensity = 0.38f;
+                for (int i = 0; i < activeDirLights.Count; i++)
+                {
+                    var l = activeDirLights[i];
+                    savedDirLights.Add((l, l.intensity, l.color));
+                    l.intensity = Mathf.Lerp(l.intensity, nightSunIntensity, clampedNight);
+                    l.color = Color.Lerp(l.color, nightSunColor, clampedNight);
+                }
+
+                Color baseSky = savedAmbientMode == AmbientMode.Trilight ? savedAmbientSky : savedAmbientLight;
+                Color baseEq = savedAmbientMode == AmbientMode.Trilight ? savedAmbientEquator : savedAmbientLight;
+                Color baseGnd = savedAmbientMode == AmbientMode.Trilight ? savedAmbientGround : savedAmbientLight;
+                Color nightAmb = new Color(0.26f, 0.32f, 0.56f, 1f) * 0.38f;
+
+                RenderSettings.ambientMode = AmbientMode.Trilight;
+                RenderSettings.ambientSkyColor = Color.Lerp(baseSky, new Color(nightAmb.r * 1.06f, nightAmb.g * 1.10f, nightAmb.b * 1.20f, 1f), clampedNight);
+                RenderSettings.ambientEquatorColor = Color.Lerp(baseEq, new Color(nightAmb.r * 0.98f, nightAmb.g * 0.96f, nightAmb.b * 0.95f, 1f), clampedNight);
+                RenderSettings.ambientGroundColor = Color.Lerp(baseGnd, new Color(nightAmb.r * 0.72f, nightAmb.g * 0.65f, nightAmb.b * 0.60f, 1f), clampedNight);
             }
 
             // Build clean 48m x 48m dual-surface flat floor aligned exactly at WorldOrigin.y.
@@ -220,7 +258,8 @@ namespace Fbt.Tools
         /// <summary>
         /// Positions the arena camera at the exact live <c>Fuyuki.unity</c> / <see cref="FollowCamera"/> view
         /// (offset <c>(0, 14, -9) * zoom</c> ≈ 16.64 m at 100%, pitch 55°, FOV 60°).
-        /// Always use this for gameplay VFX readability checks instead of zoomed-in studio shots.
+        /// Use <c>zoom = 0.45f..0.52f</c> for close combat VFX iteration strips and <c>zoom = 0.85f..1.0f</c>
+        /// for gameplay-distance readability sign-off.
         /// </summary>
         public void FrameFuyukiCam(
             Vector3 localFocus,
@@ -587,6 +626,25 @@ namespace Fbt.Tools
 
             Shader.SetGlobalFloat(NightShareId, savedNightShare);
             Shader.SetGlobalFloat(FowEnabledId, savedFowEnabled);
+
+            if (modifiedNightLighting)
+            {
+                for (int i = 0; i < savedDirLights.Count; i++)
+                {
+                    var (l, intensity, color) = savedDirLights[i];
+                    if (l != null)
+                    {
+                        l.intensity = intensity;
+                        l.color = color;
+                    }
+                }
+                savedDirLights.Clear();
+                RenderSettings.ambientMode = savedAmbientMode;
+                RenderSettings.ambientLight = savedAmbientLight;
+                RenderSettings.ambientSkyColor = savedAmbientSky;
+                RenderSettings.ambientEquatorColor = savedAmbientEquator;
+                RenderSettings.ambientGroundColor = savedAmbientGround;
+            }
 
             for (int i = 0; i < extraProps.Count; i++)
                 if (extraProps[i] != null) Object.DestroyImmediate(extraProps[i]);

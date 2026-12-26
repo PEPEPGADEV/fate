@@ -46,6 +46,8 @@ namespace Fbt.Core
                 ClearAllMasterDuelState();
             }
             CleanupPepsimanRace(keepLastResult: false);
+            if (Rounds.AngraMainyu.Active)
+                CleanupAngraMainyuEvent();
             Rounds.EventBriefing.ClearActive();
             ReturnRoundHeroes();
             for (int i = 0; i < units.Count; i++)

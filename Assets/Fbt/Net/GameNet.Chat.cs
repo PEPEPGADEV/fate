@@ -248,6 +248,7 @@ namespace Fbt.Net
                 RoundEventId.Round16TriadDuel => "Триумвират 3 в 1",
                 RoundEventId.Round12Pepsiman => "Забег Пепсименов",
                 RoundEventId.Round10TohnoMansion => "Поместье Тоно",
+                RoundEventId.AngraMainyu => "Призыв Ангра Майнью",
                 _ => "Ивент",
             };
             string msg;

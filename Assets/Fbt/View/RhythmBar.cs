@@ -84,9 +84,9 @@ namespace Fbt.View
         // A backward needle is the same scale in a mirror.
         float X(float at) => TrackFrom + TrackLength * Mathf.Clamp01((shown.Reversed ? shown.Length - at : at) / shown.Length);
 
-        public void Sync(Unit hero, bool hidden, Func<Ability, string> keyOf, bool paused = false)
+        public void Sync(Unit hero, bool hidden, Func<Ability, string> keyOf, bool paused = false, float subTicks = 0f)
         {
-            bool show = RhythmScaleState.TryFind(hero, out var state, out bool runs) && !hidden && state.Length > 0f;
+            bool show = RhythmScaleState.TryFind(hero, out var state, out bool runs, paused ? 0f : subTicks) && !hidden && state.Length > 0f;
             bool alive = show && hero.IsAlive;
             runs &= alive;
             if (runs) flash = -1f; // the next scale matters more than the last press

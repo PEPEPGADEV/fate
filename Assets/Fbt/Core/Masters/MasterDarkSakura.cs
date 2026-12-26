@@ -8,7 +8,7 @@ namespace Fbt.Core
     /// Dark Sakura F: Shadow Giant (player_support_dark_sakura_master_ability) — manifests behind her hero
     /// for a 0.45 s cast, then summons a towering Shadow Giant at the aimed ground point. After a slow,
     /// clearly telegraphed 1.25 s overhead windup, the Giant smashes its fist into a 340 u area
-    /// (LVL 3 magical damage scaling from the hero's highest attribute, stun, and outward knockback).
+    /// (LVL 3 magical damage scaling from the hero's highest attribute, heavy stun, and vertical knock-up in place).
     /// </summary>
     public sealed class DarkSakuraShadowGiant : MasterCastAbility
     {
@@ -25,10 +25,10 @@ namespace Fbt.Core
         public float AoeRadius { get; set; } = 340f;
         public float SlamDelay { get; set; } = 1.25f;
         public float LingerAfterSlam { get; set; } = 0.85f;
-        public float StatMultiplier { get; set; } = 3.5f;
-        public float StunDuration { get; set; } = 1.1f;
-        public float KnockbackDistance { get; set; } = 320f;
-        public float KnockbackDuration { get; set; } = 0.3f;
+        public float StatMultiplier { get; set; } = 5.0f;
+        public float StunDuration { get; set; } = 1.75f;
+        public float KnockupHeight { get; set; } = 260f;
+        public float KnockupDuration { get; set; } = 0.85f;
 
         public Vector2 AimCenter { get; private set; }
         public bool GiantActive { get; private set; }
@@ -95,10 +95,10 @@ namespace Fbt.Core
                 AoeRadius = Val("aoe_radius", 340f),
                 SlamDelay = Val("slam_delay", 1.25f),
                 LingerAfterSlam = Val("linger_after_slam", 0.85f),
-                StatMultiplier = Val("stat_multiplier", 3.5f),
-                StunDuration = Val("stun_duration", 1.1f),
-                KnockbackDistance = Val("knockback_distance", 320f),
-                KnockbackDuration = Val("knockback_duration", 0.3f),
+                StatMultiplier = Val("stat_multiplier", 5.0f),
+                StunDuration = Val("stun_duration", 1.75f),
+                KnockupHeight = Val("knockup_height", 260f),
+                KnockupDuration = Val("knockup_duration", 0.85f),
             };
         }
 
@@ -235,7 +235,7 @@ namespace Fbt.Core
                         && !enemy.IsAnchored
                         && !sim.IsKnockbackBlocked(enemy))
                     {
-                        sim.ApplyKnockback(enemy, hero, travel, KnockbackDistance, KnockbackDuration);
+                        sim.ApplyKnockback(enemy, hero, travel, distance: 0f, duration: KnockupDuration, height: KnockupHeight, isDirect: false);
                     }
                 }
             }
@@ -401,6 +401,10 @@ namespace Fbt.Core
         public float AllyCorpseSnapRadius { get; set; } = 180f;
         public float HpDecayPctPerSec { get; set; } = 10f;
         public float UpgradedHpDecayPctPerSec { get; set; } = 7.5f;
+        public float DecayReductionPctPerShard { get; set; } = 1.5f;
+        public float MinHpDecayPctPerSec { get; set; } = 3.0f;
+        public float StatBonusPctPerShard { get; set; } = 15f;
+        public float MaxStatBonusPct { get; set; } = 75f;
 
         public string CapturedLoadout { get; private set; }
         public bool HasSoulCharge { get; private set; }
@@ -431,8 +435,16 @@ namespace Fbt.Core
                 ? AllyRaiseCooldown
                 : base.EffectiveCooldown(master);
 
+        public static int DevouredShardsOf(Unit master) =>
+            master != null ? Math.Max(0, MasterCoreAbility.Of(master)?.DevouredGrailShards ?? 0) : 0;
+
+        // Shard scaling removed per design: Dark Sakura simply devours Grail shards for +1 max Seal & +1 Seal.
         public float EffectiveDecayPctPerSec(Unit master) =>
             master == null || master.MasterUpgraded ? UpgradedHpDecayPctPerSec : HpDecayPctPerSec;
+
+        public float EffectiveStatBonusPct(Unit master) => 0f;
+
+        public float EffectiveStatMultiplier(Unit master) => 1f;
 
         public override string SlotBadgeText(Unit caster) =>
             HasSoulCharge && !string.IsNullOrEmpty(CapturedLoadout) ? "ДУША" : null;
@@ -542,6 +554,10 @@ namespace Fbt.Core
                 CastRange = Val("cast_range", 750f),
                 HpDecayPctPerSec = Val("hp_decay_pct_per_sec", 10f),
                 UpgradedHpDecayPctPerSec = Val("hp_decay_pct_per_sec_upgraded", 7.5f),
+                DecayReductionPctPerShard = Val("decay_reduction_pct_per_shard", 1.5f),
+                MinHpDecayPctPerSec = Val("min_hp_decay_pct_per_sec", 3.0f),
+                StatBonusPctPerShard = Val("stat_bonus_pct_per_shard", 15f),
+                MaxStatBonusPct = Val("max_stat_bonus_pct", 75f),
             };
         }
 
@@ -697,14 +713,15 @@ namespace Fbt.Core
                 if (!sim.IsAuthority) return;
 
                 DismissActiveSummon(sim);
+                float allyStatScale = EffectiveStatMultiplier(caster);
                 var allySummon = sim.SpawnOrReuseCorruptedHero(
                     caster,
                     ally.Loadout,
-                    ally.BaseMaxHealth,
+                    ally.BaseMaxHealth * allyStatScale,
                     ally.MoveSpeed,
-                    ally.BaseStrength,
-                    ally.BaseAgility,
-                    ally.BaseIntelligence,
+                    ally.BaseStrength * allyStatScale,
+                    ally.BaseAgility * allyStatScale,
+                    ally.BaseIntelligence * allyStatScale,
                     controllerUnit: ally);
                 if (allySummon == null) return;
 
@@ -743,14 +760,15 @@ namespace Fbt.Core
 
             DismissActiveSummon(sim);
 
+            float statScale = EffectiveStatMultiplier(caster);
             var summon = sim.SpawnOrReuseCorruptedHero(
                 caster,
                 spawnLoadout,
-                CapturedMaxHealth,
+                CapturedMaxHealth * statScale,
                 CapturedMoveSpeed,
-                CapturedStrength,
-                CapturedAgility,
-                CapturedIntelligence,
+                CapturedStrength * statScale,
+                CapturedAgility * statScale,
+                CapturedIntelligence * statScale,
                 controllerUnit: caster);
             if (summon == null) return;
 
@@ -871,6 +889,284 @@ namespace Fbt.Core
             SummonedUnitId = -1;
             PendingAllyUnitId = -1;
             LastCastWasAllyRaise = false;
+        }
+    }
+
+    /// <summary>
+    /// Dark Sakura R: Corpse Devour (player_support_dark_sakura_devour) — manifests Dark Sakura / Black Shadow
+    /// near her hero and lashes shadow tendrils out to drag a fallen hero's corpse (ally OR enemy) smoothly across
+    /// the arena into her abyssal shadow vortex. Completing the devour consumes the corpse for the round, gradually
+    /// heals Sakura's owner hero for 50% max HP over 5 s, restores all of Dark Sakura's Command Seal mana, and
+    /// feeds +5,000 damage into the shared 5-stage Dark Sakura evolution meter.
+    /// </summary>
+    public sealed class DarkSakuraDevourCorpse : MasterCastAbility
+    {
+        public const string Name = "player_support_dark_sakura_devour";
+        public const float ManifestBackOffset = 150f;
+
+        public const int CueCastStart = 1;
+        public const int CueDevourComplete = 2;
+        public const int CueGrailDevoured = 3;
+
+        public float LingerDuration { get; set; } = 0.45f;
+        public float CastRange { get; set; } = 850f;
+        public float CorpseSnapRadius { get; set; } = 220f;
+        public float HealPercent { get; set; } = 50f;
+        public float HealDuration { get; set; } = 5.0f;
+        public float StageDamageBonus { get; set; } = AngraMainyuEventState.CorpseDevourDamageBonus;
+
+        public int TargetCorpseUnitId { get; private set; } = -1;
+        public Vector2 CorpseStartPos { get; private set; }
+        public Vector2 PullOriginPos { get; private set; }
+
+        public override bool RequiresHeroUnstunned => true;
+        public override bool AimOnHudClick => true;
+        public override bool CenterRangeOnOwnerHero => true;
+        public override bool AllowsPointTarget(Unit caster) => true;
+        public override int BaseCombatLevel => 0;
+        public override DamageKind DamageKind => DamageKind.None;
+        public override float RangeHint => CastRange;
+        public override float AreaHint => CorpseSnapRadius;
+
+        public static DarkSakuraDevourCorpse FromData()
+        {
+            float Val(string key, float fallback) =>
+                HeroData.HasAbility(Name)
+                    ? Kv1.Float(Kv1.Block(HeroData.Ability(Name), "AbilityValues"), key, fallback)
+                    : fallback;
+
+            var kv = HeroData.HasAbility(Name) ? HeroData.Ability(Name) : null;
+            return new DarkSakuraDevourCorpse
+            {
+                BaseManaCost = kv != null ? (int)Kv1.Float(kv, "AbilityManaCost", 0f) : 0,
+                CastTime = Val("custom_cast_time", 1.15f),
+                LingerDuration = Val("linger_duration", 0.45f),
+                Cooldown = Val("custom_cooldown", 25f),
+                CastRange = Val("cast_range", 850f),
+                CorpseSnapRadius = Val("corpse_snap_radius", 220f),
+                HealPercent = Val("heal_pct", 50f),
+                HealDuration = Val("heal_duration", 5.0f),
+                StageDamageBonus = Val("stage_damage_bonus", AngraMainyuEventState.CorpseDevourDamageBonus),
+            };
+        }
+
+        public static DarkSakuraDevourCorpse Of(Unit master)
+        {
+            if (master != null)
+                for (int i = 0; i < master.Abilities.Count; i++)
+                    if (master.Abilities[i] is DarkSakuraDevourCorpse d) return d;
+            return null;
+        }
+
+        public static float PullProgressOf(Unit master, DarkSakuraDevourCorpse ab)
+        {
+            if (master == null || ab == null || master.Casting != ab || ab.TargetCorpseUnitId < 0) return 0f;
+            float total = MathF.Max(0.05f, ab.CastTimeFor(master));
+            return Math.Clamp(1f - master.CastRemaining / total, 0f, 1f);
+        }
+
+        public bool IsDevourableCorpse(Simulation sim, Unit caster, Unit target)
+        {
+            if (sim == null || caster == null || target == null) return false;
+            var hero = sim.GetMasterTargetHero(caster);
+            if (hero == null || !hero.IsAlive) return false;
+            if (target.Kind != UnitKind.Hero || target.IsAlive || target.CorpseDevoured) return false;
+            if (target.IsHiddenFromMap || sim.IsBenchedInDuel(target) || Loadouts.HeroKey(target.Loadout) == null)
+                return false;
+            if (!LenSnowstorm.AreInSameArena(sim, hero, target))
+                return false;
+            // Prevent two Sakuras from pulling the exact same corpse simultaneously
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Id == caster.Id || u.Kind != UnitKind.Master) continue;
+                if (u.Casting is DarkSakuraDevourCorpse other && other.TargetCorpseUnitId == target.Id)
+                    return false;
+            }
+            return true;
+        }
+
+        public bool HasAnyDevourableCorpse(Simulation sim, Unit caster)
+        {
+            if (sim == null || caster == null) return false;
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+                if (IsDevourableCorpse(sim, caster, units[i])) return true;
+            return false;
+        }
+
+        public Unit FindDevourableCorpseNear(Simulation sim, Unit caster, Vector2 point, out bool foundOutOfRange)
+        {
+            foundOutOfRange = false;
+            if (sim == null || caster == null) return null;
+            var hero = sim.GetMasterTargetHero(caster);
+            if (hero == null || !hero.IsAlive) return null;
+
+            float snapR2 = CorpseSnapRadius * CorpseSnapRadius;
+            float range2 = CastRange * CastRange;
+            Unit bestInRange = null;
+            float bestInRangeD2 = float.PositiveInfinity;
+            Unit bestAny = null;
+            float bestAnyD2 = float.PositiveInfinity;
+
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsDevourableCorpse(sim, caster, u)) continue;
+                float d2 = Vector2.DistanceSquared(u.Position, point);
+                if (d2 > snapR2) continue;
+                if (d2 < bestAnyD2) { bestAnyD2 = d2; bestAny = u; }
+                if (Vector2.DistanceSquared(hero.Position, u.Position) <= range2 && d2 < bestInRangeD2)
+                {
+                    bestInRangeD2 = d2;
+                    bestInRange = u;
+                }
+            }
+
+            if (bestInRange != null) return bestInRange;
+            if (bestAny != null) foundOutOfRange = true;
+            return null;
+        }
+
+        public override bool IsOpen(Simulation sim, Unit caster) => HasAnyDevourableCorpse(sim, caster);
+
+        public override string SlotBadgeText(Unit caster) => null;
+
+        protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
+            HasAnyDevourableCorpse(sim, caster);
+
+        protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
+            FindDevourableCorpseNear(sim, caster, target.Point, out _) != null;
+
+        protected internal override void OnCastStart(Simulation sim, Unit caster)
+        {
+            var hero = sim.GetMasterTargetHero(caster);
+            var corpse = FindDevourableCorpseNear(sim, caster, caster.CastTarget.Point, out _);
+            base.OnCastStart(sim, caster);
+            if (hero == null || !hero.IsAlive || corpse == null)
+            {
+                TargetCorpseUnitId = -1;
+                return;
+            }
+
+            TargetCorpseUnitId = corpse.Id;
+            CorpseStartPos = corpse.Position;
+            var aimDir = MasterCore.SafeDirection(hero.Position, CorpseStartPos, MasterCore.SafeForward(hero));
+            var spawnPos = sim.ClampBlink(hero.Position, hero.Position - aimDir * ManifestBackOffset);
+            MasterCore.Manifest(sim, caster, CastTime + LingerDuration, spawnPos);
+            PullOriginPos = caster.Position;
+            Simulation.Face(caster, MasterCore.SafeDirection(caster.Position, CorpseStartPos, aimDir), instant: true);
+            caster.MasterCastFacingLocked = true;
+
+            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this), position: CorpseStartPos, secondaryId: CueCastStart);
+        }
+
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster)
+        {
+            TargetCorpseUnitId = -1;
+            if (caster != null) caster.MasterCastFacingLocked = false;
+            base.OnCastInterrupted(sim, caster);
+        }
+
+        internal override void CancelActive(Simulation sim, Unit owner)
+        {
+            TargetCorpseUnitId = -1;
+            if (owner != null) owner.MasterCastFacingLocked = false;
+        }
+
+        internal override void OnRoundReset(Simulation sim, Unit owner) => CancelActive(sim, owner);
+        internal override void OnRoundReturn(Simulation sim, Unit owner) => CancelActive(sim, owner);
+
+        internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
+        {
+            if (master.Casting != this) return;
+            var hero = sim.GetMasterTargetHero(master);
+            var corpse = TargetCorpseUnitId >= 0 ? sim.GetUnit(TargetCorpseUnitId) : null;
+            if (hero == null || !hero.IsAlive || corpse == null || corpse.IsAlive || corpse.CorpseDevoured)
+                sim.CancelCast(master, startCooldown: true);
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
+        {
+            caster.MasterCastFacingLocked = false;
+            int corpseId = TargetCorpseUnitId;
+            TargetCorpseUnitId = -1;
+            StartMasterCooldown(sim, caster, CastTime);
+
+            var hero = sim.GetMasterTargetHero(caster);
+            var corpse = corpseId >= 0 ? sim.GetUnit(corpseId) : null;
+            if (hero == null || !hero.IsAlive || corpse == null || corpse.IsAlive || corpse.CorpseDevoured)
+            {
+                MasterCore.ReturnWhenFree(caster);
+                return;
+            }
+
+            if (sim.IsAuthority)
+            {
+                corpse.CorpseDevoured = true;
+
+                // Gradual 50% max HP heal over HealDuration seconds on Sakura's hero
+                float healTotal = hero.MaxHealth * (HealPercent * 0.01f);
+                float dur = MathF.Max(0.5f, HealDuration);
+                var mod = DarkSakuraDevourHealModifier.Of(hero);
+                if (mod == null)
+                {
+                    mod = new DarkSakuraDevourHealModifier { Parent = hero, Caster = caster };
+                    hero.modifiers.Add(mod);
+                }
+                else
+                {
+                    mod.Caster = caster;
+                }
+                mod.HealPerSecond = healTotal / dur;
+                mod.TotalDuration = dur;
+                mod.Remaining = dur;
+                hero.RebuildModifierCaches();
+
+                // Feed +5,000 shared stage damage FIRST so if devour triggers a stage-up (+1 max mana),
+                // restoring full Master mana immediately fills the new max mana!
+                sim.AddSakuraStageDamage(StageDamageBonus, caster);
+
+                // Restore all Master Command Seal mana
+                caster.MasterMana = caster.MasterMaxMana;
+
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this), position: caster.Position, secondaryId: CueDevourComplete);
+            }
+        }
+
+        internal override bool HasSnapshotState =>
+            TargetCorpseUnitId >= 0 || CorpseStartPos != Vector2.Zero || PullOriginPos != Vector2.Zero;
+
+        internal override void WriteState(BinaryWriter w)
+        {
+            w.Write((short)TargetCorpseUnitId);
+            w.Write(CorpseStartPos.X);
+            w.Write(CorpseStartPos.Y);
+            w.Write(PullOriginPos.X);
+            w.Write(PullOriginPos.Y);
+        }
+
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
+        {
+            int cid = r.ReadInt16();
+            float cx = r.ReadSingle(), cy = r.ReadSingle();
+            float px = r.ReadSingle(), py = r.ReadSingle();
+            if (cid < -1 || cid >= sim.Units.Count
+                || !float.IsFinite(cx) || !float.IsFinite(cy)
+                || !float.IsFinite(px) || !float.IsFinite(py))
+                throw new InvalidDataException("Bad Dark Sakura Devour Corpse state.");
+            TargetCorpseUnitId = cid;
+            CorpseStartPos = new Vector2(cx, cy);
+            PullOriginPos = new Vector2(px, py);
+        }
+
+        internal override void ResetSnapshotState()
+        {
+            TargetCorpseUnitId = -1;
+            CorpseStartPos = Vector2.Zero;
+            PullOriginPos = Vector2.Zero;
         }
     }
 }

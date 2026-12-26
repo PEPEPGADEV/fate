@@ -488,6 +488,7 @@ namespace Fbt.View
                 Loadouts.Len => lenModel,
                 Loadouts.Shiro => shiroModel,
                 Loadouts.DarkSakura => darkSakuraModel,
+                Loadouts.AngraGrail => angraGrailModel,
                 _ => null,
             };
         }
@@ -668,7 +669,9 @@ namespace Fbt.View
                     break;
 
                 case Loadouts.DarkSakura:
+                    WarmPrefabGeometryAndMaterials(blackShadowModel);
                     WarmPrefabGeometryAndMaterials(shadowGiantModel);
+                    WarmPrefabGeometryAndMaterials(angraGrailModel);
                     LoadClip("Masters/sakura_f_voice", defaultIkkiFolder: false);
                     LoadClip("Masters/sakura_f_summon", defaultIkkiFolder: false);
                     LoadClip("Masters/sakura_f_slam", defaultIkkiFolder: false);
@@ -676,6 +679,21 @@ namespace Fbt.View
                     LoadClip("Masters/sakura_r_voice", defaultIkkiFolder: false);
                     LoadClip("Masters/sakura_r_summon", defaultIkkiFolder: false);
                     LoadClip("Masters/sakura_r_death", defaultIkkiFolder: false);
+                    LoadClip("Masters/sakura_devour_pull", defaultIkkiFolder: false);
+                    LoadClip("Masters/sakura_devour_gulp", defaultIkkiFolder: false);
+                    LoadClip("Masters/sakura_stage_shadow", defaultIkkiFolder: false);
+                    LoadClip("Masters/sakura_stage3_awaken", defaultIkkiFolder: false);
+                    LoadClip("Masters/sakura_stage4_voice", defaultIkkiFolder: false);
+                    LoadClip("Masters/sakura_stage5_voice", defaultIkkiFolder: false);
+                    LoadClip("Events/AngraMainyu/angra_orb_sfx", defaultIkkiFolder: false);
+                    LoadClip("Events/AngraMainyu/angra_orb_hit", defaultIkkiFolder: false);
+                    LoadClip("Events/AngraMainyu/angra_roar_sfx", defaultIkkiFolder: false);
+                    LoadClip("Events/AngraMainyu/angra_blast_sfx", defaultIkkiFolder: false);
+                    LoadClip("Events/AngraMainyu/sakura_agony_1", defaultIkkiFolder: false);
+                    LoadClip("Events/AngraMainyu/sakura_agony_2", defaultIkkiFolder: false);
+                    LoadClip("Events/AngraMainyu/sakura_agony_break", defaultIkkiFolder: false);
+                    LoadClip("Events/AngraMainyu/angra_abyss_drone", defaultIkkiFolder: false);
+                    AngraIntroTheaterView.PrewarmAssets();
                     break;
 
                 case Loadouts.Kira:

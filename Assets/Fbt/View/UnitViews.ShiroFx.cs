@@ -130,6 +130,11 @@ namespace Fbt.View
                     HandleDarkSakuraCorruptionCue(owner, e, unit, dsc, in ev, own, hidden);
                     return;
                 }
+                if (unit.Abilities[ev.AbilityIndex] is DarkSakuraDevourCorpse dsd)
+                {
+                    HandleDarkSakuraDevourCue(owner, e, unit, dsd, in ev, own, hidden);
+                    return;
+                }
                 if (unit.Abilities[ev.AbilityIndex] is LenSleepOrb)
                 {
                     HandleLenOrbCue(owner, e, unit, in ev, own, hidden);

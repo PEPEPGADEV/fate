@@ -133,7 +133,7 @@ namespace Fbt.Core
                 if (pending.Count > 0) return default;
                 if (now >= 0.0 && now - lastSentSec < HeartbeatIntervalSeconds) return default;
             }
-            var frame = new InputFrame(nextSeq++, order, IsLocalHost || World.Tick <= 0 ? -1 : World.Tick);
+            var frame = new InputFrame(nextSeq++, order, ResolveClientViewTick());
             if (pending.Count >= MaxPending) EvictOldestExpendable();
             pending.Add(frame);
             lastHeartbeatTransmitSec = double.NaN;
@@ -145,6 +145,24 @@ namespace Fbt.Core
                 lastSentSec = now;
             }
             return frame;
+        }
+
+        double ResolveClientViewTick()
+        {
+            if (IsLocalHost || World.Tick <= 0) return -1.0;
+            double viewTick = World.Tick;
+            if (!World.IsSimulationPaused && OwnUnit is Unit own)
+            {
+                var timingUnit = World.Rounds.Duel.IsTriadFighting
+                    && own.Kind == UnitKind.Hero
+                    && World.Rounds.Duel.GetTriadRole(own) == TriadRole.Head
+                    && World.GetUnit(World.Rounds.Duel.DuelistOf(own.Team)) is Unit duelist
+                    ? duelist
+                    : own;
+                if (timingUnit.IsAlive && RhythmScaleState.TryGet(timingUnit, out var scale) && scale.RatePerTick > 0f)
+                    viewTick += Remote.TicksPastWorld;
+            }
+            return viewTick;
         }
 
         /// <summary>
@@ -535,18 +553,22 @@ namespace Fbt.Core
         /// <summary>Call for each player before Simulation.Step().</summary>
         public void ApplyTick(Simulation sim, Unit unit)
         {
-            // Drain all leading empty heartbeat frames immediately so they never add input latency.
+            // Drain all leading empty heartbeat frames immediately so they never add input latency,
+            // refreshing PressLag from the newest heartbeat so idle players keep accurate timing grace.
             int lead = 0;
+            double lastHbViewTick = -1.0;
             while (lead < frames.Count && frames[lead].Order.Kind == OrderKind.None)
             {
                 var hb = frames[lead++];
                 LastApplied = Math.Max(LastApplied, hb.Seq);
-                if (hb.ViewTick >= 0.0) ClampMonotonicViewTick(sim, hb.ViewTick);
+                if (hb.ViewTick >= 0.0) lastHbViewTick = ClampMonotonicViewTick(sim, hb.ViewTick);
             }
             if (lead > 0) frames.RemoveRange(0, lead);
 
             if (frames.Count == 0)
             {
+                if (lastHbViewTick >= 0.0 && unit != null && sim != null)
+                    sim.UpdatePressLag(unit, lastHbViewTick);
                 LastApplied = Math.Max(LastApplied, lastQueued);
                 return;
             }

@@ -50,10 +50,17 @@ namespace Fbt.Core
         /// </summary>
         public float ChainSeconds(float overheatWindow) => Overheated ? overheatWindow : RhythmLength + RhythmGrace;
 
-        /// <summary>Opens a window for the next strike: its length for this player's connection.</summary>
+        /// <summary>Extra real seconds kept open on the server for a remote client's in-flight press + jitter headroom (0 on local host).</summary>
+        internal float GraceRealSeconds(Unit owner)
+        {
+            if (NoRhythm || owner == null || !(owner.PressLag > 0f)) return 0f;
+            return Math.Min(Simulation.MaxPressLag, owner.PressLag + RhythmGraceJitterTicks) * Simulation.TickDt;
+        }
+
+        /// <summary>Opens a window for the next strike: its length for this player's connection (with jitter headroom).</summary>
         internal float OpenWindow(Unit owner, float overheatWindow)
         {
-            RhythmGrace = NoRhythm ? 0f : LagSeconds(owner);
+            RhythmGrace = GraceRealSeconds(owner) * RhythmRate;
             return ChainSeconds(overheatWindow);
         }
 
@@ -106,7 +113,7 @@ namespace Fbt.Core
                 var o = caster.bufferedOrders[i];
                 if (o.Kind == OrderKind.Cast
                     && !(o.AbilityIndex >= 0 && o.AbilityIndex < caster.abilities.Count && caster.abilities[o.AbilityIndex] is ValencinaE))
-                    caster.bufferedOrders.RemoveAt(i);
+                    caster.RemoveBufferedOrderAt(i);
             }
             if (cast != this && Stage == ValencinaCervoStage.Open) EndCervo(sim, caster);
             foreach (var ability in caster.abilities)
@@ -180,12 +187,14 @@ namespace Fbt.Core
         /// The free pass has ended: the chain left open behind it starts its window and its zone anew, beside those of the
         /// pass back, so the player picks which one to press. Every other skill has dropped the open chains by its start.
         /// </summary>
-        internal void ResumeChain(Unit caster)
+        internal void ResumeChain(Unit caster) => ResumeChain(caster?.ownerSim, caster);
+
+        internal void ResumeChain(Simulation sim, Unit caster)
         {
             if (Stage == ValencinaCervoStage.Open)
             {
                 StageRemaining = OpenWindow(caster, ChainWindow);
-                AddRhythm(caster, ValencinaRhythmChain.Cervo, hitZoneStart[CervoHit - 1]);
+                AddRhythm(sim, caster, ValencinaRhythmChain.Cervo, hitZoneStart[CervoHit - 1]);
                 return;
             }
             foreach (var ability in caster.abilities)
@@ -194,11 +203,11 @@ namespace Fbt.Core
                 {
                     case ValencinaQ q when q.RecastRemaining > 0f:
                         q.RecastRemaining = OpenWindow(caster, q.RecastWindow);
-                        AddRhythm(caster, ValencinaRhythmChain.Q, q.RecastZoneStart);
+                        AddRhythm(sim, caster, ValencinaRhythmChain.Q, q.RecastZoneStart);
                         return;
                     case ValencinaSeries series when series.RecastRemaining > 0f:
                         series.RecastRemaining = OpenWindow(caster, series.RecastWindow);
-                        AddRhythm(caster, series.Chain, series.NextZoneStart);
+                        AddRhythm(sim, caster, series.Chain, series.NextZoneStart);
                         return;
                 }
             }

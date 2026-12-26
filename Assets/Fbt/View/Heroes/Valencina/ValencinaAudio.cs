@@ -508,8 +508,8 @@ namespace Fbt.View
             }
 
             // The glint is the golden zone.
-            var d = ValencinaD.Of(unit);
-            bool inZone = d != null && d.InRhythmZone;
+            bool inZone = RhythmScaleState.TryGet(unit, out var rhythmScale, owner.RhythmSubTicks)
+                && (rhythmScale.InZone || rhythmScale.InSecond);
             if (inZone && !wasInZone && zoneGap <= 0f)
             {
                 zoneGap = ZoneSoundGap;

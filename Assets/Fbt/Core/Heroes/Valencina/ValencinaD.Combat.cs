@@ -314,7 +314,7 @@ namespace Fbt.Core
             if (owner.Casting is ValencinaQ q)
             {
                 sim.CancelCast(owner, startCooldown: true);
-                q.OpenRecast(owner, this);
+                q.OpenRecast(sim, owner, this);
                 return;
             }
             if (Stage != ValencinaCervoStage.Windup) return;

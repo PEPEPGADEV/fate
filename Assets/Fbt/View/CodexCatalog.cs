@@ -1159,12 +1159,15 @@ namespace Fbt.View
                     break;
                 }
                 case DarkSakuraShadowGiant g:
-                    node.Tags.Add(new CodexTag($"Задержка удара {g.SlamDelay:0.##} с · радиус {g.AoeRadius:0} · отбрасывание {g.KnockbackDistance:0}", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Задержка удара {g.SlamDelay:0.##} с · радиус {g.AoeRadius:0} · подбрасывание {g.KnockupDuration:0.##} с", CodexTagKind.Synergy));
                     break;
                 case DarkSakuraCorruption dc:
-                    node.Tags.Add(new CodexTag($"Враг ({dc.Cooldown:0} с КД) или тело павшего союзника ({dc.AllyRaiseCooldown:0} с КД, управляет союзник)", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag($"Улучшена по умолчанию: распад {dc.UpgradedHpDecayPctPerSec:0.#}%/с · LVL 1 · без G", CodexTagKind.Upgrade));
-                    node.Tags.Add(new CodexTag("Пожирает осколки Грааля (+1 макс. печать за каждый)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Враг ({dc.Cooldown:0} с перезарядка) или тело павшего союзника ({dc.AllyRaiseCooldown:0} с, управляет союзник)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Распад {dc.UpgradedHpDecayPctPerSec:0.#}%/с · LVL 1 · без G", CodexTagKind.Upgrade));
+                    break;
+                case DarkSakuraDevourCorpse dev:
+                    node.Tags.Add(new CodexTag($"Труп союзника или врага · лечение {dev.HealPercent:0}% здоровья за {dev.HealDuration:0.#} с", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Полная мана Мастера · +{dev.StageDamageBonus:N0} в общий счётчик стадий", CodexTagKind.Upgrade));
                     break;
                 case ShiroSwordBarrage sb:
                     if (!ShiroEvolution.RoutesEnabled)

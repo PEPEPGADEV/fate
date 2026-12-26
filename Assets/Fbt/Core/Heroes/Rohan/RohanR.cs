@@ -350,7 +350,7 @@ namespace Fbt.Core
                 return;
             }
 
-            var lockHost = victim.SharesOwnerHealth ? (sim.GetHero(victim) ?? victim) : victim;
+            var lockHost = victim.SharesOwnerHealth ? (sim.HealthPoolUnit(victim) ?? victim) : victim;
             if (LockDuration > 0f && lockHost.IsAlive)
                 RohanSafetyLockModifier.Apply(sim, lockHost, owner, owner.Id, LockDuration, isDirect: true);
 

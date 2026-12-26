@@ -1,0 +1,53 @@
+{
+  "primaryMeshSource": "black_shadow.fbx",
+  "scale": 1.0,
+  "materials": [
+    { "from": "black_shadow_body", "texture": "black_shadow_body.png", "twoSided": true, "alphaClip": false },
+    { "from": "black_shadow_core", "texture": "black_shadow_core.png", "twoSided": true, "alphaClip": false }
+  ],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "black_shadow.fbx",
+      "startFrame": 0,
+      "endFrame": 60,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.15,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "walk",
+      "source": "black_shadow.fbx",
+      "startFrame": 70,
+      "endFrame": 110,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.15,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "death",
+      "source": "black_shadow.fbx",
+      "startFrame": 120,
+      "endFrame": 150,
+      "framerate": 40,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.1,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_r",
+      "source": "black_shadow.fbx",
+      "startFrame": 160,
+      "endFrame": 210,
+      "looping": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    }
+  ]
+}

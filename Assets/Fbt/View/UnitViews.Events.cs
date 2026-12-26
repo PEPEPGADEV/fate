@@ -1274,7 +1274,8 @@ namespace Fbt.View
                 view.NearEnd = p.Duration - p.Elapsed <= 2f * tick || p.Distance - p.Traveled <= 2f * p.CurrentSpeed * tick;
                 bool fxAlive = view.Effect != null && view.Effect.IsAlive;
                 var drawProjectile = p.SourceItem == ItemId.None ? visual?.DrawProjectile : null;
-                if (!view.IsBillyBullet && !fxAlive && drawProjectile == null) continue;
+                var drawProjectileState = p.SourceItem == ItemId.None ? visual?.DrawProjectileState : null;
+                if (!view.IsBillyBullet && !fxAlive && drawProjectile == null && drawProjectileState == null) continue;
                 bool projIsEnemyCur = ownUnit != null
                     ? visionWorld != null && visionWorld.IsProjectileHostileTo(p, ownUnit)
                     : (ownTeam >= 0 && p.Team != ownTeam);
@@ -1301,7 +1302,11 @@ namespace Fbt.View
                 var rot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
                 if (view.IsBillyBullet)
                     UpdateBillyBulletView(view, world, p, simPos, groundY, clockMult, extSlow, projHidden, out pos, out rot);
-                if (!projHidden) drawProjectile?.Invoke(pos, rot, p.Elapsed);
+                if (!projHidden)
+                {
+                    if (drawProjectileState != null) drawProjectileState(pos, rot, p);
+                    else drawProjectile?.Invoke(pos, rot, p.Elapsed);
+                }
                 view.LastPos = pos;
                 view.LastRot = rot;
                 if (p.BatBoostCount > 0)
@@ -1585,14 +1590,15 @@ namespace Fbt.View
             if (clip != null) source.PlayOneShot(clip, GameSettings.Current.SfxVolume);
         }
 
-        internal VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation, bool boneAttachment = false, bool destroyImmediate = false, bool positionOnly = false, bool followDashClock = false)
+        internal VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation, bool boneAttachment = false, bool destroyImmediate = false, bool positionOnly = false, bool followDashClock = false, float clockMultiplier = 1f)
         {
             var effect = VfxPlayer.Play(path, attachment != null ? attachment.position : position,
                 !positionOnly && attachment != null ? attachment.rotation : rotation, boneAttachment: !positionOnly && attachment != null && boneAttachment);
             if (effect == null) return null;
             if ((uint)targetId < (uint)entries.Count) BindParticleModel(effect, entries[targetId]);
             int ownerId = owner?.Id ?? -1;
-            effect.BindClock(ownerId, followDashClock ? (owner?.Dash?.Clock.Scale ?? 1f) : 1f);
+            float baseMult = clockMultiplier > 0f ? clockMultiplier : 1f;
+            effect.BindClock(ownerId, baseMult * (followDashClock ? (owner?.Dash?.Clock.Scale ?? 1f) : 1f));
             effect.Attachment = attachment;
             effect.AttachmentIsBone = !positionOnly && attachment != null && boneAttachment;
             effect.AttachmentPositionOnly = positionOnly && attachment != null;
@@ -1603,6 +1609,7 @@ namespace Fbt.View
                 TargetId = targetId,
                 Attachment = attachment,
                 Remaining = seconds,
+                BaseClockMultiplier = baseMult,
                 FollowDashClock = followDashClock,
                 DestroyImmediate = destroyImmediate,
             });

@@ -148,6 +148,7 @@ namespace Fbt.View
         [SerializeField] GameObject sheerHeartAttackModel;
         [SerializeField] GameObject okadaModel;
         [SerializeField] GameObject ryougiShikiModel;
+        [SerializeField] GameObject voidShikiModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -156,7 +157,9 @@ namespace Fbt.View
         [SerializeField] GameObject lenCatModel;
         [SerializeField] GameObject shiroModel;
         [SerializeField] GameObject darkSakuraModel;
+        [SerializeField] GameObject blackShadowModel;
         [SerializeField] GameObject shadowGiantModel;
+        [SerializeField] GameObject angraGrailModel;
         PlayerInput playerInput;
 
         internal readonly List<Entry> entries = new List<Entry>();
@@ -202,6 +205,8 @@ namespace Fbt.View
         // Signed sub-tick offset (in ticks) of the drawn frame relative to World.Tick:
         // local host blends [t - 1..0] toward the latest tick; remote client advances [0..TicksPastWorld] past World.Tick.
         float FrameSubTickDelta => frameIsLocalHost ? (Mathf.Clamp01(frameInterpT) - 1f) : frameInterpT;
+        /// <summary>Sub-tick progression past World.Tick on remote clients for smooth display-FPS timing cues (0 on local host or pause).</summary>
+        internal float RhythmSubTicks => frameIsLocalHost || wasWorldPaused ? 0f : frameInterpT;
 
         internal struct DisorientCameraState
         {
@@ -231,6 +236,17 @@ namespace Fbt.View
             public Vector3 WarpForward;
         }
 
+        internal struct GameplayCameraTiltState
+        {
+            public bool Active;
+            public float PitchDegrees;
+            public float DistanceScale;
+            public float FieldOfView;
+            public float FocusNorthOffsetMeters;
+            public float FarClipPlane;
+            public float BlendRate;
+        }
+
         /// <summary>Drawn own unit, or null before connecting.</summary>
         public Transform Own { get; private set; }
         public bool HasWorld => boundClient?.World != null;
@@ -240,6 +256,8 @@ namespace Fbt.View
         internal float FlightZoomBoost { get; private set; }
         internal void ApplyFlightZoomBoost(float boost) => FlightZoomBoost = Mathf.Max(FlightZoomBoost, boost);
         internal Vector3 FlightLookAhead { get; private set; }
+        internal GameplayCameraTiltState GameplayCameraTilt { get; private set; }
+        internal void SetGameplayCameraTilt(in GameplayCameraTiltState state) => GameplayCameraTilt = state;
         internal FirstPersonCameraState ActiveFirstPersonCamera;
         internal int FirstPersonHiddenUnitId { get; private set; } = -1;
         internal void SetFirstPersonCamera(in FirstPersonCameraState state, int hiddenUnitId = -1)
@@ -731,6 +749,16 @@ namespace Fbt.View
             _ => false,
         };
 
+        internal GameObject ResolveVoidShikiModel()
+        {
+            if (voidShikiModel != null) return voidShikiModel;
+#if UNITY_EDITOR
+            voidShikiModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/void_shiki/void_shiki.fbx");
+            if (voidShikiModel != null) return voidShikiModel;
+#endif
+            return null;
+        }
+
         GameObject ResolveKiraProxyFallback(bool stand)
         {
             if (stand)
@@ -815,7 +843,10 @@ namespace Fbt.View
                 Loadouts.HeraclesSummon => berserkerCarModel != null ? berserkerCarModel : unitModel,
                 Loadouts.Len => unit.MasterIsLenCat && lenCatModel != null ? lenCatModel : (lenModel != null ? lenModel : unitModel),
                 Loadouts.Shiro => shiroModel != null ? shiroModel : unitModel,
-                Loadouts.DarkSakura => darkSakuraModel != null ? darkSakuraModel : unitModel,
+                Loadouts.DarkSakura => (world != null && !world.Rounds.AngraMainyu.IsDarkSakuraModelUnlocked && blackShadowModel != null)
+                    ? blackShadowModel
+                    : (darkSakuraModel != null ? darkSakuraModel : unitModel),
+                Loadouts.AngraGrail => angraGrailModel != null ? angraGrailModel : unitModel,
                 Loadouts.HeroDecoy => ResolveHeroPrefab(world?.GetMasterTargetHero(unit)?.Loadout),
                 Loadouts.WardObserver or Loadouts.WardSentry => FindTableModel("models/props_gameplay/default_ward.vmdl"),
                 Loadouts.StrashilkaMine => FindTableModel("models/props_gameplay/neutral_stash.vmdl"),
@@ -922,7 +953,10 @@ namespace Fbt.View
             RinBoundedFieldView.HideAll();
             DarkSakuraShadowGiantView.HideAll();
             DarkSakuraCorruptionView.HideAll();
+            DarkSakuraDevourView.HideAll();
+            AngraMainyuEventView.HideAll();
             LenSnowArenaView.HideAll();
+            RyougiBoundaryArenaView.HideAll();
             TohnoMansionEventView.HideAll();
             TohnoMansionIllusionView.HideAll();
             RestoreEnvironmentAudioMuffle();
@@ -944,6 +978,8 @@ namespace Fbt.View
             RinBoundedFieldView.Dispose();
             DarkSakuraShadowGiantView.Dispose();
             DarkSakuraCorruptionView.Dispose();
+            DarkSakuraDevourView.Dispose();
+            AngraMainyuEventView.Dispose();
             LenSnowArenaView.Dispose();
             FuyukiWinterTheme.Dispose();
             TohnoMansionEventView.DisposeSharedAssets();
@@ -970,6 +1006,7 @@ namespace Fbt.View
             KiraBtdCinematicView.DisposeSharedAssets();
             OkadaVfxEngine.DisposeSharedAssets();
             RyougiShikiVfxEngine.DisposeSharedAssets();
+            RyougiBoundaryArenaView.Dispose();
             HoverOutlineRenderFeature.DisposeMysticEyesResources();
             TohnoVoidEventView.DisposeSharedAssets();
             TohnoSchizophreniaView.DisposeSharedAssets();
@@ -1025,6 +1062,7 @@ namespace Fbt.View
             DisorientCamera = default;
             FlightZoomBoost = 0f;
             FlightLookAhead = Vector3.zero;
+            GameplayCameraTilt = default;
             ActiveFirstPersonCamera = default;
             FirstPersonHiddenUnitId = -1;
             FirstPersonTargetLock = FirstPersonLockKind.None;
@@ -1059,7 +1097,10 @@ namespace Fbt.View
                 RinBoundedFieldView.HideAll();
             DarkSakuraShadowGiantView.HideAll();
                 DarkSakuraCorruptionView.HideAll();
+                DarkSakuraDevourView.HideAll();
+                AngraMainyuEventView.HideAll();
                 LenSnowArenaView.HideAll();
+                RyougiBoundaryArenaView.HideAll();
                 TohnoMansionEventView.HideAll();
                 TohnoMansionIllusionView.HideAll();
                 RestoreEnvironmentAudioMuffle();
@@ -1290,7 +1331,11 @@ namespace Fbt.View
                 }
                 bool parkedMaster = unit.Kind == UnitKind.Master && (unit.MasterState == MasterState.Parked
                     || (unit.MasterState == MasterState.Downed && MasterCore.IsPermanentlyDead(unit)));
-                bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward || unit.Kind == UnitKind.Objective) && !unit.IsAlive;
+                bool grailDying = loadout == Loadouts.AngraGrail
+                    && drawnWorld.Rounds.AngraMainyu.Active
+                    && drawnWorld.Rounds.AngraMainyu.BossDefeated
+                    && e.DeathElapsed < 1.30f;
+                bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward || (unit.Kind == UnitKind.Objective && !grailDying)) && !unit.IsAlive;
                 bool localVoidTrial = ownUnit != null && drawnWorld != null && drawnWorld.IsInVoidTrial(ownUnit);
                 bool mansionFinale = drawnWorld != null && drawnWorld.Rounds.TohnoMansionEvent.Active && drawnWorld.Rounds.TohnoMansionEvent.FinaleActive;
                 bool hidden = mansionFinale
@@ -1417,8 +1462,9 @@ namespace Fbt.View
 
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick && unit.LastAttackTick <= unit.LastCastTick;
                 bool isDead = !unit.IsAlive || downedMaster;
+                bool angraBossActing = !isDead && loadout == Loadouts.AngraGrail && AngraMainyuEventView.StepBossAnimation(e, drawnWorld, unit);
                 bool vanishFading = !hidden && !isDead && VanishStepModifier.Of(unit) is VanishStepModifier vsm && !vsm.Hidden;
-                bool specialActing = masterActing || heroActing || strashilkaActing || vanishFading;
+                bool specialActing = masterActing || heroActing || strashilkaActing || angraBossActing || vanishFading;
                 bool clipActing = ResolveClipActing(e, unit, isDead, specialActing, interrupted, worldPaused);
                 bool acting = (!isDead && specialActing) || clipActing;
                 bool hasBoundModelFx = e.ParticleModel != null && VfxPlayer.HasBoundModelEffect(e.ParticleModel);
@@ -1428,9 +1474,16 @@ namespace Fbt.View
                 {
                     if (e.DeathElapsed < 0f) ClearActionClip(e);
                     SyncDeathAnimation(e.Animation, e.Bodygroups, e.Fades, ref e.Clip, ref e.DeathElapsed,
-                        dead: true, stopPlayback: parkedMaster || despawnedCompanion || stopHiddenIdle || unit.Kind == UnitKind.Ward || unit.Kind == UnitKind.Objective,
+                        dead: true, stopPlayback: parkedMaster || despawnedCompanion || stopHiddenIdle || unit.Kind == UnitKind.Ward || (unit.Kind == UnitKind.Objective && !grailDying),
                         wasResync, worldPaused, frameDt, drawnWorld.GlobalTimeScale);
                     if (!worldPaused) ApplyAnimationChannelScale(e, unit, false);
+                    if (unit.Kind == UnitKind.Hero && !unit.CorpseDevoured
+                        && DarkSakuraDevourView.TryGetPulledCorpseTransform(drawnWorld, unit.Id, out var pullPos, out var pullScale, out var pullSpinYaw))
+                    {
+                        e.Transform.position = pullPos;
+                        e.Transform.localScale = Vector3.one * pullScale;
+                        e.Transform.rotation = Quaternion.Euler(0f, pullSpinYaw, 0f);
+                    }
                 }
                 else
                 {
@@ -1462,7 +1515,8 @@ namespace Fbt.View
                 bool firstPersonOwnHidden = unit.Id == FirstPersonHiddenUnitId;
                 bool raisedDeadBodyHidden = isDead && unit.Kind == UnitKind.Hero
                     && drawnWorld.GetControlledCompanion(unit) is Unit raisedBody && raisedBody.IsAlive && raisedBody.IsCorruptedHero;
-                bool meshHidden = hidden || firstPersonOwnHidden || heraclesHidden || kiritsuguDashHidden || raisedDeadBodyHidden || IsUnitBisected(unit.Id) || IsUnitZipperShattered(unit.Id)
+                bool devouredCorpseHidden = isDead && unit.Kind == UnitKind.Hero && unit.CorpseDevoured;
+                bool meshHidden = hidden || firstPersonOwnHidden || heraclesHidden || kiritsuguDashHidden || raisedDeadBodyHidden || devouredCorpseHidden || IsUnitBisected(unit.Id) || IsUnitZipperShattered(unit.Id)
                     || fullZenitsuDash
                     || (!isDead && unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
                     || (!isDead && e.HiddenInSky)
@@ -1572,9 +1626,10 @@ namespace Fbt.View
                 }
                 else e.Double?.Hide();
             }
+            bool inMatchWorld = net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive;
+            AngraMainyuEventView.QueueIntroCameraIfActive(world, this, inMatchWorld);
             CommitSideCamera();
             SyncIllusionCameraFocus(world, ownUnit, ownEntry);
-            bool inMatchWorld = net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive;
             bool ownVoidTrial = ownUnit != null && world != null && world.IsInVoidTrial(ownUnit);
             bool ownVoidInMansion = ownVoidTrial
                 && ((world.Nav != null && world.Nav.IsLoaded && world.Nav.ZoneId(ownUnit.Position.X, ownUnit.Position.Y) == MapNavGrid.ZoneMansion)
@@ -1591,9 +1646,11 @@ namespace Fbt.View
             MapWorld.Current?.SetMansionVoidMode(ownVoidInMansion || ownMansionFlashback || mansionEventNocturnal || (sideHasZoneBackdrop && ActiveSideCamera.NocturnalBackdrop));
             bool arenaForMadness = !ownVoidTrial && !ownMansionFlashback
                 && MapWorld.Current != null && string.Equals(MapWorld.Current.ShownZone, MapWorld.ArenaZone, System.StringComparison.Ordinal);
+            float angraDereal = arenaForMadness ? AngraMainyuEventView.EclipseDereal01 : 0f;
+            float angraEclipse = arenaForMadness ? AngraMainyuEventView.EclipseSky01 : 0f;
             MapSky.Current?.SetLocalMadnessAtmosphere(
-                arenaForMadness ? IllusionCameraFocus.WorldDerealization01 : 0f,
-                arenaForMadness ? IllusionCameraFocus.BloodEclipse01 : 0f,
+                Mathf.Max(arenaForMadness ? IllusionCameraFocus.WorldDerealization01 : 0f, angraDereal),
+                Mathf.Max(arenaForMadness ? IllusionCameraFocus.BloodEclipse01 : 0f, angraEclipse),
                 ownEntry != null && ownEntry.Transform != null ? ownEntry.Transform.position : Vector3.zero,
                 glassesOff01: arenaForMadness && IllusionCameraFocus.GlassesOffActive ? 1f : 0f,
                 worldLinesPulse01: arenaForMadness ? ambientWorldLinesPulse : 0f,
@@ -1639,7 +1696,10 @@ namespace Fbt.View
                 RinBoundedFieldView.HideAll();
             DarkSakuraShadowGiantView.HideAll();
                 DarkSakuraCorruptionView.HideAll();
+                DarkSakuraDevourView.HideAll();
+                AngraMainyuEventView.HideAll();
                 LenSnowArenaView.HideAll();
+                RyougiBoundaryArenaView.HideAll();
                 TohnoMansionEventView.HideAll();
                 TohnoMansionIllusionView.HideAll();
                 if (ownVoidInMansion)
@@ -1653,6 +1713,8 @@ namespace Fbt.View
                 RinBoundedFieldView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 DarkSakuraShadowGiantView.Update(world, ownUnit, this, shadowGiantModel, inMatchWorld, frameDt);
                 DarkSakuraCorruptionView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+                DarkSakuraDevourView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+                AngraMainyuEventView.Update(world, ownUnit, this, darkSakuraModel, angraGrailModel, inMatchWorld, frameDt, ownComboMusicPlaying);
                 LenSnowArenaView.Update(world, ownUnit, inMatchWorld, frameDt);
                 TohnoMansionEventView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 TohnoMansionIllusionView.Update(world, ownUnit, this, inMatchWorld, frameDt);
@@ -1663,7 +1725,8 @@ namespace Fbt.View
             otherNonPassiveComboMusicActive = nextNonPassiveComboMusicActive;
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying
                 || DuelIntroTheaterView.IsEventMusicActive
-                || TohnoMansionEventView.IsEventMusicActive;
+                || TohnoMansionEventView.IsEventMusicActive
+                || AngraMainyuEventView.IsEventMusicActive;
 
             for (int i = timedEffects.Count - 1; i >= 0; i--)
             {

@@ -32,6 +32,7 @@ Shader "Fbt/SkillRibbon"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _Ramp0, _Ramp1, _Ramp2, _Ramp3, _Ramp4; // linear HDR, from the hottest to the dying colour
+                float4 _HotTint;     // hot leading-edge tint (defaults to warm cream for Valencina)
                 float4 _ShapeRect;   // u0, u1, v0, v1 of the drawn silhouette inside the texture
                 float4 _NoiseScale;  // per metre, per width
                 float4 _Chev;        // per metre, per width, strength, part of the width from the inner edge
@@ -99,7 +100,8 @@ Shader "Fbt/SkillRibbon"
                 float3 col = Ramp(g);
                 // A fresh trail is white-hot in the outer half behind the head.
                 float hot = saturate(1.0 - _Age * 6.0) * smoothstep(0.38, 0.72, v) * smoothstep(1.0, 0.86, v) * saturate(1.15 - k * 1.3) * (0.65 + 0.7 * n);
-                col = lerp(col, max(col.r, max(col.g, col.b)) * float3(1.0, 0.88, 0.58), saturate(hot)) * _Intensity;
+                float3 hotTint = (_HotTint.r + _HotTint.g + _HotTint.b) > 0.01 ? _HotTint.rgb : float3(1.0, 0.88, 0.58);
+                col = lerp(col, max(col.r, max(col.g, col.b)) * hotTint, saturate(hot)) * _Intensity;
                 col *= 1.0 - 0.85 * smoothstep(0.90, 0.99, v) * smoothstep(0.80, 1.0, _Age);
                 float cover = saturate(_Cover);
                 col = MixFogColor(col, unity_FogColor.rgb * cover, IN.fogFactor);

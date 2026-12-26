@@ -71,6 +71,7 @@ namespace Fbt.View
             public Texture Shape, Noise, ChevTex;
             public AnimationCurve AgeCurve, ErodeCurve, AlphaCurve;
             public Ramp Colors;
+            public Color HotTint;
         }
 
         public struct Sprite
@@ -98,7 +99,9 @@ namespace Fbt.View
             IdIntensity = Shader.PropertyToID("_Intensity"), IdSeed = Shader.PropertyToID("_Seed"), IdTilt = Shader.PropertyToID("_Tilt"),
             IdGrow = Shader.PropertyToID("_Grow"), IdCover = Shader.PropertyToID("_Cover"), IdPhase = Shader.PropertyToID("_Phase"),
             IdRamp0 = Shader.PropertyToID("_Ramp0"), IdRamp1 = Shader.PropertyToID("_Ramp1"), IdRamp2 = Shader.PropertyToID("_Ramp2"),
-            IdRamp3 = Shader.PropertyToID("_Ramp3"), IdRamp4 = Shader.PropertyToID("_Ramp4");
+            IdRamp3 = Shader.PropertyToID("_Ramp3"), IdRamp4 = Shader.PropertyToID("_Ramp4"), IdHotTint = Shader.PropertyToID("_HotTint");
+
+        static readonly Color DefaultHotTint = new Color(1.0f, 0.88f, 0.58f, 1f);
 
         static Material ribbonMaterial, fireMaterial;
         static readonly Dictionary<string, Material> spriteMaterials = new Dictionary<string, Material>();
@@ -389,6 +392,7 @@ namespace Fbt.View
             e.ShapeRect = new Vector4(0f, 1f, 0f, 1f); e.NoiseScale = Vector4.one; e.Chev = Vector4.zero;
             e.Shape = Texture2D.whiteTexture; e.Noise = Texture2D.grayTexture; e.ChevTex = Texture2D.blackTexture;
             e.AgeCurve = e.ErodeCurve = e.AlphaCurve = null;
+            e.HotTint = DefaultHotTint;
             elems.Add(e);
             return e;
         }
@@ -460,6 +464,7 @@ namespace Fbt.View
             block.SetTexture(IdChevTex, e.ChevTex);
             block.SetVector(IdRamp0, e.Colors.C0); block.SetVector(IdRamp1, e.Colors.C1); block.SetVector(IdRamp2, e.Colors.C2);
             block.SetVector(IdRamp3, e.Colors.C3); block.SetVector(IdRamp4, e.Colors.C4);
+            block.SetVector(IdHotTint, e.HotTint);
             block.SetVector(IdShapeRect, e.ShapeRect);
             block.SetVector(IdNoiseScale, e.NoiseScale);
             block.SetVector(IdChev, e.Chev);

@@ -33,25 +33,25 @@ namespace Fbt.Core
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
         {
-            var owner = sim?.GetHero(caster);
+            var owner = sim?.HealthPoolUnit(caster);
             return RohanR.Of(owner)?.EstimateStandDashHitDamage(sim, owner, caster, dash, target) ?? 0f;
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            var owner = sim?.GetHero(caster);
+            var owner = sim?.HealthPoolUnit(caster);
             RohanR.Of(owner)?.OnStandDashHit(sim, owner, caster, target);
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
-            var owner = sim?.GetHero(caster);
+            var owner = sim?.HealthPoolUnit(caster);
             RohanR.Of(owner)?.OnStandDashFinish(sim, owner, caster, dash, reason);
         }
 
         internal override bool TryResolveDelegatedAttackAbility(Simulation sim, Unit unit, out Unit ownerHero, out Ability heroAbility)
         {
-            ownerHero = sim?.GetHero(unit);
+            ownerHero = sim?.HealthPoolUnit(unit);
             if (ownerHero == null) { heroAbility = null; return false; }
             heroAbility = RohanR.Of(ownerHero);
             return heroAbility != null;

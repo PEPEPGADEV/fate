@@ -25,24 +25,37 @@ namespace Fbt.View
         {
             if (hud == null)
             {
+                TriadHandsScopeTargetLocked = false;
                 if (views != null) views.ClearHoveredUnit();
                 GameCursor.Apply(CursorState.Default);
                 return;
             }
             if (storyDrawActive || (views != null && views.ActiveFirstPersonCamera.Active))
             {
+                TriadHandsScopeTargetLocked = false;
                 hud.ClearAimOverlays();
                 ClearGrapplePreview();
                 if (views != null) views.ClearHoveredUnit();
                 if (storyDrawActive) GameCursor.Apply(CursorState.Default);
                 return;
             }
-            if (world == null || commandHero == null || caster == null || !commandHero.IsAlive || hud.LobbyBlocking)
+            bool actorAlive = caster != null && caster.IsAlive
+                && (caster.Kind != UnitKind.Master || ((world.GetMasterTargetHero(caster) ?? commandHero)?.IsAlive == true));
+            if (world == null || commandHero == null || !actorAlive || hud.LobbyBlocking)
             {
+                TriadHandsScopeTargetLocked = false;
                 hud.ClearAimOverlays();
                 ClearGrapplePreview();
                 if (views != null) views.ClearHoveredUnit();
                 GameCursor.Apply(CursorState.Default);
+                return;
+            }
+            if (IsTriadOwnCursorHidden(world, hudAlive: true))
+            {
+                TriadHandsScopeTargetLocked = false;
+                hud.ClearAimOverlays();
+                ClearGrapplePreview();
+                if (views != null) views.ClearHoveredUnit();
                 return;
             }
 
@@ -131,7 +144,7 @@ namespace Fbt.View
                 float optRange = optionalTargetAb.UnitCastRangeFor(caster) > 0f
                     ? optionalTargetAb.UnitCastRangeFor(world, caster, hoveredUnit)
                     : optionalTargetAb.RangeHintFor(caster);
-                var optHero = caster.Kind == UnitKind.Master ? (world.GetMasterTargetHero(caster) ?? commandHero) : commandHero;
+                var optHero = caster.Kind == UnitKind.Master ? (world.GetMasterTargetHero(caster) ?? commandHero) : caster;
                 var optOrigin = optionalTargetAb.CenterRangeOnOwnerHero || (caster.Kind == UnitKind.Master && caster.MasterState == MasterState.Parked)
                     ? optHero.Position : caster.Position;
                 if (!caster.IsSkillOpponent(hoveredUnit) || optRange <= 0f
@@ -141,7 +154,7 @@ namespace Fbt.View
                 }
             }
 
-            bool aimingBuildingItem = aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount
+            bool aimingBuildingItem = commandHero.IsAlive && aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount
                 && !commandHero.Inventory[aimItemSlot].IsEmpty
                 && ItemCatalog.TargetKindOf(commandHero.Inventory[aimItemSlot].Id) == ItemTargetKind.Building;
             IWallChainPreviewAbility activeWallChain = FindActiveWallChain(caster);
@@ -177,9 +190,12 @@ namespace Fbt.View
             int hoveredBuildingId = -1;
             Renderer[] hoveredBuildingRenderers = null;
             if ((aimingBuildingItem || aimingBuildingAbility != null) && buildingPickRay.HasValue && MapWorld.Current != null)
-                MapWorld.Current.TryPickBuilding(buildingPickRay.Value, worldInput ? point : commandHero.Position, out hoveredBuildingId, out hoveredBuildingRenderers);
+                MapWorld.Current.TryPickBuilding(buildingPickRay.Value, worldInput ? point : (aimingBuildingItem ? commandHero.Position : caster.Position), out hoveredBuildingId, out hoveredBuildingRenderers);
 
-            if (!layout.Active)
+            bool triadHandsScoped = IsTriadHandsScopeActive && !hud.FreeCursorActive;
+            TriadHandsScopeTargetLocked = triadHandsScoped && !circlesActive && hoveredShown != null && hoveredEnemy;
+
+            if (!layout.Active && !triadHandsScoped)
                 GameCursor.Apply(GameCursor.ResolveState(overWorld, false, IsAttackArmed, aimed,
                     !circlesActive && hoveredShown != null, !circlesActive && hoveredEnemy));
 
@@ -244,17 +260,17 @@ namespace Fbt.View
 
             // Range circle (anchored to smoothly drawn unit positions so reticles glide at monitor FPS).
             var commandHeroPos = DrawnSimPos(commandHero);
-            var masterTargetHero = caster.Kind == UnitKind.Master ? (world.GetMasterTargetHero(caster) ?? commandHero) : commandHero;
+            var masterTargetHero = caster.Kind == UnitKind.Master ? (world.GetMasterTargetHero(caster) ?? commandHero) : caster;
             var masterTargetPos = DrawnSimPos(masterTargetHero);
             var casterPos = DrawnSimPos(caster);
             bool showedRange = false;
             bool showedInnerRange = false;
-            if (DraggingShareableItem && HasAllyRequiringTransferRange(world, commandHero))
+            if (commandHero.IsAlive && DraggingShareableItem && HasAllyRequiringTransferRange(world, commandHero))
             {
                 hud.ShowRangeCircle(commandHeroPos, ItemCatalog.ItemTransferRange, new Color(0.32f, 0.94f, 0.62f, 0.68f));
                 showedRange = true;
             }
-            else if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
+            else if (commandHero.IsAlive && aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
             {
                 var itemId = commandHero.Inventory[aimItemSlot].Id;
                 float range = ItemCatalog.CastRange(itemId);
@@ -268,17 +284,17 @@ namespace Fbt.View
             }
             else if (IsAttackArmed && settings.RangeOnAim)
             {
-                if (caster.Kind == UnitKind.Hero && TryGetAbilityAttackMoveBlinkRange(world, caster, out float blinkRange))
+                if (caster.IsHeroCombatant && TryGetAbilityAttackMoveBlinkRange(world, caster, out float blinkRange))
                 {
                     hud.ShowRangeCircle(casterPos, blinkRange, new Color(1f, 0.72f, 0.25f, 0.65f));
                     showedRange = true;
                 }
-                else if (caster.Kind == UnitKind.Hero && TryFindGroundAttackAbility(world, caster, out var groundAtk))
+                else if (caster.IsHeroCombatant && TryFindGroundAttackAbility(world, caster, out var groundAtk))
                 {
                     hud.ShowRangeCircle(casterPos, groundAtk.GroundAttackRange(caster), new Color(0.28f, 0.86f, 1.0f, 0.62f));
                     showedRange = true;
                 }
-                else if (caster.Kind == UnitKind.Hero && TryGetAttackUnitShadowRange(world, caster, out float shadowRange))
+                else if (caster.IsHeroCombatant && TryGetAttackUnitShadowRange(world, caster, out float shadowRange))
                 {
                     hud.ShowRangeCircle(casterPos, shadowRange, new Color(1f, 0.84f, 0.28f, 0.68f));
                     showedRange = true;
@@ -299,7 +315,7 @@ namespace Fbt.View
                     castMax > castAmbient + 1f ? castMax : 0f, new Color(1.00f, 0.78f, 0.32f, 0.28f));
                 showedRange = true;
             }
-            else if (aimSlot < 0 && settings.RangeOnHover && !inventoryHidden && HoveredItemSlot >= 0
+            else if (commandHero.IsAlive && aimSlot < 0 && settings.RangeOnHover && !inventoryHidden && HoveredItemSlot >= 0
                 && HoveredItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[HoveredItemSlot].IsEmpty)
             {
                 var hoverItemId = commandHero.Inventory[HoveredItemSlot].Id;
@@ -347,7 +363,7 @@ namespace Fbt.View
                 }
             }
             // An aimed or inspected range goes first; without one, how far the empowered basic attack reaches.
-            if (!showedRange && caster.Kind == UnitKind.Hero)
+            if (!showedRange && caster.IsHeroCombatant)
             {
                 float reach = 0f;
                 for (int i = 0; i < caster.Abilities.Count; i++) reach = Mathf.Max(reach, caster.Abilities[i].EmpoweredAttackRange);
@@ -403,7 +419,7 @@ namespace Fbt.View
             {
                 hud.ClearCursorRing();
             }
-            else if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
+            else if (commandHero.IsAlive && aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
             {
                 var aimItemId = commandHero.Inventory[aimItemSlot].Id;
                 if (aimingBuildingItem)
@@ -434,7 +450,7 @@ namespace Fbt.View
             }
             else if (worldInput && IsAttackArmed)
             {
-                if (caster.Kind == UnitKind.Hero && TryFindGroundAttackAbility(world, caster, out _))
+                if (caster.IsHeroCombatant && TryFindGroundAttackAbility(world, caster, out _))
                     hud.ClearCursorRing();
                 else
                     hud.ShowCursorRing(point, 60f, new Color(0.95f, 0.25f, 0.2f, 0.9f));
@@ -1374,18 +1390,19 @@ namespace Fbt.View
             if (armedSlot < 0 || targetUnitId < 0 || net == null || net.Client == null) return false;
             var world = net.Client.World;
             var commandHero = ResolveCommandHero(world);
-            if (world == null || commandHero == null || !commandHero.IsAlive) return false;
-            if (controllingMaster && world.GetMaster(commandHero) != null) return false;
-            var slots = Loadouts.Slots(commandHero.Loadout);
+            if (world == null || commandHero == null) return false;
+            var caster = ResolveControlledUnit(world, commandHero);
+            if (caster == null || !caster.IsAlive || caster.Kind == UnitKind.Master) return false;
+            var slots = Loadouts.Slots(caster.Loadout);
             if (armedSlot >= slots.Count || slots[armedSlot] < 0) return false;
             int index = slots[armedSlot];
-            if (!world.IsSlotVisible(commandHero, index)) return false;
-            var active = world.ActiveForm(commandHero, index);
+            if (!world.IsSlotVisible(caster, index)) return false;
+            var active = world.ActiveForm(caster, index);
             if (!(active is ICommandBookAbility cmdBook))
                 return false;
 
             int slot = armedSlot;
-            bool cast = TryCastTopBarCommandBook(world, commandHero, commandHero, index, slot,
+            bool cast = TryCastTopBarCommandBook(world, commandHero, caster, index, slot,
                 active, cmdBook, targetUnitId, forMaster: false, out bool handled);
             if (!handled) return false;
             if (cast) armedSlot = -1;
@@ -1472,7 +1489,9 @@ namespace Fbt.View
 
         bool ValidateSlotBeforeAim(Simulation world, Unit hero, Unit caster, int index, Ability active, int slot, bool selfCast = false)
         {
-            var effectiveHero = caster.Kind == UnitKind.Master ? (world.GetMasterTargetHero(caster) ?? hero) : hero;
+            var effectiveHero = caster.Kind == UnitKind.Master
+                ? (world.GetMasterTargetHero(caster) ?? hero)
+                : (caster ?? hero);
             if (effectiveHero == null || !effectiveHero.IsAlive) { NotifyRejected(slot, "ГЕРОЙ ПОГИБ"); return false; }
             float abilityCdLead = RemoteAbilityBufferLeadSeconds(caster);
             var vis = AbilityVisual.For(active);
@@ -1604,7 +1623,7 @@ namespace Fbt.View
                 NotifyRejected(slot, "ПЕРЕЗАРЯДКА");
                 return false;
             }
-            string heroReason = vis?.RejectReason?.Invoke(world, hero, caster, active);
+            string heroReason = vis?.RejectReason?.Invoke(world, stateUnit, caster, active);
             if (heroReason != null) { NotifyRejected(slot, heroReason); return false; }
             return true;
         }
@@ -1755,9 +1774,9 @@ namespace Fbt.View
             int aimSlot = armedSlot >= 0 ? armedSlot : (releaseAimSlot >= 0 ? releaseAimSlot : vectorSlot);
             if (aimSlot < 0) return point;
             var commandHero = ResolveCommandHero(world);
-            if (commandHero == null || !commandHero.IsAlive) return point;
+            if (commandHero == null) return point;
             var caster = ResolveControlledUnit(world, commandHero);
-            if (caster == null) return point;
+            if (caster == null || !caster.IsAlive) return point;
             var slots = Loadouts.Slots(caster.Loadout);
             if (aimSlot >= slots.Count || slots[aimSlot] < 0) return point;
             var active = world.ActiveForm(caster, slots[aimSlot]);
@@ -1800,9 +1819,11 @@ namespace Fbt.View
             SyncCommandSelectionState(world, own, master, out var commandHero, out var controlled);
             var slots = Loadouts.Slots(controlled?.Loadout);
             var mouse = Mouse.current;
-            var mousePos = mouse != null ? mouse.position.ReadValue() : Vector2.zero;
+            bool hudAlive = hud != null;
+            ResolveTriadCursorScreenPos(world, mouse, hudAlive, out var mousePos, out bool triadScopeOverWorld);
             var point = default(System.Numerics.Vector2);
-            bool overWorld = net != null && net.Client != null && mouse != null && (hud == null || !hud.BlocksWorldInput(mousePos));
+            bool overWorld = net != null && net.Client != null && mouse != null
+                && (triadScopeOverWorld || hud == null || !hud.BlocksWorldInput(mousePos));
             bool worldInput = overWorld && TryGetCachedGroundCursor(mouse, mousePos, out point);
             HasGroundCursor = worldInput;
             if (worldInput) GroundCursor = point;

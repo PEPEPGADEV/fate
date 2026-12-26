@@ -3153,8 +3153,16 @@ namespace Fbt.Core.Tests
             var introAim = t0[0].Position + new Vector2(0f, 500f);
             Assert.IsTrue(sim.Apply(t0[2], Order.Aim(introAim, t1[0].Id)), "Hands can aim cursor during 5 s Intro.");
             Assert.AreEqual(introAim.X, sim.Rounds.Duel.TriadCursor0.X, 0.01f);
+            var introCam = t0[0].Position + new Vector2(300f, -200f);
+            Assert.IsTrue(sim.Apply(t0[1], Order.TriadCamera(introCam, 125, lockedOnHero: true)), "Head can stream shared camera during 5 s Intro.");
+            Assert.IsTrue(sim.Rounds.Duel.HasTriadCamera0);
+            Assert.AreEqual(introCam.X, sim.Rounds.Duel.TriadCamera0.X, 0.01f);
+            Assert.AreEqual(125, sim.Rounds.Duel.TriadCameraZoom0);
+            Assert.IsTrue(sim.Rounds.Duel.TriadCameraLocked0);
+            Assert.IsFalse(sim.Apply(t0[0], Order.TriadCamera(introCam, 100, lockedOnHero: false)), "Legs cannot overwrite Head's shared camera during Intro.");
             Assert.IsFalse(sim.Apply(t0[1], Order.Cast(0, introAim)), "Head cannot cast during Intro.");
-            Assert.IsFalse(sim.Apply(t0[0], Order.Move(introAim)), "Legs cannot move during Intro.");
+            Assert.IsFalse(sim.Apply(t0[0], Order.Move(introAim)), "Legs cannot click-move during Intro.");
+            Assert.IsFalse(sim.Apply(t0[0], Order.MoveDirection(new Vector2(0f, 1f))), "Legs cannot directional-move during Intro.");
 
             StepSeconds(sim, sim.Rounds.Duel.IntroRemaining + 0.05f);
             Assert.IsTrue(sim.Rounds.Duel.IsTriadFighting);
@@ -3168,22 +3176,35 @@ namespace Fbt.Core.Tests
 
             // 1. 4th Spectator is completely blocked.
             Assert.IsFalse(sim.Apply(spectator, Order.Move(duelist.Position + new Vector2(200f, 0f))));
+            Assert.IsFalse(sim.Apply(spectator, Order.MoveDirection(new Vector2(1f, 0f))));
             Assert.IsFalse(sim.Apply(spectator, Order.Cast(0, enemy.Position)));
             Assert.IsFalse(sim.Apply(spectator, Order.UseItem(charmSlot, duelist.Position)));
             Assert.IsFalse(sim.Apply(spectator, Order.Aim(enemy.Position)));
             Assert.IsFalse(sim.Apply(spectator, Order.Cast(0, duelist.Position).WithMaster()));
 
-            // 2. Role exclusions: Head cannot move/item/master; Hands cannot move hero/cast hero; Legs cannot cast/item/master.
+            // 2. Role exclusions: Head cannot move/master; Hands cannot move hero/cast hero/use items; Legs cannot click-move/cast/item/master.
             Assert.IsFalse(sim.Apply(head, Order.Move(duelist.Position + new Vector2(200f, 0f))), "Head cannot move hero.");
-            Assert.IsFalse(sim.Apply(head, Order.UseItem(charmSlot, duelist.Position)), "Head cannot use items.");
+            Assert.IsFalse(sim.Apply(head, Order.MoveDirection(new Vector2(1f, 0f))), "Head cannot directional-move hero.");
             Assert.IsFalse(sim.Apply(head, Order.Cast(0, duelist.Position).WithMaster()), "Head cannot control Master.");
 
             Assert.IsFalse(sim.Apply(hands, Order.Move(duelist.Position + new Vector2(200f, 0f))), "Hands cannot move hero.");
+            Assert.IsFalse(sim.Apply(hands, Order.MoveDirection(new Vector2(1f, 0f))), "Hands cannot directional-move hero.");
             Assert.IsFalse(sim.Apply(hands, Order.Cast(0, enemy.Position)), "Hands cannot cast hero skills.");
+            Assert.IsFalse(sim.Apply(hands, Order.UseItem(charmSlot, duelist.Position)), "Hands cannot use items (Head owns items).");
 
+            Assert.IsFalse(sim.Apply(legs, Order.Move(duelist.Position + new Vector2(200f, 0f))), "Legs cannot click-to-move in Triad Duel.");
             Assert.IsFalse(sim.Apply(legs, Order.Cast(0, enemy.Position)), "Legs cannot cast hero skills.");
             Assert.IsFalse(sim.Apply(legs, Order.UseItem(charmSlot, duelist.Position)), "Legs cannot use items.");
             Assert.IsFalse(sim.Apply(legs, Order.Cast(0, duelist.Position).WithMaster()), "Legs cannot control Master.");
+            Assert.IsFalse(sim.Apply(legs, Order.TriadCamera(enemy.Position, 80, lockedOnHero: false)), "Legs cannot overwrite Head's shared camera.");
+            Assert.IsFalse(sim.Apply(spectator, Order.TriadCamera(enemy.Position, 80, lockedOnHero: false)), "Spectator cannot overwrite Head's shared camera.");
+            Assert.IsFalse(sim.Apply(head, Order.TriadCamera(new Vector2(float.NaN, 0f), 100, lockedOnHero: false)), "Non-finite camera coordinates must be rejected.");
+            var fightCam = duelist.Position + new Vector2(420f, -150f);
+            Assert.IsTrue(sim.Apply(head, Order.TriadCamera(fightCam, 145, lockedOnHero: false)), "Head streams shared free camera during Fighting.");
+            Assert.AreEqual(fightCam.X, sim.Rounds.Duel.TriadCamera0.X, 0.01f);
+            Assert.AreEqual(fightCam.Y, sim.Rounds.Duel.TriadCamera0.Y, 0.01f);
+            Assert.AreEqual(145, sim.Rounds.Duel.TriadCameraZoom0);
+            Assert.IsFalse(sim.Rounds.Duel.TriadCameraLocked0);
 
             // 3. Head toggles IkkiQ CursorAim via right-click toggle (routed onto Duelist!), Hands aims NORTH,
             //    Head passes bogus SOUTH point -> spell STILL aims NORTH at Hands' authoritative cursor!
@@ -3199,25 +3220,69 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(handsAimNorth.Y, duelist.CastTarget.Point.Y, 0.01f, "CastTarget must use Hands' cursor Y.");
             Assert.Greater(duelist.FacingGoal.Y, 0.8f, "Head's cast must aim toward Hands' NORTH cursor, ignoring Head's bogus SOUTH point.");
 
-            // 4. Legs pressing Stop or Move must NOT cancel Head's active cast; Head pressing Stop cancels cast while keeping MoveTarget!
-            var walkGoal = duelist.Position + new Vector2(400f, 0f);
-            Assert.IsTrue(sim.Apply(legs, Order.Move(walkGoal)), "Legs can buffer/issue movement without cancelling Head's cast.");
-            Assert.IsNotNull(duelist.Casting, "Legs' Move must not cancel Head's active cast.");
+            // 4. Legs directional WASD/arrow movement and Stop must NOT cancel Head's active cast or evict Head's buffered casts;
+            //    Head's Stop cancels cast while keeping MoveTarget!
+            Assert.IsTrue(sim.Apply(head, Order.Cast(1, handsAimNorth)), "Head buffers W during active Q cast.");
+            for (int tick = 0; tick < 10; tick++)
+                Assert.IsTrue(sim.Apply(legs, Order.MoveDirection(new Vector2(1f, 0f))), "Repeated directional moves must not cancel Head's cast.");
+            Assert.IsNotNull(duelist.Casting, "Legs' directional Move must not cancel Head's active cast.");
+            Assert.AreEqual(1, sim.QueuedCountForSlot(duelist, 1), "Continuous Legs WASD must never evict Head's buffered cast.");
             Assert.IsTrue(sim.Apply(legs, Order.Stop()), "Legs' Stop clears movement only.");
             Assert.IsNotNull(duelist.Casting, "Legs' Stop must never cancel Head's active cast.");
+            Assert.AreEqual(1, sim.QueuedCountForSlot(duelist, 1), "Legs' Stop must preserve Head's buffered cast.");
 
-            // Let cast finish, then verify Legs moves Duelist cleanly and Head's Stop doesn't erase MoveTarget.
-            StepSeconds(sim, 1.5f);
+            // Let cast + buffered W finish, then verify Legs moves Duelist cleanly via WASD/arrows, Head's Stop doesn't erase MoveTarget,
+            // and AttackMove / distant AttackUnit never fall back to click-to-move.
+            StepSeconds(sim, 2.2f);
             var startPos = duelist.Position;
-            Assert.IsTrue(sim.Apply(legs, Order.Move(startPos + new Vector2(300f, 0f))));
+            Assert.IsFalse(sim.Apply(legs, Order.AttackMove(startPos + new Vector2(0f, -600f))), "AttackMove on empty ground must not click-move in Triad.");
+            Assert.IsFalse(duelist.MoveTarget.HasValue);
+            Assert.IsFalse(sim.Apply(legs, Order.AttackUnit(enemy.Id, enemy.Position)), "Clicking an out-of-range enemy must not click-chase in Triad.");
+            Assert.IsFalse(duelist.MoveTarget.HasValue);
+
+            Assert.IsTrue(sim.Apply(legs, Order.MoveDirection(new Vector2(1f, 0f))));
             Assert.IsTrue(sim.Apply(head, Order.Stop()));
             Assert.IsTrue(duelist.MoveTarget.HasValue, "Head's Stop must preserve Legs' MoveTarget.");
             StepSeconds(sim, 0.4f);
-            Assert.Greater(duelist.Position.X, startPos.X + 40f, "Legs' movement must move the Duelist.");
+            Assert.Greater(duelist.Position.X, startPos.X + 40f, "Legs' directional movement must move the Duelist.");
+            Assert.IsTrue(sim.Apply(legs, Order.Stop()));
+            Assert.IsFalse(duelist.MoveTarget.HasValue, "Releasing WASD (Stop) must immediately halt Legs movement.");
 
-            // 5. Hands uses Duelist's active item (GuardCharm) and controls the Duelist's ONE Master (all Q/W/E/D open with normal mana).
-            Assert.IsTrue(sim.Apply(hands, Order.UseItem(charmSlot, duelist.Position)), "Hands uses Duelist's item.");
+            // In-reach AttackUnit still triggers auto-attack without walking.
+            enemy.Position = duelist.Position + new Vector2(Simulation.WardAttackRange * 0.6f, 0f);
+            Assert.IsTrue(sim.Apply(legs, Order.AttackUnit(enemy.Id, enemy.Position)), "In-range RMB enemy attack must still work for Triad Legs.");
+            Assert.AreEqual(enemy.Id, duelist.AttackWardId);
+            Assert.IsTrue(sim.Apply(legs, Order.Stop()));
+
+            // On real fuyuki.nav: directional WASD walks cleanly inside Duel Arena and never leaves ZoneDuel when pushed into arena walls.
+            var navSim = CreateMatchSim(3, out var nt0, out var nt1, out _, out _, useNav: true);
+            navSim.StartTriadDuelEventRound(showBriefing: false);
+            Assert.IsTrue(navSim.SelectTriadRole(nt0[1], TriadRole.Head));
+            Assert.IsTrue(navSim.SelectTriadRole(nt0[2], TriadRole.Hands));
+            Assert.IsTrue(navSim.SelectTriadRole(nt0[0], TriadRole.Legs));
+            AdvanceToFight(navSim, nt0[0], nt1[0]);
+            var navDuelist = nt0[0];
+            var navStart = navDuelist.Position;
+            for (int t = 0; t < TestTime.Ticks(1.2); t++)
+            {
+                Assert.IsTrue(navSim.Apply(navDuelist, Order.MoveDirection(Vector2.Normalize(new Vector2(1f, 1f)))));
+                navSim.Step();
+            }
+            Assert.Greater(Vector2.Distance(navStart, navDuelist.Position), 100f, "Legs directional move must walk cleanly on fuyuki.nav.");
+            Assert.AreEqual(MapNavGrid.ZoneDuel, navSim.Nav.ZoneId(navDuelist.Position.X, navDuelist.Position.Y), "Legs directional move must stay inside Duel Arena nav bounds.");
+
+            // 5. Head uses Duelist's active items (GuardCharm + BlinkDagger aimed at Hands' cursor); Hands controls the Duelist's ONE Master (all Q/W/E/D open with normal mana).
+            Assert.IsTrue(sim.Apply(head, Order.UseItem(charmSlot, duelist.Position)), "Head uses Duelist's active item.");
             Assert.IsTrue(duelist.Inventory[charmSlot].IsEmpty || !duelist.Inventory[charmSlot].IsReady, "Duelist's item must be consumed/cooled down.");
+            Assert.IsTrue(sim.TryAddItem(duelist, ItemId.BlinkDagger, preferMain: true));
+            int blinkSlot = duelist.FindItemSlot(ItemId.BlinkDagger);
+            Assert.GreaterOrEqual(blinkSlot, 0);
+            var blinkBefore = duelist.Position;
+            var handsBlinkEast = blinkBefore + new Vector2(500f, 0f);
+            var bogusHeadWest = blinkBefore + new Vector2(-500f, 0f);
+            Assert.IsTrue(sim.Apply(hands, Order.Aim(handsBlinkEast)));
+            Assert.IsTrue(sim.Apply(head, Order.UseItem(blinkSlot, bogusHeadWest)), "Head uses point-targeted BlinkDagger toward Hands' scope.");
+            Assert.Greater(duelist.Position.X, blinkBefore.X + 200f, "Head's point-targeted item must aim at Hands' authoritative scope cursor, ignoring Head's bogus point.");
 
             var duelistMaster = m0[0];
             var benchedMaster = m0[1];
@@ -3243,23 +3308,37 @@ namespace Fbt.Core.Tests
 
             var cursorPt = new Vector2(1234.5f, -567.25f);
             Assert.IsTrue(sim.Apply(t0[2], Order.Aim(cursorPt, t1[0].Id)));
+            var headCamPt = new Vector2(-812.5f, 430.25f);
+            Assert.IsTrue(sim.Apply(t0[1], Order.TriadCamera(headCamPt, 135, lockedOnHero: true)));
 
-            // 1. InputPacket round-trip preserves Order.Aim with TargetUnitId!
+            // 1. InputPacket round-trip preserves Order.Aim with TargetUnitId, Order.MoveDirection, and Order.TriadCamera!
+            var moveDir = Vector2.Normalize(new Vector2(1f, -1f));
             var framesOut = new System.Collections.Generic.List<InputFrame>
             {
                 new InputFrame(1, Order.Aim(cursorPt, t1[0].Id)),
                 new InputFrame(2, Order.Aim(new Vector2(10f, 20f))),
+                new InputFrame(3, Order.MoveDirection(moveDir)),
+                new InputFrame(4, Order.TriadCamera(headCamPt, 135, lockedOnHero: true)),
             };
             byte[] wire = InputPacket.Write(framesOut);
             var framesIn = new System.Collections.Generic.List<InputFrame>();
             Assert.IsTrue(InputPacket.TryRead(wire, framesIn));
-            Assert.AreEqual(2, framesIn.Count);
+            Assert.AreEqual(4, framesIn.Count);
             Assert.AreEqual(OrderKind.Aim, framesIn[0].Order.Kind);
             Assert.AreEqual(t1[0].Id, framesIn[0].Order.TargetUnitId);
             Assert.AreEqual(cursorPt.X, framesIn[0].Order.Point.X, 1e-3f);
             Assert.AreEqual(-1, framesIn[1].Order.TargetUnitId);
+            Assert.AreEqual(OrderKind.Move, framesIn[2].Order.Kind);
+            Assert.IsTrue(framesIn[2].Order.IsDirectionalMove, "InputPacket must preserve Order.MoveDirection flag.");
+            Assert.AreEqual(moveDir.X, framesIn[2].Order.Point.X, 1e-4f);
+            Assert.AreEqual(moveDir.Y, framesIn[2].Order.Point.Y, 1e-4f);
+            Assert.AreEqual(OrderKind.Aim, framesIn[3].Order.Kind);
+            Assert.AreEqual(headCamPt.X, framesIn[3].Order.Point.X, 1e-3f);
+            Assert.AreEqual(headCamPt.Y, framesIn[3].Order.Point.Y, 1e-3f);
+            Assert.AreEqual(135, framesIn[3].Order.TriadCameraZoomPercent);
+            Assert.IsTrue(framesIn[3].Order.TriadCameraLocked);
 
-            // 2. Full Simulation snapshot round-trip preserves Triad mode, 6 pilots, cursors, and hover target IDs.
+            // 2. Full Simulation snapshot round-trip preserves Triad mode, 6 pilots, cursors, hover targets, and Head camera state.
             var copy = new Simulation(isAuthority: false);
             RoundTrip(sim, copy);
             Assert.IsTrue(copy.Rounds.Duel.IsTriadFighting);
@@ -3270,6 +3349,11 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(cursorPt.X, copy.Rounds.Duel.TriadCursor0.X, 1e-3f);
             Assert.AreEqual(cursorPt.Y, copy.Rounds.Duel.TriadCursor0.Y, 1e-3f);
             Assert.AreEqual(t1[0].Id, copy.Rounds.Duel.TriadHoverTarget0Id);
+            Assert.IsTrue(copy.Rounds.Duel.HasTriadCamera0);
+            Assert.AreEqual(headCamPt.X, copy.Rounds.Duel.TriadCamera0.X, 1e-3f);
+            Assert.AreEqual(headCamPt.Y, copy.Rounds.Duel.TriadCamera0.Y, 1e-3f);
+            Assert.AreEqual(135, copy.Rounds.Duel.TriadCameraZoom0);
+            Assert.IsTrue(copy.Rounds.Duel.TriadCameraLocked0);
 
             // 3. Winning Triad Duel grants +1 Yellow Talent to ALL 3 winning pilots (Head, Hands, Legs), NOT to the 4th spectator!
             int y0Before = t0[0].YellowTalentCurrency;

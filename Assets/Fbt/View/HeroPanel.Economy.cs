@@ -18,7 +18,7 @@ namespace Fbt.View
         float suppressShopToggleUntil;
         float suppressBuyRelicUntil;
         bool stashShiftDirty = true;
-        const string DefaultShopFooterHint = "ЛКМ / ПКМ — купить   ·   Перетащите предмет сюда для продажи";
+        const string DefaultShopFooterHint = "ЛКМ / ПКМ — купить · Shift+ЛКМ — быстрая покупка · Ctrl+ЛКМ / перетащить — закрепить";
 
         internal void ToggleShop()
         {
@@ -28,6 +28,23 @@ namespace Fbt.View
             if (shopOpen) grailOpen = false;
             CloseItemContextMenu();
             HideTooltip();
+        }
+
+        internal void TryQuickBuyHotkey() => shopQuickBuy?.TryQuickBuyHotkey();
+
+        internal void TryStickyBuyHotkey() => shopQuickBuy?.TryStickyBuyHotkey();
+
+        void EnsureShopOpenForPin()
+        {
+            if (IsReadOnlyInspect || economyHero == null) return;
+            if (!shopOpen)
+            {
+                shopOpen = true;
+                grailOpen = false;
+                CloseItemContextMenu();
+                HideTooltip();
+            }
+            NotifySlotRejected(-1, "Перетащите предмет из лавки на слот или нажмите значок булавки");
         }
 
         bool IsFpAltFreeCursorActive()
@@ -53,6 +70,16 @@ namespace Fbt.View
                 itemDragGhost.Add(itemDragHint);
             }
             InitItemContextMenu(root);
+            shopQuickBuy = new ShopQuickBuyView(
+                hudRoot,
+                itemDragGhost,
+                itemDragHint,
+                net,
+                OpenQuickBuyEntryTooltip,
+                HideTooltip,
+                msg => NotifySlotRejected(-1, msg),
+                EnsureShopOpenForPin,
+                SyncShopCardPinButtons);
 
             goldLabel = root.Q<Label>("gold-label");
             shopZoneLabel = root.Q<Label>("shop-zone-label");
@@ -264,9 +291,23 @@ namespace Fbt.View
             relicProgressFill = root.Q("relic-progress-fill");
             var shopClose = root.Q<Button>("shop-close-btn");
             if (shopClose != null) shopClose.clicked += () => { GameAudioManager.PlayUiClick(); shopOpen = false; HideTooltip(); };
+            shopQuickBuyToggleBtn = root.Q<Button>("shop-quickbuy-toggle-btn");
+            if (shopQuickBuyToggleBtn != null)
+            {
+                var qbToggleIcon = new VisualElement { pickingMode = PickingMode.Ignore };
+                qbToggleIcon.AddToClassList("shop-qb-toggle-icon");
+                if (HudStyleEngine.LoadIcon("icon_pin") is VectorImage pinToggleVi)
+                    qbToggleIcon.style.backgroundImage = new StyleBackground(pinToggleVi);
+                shopQuickBuyToggleBtn.Add(qbToggleIcon);
+                shopQuickBuyToggleBtn.clicked += () => shopQuickBuy?.ToggleBarVisibility();
+            }
             buyRelicBtn = root.Q<Button>("buy-relic-btn");
             if (buyRelicBtn != null)
             {
+                buyRelicBtn.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    if (!e.altKey && !e.shiftKey && !e.ctrlKey) e.StopPropagation();
+                });
                 buyRelicBtn.clicked += () =>
                 {
                     if (Time.unscaledTime < suppressBuyRelicUntil) return;
@@ -274,18 +315,47 @@ namespace Fbt.View
                     if (this.net != null) this.net.RequestBuyRelic();
                 };
             }
+            relicPinBtn = root.Q<Button>("relic-pin-btn");
+            if (relicPinBtn != null)
+            {
+                SetupPinButtonIcon(relicPinBtn);
+                relicPinBtn.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    e.StopPropagation();
+                    suppressBuyRelicUntil = Time.unscaledTime + 0.15f;
+                });
+                relicPinBtn.clicked += () => shopQuickBuy?.TogglePinFromShop(ShopPinEntry.HeroRelic);
+            }
             if (relicOffer != null)
             {
                 relicOffer.RegisterCallback<PointerDownEvent>(e =>
                 {
-                    if (!HudChatAnnouncer.IsAltClick(e)) return;
-                    e.StopPropagation();
-                    suppressBuyRelicUntil = Time.unscaledTime + 0.2f;
-                    HudChatAnnouncer.AnnounceRelicOffer(this.net, world, economyHero ?? ownHero);
+                    if (HudChatAnnouncer.IsAltClick(e))
+                    {
+                        e.StopPropagation();
+                        suppressBuyRelicUntil = Time.unscaledTime + 0.2f;
+                        HudChatAnnouncer.AnnounceRelicOffer(this.net, world, economyHero ?? ownHero);
+                        return;
+                    }
+                    if (e.button == 0 && e.shiftKey)
+                    {
+                        e.StopPropagation();
+                        suppressBuyRelicUntil = Time.unscaledTime + 0.2f;
+                        shopQuickBuy?.EnqueueFromShop(ShopPinEntry.HeroRelic);
+                        return;
+                    }
+                    if (e.button == 0 && e.ctrlKey)
+                    {
+                        e.StopPropagation();
+                        suppressBuyRelicUntil = Time.unscaledTime + 0.2f;
+                        shopQuickBuy?.TogglePinFromShop(ShopPinEntry.HeroRelic);
+                    }
                 }, TrickleDown.TrickleDown);
+                shopQuickBuy?.AttachShopSourceDrag(relicOffer, ShopPinEntry.HeroRelic, onShortLeftClick: null);
                 relicOffer.RegisterCallback<PointerEnterEvent>(_ => OpenRelicOfferTooltip(relicOffer));
                 relicOffer.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredRelicOffer) HideTooltip(); });
             }
+            SyncShopCardPinButtons();
         }
 
         static readonly ItemId[] ShopConsumablesOrder =
@@ -446,8 +516,13 @@ namespace Fbt.View
             cost.AddToClassList("shop-item-cost");
             texts.Add(cost);
 
+            var pinEntry = ShopPinEntry.FromBaseItem(itemId);
+            var pinBtn = CreateCardPinButton(pinEntry);
+            baseShopPinBtns[catalogIdx] = pinBtn;
+
             card.Add(icon);
             card.Add(texts);
+            card.Add(pinBtn);
             card.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (HudChatAnnouncer.IsAltClick(e))
@@ -456,8 +531,27 @@ namespace Fbt.View
                     HudChatAnnouncer.AnnounceShopItem(this.net, world, economyHero ?? ownHero, itemId);
                     return;
                 }
-                if (e.button != 0 && e.button != 1) return;
-                e.StopPropagation();
+                if (e.button == 0 && e.shiftKey)
+                {
+                    e.StopPropagation();
+                    shopQuickBuy?.EnqueueFromShop(pinEntry);
+                    return;
+                }
+                if (e.button == 0 && e.ctrlKey)
+                {
+                    e.StopPropagation();
+                    shopQuickBuy?.TogglePinFromShop(pinEntry);
+                    return;
+                }
+                if (e.button == 1)
+                {
+                    e.StopPropagation();
+                    GameAudioManager.PlayUiClick();
+                    if (this.net != null) this.net.RequestBuyShopItem(itemId);
+                }
+            });
+            shopQuickBuy?.AttachShopSourceDrag(card, pinEntry, () =>
+            {
                 GameAudioManager.PlayUiClick();
                 if (this.net != null) this.net.RequestBuyShopItem(itemId);
             });
@@ -543,8 +637,14 @@ namespace Fbt.View
             texts.Add(title);
             texts.Add(bottomRow);
 
+            var pinEntry = isRefresh ? ShopPinEntry.MasterRefresh : ShopPinEntry.MasterSeal;
+            var pinBtn = CreateCardPinButton(pinEntry);
+            if (isRefresh) masterRefreshPinBtn = pinBtn;
+            else masterSealPinBtn = pinBtn;
+
             card.Add(icon);
             card.Add(texts);
+            card.Add(pinBtn);
 
             card.RegisterCallback<PointerDownEvent>(e =>
             {
@@ -554,8 +654,31 @@ namespace Fbt.View
                     HudChatAnnouncer.AnnounceMasterService(this.net, world, economyHero ?? ownHero, isRefresh);
                     return;
                 }
-                if (e.button != 0 && e.button != 1) return;
-                e.StopPropagation();
+                if (e.button == 0 && e.shiftKey)
+                {
+                    e.StopPropagation();
+                    shopQuickBuy?.EnqueueFromShop(pinEntry);
+                    return;
+                }
+                if (e.button == 0 && e.ctrlKey)
+                {
+                    e.StopPropagation();
+                    shopQuickBuy?.TogglePinFromShop(pinEntry);
+                    return;
+                }
+                if (e.button == 1)
+                {
+                    e.StopPropagation();
+                    GameAudioManager.PlayUiClick();
+                    if (this.net != null)
+                    {
+                        if (isRefresh) this.net.RequestRefreshMasterSeals();
+                        else this.net.RequestBuyMasterSeal();
+                    }
+                }
+            });
+            shopQuickBuy?.AttachShopSourceDrag(card, pinEntry, () =>
+            {
                 GameAudioManager.PlayUiClick();
                 if (this.net != null)
                 {
@@ -566,6 +689,63 @@ namespace Fbt.View
             card.RegisterCallback<PointerEnterEvent>(_ => OpenMasterServiceTooltip(card, isRefresh));
             card.RegisterCallback<PointerLeaveEvent>(_ => HideTooltip());
             return card;
+        }
+
+        static void SetupPinButtonIcon(Button btn)
+        {
+            var iconEl = new VisualElement { pickingMode = PickingMode.Ignore };
+            iconEl.AddToClassList("shop-pin-btn-icon");
+            if (HudStyleEngine.LoadIcon("icon_pin") is VectorImage vi)
+                iconEl.style.backgroundImage = new StyleBackground(vi);
+            btn.Add(iconEl);
+        }
+
+        Button CreateCardPinButton(ShopPinEntry entry)
+        {
+            var btn = new Button { text = "" };
+            btn.AddToClassList("shop-pin-btn");
+            SetupPinButtonIcon(btn);
+            btn.RegisterCallback<PointerDownEvent>(e => e.StopPropagation());
+            btn.clicked += () => shopQuickBuy?.TogglePinFromShop(entry);
+            return btn;
+        }
+
+        void SyncShopCardPinButtons()
+        {
+            if (shopQuickBuy == null) return;
+            shownShopPinsVersion = shopQuickBuy.StickyVersion;
+            for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
+            {
+                var btn = baseShopPinBtns[i];
+                if (btn == null) continue;
+                bool pinned = shopQuickBuy.IsStickyPinned(ShopPinEntry.FromBaseItem(ItemCatalog.BaseShopItems[i]));
+                HudChrome.SetClass(btn, "pinned", pinned);
+                btn.tooltip = pinned ? "Открепить из быстрого доступа" : "Закрепить в быстром доступе";
+            }
+            UpdateSinglePinButton(masterSealPinBtn, ShopPinEntry.MasterSeal);
+            UpdateSinglePinButton(masterRefreshPinBtn, ShopPinEntry.MasterRefresh);
+            UpdateSinglePinButton(relicPinBtn, ShopPinEntry.HeroRelic);
+            SyncShopQuickBuyToggleButton();
+        }
+
+        void SyncShopQuickBuyToggleButton()
+        {
+            if (shopQuickBuyToggleBtn == null) return;
+            int state = ShopQuickBuyView.IsBarEnabledInSettings ? 1 : 0;
+            if (state == shownQuickBuyToggleState) return;
+            shownQuickBuyToggleState = state;
+            HudChrome.SetClass(shopQuickBuyToggleBtn, "active", state != 0);
+            shopQuickBuyToggleBtn.tooltip = state != 0
+                ? "Скрыть панель быстрой покупки и закреплённых на HUD"
+                : "Показать панель быстрой покупки и закреплённых на HUD";
+        }
+
+        void UpdateSinglePinButton(Button btn, ShopPinEntry entry)
+        {
+            if (btn == null || shopQuickBuy == null) return;
+            bool pinned = shopQuickBuy.IsStickyPinned(entry);
+            HudChrome.SetClass(btn, "pinned", pinned);
+            btn.tooltip = pinned ? "Открепить из быстрого доступа" : "Закрепить в быстром доступе";
         }
 
         ItemSlotView CreateItemSlotView(int slotIndex)
@@ -1020,10 +1200,12 @@ namespace Fbt.View
                 ResetStashDockShift();
                 CloseItemContextMenu();
                 ClearItemDragVisuals();
+                shopQuickBuy?.Update(null, null, readOnly: true, shopOpen: false, matchReset: true);
                 return;
             }
 
             HudChrome.SetDisplay(economyCard, DisplayStyle.Flex);
+            shopQuickBuy?.Update(world, hero, readOnly, shopOpen: !readOnly && shopOpen, matchReset: false);
 
             if (readOnly)
             {
@@ -1352,6 +1534,9 @@ namespace Fbt.View
             SetDisplay(relicShopPanel, shopOpen ? DisplayStyle.Flex : DisplayStyle.None);
             if (relicShopPanel != null && shopOpen)
             {
+                if (shopQuickBuy != null && shopQuickBuy.StickyVersion != shownShopPinsVersion)
+                    SyncShopCardPinButtons();
+                SyncShopQuickBuyToggleButton();
                 if (shopGoldLabel != null && string.IsNullOrEmpty(shopGoldLabel.text))
                     shopGoldLabel.text = $"{hero.Gold:N0}";
                 int baseHeaderState = world.Rounds.UniversalShop ? 3 : inOwnBase ? 2 : inEnemyBase ? 1 : 0;

@@ -134,14 +134,76 @@ namespace Fbt.Core
         bool InZone(ValencinaRhythmChain chain, float start, float at) => chain != ValencinaRhythmChain.None
             && at >= start - TimeEps && at <= start + RhythmZone + TimeEps;
 
-        // shortcut: one rate for the whole delay; AF or slow motion that changed inside it is ignored.
-        float LagSeconds(Unit owner) => owner.PressLag * Simulation.TickDt * RhythmRate;
+        // Server-only exact per-tick rhythm scale history so PressLag sampling stays exact across TimeScale, AF changes, and ReadSlash dash pauses.
+        const int RhythmHistoryLength = Simulation.MaxPressLag + 2;
+        internal const float RhythmGraceJitterTicks = 8f;
+        long rhythmStartTick = -1;
+        long rhythmHistoryLastTick = -1;
+        readonly float[] rhythmHistory = new float[RhythmHistoryLength];
+
         float MaxGrace => Simulation.MaxPressLag * Simulation.TickDt * (1f + FutureMax * FutureRhythmPct * 0.01f);
 
-        bool IPressTiming.IsPressBeforeItsTime(Unit owner, Ability pressed)
+        void RecordRhythmHistory(Simulation sim, float elapsed)
         {
-            if (NoRhythm || Rhythm == ValencinaRhythmChain.None || RhythmElapsed - LagSeconds(owner) >= -TimeEps) return false;
-            return pressed == SlotOf(owner, Rhythm) || pressed == SlotOf(owner, RhythmSecond) || (pressed is ValencinaE && CounterpointChain(owner) != ValencinaRhythmChain.None);
+            if (sim == null) return;
+            long tick = sim.Tick;
+            if (rhythmStartTick < 0) rhythmStartTick = tick;
+            rhythmHistory[(int)(((tick % RhythmHistoryLength) + RhythmHistoryLength) % RhythmHistoryLength)] = elapsed;
+            rhythmHistoryLastTick = tick;
+        }
+
+        void ClearRhythmHistory()
+        {
+            rhythmStartTick = -1;
+            rhythmHistoryLastTick = -1;
+        }
+
+        float HistoryValueAt(Simulation sim, long tick)
+        {
+            if (tick >= sim.Tick) return RhythmElapsed;
+            return rhythmHistory[(int)(((tick % RhythmHistoryLength) + RhythmHistoryLength) % RhythmHistoryLength)];
+        }
+
+        float SampleRhythmElapsed(Simulation sim, Unit owner, out bool beforeStart)
+        {
+            beforeStart = false;
+            float pressLag = owner != null ? owner.PressLag : 0f;
+            if (!(pressLag > 0f)) return RhythmElapsed;
+            if (sim != null && rhythmStartTick >= 0 && rhythmHistoryLastTick >= rhythmStartTick
+                && sim.Tick >= rhythmStartTick && sim.Tick - rhythmHistoryLastTick <= 1)
+            {
+                double viewTick = sim.Tick - (double)pressLag;
+                if (viewTick < rhythmStartTick - 1e-4)
+                {
+                    beforeStart = true;
+                    return -1f;
+                }
+                long oldestRecorded = Math.Max(rhythmStartTick, rhythmHistoryLastTick - (RhythmHistoryLength - 1));
+                if (viewTick >= oldestRecorded - 1e-4)
+                {
+                    double clamped = Math.Clamp(viewTick, oldestRecorded, sim.Tick);
+                    long t0 = (long)Math.Floor(clamped);
+                    long t1 = Math.Min(sim.Tick, t0 + 1);
+                    float frac = (float)(clamped - t0);
+                    float v0 = HistoryValueAt(sim, t0);
+                    float v1 = t1 == t0 ? v0 : HistoryValueAt(sim, t1);
+                    return v0 + (v1 - v0) * frac;
+                }
+            }
+            float fallback = RhythmElapsed - pressLag * Simulation.TickDt * RhythmRate * (owner?.TimeScale ?? 1f);
+            if (fallback < -TimeEps) beforeStart = true;
+            return fallback;
+        }
+
+        bool IPressTiming.IsPressOutsideWindow(Simulation sim, Unit owner, Ability pressed)
+        {
+            if (NoRhythm || Rhythm == ValencinaRhythmChain.None) return false;
+            float at = SampleRhythmElapsed(sim, owner, out bool beforeStart);
+            bool isChainKey = pressed == SlotOf(owner, Rhythm) || pressed == SlotOf(owner, RhythmSecond);
+            if (beforeStart)
+                return isChainKey || (pressed is ValencinaE && Rhythm != ValencinaRhythmChain.G && ValencinaTalents.HasContrappunto(owner));
+            // With Candela in overheat the chain stays open for its full overheatWindow past RhythmLength (as a free non-golden recast).
+            return !Overheated && isChainKey && at >= RhythmLength - TimeEps;
         }
 
         public static ValencinaD Of(Unit unit) => unit?.FindAbility<ValencinaD>();
@@ -337,7 +399,10 @@ namespace Fbt.Core
 
         // ---- Rhythm ----
 
-        internal void StartRhythm(Unit owner, ValencinaRhythmChain chain, float zoneStart)
+        internal void StartRhythm(Unit owner, ValencinaRhythmChain chain, float zoneStart) =>
+            StartRhythm(owner?.ownerSim, owner, chain, zoneStart);
+
+        internal void StartRhythm(Simulation sim, Unit owner, ValencinaRhythmChain chain, float zoneStart)
         {
             if (NoRhythm) { StopRhythm(); return; }
             DropEarlyPresses(owner, chain);
@@ -347,14 +412,16 @@ namespace Fbt.Core
             RhythmZoneStart = ZoneStartOf(zoneStart);
             RhythmSecond = ValencinaRhythmChain.None;
             RhythmSecondStart = 0f;
+            ClearRhythmHistory();
+            RecordRhythmHistory(sim ?? owner?.ownerSim, 0f);
         }
 
         /// <summary>Puts one more open chain on the scale: beside the one that has just started, or alone.</summary>
-        void AddRhythm(Unit owner, ValencinaRhythmChain chain, float zoneStart)
+        void AddRhythm(Simulation sim, Unit owner, ValencinaRhythmChain chain, float zoneStart)
         {
             if (Rhythm == ValencinaRhythmChain.None || NoRhythm)
             {
-                StartRhythm(owner, chain, zoneStart);
+                StartRhythm(sim, owner, chain, zoneStart);
                 return;
             }
             DropEarlyPresses(owner, chain);
@@ -364,7 +431,10 @@ namespace Fbt.Core
 
         bool IRhythmScale.TryGetRhythmScale(Unit owner, out RhythmScaleState state)
         {
-            state = new RhythmScaleState(RhythmElapsed, RhythmZoneStart, RhythmZoneStart + RhythmZone, RhythmLength, InZone(Rhythm, RhythmZoneStart, RhythmElapsed), true, ScaleRounds, Streak, RhythmReversed);
+            float ratePerTick = Rhythm != ValencinaRhythmChain.None && owner != null && !IsDashing(owner)
+                ? Simulation.TickDt * owner.TimeScale * RhythmRate
+                : 0f;
+            state = new RhythmScaleState(RhythmElapsed, RhythmZoneStart, RhythmZoneStart + RhythmZone, RhythmLength, InZone(Rhythm, RhythmZoneStart, RhythmElapsed), true, ScaleRounds, Streak, RhythmReversed, ratePerTick);
             if (RhythmSecond != ValencinaRhythmChain.None)
                 state = state.WithSecond(SlotOf(owner, Rhythm), SlotOf(owner, RhythmSecond), RhythmSecondStart, RhythmSecondStart + RhythmZone, InZone(RhythmSecond, RhythmSecondStart, RhythmElapsed));
             return Rhythm != ValencinaRhythmChain.None && RhythmElapsed < RhythmLength - TimeEps;
@@ -397,6 +467,7 @@ namespace Fbt.Core
             RhythmSecond = ValencinaRhythmChain.None;
             RhythmElapsed = RhythmZoneStart = RhythmSecondStart = RhythmGrace = 0f;
             RhythmReversed = false;
+            ClearRhythmHistory();
         }
 
         // Nobody can hit a zone before the scale is there: presses queued during the strike are neither golden nor a miss.
@@ -411,7 +482,7 @@ namespace Fbt.Core
                 {
                     var ab = owner.abilities[o.AbilityIndex];
                     if (ab == slot || (read != null && ab == read))
-                        owner.bufferedOrders.RemoveAt(i);
+                        owner.RemoveBufferedOrderAt(i);
                 }
             }
         }
@@ -421,11 +492,12 @@ namespace Fbt.Core
         /// strike. Without a scale (overheat, its first moments after) it is neither; on the scale Candela keeps in overheat a
         /// press outside the zone is free. Any press ends the scale.
         /// </summary>
-        internal bool JudgePress(Unit owner, ValencinaRhythmChain chain)
+        internal bool JudgePress(Simulation sim, Unit owner, ValencinaRhythmChain chain)
         {
             MissPending = CutPending = PressDoubled = false;
             if (NoRhythm || (Rhythm != chain && RhythmSecond != chain)) return false;
-            bool golden = InZone(chain, Rhythm == chain ? RhythmZoneStart : RhythmSecondStart, RhythmElapsed - LagSeconds(owner));
+            float at = SampleRhythmElapsed(sim, owner, out _);
+            bool golden = InZone(chain, Rhythm == chain ? RhythmZoneStart : RhythmSecondStart, at);
             PressDoubled = golden && RhythmReversed;
             StopRhythm();
             CountStreak(golden);
@@ -601,10 +673,18 @@ namespace Fbt.Core
             StepTalents(dt);
             if (Overheated) StepOverheat(sim, caster, dt);
             // The only dash that leaves a scale running is the slash after a read: the scale waits for its end like the window.
-            if (Rhythm != ValencinaRhythmChain.None && !IsDashing(caster))
+            if (Rhythm != ValencinaRhythmChain.None)
             {
-                RhythmElapsed += dt * RhythmRate;
-                if (RhythmElapsed >= RhythmLength + RhythmGrace - TimeEps) StopRhythm();
+                if (!IsDashing(caster))
+                {
+                    RhythmElapsed += dt * RhythmRate;
+                    if (RhythmElapsed >= RhythmLength + RhythmGrace - TimeEps) StopRhythm();
+                    else RecordRhythmHistory(sim, RhythmElapsed);
+                }
+                else
+                {
+                    RecordRhythmHistory(sim, RhythmElapsed);
+                }
             }
             StepBeat(caster, dt);
             StepCombat(sim, caster, dt);

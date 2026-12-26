@@ -510,6 +510,24 @@ namespace Fbt.View
             AddToggleRow("Показывать FPS и сетевую задержку", null,
                 settings.ShowPerformanceStats,
                 v => settings.ShowPerformanceStats = v);
+
+            AddToggleRow("Панель быстрой покупки (HUD)",
+                "Полоса очереди быстрой покупки (Shift+ЛКМ / F5) над инвентарём. Автоматически скрыта в бою, пока очередь пуста.",
+                settings.ShowShopQuickBuy,
+                v =>
+                {
+                    settings.ShowShopQuickBuy = v;
+                    if (v) settings.ShopQuickBuyCollapsed = false;
+                });
+
+            AddToggleRow("Закреплённые предметы (HUD)",
+                "Постоянные слоты быстрого доступа (Ctrl+ЛКМ / F6) над инвентарём.",
+                settings.ShowShopPinned,
+                v =>
+                {
+                    settings.ShowShopPinned = v;
+                    if (v) settings.ShopQuickBuyCollapsed = false;
+                });
         }
 
     }

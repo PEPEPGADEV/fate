@@ -684,7 +684,8 @@ namespace Fbt.Core
                 MasterCore.SnapUnit(sim, master, HoldingPosition);
                 return;
             }
-            int targetMax = MasterCore.MaxManaForRound(master.Loadout, sim.Rounds.RoundNumber, master.MasterUpgraded, DevouredGrailShards);
+            int extraMax = DevouredGrailShards + (master.Loadout == Loadouts.DarkSakura ? sim.Rounds.AngraMainyu.SakuraStage : 0);
+            int targetMax = MasterCore.MaxManaForRound(master.Loadout, sim.Rounds.RoundNumber, master.MasterUpgraded, extraMax);
             if (master.Loadout == Loadouts.Shiro)
             {
                 if (!sim.Rounds.UniversalShop)

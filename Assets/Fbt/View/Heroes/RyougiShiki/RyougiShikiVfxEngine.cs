@@ -9,7 +9,7 @@ namespace Fbt.View
     /// <summary>
     /// Shared static render helpers for Ryougi Shiki's 3D FGO Arcade tanto (<c>RyougiTantoMesh.asset</c>)
     /// and minimalist ground tactical markers (<c>RyougiGroundMarker.shader</c>).
-    /// Combat skill VFX for AA/Q/W/E/D/T/R are intentionally stripped pending redesign.
+    /// Combat skill VFX live in <see cref="RyougiShikiFx"/>.
     /// </summary>
     internal static class RyougiShikiVfxEngine
     {
@@ -39,13 +39,18 @@ namespace Fbt.View
         static readonly int IdHighlight = Shader.PropertyToID("_Highlight");
         static readonly int IdWarnFrac = Shader.PropertyToID("_WarnFrac");
 
-        static readonly Color SteelMid = new Color(0.72f, 1.12f, 1.62f, 1f);
-        static readonly Color DeathCrimson = new Color(2.15f, 0.08f, 0.18f, 1f);
-        static readonly Color MysticTurquoise = new Color(0.20f, 1.84f, 1.68f, 1f);
+        static readonly Color SteelMid = new Color(1.05f, 1.38f, 1.95f, 1f);
+        static readonly Color DeathCrimson = new Color(2.85f, 0.16f, 0.28f, 1f);
+        static readonly Color IdleCrimsonSilver = new Color(2.05f, 0.26f, 0.38f, 1f);
+        static readonly Color MysticTurquoise = new Color(0.24f, 1.85f, 1.75f, 1f);
 
         // ── Asset Lifecycle ─────────────────────────────────────────────────
 
-        public static void PrewarmAssets() => EnsureAssets();
+        public static void PrewarmAssets()
+        {
+            EnsureAssets();
+            RyougiShikiFx.PrewarmSharedAssets();
+        }
 
         static void EnsureAssets()
         {
@@ -96,6 +101,7 @@ namespace Fbt.View
             ViewRuntimeUtils.DestroySafe(ref fallbackTantoMesh);
             ViewRuntimeUtils.DestroySafe(ref matKnife);
             ViewRuntimeUtils.DestroySafe(ref matGround);
+            RyougiShikiFx.DisposeSharedAssets();
             initialized = false;
         }
 
@@ -134,11 +140,25 @@ namespace Fbt.View
         public static void DrawKnifeProjectile(Vector3 pos, Quaternion rot, float elapsed, bool scarletAccent, Camera cam = null)
         {
             EnsureAssets();
-            float bank = Mathf.Sin(elapsed * 20f) * 6f;
+            float bank = Mathf.Sin(elapsed * 22f) * 7f;
             var bladeRot = rot * Quaternion.Euler(0f, 0f, bank);
             Color edgeGlow = scarletAccent ? DeathCrimson : SteelMid;
-            DrawTanto(Matrix4x4.TRS(pos, bladeRot, new Vector3(1.18f, 1.18f, 1.24f)),
-                edgeGlow, scarletAccent ? 1.45f : 0.78f, scarletAccent ? 0.50f : 0.14f, scarletAccent ? 0.88f : 0f, elapsed * 3.0f, cam);
+            DrawTanto(Matrix4x4.TRS(pos, bladeRot, new Vector3(1.36f, 1.36f, 1.44f)),
+                edgeGlow, scarletAccent ? 1.85f : 1.05f, scarletAccent ? 0.62f : 0.24f, scarletAccent ? 0.92f : 0f, elapsed * 3.4f, cam);
+        }
+
+        public static void DrawBoomerangKnifeProjectile(Vector3 pos, Quaternion rot, float elapsed, Camera cam = null, bool returning = false)
+        {
+            EnsureAssets();
+            float spinYaw = elapsed * 1080f;
+            float tilt = 12f + Mathf.Sin(elapsed * 18f) * 4f;
+            var bladeRot = Quaternion.Euler(0f, spinYaw, tilt);
+            float pulse = 0.5f + 0.5f * Mathf.Sin(elapsed * 14f);
+            Color edgeGlow = returning
+                ? Color.Lerp(DeathCrimson, SteelMid, pulse * 0.18f)
+                : Color.Lerp(MysticTurquoise, SteelMid, pulse * 0.30f);
+            DrawTanto(Matrix4x4.TRS(pos, bladeRot, new Vector3(1.48f, 1.42f, 1.52f)),
+                edgeGlow, returning ? 1.95f : 1.40f, returning ? 0.72f : 0.48f, returning ? 0.94f : pulse * 0.22f, elapsed * 4.4f, cam);
         }
 
         public static void DrawGroundKnife(Vector3 worldPos, float facingRad, float remainingFrac, float pickupRadiusMeters,
@@ -146,23 +166,62 @@ namespace Fbt.View
         {
             EnsureAssets();
             float yawDeg = 90f - facingRad * Mathf.Rad2Deg;
-            float pulse = 0.94f + 0.06f * Mathf.Sin(clock * (highlighted ? 6.5f : 3.8f));
-            float warnFrac = remainingFrac < 0.24f ? Mathf.Clamp01((0.24f - remainingFrac) / 0.24f) : 0f;
+            float pulse = 0.94f + 0.06f * Mathf.Sin(clock * (highlighted ? 6.2f : 3.4f));
+            float warnFrac = remainingFrac < 0.25f ? Mathf.Clamp01((0.25f - remainingFrac) / 0.25f) : 0f;
             float hi = highlighted ? 1f : 0f;
 
-            float sigilScale = pickupRadiusMeters / 0.465f;
-            DrawGroundMarker(Matrix4x4.TRS(worldPos + Vector3.up * 0.036f, Quaternion.identity, new Vector3(sigilScale, 1f, sigilScale)),
-                mode: 0f, phase: clock, intensity: highlighted ? 1.15f : 0.96f,
+            // Align the ground stone slit & contact shadow with the planted blade's lean direction.
+            float sigilScale = pickupRadiusMeters / 0.45f;
+            var sealRot = Quaternion.Euler(0f, yawDeg, 0f);
+            DrawGroundMarker(Matrix4x4.TRS(worldPos + Vector3.up * 0.032f, sealRot, new Vector3(sigilScale, 1f, sigilScale)),
+                mode: 0f, phase: clock, intensity: highlighted ? 1.12f : 1.00f,
                 new Vector4(Mathf.Clamp01(remainingFrac), hi, pulse, warnFrac), cam);
 
-            float tremble = warnFrac > 0.2f ? Mathf.Sin(clock * 42f) * 1.6f * warnFrac : 0f;
-            var knifeRot = Quaternion.Euler(56f + tremble, yawDeg, 10f);
-            Vector3 bladeFwd = knifeRot * Vector3.forward;
-            float scale = highlighted ? 1.20f : 1.12f;
-            var knifePos = worldPos + Vector3.up * 0.03f - bladeFwd * (0.44f * scale);
+            // Drive only the sharp tip (~10 cm) into pavement at an athletic 56° plunge angle, and orient the blade's
+            // local roll so its broad 9 cm mirror-steel flat face (+Y normal, X width) always faces up toward the
+            // Fuyuki game camera/sky regardless of throw yaw — never edge-on as a skinny dark stick!
+            float tremble = warnFrac > 0.18f
+                ? Mathf.Sin(clock * 46f) * 2.2f * warnFrac
+                : (highlighted ? Mathf.Sin(clock * 10f) * 0.6f : 0f);
+            Quaternion baseRot = Quaternion.Euler(56f + tremble, yawDeg, 0f);
+            Vector3 bladeFwd = (baseRot * Vector3.forward).normalized;
+            // Prevent knives thrown straight north from aligning with Fuyuki's 55° camera ray and foreshortening into a dot.
+            Vector3 viewFwd = cam != null ? cam.transform.forward : new Vector3(0f, -0.819f, 0.574f);
+            float camAlign = Vector3.Dot(bladeFwd, viewFwd);
+            if (Mathf.Abs(camAlign) > 0.82f)
+            {
+                float deflect = (yawDeg >= 0f ? 32f : -32f) * Mathf.InverseLerp(0.82f, 0.99f, Mathf.Abs(camAlign));
+                baseRot = Quaternion.Euler(52f + tremble, yawDeg + deflect, 0f);
+                bladeFwd = (baseRot * Vector3.forward).normalized;
+            }
+            Vector3 preferredFaceUp = new Vector3(0f, 0.85f, -0.52f).normalized;
+            if (cam != null)
+            {
+                Vector3 toCam = cam.transform.position - worldPos;
+                if (toCam.sqrMagnitude > 1e-4f)
+                    preferredFaceUp = Vector3.Lerp(Vector3.up, toCam.normalized, 0.55f).normalized;
+            }
+            Vector3 faceNormal = Vector3.ProjectOnPlane(preferredFaceUp, bladeFwd);
+            if (faceNormal.sqrMagnitude < 1e-4f) faceNormal = Vector3.ProjectOnPlane(Vector3.up, bladeFwd);
+            Quaternion knifeRot = Quaternion.LookRotation(bladeFwd, faceNormal.normalized);
+
+            float scale = highlighted ? 1.38f : 1.28f;
+            var knifePos = worldPos + Vector3.up * 0.015f - bladeFwd * (0.57f * scale);
             DrawTanto(Matrix4x4.TRS(knifePos, knifeRot, Vector3.one * scale),
-                warnFrac > 0.15f ? DeathCrimson : (highlighted ? MysticTurquoise : SteelMid),
-                highlighted ? 1.05f : 0.65f, hi, warnFrac, clock, cam);
+                warnFrac > 0.15f ? DeathCrimson : (highlighted ? MysticTurquoise : IdleCrimsonSilver),
+                highlighted ? 1.22f : 0.92f, hi, warnFrac, clock, cam);
+        }
+
+        public static float FallingKnifeHeightAt(float elapsed, float duration, float peakHeightMeters)
+        {
+            float u = duration > 1e-4f ? Mathf.Clamp01(elapsed / duration) : 1f;
+            float hFrac;
+            if (u < 0.32f) { float t = u / 0.32f; hFrac = 1f - (1f - t) * (1f - t); }
+            else if (u < 0.70f) { float t = (u - 0.32f) / 0.38f; hFrac = 1f - 0.06f * t * t; }
+            else { float t = (u - 0.70f) / 0.30f; hFrac = Mathf.Max(0f, 0.94f * (1f - t * t)); }
+            // Keep visual arc apex well below the 14 m game camera so perspective never blows up the tanto.
+            float visualPeak = Mathf.Min(peakHeightMeters, 3.25f);
+            return visualPeak * hFrac + 0.32f;
         }
 
         public static void DrawFallingKnife(Vector3 groundTargetPos, float elapsed, float duration, float peakHeightMeters,
@@ -170,12 +229,7 @@ namespace Fbt.View
         {
             EnsureAssets();
             float u = duration > 1e-4f ? Mathf.Clamp01(elapsed / duration) : 1f;
-            float hFrac;
-            if (u < 0.32f) { float t = u / 0.32f; hFrac = 1f - (1f - t) * (1f - t); }
-            else if (u < 0.70f) { float t = (u - 0.32f) / 0.38f; hFrac = 1f - 0.06f * t * t; }
-            else { float t = (u - 0.70f) / 0.30f; hFrac = Mathf.Max(0f, 0.94f * (1f - t * t)); }
-
-            var knifePos = groundTargetPos + Vector3.up * (peakHeightMeters * hFrac + 0.32f);
+            var knifePos = groundTargetPos + Vector3.up * FallingKnifeHeightAt(elapsed, duration, peakHeightMeters);
             bool plunging = u >= 0.70f;
             var rot = plunging
                 ? Quaternion.Euler(90f, elapsed * 160f, 0f)
@@ -186,8 +240,8 @@ namespace Fbt.View
                 mode: 1f, phase: elapsed, intensity: locked ? 1.18f : 0.98f,
                 new Vector4(u, locked ? 1f : 0f, 0f, 0f), cam);
 
-            DrawTanto(Matrix4x4.TRS(knifePos, rot, Vector3.one * 1.18f),
-                locked ? DeathCrimson : MysticTurquoise, locked ? 1.35f : 0.92f, locked ? 0.60f : 0.30f, locked ? 0.85f : 0f, elapsed * 3.0f, cam);
+            DrawTanto(Matrix4x4.TRS(knifePos, rot, Vector3.one * 1.24f),
+                locked ? DeathCrimson : MysticTurquoise, locked ? 1.45f : 0.86f, locked ? 0.58f : 0.22f, locked ? 0.90f : 0f, elapsed * 3.4f, cam);
         }
 
         public static void DrawQDropPreview(
@@ -210,6 +264,17 @@ namespace Fbt.View
                     mode: 1f, phase: clock, intensity: ricocheted ? 1.05f : 0.85f,
                     new Vector4(Mathf.Clamp01(progress), (inFlight && ricocheted) ? 1f : 0f, 0f, 0f), cam);
             }
+        }
+
+        public static void DrawBoomerangPreview(Vector3[] points, int count, int hookStartIndex, Vector3 targetPos, float clock, Camera cam = null)
+        {
+            EnsureAssets();
+            if (points == null || count < 3) return;
+            for (int i = 0; i < count - 1; i++)
+                DrawPreviewSegment(points[i], points[i + 1], isCrimson: i >= hookStartIndex, clock, cam);
+
+            DrawGroundMarker(Matrix4x4.TRS(targetPos + Vector3.up * 0.042f, Quaternion.identity, new Vector3(1.30f, 1f, 1.30f)),
+                mode: 1f, phase: clock, intensity: 0.96f, new Vector4(0.45f, 1f, 0f, 0f), cam);
         }
 
         static void DrawPreviewSegment(Vector3 a, Vector3 b, bool isCrimson, float clock, Camera cam)

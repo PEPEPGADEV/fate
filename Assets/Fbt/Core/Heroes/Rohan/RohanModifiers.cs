@@ -270,7 +270,7 @@ namespace Fbt.Core
             target != null
             && ProtectedUnitId >= 0
             && (target.Id == ProtectedUnitId
-                || (target.SharesOwnerHealth && sim?.GetHero(target)?.Id == ProtectedUnitId));
+                || (target.SharesOwnerHealth && sim?.HealthPoolUnit(target)?.Id == ProtectedUnitId));
 
         public override bool PreventsHarmingUnit(Simulation sim, Unit parent, Unit target) =>
             IsProtectedTarget(sim, target);

@@ -267,7 +267,7 @@ namespace Fbt.Core
         // A shared-health companion delivers skills for its owner. Neither half may hit its own HP pool.
         bool SkillOpponent(Unit caster, Unit target) =>
             caster != null && target != null && !caster.SharesOwner(target)
-            && (AreHostile(caster, target) || (caster.SharesOwnerHealth ? GetHero(caster) : caster).IsSkillOpponent(target));
+            && (AreHostile(caster, target) || (caster.SharesOwnerHealth ? HealthPoolUnit(caster) : caster).IsSkillOpponent(target));
 
         /// <summary>
         /// Chance roll in [0, 1) of <paramref name="unit"/> on this tick: the same for the same <paramref name="salt"/>, unrelated for
@@ -292,7 +292,7 @@ namespace Fbt.Core
             if (!friendly && (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || IsBenchedInDuel(target) || IsHarmPrevented(caster, target))) return false;
             if (!friendly && target.IsComboProtected) return false;
             if (!friendly && target.IsProtected && !(bypassInvulnerability && target.Kind == UnitKind.Hero)) return false;
-            if (!friendly && target.SharesOwnerHealth && GetHero(target) is Unit targetOwner && targetOwner != target)
+            if (!friendly && target.SharesOwnerHealth && HealthPoolUnit(target) is Unit targetOwner && targetOwner != target)
             {
                 if (targetOwner.IsComboProtected) return false;
                 if (targetOwner.IsProtected && !bypassInvulnerability) return false;
@@ -310,7 +310,7 @@ namespace Fbt.Core
             if (!IsAuthority || target == null || !target.IsAlive || !(amount > 0f))
                 return 0f;
             if (target.SharesOwnerHealth)
-                target = GetHero(target);
+                target = HealthPoolUnit(target);
             if (target == null || !target.IsAlive || target.HealingDisabled)
                 return 0f;
             float effAmount = amount * target.HealingMultiplier * target.IncomingHealingMultiplier;
@@ -947,11 +947,12 @@ namespace Fbt.Core
             if (target == null || !(rawAmount > 0f)) return 0f;
             float amount = magical ? rawAmount * (1f - target.MagicResistance) : rawAmount;
             var sourceHero = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
+            var sourcePool = source != null && source.SharesOwnerHealth ? HealthPoolUnit(source) : null;
             bool isDoT = activeDamageSource == DamageSourceKind.DamageOverTime;
             bool isItem = activeDamageSource == DamageSourceKind.Item;
             amount *= source != null ? source.OutgoingDamageMultiplierFor(target, isDoT, isItem) : 1f;
-            if (source != null && source.SharesOwnerHealth && sourceHero != null && sourceHero != source)
-                amount *= sourceHero.OutgoingDamageMultiplierFor(target, isDoT, isItem);
+            if (sourcePool != null && sourcePool != source)
+                amount *= sourcePool.OutgoingDamageMultiplierFor(target, isDoT, isItem);
             float overtimeMult = Rounds.OvertimeDamageMultiplier;
             if (overtimeMult > 1f) amount *= overtimeMult;
             float dr = target.IncomingDamageReduction;
@@ -1419,7 +1420,7 @@ namespace Fbt.Core
         /// </summary>
         internal bool TryClaimSharedPairDebuff(Unit originalTarget, Unit source, int debuffTag, out Unit hostTarget)
         {
-            hostTarget = originalTarget != null && originalTarget.SharesOwnerHealth ? GetHero(originalTarget) : originalTarget;
+            hostTarget = originalTarget != null && originalTarget.SharesOwnerHealth ? HealthPoolUnit(originalTarget) : originalTarget;
             if (hostTarget == null || !hostTarget.IsAlive) return false;
             if (GetSharedHealthPartner(originalTarget) == null) return true;
 
@@ -1514,6 +1515,7 @@ namespace Fbt.Core
                 {
                     attackerHero.RoundDamageDealt = Math.Max(0f, attackerHero.RoundDamageDealt - refund);
                     attackerHero.TotalDamageDealt = Math.Max(0f, attackerHero.TotalDamageDealt - refund);
+                    CreditSakuraEvolutionDamage(attackerHero, -refund);
                 }
                 SyncSharedCompanionHealth(hpUnit);
             }
@@ -1526,10 +1528,10 @@ namespace Fbt.Core
             if (unit == null) return null;
             if (unit.SharesOwnerHealth)
             {
-                var owner = GetHero(unit);
+                var owner = HealthPoolUnit(unit);
                 return owner != null && owner != unit && owner.IsAlive ? owner : null;
             }
-            if (unit.Kind == UnitKind.Hero)
+            if (unit.IsHeroCombatant)
             {
                 for (int i = 0; i < units.Count; i++)
                 {
@@ -1543,7 +1545,7 @@ namespace Fbt.Core
 
         internal void SyncSharedCompanionHealth(Unit owner)
         {
-            if (owner == null || owner.Kind != UnitKind.Hero) return;
+            if (owner == null || (owner.Kind != UnitKind.Hero && owner.Kind != UnitKind.Decoy)) return;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -1633,6 +1635,8 @@ namespace Fbt.Core
             if (total > 1e-4f)
             {
                 hpTarget.LastDamagedTick = Tick;
+                if (struckUnit != null && struckUnit != hpTarget)
+                    struckUnit.LastDamagedTick = Tick;
                 var attackerHero = attacker == null ? null : (attacker.Kind == UnitKind.Hero ? attacker : GetHero(attacker));
                 if (recordSharedPair)
                 {
@@ -1665,6 +1669,7 @@ namespace Fbt.Core
                 {
                     attackerHero.RoundDamageDealt += total;
                     attackerHero.TotalDamageDealt += total;
+                    CreditSakuraEvolutionDamage(attackerHero, total);
                     RecordHeroIncomingDamage(hpTarget, attacker, attackerHero, total, absorbed, preResistanceAmount: 0f);
                     for (int i = 0; i < units.Count; i++)
                     {
@@ -1782,10 +1787,11 @@ namespace Fbt.Core
             bool isDoT = activeDamageSource == DamageSourceKind.DamageOverTime;
             bool isItem = activeDamageSource == DamageSourceKind.Item;
             var sourceHeroForMult = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
+            var sourcePoolForMult = source != null && source.SharesOwnerHealth ? HealthPoolUnit(source) : null;
             bool skipDamageScaling = inContractMirrorDamage || inStoredDamageDetonation;
             float mult = !skipDamageScaling && source != null ? source.OutgoingDamageMultiplierFor(target, isDoT, isItem) : 1f;
-            if (!skipDamageScaling && source != null && source.SharesOwnerHealth && sourceHeroForMult != null && sourceHeroForMult != source)
-                mult *= sourceHeroForMult.OutgoingDamageMultiplierFor(target, isDoT, isItem);
+            if (!skipDamageScaling && sourcePoolForMult != null && sourcePoolForMult != source)
+                mult *= sourcePoolForMult.OutgoingDamageMultiplierFor(target, isDoT, isItem);
             float overtimeMult = !skipDamageScaling ? Rounds.OvertimeDamageMultiplier : 1f;
             if (overtimeMult > 1f) mult *= overtimeMult;
             float charmAmount = (preResistanceAmount >= 0f ? preResistanceAmount : amount) * mult;
@@ -1885,7 +1891,7 @@ namespace Fbt.Core
             }
 
             bool isSharedCompanion = target.SharesOwnerHealth;
-            Unit hpUnit = isSharedCompanion ? GetHero(target) : target;
+            Unit hpUnit = isSharedCompanion ? HealthPoolUnit(target) : target;
             if (hpUnit == null || !hpUnit.IsAlive) return 0f;
             if (isSharedCompanion && hpUnit != target && !bypassInvulnerability
                 && (hpUnit.IsProtected || hpUnit.IsComboProtected))
@@ -2011,6 +2017,7 @@ namespace Fbt.Core
                         {
                             attackerHero.RoundDamageDealt += extraDealt;
                             attackerHero.TotalDamageDealt += extraDealt;
+                            CreditSakuraEvolutionDamage(attackerHero, extraDealt);
                             RecordHeroIncomingDamage(hpUnit, source, attackerHero, extraDealt, extraBarrierDealt, preResistanceAmount);
                         }
                         if (extraDealt > 0f && Dummy.Enabled) Dummy.RecordHit(this, attackerHero, hpUnit, extraDealt);
@@ -2031,6 +2038,7 @@ namespace Fbt.Core
                         {
                             attackerHero.RoundDamageDealt = Math.Max(0f, attackerHero.RoundDamageDealt - refund);
                             attackerHero.TotalDamageDealt = Math.Max(0f, attackerHero.TotalDamageDealt - refund);
+                            CreditSakuraEvolutionDamage(attackerHero, -refund);
                         }
                         SyncSharedCompanionHealth(hpUnit);
                     }
@@ -2080,6 +2088,7 @@ namespace Fbt.Core
                     {
                         attackerHero.RoundDamageDealt += dealt;
                         attackerHero.TotalDamageDealt += dealt;
+                        CreditSakuraEvolutionDamage(attackerHero, dealt);
                     }
                     RecordHeroIncomingDamage(hpUnit, source, attackerHero, dealt, barrierDealt, preResistanceAmount);
                 }
@@ -2197,7 +2206,7 @@ namespace Fbt.Core
                 : CanHitEnemy(burster, target, isDirect: false);
             if (!canHit) return 0f;
 
-            var tremorHost = target.SharesOwnerHealth ? GetHero(target) : target;
+            var tremorHost = target.SharesOwnerHealth ? HealthPoolUnit(target) : target;
             if (tremorHost == null || !tremorHost.IsAlive) return 0f;
             var tremor = TremorModifier.Of(tremorHost);
             if (tremor == null || tremor.Stacks <= 0)

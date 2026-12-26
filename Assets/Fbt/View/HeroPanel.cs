@@ -98,7 +98,11 @@ namespace Fbt.View
         readonly Label[] baseShopCostLabels = new Label[ItemCatalog.BaseShopItems.Length];
         readonly Label[] baseShopStockLabels = new Label[ItemCatalog.BaseShopItems.Length];
         readonly Label[] baseShopRestockLabels = new Label[ItemCatalog.BaseShopItems.Length];
-        Button stashToggleBtn, stashTransferBtn, shopToggleBtn, grailToggleBtn, talentToggleBtn, blackMarketBtn, buyRelicBtn;
+        readonly Button[] baseShopPinBtns = new Button[ItemCatalog.BaseShopItems.Length];
+        Button stashToggleBtn, stashTransferBtn, shopToggleBtn, grailToggleBtn, talentToggleBtn, blackMarketBtn, buyRelicBtn, relicPinBtn, masterSealPinBtn, masterRefreshPinBtn, shopQuickBuyToggleBtn;
+        ShopQuickBuyView shopQuickBuy;
+        int shownShopPinsVersion = -1;
+        int shownQuickBuyToggleState = -1;
         Label stashToggleArrow, stashToggleCount, goldLabel, shopGoldLabel, shopZoneLabel, shopBarKeyLabel, shopHeaderKeyLabel, shopFooterHintLabel, shopConsumablesBadge, shopArtifactsBadge, shopReactionsBadge, grailShardsLabel, relicOfferTitle, relicOfferCost, relicOfferStatus, baseShopHeader;
         StashTabChrome stashTabChrome;
         readonly VisualElement tooltip, tooltipMeta;
@@ -124,6 +128,8 @@ namespace Fbt.View
         int hoveredItemSlot = -1;
         int hoveredGrailBoon;
         bool hoveredRelicOffer;
+        VisualElement hoveredRelicOfferAnchor;
+        int hoveredQuickBuyMode;
         bool hoveredBloodlustBar;
         bool hoveredMadnessBar;
         ItemId hoveredShopItem;
@@ -219,6 +225,7 @@ namespace Fbt.View
         Texture2D shownHeroPortrait;
         bool hasShownHeroPortrait;
         Texture2D shownCardPortrait;
+        string shownCardName;
         string shownCardState;
         bool lastCardInMaster;
         bool shownMinimalHud;
@@ -528,6 +535,7 @@ namespace Fbt.View
             bool rematchReset = (isRound1Buy && !wasInspectRound1Buy) || (prevInspectMatchSeq >= 0 && curMatchSeq != prevInspectMatchSeq);
             wasInspectRound1Buy = isRound1Buy;
             prevInspectMatchSeq = curMatchSeq;
+            if (rematchReset) shopQuickBuy?.ResetForMatch();
 
             int nextUnitId = unit?.Id ?? -1;
             if (nextUnitId != displayedUnitId || rematchReset)
@@ -603,6 +611,12 @@ namespace Fbt.View
             {
                 var portraitUnit = (isInspecting && inspectedFogged) ? null : displayHeroUnit;
                 var portraitTex = ResolveDisplayedPortrait(displayLoadout, portraitUnit);
+                if (portraitUnit != null && portraitUnit.Kind == UnitKind.Master && heroName != null)
+                {
+                    var masterLook = HeroVisual.For(portraitUnit, world);
+                    string desiredName = masterLook.ShortName ?? masterLook.Name;
+                    if (heroName.text != desiredName) heroName.text = desiredName;
+                }
                 bool portraitDisguised = illusionDisguiseIcon != null && portraitUnit != null && portraitUnit == ownHero;
                 bool portraitDisguiseGrace = portraitDisguised && illusionSkillGrace;
                 bool portraitDisguiseForbid = portraitDisguised && illusionSkillForbid;
@@ -658,7 +672,11 @@ namespace Fbt.View
             var rhythmHero = isCommandingInspected
                 ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
                 : (unit != null && unit.IsCorruptedHero ? unit : ownHero);
-            rhythmBar.Sync(rhythmHero, minimalHud, keyOfOwnSlot ??= KeyOfOwnSlot, paused: world != null && world.IsSimulationPaused);
+            bool simPaused = world != null && world.IsSimulationPaused;
+            float rhythmSubTicks = !simPaused && net != null && net.Client != null && !net.Client.IsLocalHost
+                ? net.Client.Remote.TicksPastWorld
+                : 0f;
+            rhythmBar.Sync(rhythmHero, minimalHud, keyOfOwnSlot ??= KeyOfOwnSlot, paused: simPaused, subTicks: rhythmSubTicks);
 
             bool isMaster = unit != null && unit.Kind == UnitKind.Master;
             bool isCorrupted = unit != null && unit.IsCorruptedHero;
@@ -757,7 +775,7 @@ namespace Fbt.View
                     isCommandingInspected
                         ? unit
                         : isInspecting ? (playerInput != null && playerInput.ControllingMaster ? world?.GetMaster(ownHero) : ownHero) : unit);
-                UpdateEconomy(world, econHero, readOnly: IsReadOnlyInspect || (triadArenaActive && triadHudRole != TriadRole.Hands));
+                UpdateEconomy(world, econHero, readOnly: IsReadOnlyInspect || (triadArenaActive && triadHudRole != TriadRole.Head));
                 bool fpModeHud = hudRoot != null && hudRoot.ClassListContains("fp-mode-hud");
                 if (fpModeHud != shownFpModeHud)
                 {
@@ -829,7 +847,7 @@ namespace Fbt.View
                 else if (hoveredRelicOffer)
                 {
                     RefreshRelicOfferTooltipContent();
-                    PositionTooltipAbove(relicOffer, isRefresh: true);
+                    PositionTooltipAbove(hoveredRelicOfferAnchor ?? relicOffer, isRefresh: true);
                 }
                 else if (hoveredShopItem != ItemId.None)
                 {

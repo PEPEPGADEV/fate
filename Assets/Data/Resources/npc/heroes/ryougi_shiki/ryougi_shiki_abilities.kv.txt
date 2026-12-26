@@ -5,11 +5,47 @@
 		"CombatLevel"					"1"
 		"AbilityValues"
 		{
+			"custom_cast_time"			"0.06"
+			"custom_cooldown"			"11.0"
+			"cast_range"				"420"
+			"leash_range"				"560"
+			"vault_overshoot"			"175"
+			"min_vault_distance"		"260"
+			"max_vault_distance"		"620"
+			"vault_speed"				"1200"
+			"min_vault_duration"		"0.36"
+			"max_vault_duration"		"0.46"
+			"vault_peak_height"			"85"
+			"drop_knife_arm_delay"		"0.14"
 			"knife_lifetime"			"6.0"
 			"max_knives"				"6"
 			"pickup_radius"				"95"
 			"pickup_slash_radius"		"210"
 			"pickup_slash_agi_mult"		"1.15"
+		}
+	}
+
+	"ryougi_shiki_f"
+	{
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.16"
+			"custom_cooldown"			"9.5"
+			"min_range"					"320"
+			"range"						"1500"
+			"curve_width_ratio"			"0.30"
+			"min_curve_width"			"160"
+			"max_curve_width"			"400"
+			"overshoot_ratio"			"0.18"
+			"min_overshoot"				"120"
+			"max_overshoot"				"260"
+			"outbound_speed"			"2350"
+			"return_speed"				"2150"
+			"hit_radius"				"56"
+			"outbound_agi_mult"			"1.15"
+			"return_agi_mult"			"1.45"
+			"max_flight_duration"		"3.0"
 		}
 	}
 
@@ -55,15 +91,16 @@
 		"CombatLevel"					"1"
 		"AbilityValues"
 		{
-			"custom_cast_time"			"0.15"
+			"custom_cast_time"			"0.0"
 			"custom_cooldown"			"8.5"
 			"range"						"760"
 			"speed"						"2000"
 			"hit_radius"				"52"
 			"damage_agi_mult"			"1.55"
 			"backhop_distance"			"240"
-			"backhop_duration"			"0.34"
-			"backhop_height"			"24"
+			"backhop_duration"			"0.35"
+			"backhop_height"			"56"
+			"backhop_throw_time"		"0.10"
 			"knife_drop_offset"			"75"
 		}
 	}
@@ -117,6 +154,20 @@
 			"knife_agi_mult"			"1.45"
 			"knife_drop_offset"			"45"
 			"miss_recovery_duration"	"0.24"
+		}
+	}
+
+	"ryougi_shiki_g"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.22"
+			"custom_cooldown"			"14.0"
+			"pull_radius"				"1400"
+			"entry_duration"			"0.55"
+			"prepare_duration"			"6.85"
+			"strike_duration"			"2.00"
+			"return_duration"			"0.75"
 		}
 	}
 }

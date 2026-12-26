@@ -389,7 +389,17 @@ namespace Fbt.Core.Tests
             sim.Step();
             queue.Enqueue(new InputFrame(4, Order.Move(new Vector2(400f, 0f)), viewTick: 28.0));
             queue.ApplyTick(sim, u);
-            Assert.AreEqual(5, u.PressLag, "Future ViewTick spoof must not poison maxViewTick.");
+            Assert.AreEqual(5f, u.PressLag, 1e-4f, "Future ViewTick spoof must not poison maxViewTick.");
+
+            // Idle heartbeat refreshes PressLag and preserves sub-tick precision across InputPacket round-trip.
+            sim.Step(); // tick 34
+            var hbOut = new System.Collections.Generic.List<InputFrame>();
+            byte[] hbWire = InputPacket.Write(new[] { new InputFrame(5, Order.None, viewTick: 29.25) });
+            Assert.IsTrue(InputPacket.TryRead(hbWire, hbOut));
+            Assert.AreEqual(29.25, hbOut[0].ViewTick, 1e-4);
+            queue.Enqueue(hbOut[0]);
+            queue.ApplyTick(sim, u);
+            Assert.AreEqual(4.75f, u.PressLag, 1e-4f, "Idle heartbeat must refresh unit.PressLag with sub-tick precision.");
         }
     }
 }

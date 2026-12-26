@@ -276,7 +276,7 @@ namespace Fbt.Core
             if (!sim.Wtf && executeCooldown > 1e-4f)
                 return false;
 
-            var hpTarget = target.SharesOwnerHealth ? sim.GetHero(target) : target;
+            var hpTarget = target.SharesOwnerHealth ? sim.HealthPoolUnit(target) : target;
             if (hpTarget == null || hpTarget.Kind != UnitKind.Hero || !hpTarget.IsAlive || !sim.AreHostile(caster, hpTarget))
                 return false;
             if (!target.IsTargetable || target.IsProtected || target.IsComboProtected || !sim.IsVisibleTo(target, caster))

@@ -295,6 +295,51 @@ namespace Fbt.View
                 }
             }
 
+            // Stage 5 Angra Mainyu Special Event Shadow Giant slams (reuse the exact same FUC Giant rigs!)
+            var angra = world.Rounds.AngraMainyu;
+            if (angra.Active && angra.BossAlive)
+            {
+                for (int s = 0; s < AngraMainyuEventState.MaxGiantStrikes; s++)
+                {
+                    ref var st = ref angra.GiantStrikes[s];
+                    if (!st.Active) continue;
+                    if (!views.IsPointVisible(st.Center)) continue;
+
+                    int slotKey = -1000 - s;
+                    var slot = EnsureSlot(slotKey, groundMat, giantPrefab);
+                    slot.SeenThisFrame = true;
+                    RebuildGroundIfNeeded(slot, world.Nav, st.Center, st.Radius);
+
+                    var centerWorld = new Vector3(
+                        st.Center.X * WorldScale.MetersPerUnit,
+                        DarkSakuraCorruptionView.SampleGroundY(world.Nav, st.Center.X * WorldScale.MetersPerUnit, st.Center.Y * WorldScale.MetersPerUnit),
+                        st.Center.Y * WorldScale.MetersPerUnit);
+
+                    if (!st.SlamDone)
+                    {
+                        float windupT = Mathf.Clamp01(st.Elapsed / AngraMainyuEventState.GiantTelegraphDuration);
+                        slot.GroundProps.Clear();
+                        slot.GroundProps.SetColor(IdPrimaryColor, TelegraphMud);
+                        slot.GroundProps.SetColor(IdAccentColor, DarkSakuraCorruptionView.EnemyCrimson);
+                        slot.GroundProps.SetFloat(IdMode, 6f);
+                        slot.GroundProps.SetFloat(IdProgress, Mathf.Max(0.005f, windupT));
+                        slot.GroundProps.SetFloat(IdAlpha, 0.92f + 0.08f * windupT);
+                        slot.GroundProps.SetFloat(IdSeed, s * 3.7f + 5.1f);
+                        slot.GroundRenderer.SetPropertyBlock(slot.GroundProps);
+                        if (!slot.GroundGo.activeSelf) slot.GroundGo.SetActive(true);
+                    }
+                    else if (slot.GroundGo.activeSelf)
+                    {
+                        slot.GroundGo.SetActive(false);
+                    }
+
+                    if (slot.ModelGo != null && slot.SlamClip != null)
+                        PositionAndSampleGiant(slot, centerWorld, st.Facing, st.Elapsed, AngraMainyuEventState.GiantTotalDuration);
+                    else if (slot.ModelGo != null && slot.ModelGo.activeSelf)
+                        slot.ModelGo.SetActive(false);
+                }
+            }
+
             staleIds.Clear();
             foreach (var kv in slots)
                 if (!kv.Value.SeenThisFrame) staleIds.Add(kv.Key);

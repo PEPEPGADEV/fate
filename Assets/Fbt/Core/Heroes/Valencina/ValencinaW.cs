@@ -92,9 +92,9 @@ namespace Fbt.Core
             {
                 RecastRemaining = ValencinaD.OpenWindowOf(caster, RecastWindow);
                 if (Recast != null) Recast.CooldownRemaining = 0f;
-                d?.StartRhythm(caster, ValencinaRhythmChain.W, RecastZoneStart);
+                d?.StartRhythm(sim, caster, ValencinaRhythmChain.W, RecastZoneStart);
             }
-            if (caster.IsAlive && reason != DashEnd.Stunned) d?.ResumeChain(caster);
+            if (caster.IsAlive && reason != DashEnd.Stunned) d?.ResumeChain(sim, caster);
         }
 
         // ---- The free pass ----
@@ -212,7 +212,7 @@ namespace Fbt.Core
         }
 
         protected internal override void PrepareCast(Simulation sim, Unit caster, CastTarget target) =>
-            Golden = ValencinaD.Of(caster)?.JudgePress(caster, ValencinaRhythmChain.W) ?? false;
+            Golden = ValencinaD.Of(caster)?.JudgePress(sim, caster, ValencinaRhythmChain.W) ?? false;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {

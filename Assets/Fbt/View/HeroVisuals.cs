@@ -239,14 +239,32 @@ namespace Fbt.View
                 AbilityVisual.ShiroCaliburnCracksEffect,
                 AbilityVisual.ShiroNineLivesFinisherCrackEffect),
         };
+        static readonly HeroVisual BlackShadow = new HeroVisual
+        {
+            Name = "ЧЁРНАЯ ТЕНЬ",
+            ShortName = "ЧЁРНАЯ ТЕНЬ",
+            RoleSubtitle = "Сосуд Грааля · 5 стадий тени (Сакура с 3-й стадии), пожирание трупов и Ангра Майнью",
+            AccentColor = new Color(0.66f, 0.10f, 0.22f, 1f),
+            Portrait = "Hud/black_shadow_portrait",
+            Effects = MasterEffects(),
+        };
         static readonly HeroVisual DarkSakura = new HeroVisual
         {
             Name = "ТЁМНАЯ САКУРА",
             ShortName = "САКУРА",
-            RoleSubtitle = "Сосуд Грааля · Теневой Гигант и контроль зоны (LVL 3)",
+            RoleSubtitle = "Сосуд Грааля · 5 стадий тени, пожирание трупов и Ангра Майнью",
             AccentColor = new Color(0.76f, 0.14f, 0.28f, 1f),
             Portrait = "Hud/dark_sakura_portrait",
             Effects = MasterEffects(),
+        };
+        static readonly HeroVisual AngraGrail = new HeroVisual
+        {
+            Name = "АНГРА МАЙНЬЮ",
+            ShortName = "ГРААЛЬ",
+            RoleSubtitle = "Великий Грааль · Особый ивент 5-й стадии Сакуры",
+            AccentColor = new Color(0.86f, 0.08f, 0.14f, 1f),
+            Portrait = "Hud/dark_sakura_r",
+            Effects = System.Array.Empty<string>(),
         };
         static readonly HeroVisual Vespa = new HeroVisual
         {
@@ -754,19 +772,33 @@ namespace Fbt.View
         {
             Name = "РЁГИ ШИКИ",
             ShortName = "РЁГИ",
-            RoleSubtitle = "Полигон · Рикошетные броски, рывки к клинкам и воздушный отскок",
+            RoleSubtitle = "Полигон · Рикошетные броски, рывки к клинкам, перепрыгивание и бумеранг",
             AccentColor = new Color(0.28f, 0.78f, 0.94f, 1f),
             Effects = new[]
             {
                 AbilityVisual.ParryEffect,
                 AbilityVisual.StunEffect,
+                RyougiShikiFx.MdxCrimsonWaveSlash,
+                RyougiShikiFx.MdxCrimsonDashCone,
+                RyougiShikiFx.MdxAnimeWindCone,
+                RyougiShikiFx.MdxBloodSlash,
+                RyougiShikiFx.MdxMysticSever,
+                RyougiShikiFx.MdxCutSilver,
+                RyougiShikiFx.MdxFlashLine,
+                RyougiShikiFx.MdxAirKickRing,
+                RyougiShikiFx.MdxSonicCone,
             },
         };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
-        public static HeroVisual For(Unit unit, bool isOwnerViewer = true)
+        public static HeroVisual For(Unit unit, bool isOwnerViewer = true) =>
+            For(unit, world: null, isOwnerViewer: isOwnerViewer);
+
+        public static HeroVisual For(Unit unit, Simulation world, bool isOwnerViewer = true)
         {
             if (unit == null) return Unknown;
+            if (unit.Loadout == Loadouts.DarkSakura)
+                return world != null && world.Rounds.AngraMainyu.IsDarkSakuraModelUnlocked ? DarkSakura : BlackShadow;
             if (unit.Loadout == Loadouts.TohnoShiki)
             {
                 if (TohnoShikiD.IsSatsujinki(unit)) return SatsujinkiShiki;
@@ -775,8 +807,13 @@ namespace Fbt.View
             }
             if (unit.Loadout == Loadouts.Okada && unit.HasTalent(OkadaTalents.SteelRhythm))
                 return OkadaSteelRhythm;
-            return For(unit.Loadout);
+            return For(unit.Loadout, world);
         }
+
+        public static HeroVisual For(string loadout, Simulation world) =>
+            loadout == Loadouts.DarkSakura && world != null && world.Rounds.AngraMainyu.IsDarkSakuraModelUnlocked
+                ? DarkSakura
+                : For(loadout);
 
         public static HeroVisual For(string loadout) => loadout switch
         {
@@ -805,7 +842,8 @@ namespace Fbt.View
             Loadouts.Ilyasviel => Ilyasviel,
             Loadouts.Len => Len,
             Loadouts.Shiro => Shiro,
-            Loadouts.DarkSakura => DarkSakura,
+            Loadouts.DarkSakura => BlackShadow,
+            Loadouts.AngraGrail => AngraGrail,
             _ => Unknown,
         };
     }

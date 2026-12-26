@@ -522,7 +522,7 @@ namespace Fbt.Core
 
             // If Killer Queen touched an enemy's shared-health Stand, transfer the planted First Bomb onto its owner hero
             // while dealing magic damage through the touched target (which shares health with the owner).
-            var bombVictim = target.SharesOwnerHealth && sim.GetHero(target) is Unit standOwner && standOwner.IsAlive && sim.CanHitEnemy(owner, standOwner)
+            var bombVictim = target.SharesOwnerHealth && sim.HealthPoolUnit(target) is Unit standOwner && standOwner.IsAlive && sim.CanHitEnemy(owner, standOwner)
                 ? standOwner
                 : target;
 

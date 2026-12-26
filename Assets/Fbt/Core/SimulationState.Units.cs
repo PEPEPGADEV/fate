@@ -246,6 +246,7 @@ namespace Fbt.Core
             if (u.LastBlinkTick >= 0) evMask |= EvBlink;
             if (u.LastTeleportTick >= 0) evMask |= EvTeleport;
             if (u.LastDamagedTick >= 0) evMask |= EvDamaged;
+            if (u.CorpseDevoured) evMask |= EvCorpseDevoured;
             w.Write(evMask);
             if ((evMask & EvCast) != 0) { w.Write((sbyte)u.LastCastAbility); WriteEventTick(w, u.LastCastTick); WriteVarUInt(w, (uint)u.CastSeq); }
             if ((evMask & EvExecute) != 0) { w.Write((sbyte)u.LastExecuteAbility); WriteEventTick(w, u.LastExecuteTick); WriteVarUInt(w, (uint)u.ExecuteSeq); }
@@ -487,7 +488,7 @@ namespace Fbt.Core
                     u.abilities[i].CooldownRemaining = 0f;
                     u.abilities[i].ResetSnapshotState();
                 }
-                u.bufferedOrders.Clear();
+                u.ClearBufferedOrders();
                 u.Dash = null;
                 if (u.modifiers.Count > 0)
                 {
@@ -762,7 +763,7 @@ namespace Fbt.Core
             }
 
             byte evMask = r.ReadByte();
-            if ((evMask & 0x80) != 0) throw new InvalidDataException("Bad unit event mask.");
+            u.CorpseDevoured = (evMask & EvCorpseDevoured) != 0;
             if ((evMask & EvCast) != 0)
             {
                 u.LastCastAbility = ReadAbilityIndexByte(r, u);
@@ -922,9 +923,9 @@ namespace Fbt.Core
             int bufferedCount = r.ReadByte();
             if (bufferedCount > Unit.MaxBufferedOrders || (!u.IsAlive && bufferedCount != 0))
                 throw new InvalidDataException("Bad buffered order count.");
-            u.bufferedOrders.Clear();
+            u.ClearBufferedOrders();
             for (int i = 0; i < bufferedCount; i++)
-                u.bufferedOrders.Add(ReadBufferedOrder(r, this, u, allowNone: false, allowPassiveCast: false, errMsg: "Bad buffered unit order."));
+                u.BufferOrder(ReadBufferedOrder(r, this, u, allowNone: false, allowPassiveCast: false, errMsg: "Bad buffered unit order."));
 
             if (r.ReadBoolean())
             {
