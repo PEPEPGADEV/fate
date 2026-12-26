@@ -1,15 +1,10 @@
 ---
-trigger: manual
+trigger: model_decision
+description: Fbt.Vfx pure-C# .vpcf/.mdx runtime, VfxPlayer threading and GPU streaming buffers, URP VfxRenderFeature pass order, and shader/PSO warmup rules. Apply when working on VFX runtime, shaders, or VfxPlayer.
 ---
 # VFX rules
 
-- Ask the user before porting an ability's Dota effects or creating Unity particles.
-- **Hero/master skill VFX authoring**: load `.agents/skills/hero-vfx/SKILL.md` first. Prefer authored assets
-  (WC3 `.mdx` / Dota `.vpcf` via `VfxPlayer`, or `SkillFxLayer` + `BladePathSet` with studio textures)
-  over new procedural slash engines or Python-generated slash PNGs; reserve custom procedural shaders for
-  screen/depth post-processing (`MysticEyes.shader`), victim material shifts, and `MapNavGrid`-draped ground
-  zones. Build and verify **1 vertical-slice skill** first on `VisualAuditArena.FrameFuyukiCam` (16.6 m,
-  FOV 60°, HDR + Bloom) with an A/B benchmark and an independent critic subagent before scaling to a full kit.
+- **Hero/master skill VFX authoring**: follow `.agents/skills/hero-vfx/SKILL.md` for pipeline choice, vertical-slice workflow, and visual review; keep the `Fbt.Vfx` / `VfxPlayer` runtime rules below.
 - `Fbt.Vfx` is pure C# (`noEngineReferences`, view-only, never touches Core) in Source space (game units,
   Z up, X forward, radians, Source UV with v = 0 at top); only `VfxPlayer` and shaders convert to Unity.
 - Port particle classes by ability need (`Assets/Art/Vfx/coverage.txt`), reading the full VRF file + base
@@ -37,15 +32,23 @@ trigger: manual
 - WC3 classic `.mdx` (`Assets/Fbt/Vfx/Wc3`, full spec & upstream bug list in `docs/VFX_RUNTIME.md` — never invent rules;
   use `mdx-m3-viewer` as primary MDX/particle spec, cross-check Warsmash for `War3.exe` behavior, `war3map.j` for staging):
   - `VfxPlayer.Wc3UnitScale` (`MdxInstance.UnitScale`) scales PRE2 HEAD quads, never `MdxInstance.Scale`/KGSC: **ALWAYS use
-    `VfxPlayer.Effect.Scale` (`MdxInstance.Scale`) for WC3 SetUnitScale ports** and **NEVER `VfxPlayer.Effect.SetUniformScale`**
-    (reserve `VfxPlayer.Effect.SetUniformScale` strictly for custom non-WC3 particle resizing); origin timed effects play full `VfxPlayer.Effect.Stop` Death.
+    `VfxPlayer.Effect.Scale` (`MdxInstance.Scale`) for WC3 SetUnitScale ports** and reserve `VfxPlayer.Effect.SetUniformScale`
+    strictly for uniform custom non-WC3 particle resizing; origin timed effects play full `VfxPlayer.Effect.Stop` Death.
   - `Wc3RibbonStrip.cs` is the single shared ribbon core for `MdxInstance` and `Wc3RibbonTrail` (call
     `MdxInstance.BreakRibbons` / `VfxPlayer.Effect.BreakRibbons` on teleports); `Wc3BlpDecoder` raw BC7 + GetPixels32 preserves top-down order.
   - Keep `Wc3DrawCommand.CompareSortOrder` aligned with `mdx-m3-viewer` `setupgroups.ts` and preserve KGAC BGR vs GEOA/PRE2/RIBB RGB.
-- 4-phase draw order (`VfxPlayer.Collect.cs`): Phase 0 `RenderProjected` decals (`VfxPlayer.Projected.cs`,
+- 4-phase draw order (`VfxPlayer.Collect.cs`) & URP pass order: Phase 0 `RenderProjected` decals (`VfxPlayer.Projected.cs`,
   `Assets/Fbt/View/Vfx/ParticleProjected.shader`, `.vmat` imported via `m_hMaterial`) -> Phase 1 non-commutative
   spritecards / `VfxPlayer.Effect.DisableDepthTest` / WC3 MDX -> Phase 2 `Wc3RibbonTrail` + batched ADD/LIGHTEN
-  -> Phase 3 screen-space. Update `SpriteCard.IsSimpleFastPath` when adding `SpriteCard` shader features/uniforms.
+  -> Phase 3 screen-space. Standard transparent effects (`SkillFxLayer`, Unity particles, custom meshes) render
+  before `HeroTranslucent.shader` (`RenderPassEvent.AfterRenderingTransparents`), `VfxRenderFeature` runs at
+  `RenderPassEvent.AfterRenderingTransparents` + 1 (so `VfxPlayer` `.mdx`/`.vpcf` draw over ZWrite-off transparent
+  VFX when layered), and screen post-passes (`HoverOutlineRenderFeature`) follow at +2..+4. Update
+  `SpriteCard.IsSimpleFastPath` when adding `SpriteCard` shader features/uniforms.
+- Standalone shader inclusion & PSO warmup: place new hero/custom VFX shaders under `Assets/Fbt/View/Resources/Vfx`
+  (or `Assets/Fbt/View/Resources`) loaded via `ViewRuntimeUtils.ResolveShader` so release builds never strip them;
+  register hero `.mdx`/`.vpcf` paths in `HeroVisual.Effects` and warm shared/cached custom `Material`s (never ephemeral
+  per-cast materials) via `VfxPlayer.EnqueueMaterialWarmup` / `SkillFxLayer.PrewarmMaterials` in `UnitViews.Precache.cs`.
 - `VfxRenderFeature` requests depth on `VfxPlayer.WantsSceneDepth` (incl. `RenderProjected`) and scene color via
   per-camera `VfxPlayer.CameraWantsSceneColor`. Pooled lights (`RenderDeferredLight` / `VfxLightPlayer`, 24 URP
   lights) and sounds (`RenderSound` / `VfxSoundPlayer`, 24 3D voices, `ViewClock.ApplyBulletTimeAudio`).

@@ -1,60 +1,49 @@
 ---
 name: hero-vfx
 description: >-
-  Mandatory workflow for designing, creating, or reworking hero and master
-  skill VFX in fbt_unity. Enforces the asset-first pipeline hierarchy
-  (WC3 .mdx / Dota .vpcf / SkillFxLayer + BladePathSet over procedural slash
-  shaders), vertical-slice sign-off on 1 skill first, real Fuyuki camera
-  (16.6 m, FOV 60, HDR + Bloom) verification, A/B comparison against a
-  reference hero, and an independent critic subagent pass.
+  Workflow for designing, creating, or reworking hero and master skill VFX in
+  fbt_unity. Covers choosing authored VFX pipelines (VfxPlayer .mdx/.vpcf,
+  SkillFxLayer + BladePathSet, Unity particles/prefabs, or custom shaders and
+  textured 3D meshes — never procedural melee slash engines), build/perf/lifecycle
+  rules, vertical-slice sign-off on 1 skill first, and visual verification.
 ---
 
 # Hero & Master Skill VFX Workflow
 
-Use this skill whenever creating, rebuilding, or upgrading combat VFX for a hero or master (except strict 1-to-1 WC3 ports, which also follow `.agents/skills/wc3-port-audit/SKILL.md`).
+Use this skill when creating, rebuilding, or upgrading combat VFX for a hero or master (strict 1-to-1 WC3 ports also follow `.agents/skills/wc3-port-audit/SKILL.md`). Before writing code, also read `.agents/rules/view.md` (`ViewClock`, FoW gating, `HideFlags.HideAndDontSave` disposal, `UnitViews.IUnitLoadoutView`), `.agents/rules/vfx.md` (`VfxPlayer`, URP pass order, warmup), and `.agents/rules/local-visual.md` (`VisualAuditArena` capture recipes).
 
-## 1. Hard Pipeline Hierarchy (Asset-First, Never Procedural Slashes From Scratch)
-Choose the highest tier that fits the effect — never jump straight into hand-coding procedural shapes:
+## 1. Choose the Right Tool (Equal Authored Options)
+Pick whichever authored VFX pipeline gives the cleanest, most authentic result for the hero (and combine cleanly when needed — never forcing one tool onto every hero):
 
-1. **Tier 1 — Authored 3D / Particle Assets (`VfxPlayer`):**
-   - Existing WC3 `.mdx` or Dota `.vpcf` assets from `docs/VFX_CATALOG.md`, `docs/vfx_catalog`, and local source archives (`$env:FBT_WC3_MAP`, `$env:FBT_DOTA_ADDON`).
-   - Always inspect real contact sheets / rendered candidates before writing any C# code.
-2. **Tier 2 — Custom Combat Strikes & Blade Trails (`SkillFxLayer` + `BladePathSet`):**
-   - For original/custom melee slashes, thrusts, dashes, and impacts, reuse `SkillFxLayer` (`SkillRibbon.shader`, `SkillSprite.shader`, `SkillFire.shader`, as in `ValencinaFx`) with weapon sweeps baked from the hero's real `.fbx` clips via `BladePathSet` and studio-painted brushwork/noise/sprite textures (such as `Assets/Fbt/View/Resources/Vfx/Valencina`), tinted via calibrated 5-stop linear `SkillFxLayer.Ramp`.
-   - **NEVER** create a new 1000+ line procedural slash engine or multi-mode `atan2`/`smoothstep` slash shader for midair arcs, cones, rings, or bursts, and **NEVER** synthesize painterly slash/dust PNGs in Python.
-3. **Tier 3 — Procedural Shaders ONLY Where Math Shines:**
-   - Full-screen / camera post-processing & perceptual shifts (like `MysticEyes.shader` — depth-projected triplanar lines, peripheral warp, vignette, chromatic flash, audio distortion), victim material/lighting shifts, and `MapNavGrid`-draped ground zones (`BaseZoneGround.shader` with `Offset -2, -2` so curbs/sidewalks never tear).
-   - Combine Tier 1/2 combat silhouettes with Tier 3 world/camera/victim punctuation for signature hero atmosphere.
+1. **Authored 3D / Particle Assets (`VfxPlayer` — WC3 `.mdx` / Dota `.vpcf`):**
+   - Equal first-class choice for WC3/Dota ports, or when an asset from `docs/VFX_CATALOG.md` / `docs/vfx_catalog` or local packs (`$env:FBT_WC3_PACKS`, `$env:FBT_WC3_MAP`, `$env:FBT_DOTA_ADDON` in `AGENTS.local.md`) matches the hero's shape and motion cleanly.
+   - Preview local `.mdx` candidates visually first with `wc3_preview.py` (see `AGENTS.local.md`), import only chosen candidates via `Wc3MdxImporter.RunImport` (never bulk-import), and stay within a cohesive style/pack.
+   - Adapt palette/timing without duplicating `.mdx` files via `VfxPlayer.Effect.SetHueShift` (preserves HDR core), `VfxPlayer.Effect.SetTint` (supports HDR `> 1.0`), and `VfxPlayer.Effect.SetSequence`. For scale: use `VfxPlayer.Effect.Scale` for WC3 SetUnitScale parity, and `VfxPlayer.Effect.SetUniformScale` only when uniformly resizing custom non-WC3 `.mdx` effects (scales meshes and PRE2 HEAD quads together).
+   - If an imported trial `.mdx` is rejected, delete its unused `.mdx.bytes` — and remove textures only after confirming via `Assets/Art/VfxWc3/wc3_coverage.txt` / re-audit that no other `.mdx` references them.
+2. **Shared `SkillFxLayer` + `BladePathSet` (Painted Brushwork Slashes, Trails & Impacts):**
+   - Equal first-class choice for custom melee slashes, thrusts, dashes, and stylized brushwork impacts: reuse `SkillFxLayer` (`SkillRibbon.shader`, `SkillSprite.shader`, `SkillFire.shader`, as in `ValencinaFx` and `RyougiShikiFx`) with weapon sweeps baked from `.fbx` clips via `BladePathSet` and studio painted brushwork/noise/sprite textures already in `Assets/Fbt/View/Resources/Vfx` (`Assets/Fbt/View/Resources/Vfx/Valencina`, `Assets/Fbt/View/Resources/Vfx/LeiHeng`, `Assets/Fbt/View/Resources/Vfx/Kira`). Already obeys `Unit.TimeScale` and allocates 0 GC at runtime.
+3. **Unity Particle Systems / Prefabs (`ParticleSystem`, URP VFX materials/meshes):**
+   - Equal first-class choice for native emitter, shape, trail, flipbook, zone, or ambient control. Always use authored project textures/flipbooks (never default soft-circle blobs), set `playOnAwake = false` with bounded `maxParticles`, pool instances instead of per-hit instantiate/destroy, and avoid expensive physics collisions.
+4. **Custom Shaders & Textured 3D Mesh VFX:**
+   - Use for camera/depth post-processing (`MysticEyes.shader`), victim material/sever shifts (`ChromaticSever.shader`), `MapNavGrid`-draped ground zones (`BaseZoneGround.shader` with `Offset -2, -2`), and bespoke textured 3D mesh/ribbon geometry where `SkillFxLayer`/`.mdx`/`ParticleSystem` don't fit (e.g. tendrils in `DarkSakuraDevourView`, monumental sky rifts/cleaves in `RyougiBoundarySlashFx`, zippers, lightning — always textured with authored brushwork/noise maps, never bare math gradients).
 
-## 2. Layer Budget & Combat Grounding
-- **Max 3 roles per attack beat:** (1) one bold primary silhouette readable from 16.6 m, (2) one focused impact/accent flash, (3) sparse micro-detail (sparks/embers/dust). Never stack duplicate rings, double crowns, or 10+ lingering plumes in one spot.
-- **Match actual animation motion & weapon reach:** a short knife thrust gets a forward pierce/flash aligned to the hand, never a wide 170° sickle behind the target; ground decals must conform to `MapNavGrid` heights and curbs.
-- **Avoid placeholder geometry as a style reference:** simple mechanic telegraphs or temporary line markers are not visual benchmarks for combat polish.
+**Hard ban & file hygiene:** NEVER build a new procedural C# slash/ribbon engine for standard melee swings, slashes, or thrusts (reuse `SkillFxLayer` + `BladePathSet`, `.mdx`/`.vpcf`, or `ParticleSystem`), NEVER emit flat untextured `atan2`/`smoothstep` rings, cones, or donuts, and NEVER synthesize painterly slash/dust PNGs in Python. Split multi-skill hero VFX into small cohesive files by skill/role (like `ValencinaFx`) rather than 2000-line monoliths.
 
-## 3. Vertical-Slice Protocol (1 Skill First — Never Rewrite a Whole Kit Blind)
-1. **Step 0 — Pre-code gate:** show the user candidate asset previews (`.mdx`/`.vpcf` contact sheet or `SkillFxLayer` texture set), state the chosen Tier (1 / 2 / 3), and name the in-game visual benchmark (e.g. `ValencinaFx` Q1, WC3 `VfxPlayer` heroes, or `MysticEyes.shader` atmosphere). Ask before starting if creating or rebuilding a hero's kit.
-2. **Step 1 — Build ONLY 1 signature skill first** (e.g. R or one melee/dash combo).
-3. **Step 2 — Verify on real game framing + independent critic** (Sections 4–5).
-4. **Step 3 — Hand off that 1 skill for Play Mode feel check.** Scale the approved visual language to the remaining skills only after the user confirms it looks and feels right.
+## 2. Readability, HDR & Combat Grounding
+- **Keep each beat clean & cohesive:** 1 bold primary silhouette + focused impact flash + light micro-detail. Keep ONE unified palette across all beats of a skill; avoid stacking mismatched effects, bloom soup, or unmotivated lingering haze (fast strikes/slashes clear by `~+0.45 s`; persistent zones, buffs/auras, telegraphs, and heavy finishers with authored decay end cleanly after their duration with zero orphaned trails/emitters).
+- **Day vs night contrast & HDR:** pure additive washes out on sunlit Fuyuki tile — give daytime strikes a premultiplied/dark-ink body or contrast backing (like `SkillFxLayer` premultiplied `_Cover`), and keep HDR peaks calibrated so URP Bloom + ACES tonemapping don't blow night hits into white/yellow mush.
+- **Match weapon reach & motion:** anchor short knife thrusts to the hand/blade (not wide greatsword arcs behind the target), conform ground decals to `MapNavGrid`, and immediately reject any `.mdx`/`.vpcf` with black vertical bars, broken alpha cutouts, or dark blotches day or night.
 
-## 4. Real-Game Camera, Motion Strip & A/B Benchmark (`VisualAuditArena`)
-- Frame every VFX audit with `VisualAuditArena.FrameFuyukiCam` (exact `Fuyuki.unity` / `FollowCamera` view: 16.64 m offset `(0, 14, -9)`, FOV 60°, pitch 55°, HDR + URP PostProcessing / Bloom enabled by default). Never sign off on zoomed-in studio shots without the hero model.
-- Capture a **multi-beat motion strip** (`VisualAuditArena.CaptureStripPng`: startup `0.00 s`, peak `+0.06..0.10 s`, follow-through `+0.25 s`, tail `+0.45..0.60 s`) **with the real animated hero model and an enemy dummy** on `VisualArenaSurface.SplitAsphaltAndTile` (plus `nightShare: 1f` or real `Fuyuki.unity` curbs for ground effects).
-- Capture a side-by-side **A/B benchmark** (`VisualAuditArena.CaptureComparisonPng`) placing the new skill next to an accepted in-game benchmark effect at the exact same `VisualAuditArena.FrameFuyukiCam` distance so scale, brightness, and brushwork richness are checked against reality, not a vacuum.
+## 3. Build Safety, Performance & Combat Lifecycle (All Pipelines)
+- **Standalone shaders & PSO warmup**: place custom VFX shaders under `Assets/Fbt/View/Resources/Vfx` (or `Assets/Fbt/View/Resources`) loaded via `ViewRuntimeUtils.ResolveShader`, register `.mdx`/`.vpcf` paths in `HeroVisual.Effects`, and warm shared/cached materials in `UnitViews.Precache.cs` (`SkillFxLayer.PrewarmMaterials` / `VfxPlayer.EnqueueMaterialWarmup`; details in `.agents/rules/vfx.md`).
+- **4v4 performance budget**: 0 runtime GC allocations in combat (pool meshes, `MaterialPropertyBlock`s, and `ParticleSystem` rigs; never allocate per hit). Keep dynamic URP `Light`s shadowless, pooled, and sparse (never per-particle; `VfxLightPlayer` caps total lights at 24).
+- **Combat lifecycle checklist**:
+  - *Clock / slow-mo / pause:* `VfxPlayer.Effect.BindClock`, unit `dt` (`SkillFxLayer`), or unit-clock `simulationSpeed` / `ps.Simulate` (`ParticleSystem`).
+  - *Fog of War:* gate enemy loops, auras, zones, ribbons, `ParticleSystem` renderers/emission, and `Light`s strictly on FoW visibility.
+  - *Teleports & sudden turns:* call `VfxPlayer.Effect.BreakRibbons` / `SkillFxLayer.Detach` so trails never streak across the map.
+  - *Death / interrupt / round reset / reload:* stop channels/loops immediately, clear pooled rigs cleanly on round reset, and wire `HideFlags.HideAndDontSave` disposal per `.agents/rules/view.md`.
 
-## 5. Independent Critic Subagent (Anti-Self-Bias Gate)
-The session that wrote the VFX code is biased toward its own effort. Before reporting a new or reworked skill VFX to the user:
-1. Launch a fresh read-only `research` subagent (zero authoring context) and pass **only** the `VisualAuditArena.FrameFuyukiCam` HD frames / motion strip and A/B benchmark PNG paths.
-2. Instruct it to act as a ruthless art director and answer plainly:
-   - Clearly readable at 16.6 m / FOV 60° on both dark asphalt and light tile (neither invisible thin lines nor blown-out bloom soup)?
-   - Any programmer-art telltales (rigid sticks, flat floor stickers, geometric cones/donuts, noisy mesh clutter)?
-   - Anchored to the real weapon/hand motion and clean by `+0.45 s` (no lingering bush/artifacts)?
-   - Does it genuinely hold up next to the A/B reference effect?
-3. Fix concrete defects flagged by the critic. Cap tuning at **2 iterations** — if the visual still reads as programmer-art, stop tweaking shader constants and switch to a stronger asset tier (or ask the user for a VFX pack / manual Unity particle prefab).
-
-## 6. Autonomous Multi-Iteration Workflow (`run_workflow`)
-When the user requests a long autonomous multi-iteration VFX pass (1–3 hours, high token budget), run the reusable workflow script `.agents/skills/hero-vfx/scripts/vfx_iterate.py` via `run_workflow` instead of stretching a single chat past 40–60 turns:
-- **Model balance:** parallel read-only `research` scouts run on `flash` (`scout_model`), while art direction, Unity builds/renders, and fresh independent PNG critics run on `inherit` (`author_model` / `critic_model`).
-- **Single-writer Unity safety:** all C# edits, `refresh_unity`, and `VisualAuditArena` captures execute strictly sequentially; only read-only scouts and PNG critics fan out in parallel.
-- **Zero self-bias & safe rollback:** every build iteration and critic spawns with a clean context; hero-scoped file snapshots under `Logs/VfxWorkflow/` preserve baseline and best-scoring iterations without running destructive git resets or committing.
-- **Required inputs:** `hero`, `skills` (use a 1-skill list for vertical slice first unless the user asks for full kit), `style_brief`; optional `anchor_skill`, `benchmark`, `tournament_concepts` (`1..3`), `max_iterations_per_skill`, `pass_score`, `critics_per_round` (`1..2`), `max_seconds`, `dry_run`.
+## 4. Vertical-Slice Workflow (1 Skill First, Single Persistent Context)
+1. **Scope & align:** align with the user on style/palette and candidate previews **before creating or rebuilding a full hero/master kit from scratch** (or when aesthetic direction is genuinely open); for targeted single-skill VFX or clear canon, jump straight into the 1-skill vertical slice.
+2. **Build & iterate 1 signature skill first:** iterate rapidly inside one focused context (small tweak → compile → render → inspect via `.agents/rules/local-visual.md`). **Stagnation breaker:** if 2–3 tuning passes on the same asset or shader still look muddy, flat, or noisy, stop tweaking constants and switch asset or pipeline (or check with the user) instead of burning context.
+3. **Self-check & handoff:** inspect closeup day + night strips and gameplay-distance HD peak on `VisualAuditArena` (`.agents/rules/local-visual.md`), confirm clean fade-out and lifecycle hygiene, then hand off that 1 skill to the user for Play Mode feel check before scaling to the remaining skills.

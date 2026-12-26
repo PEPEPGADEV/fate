@@ -1,9 +1,9 @@
 # Architecture
 
-Compact system map of what exists now. Rationale lives in `docs/DECISIONS.md`, per-ability
-mechanics in `docs/ABILITIES.md`, public facade signatures in `docs/API_INDEX.md`, VFX internals
-in `docs/VFX_RUNTIME.md`, and layer contracts/traps in `.agents/rules/`. Keep this file a
-high-level subsystem map — do not list every partial file, hero class, or field name here.
+Compact system map of what exists now. Rationale lives in `docs/DECISIONS.md`, public facade
+signatures in `docs/API_INDEX.md`, VFX internals in `docs/VFX_RUNTIME.md`, and layer contracts/traps
+in `.agents/rules/`. Keep this file a high-level subsystem map — do not list every partial file,
+hero class, or field name here.
 
 ## Layers
 
@@ -65,7 +65,7 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   pointer and audio changes. Skill eligibility and temporary item slot order are resolved in Core.
 - **Replication**: `Simulation.IsAuthority` gates authority-only combat effects;
   `Simulation.WriteState` / `Simulation.ReadState` serialize full binary state with bitmasks.
-  Details: `docs/API_INDEX.md`, `docs/ABILITIES.md`, `.agents/rules/core.md`.
+  Details: `docs/API_INDEX.md`, `.agents/rules/core.md`.
 
 ## Netcode Math & Network (`Assets/Fbt/Core`, `Assets/Fbt/Net`)
 

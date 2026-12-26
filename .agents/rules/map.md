@@ -1,5 +1,6 @@
 ---
-trigger: manual
+trigger: model_decision
+description: Fuyuki map editing rules — deterministic C# district/stairs/ground builders, 0.32 m grid and 1.28 m tier snapping, nav/ground baking, FuyukiMapOptimizer revert/re-optimize order, and map shaders. Apply when editing Fuyuki map geometry, prefabs, shaders, or map builders.
 ---
 # Map editing rules
 

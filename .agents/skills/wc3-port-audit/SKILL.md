@@ -1,16 +1,22 @@
 ---
 name: wc3-port-audit
 description: >-
-  Step-by-step protocol for 1-to-1 porting and full auditing of WC3-staged
+  Step-by-step protocol for 1-to-1 porting and full auditing of Dota/WC3-staged
   abilities, combos, animations, clones, cameras, backdrops, and MDX VFX from
-  war3map.j/jo_fbt into fbt_unity. Use ONLY when porting or auditing WC3
-  abilities, combos, or WC3 staging/VFX parity.
+  war3map.j/jo_fbt and the Dota addon into fbt_unity. Use ONLY when porting or
+  auditing Dota/WC3 abilities, combos, or WC3 staging/VFX parity.
 ---
 
 # WC3 1-to-1 Port & Audit Protocol
 
-Use this workflow when porting a WC3 ability/combo or auditing its animations,
+Use this workflow when porting a Dota/WC3 ability or combo, or auditing its animations,
 staging, camera, backdrop, or MDX VFX parity against the WC3 original.
+
+## Hybrid Source Rule (Dota Addon + WC3 Map)
+- **Mechanics** (what a skill does, LVL, defenses, dashes) come from the Dota addon (`fate_balance_tendency`).
+- **Staging** comes from the WC3 map: cast times, timings, pauses, animations and their rates, pose durations, facing during casts, camera shake (`docs/WC3_IKKI.md` for Ikki), etc.
+- Engine workarounds in Dota (Stop() keeping a turn, override timers cutting poses, CustomModel tricks) are **not** mechanics — look at what WC3 does instead.
+- Adapt numbers and conventions to `fbt_unity` (never copy Dota or WC3 values blindly). Analysis comes from source code and data, not reference videos. Compare every ported skill with WC3, take the better one, and record non-obvious design choices in `docs/DECISIONS.md`.
 
 ## 1. Raw Line-by-Line Spec Table (No Prose Summaries)
 1. Read every JASS function, timer callback, and helper driving the skill from `0.00s` to final cleanup.
@@ -35,13 +41,13 @@ Check **every** effect in the table — never spot-check only 1–2:
 1. Exact `.mdx` path and textures.
 2. Anchor & origin (caster, victim, world point, bone vs ground, Z offset).
 3. Orientation: WC3 (Z-up, yaw CCW from +X, pitch/roll) → Unity (Y-up, left-handed) — verify yaw sign, 90°/180° forward offset, and pitch/roll tilt direction.
-4. Scale: ALWAYS use `VfxPlayer.Effect.Scale` (`MdxInstance.Scale`) for WC3 SetUnitScale / BlzSetSpecialEffectScale, NEVER `VfxPlayer.Effect.SetUniformScale` (which alters `MdxInstance.UnitScale`, inflates/shrinks PRE2 HEAD quads by s² area, and breaks `War3.exe` parity; `VfxPlayer.Effect.SetUniformScale` is strictly for custom non-WC3 particle tuning).
+4. Scale: ALWAYS use `VfxPlayer.Effect.Scale` (`MdxInstance.Scale`) for WC3 SetUnitScale / BlzSetSpecialEffectScale, NEVER `VfxPlayer.Effect.SetUniformScale` (which scales `MdxInstance.UnitScale` uniformly including PRE2 HEAD quads, breaking `War3.exe` parity where HEAD quads stay unscaled; `VfxPlayer.Effect.SetUniformScale` is strictly for custom non-WC3 uniform resizing).
 5. Lifetime, speed (`TimeScale`), fade/death playback, ribbon breaks on teleports, and cleanup on interruption.
 6. Visibility against black-void / custom backdrops (depth test, draw phase, hide runtime map props `"MapPropViews_Runtime"` alongside static arena geometry).
 
 ## 4. Leak-Free Visual Verification (Every Phase)
 1. Render key frames covering **every** distinct phase (opener, multi-hit/clones, backstep, finisher, cleanup), not just the single reported frame.
-2. In any `execute_code` capture script, wrap every temporary `Camera`, `GameObject`, and `RenderTexture` in `try / finally { Object.DestroyImmediate(...); }` — never leave `HideFlags.HideAndDontSave` objects in editor memory (they survive Play Mode and hijack `Display 1`).
+2. Prefer `VisualAuditArena` (`.agents/rules/local-visual.md`) inside `using (var arena = VisualAuditArena.Create(...))` for clean, zero-mutation renders. If an `execute_code` capture script must create a custom `Camera`, `GameObject`, or `RenderTexture`, wrap it in `try / finally { ViewRuntimeUtils.DestroySafe(...); }` — never leave `HideFlags.HideAndDontSave` objects in editor memory (they survive Play Mode and hijack `Display 1`).
 
 ## 5. Exit Paths & UI/Camera Restoration
 Before finishing, verify every exit path:

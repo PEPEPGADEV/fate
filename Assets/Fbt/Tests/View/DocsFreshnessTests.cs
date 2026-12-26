@@ -51,6 +51,7 @@ namespace Fbt.View.Tests
         const int MaxExpandedLayerRuleBytes = 8000;
         const int MaxStatusBytes = 6500;
         const int MaxArchitectureBytes = 36000;
+        const int MaxDecisionsBytes = 120000;
         // Emergency safety brake against runaway God-files; prefer cohesive classes over artificial partials.
         const int DefaultMaxSourceLines = 2400;
         // Ratchet on legacy partial class UnitViews files: new hero views must go in standalone Assets/Fbt/View/Heroes/<Hero>/.
@@ -91,18 +92,9 @@ namespace Fbt.View.Tests
         static IEnumerable<string> DocFiles()
         {
             yield return Path.Combine(Root, "AGENTS.md");
-            foreach (var single in new[]
-            {
-                "README.md",
-                Path.Combine(".agents", "skills", "handoff", "SKILL.md"),
-                Path.Combine(".agents", "skills", "wc3-port-audit", "SKILL.md"),
-                Path.Combine(".agents", "skills", "hero-vfx", "SKILL.md"),
-            })
-            {
-                var fullSingle = Path.Combine(Root, single);
-                if (File.Exists(fullSingle)) yield return fullSingle;
-            }
-            foreach (var dir in new[] { "docs", Path.Combine(".agents", "rules") })
+            var readme = Path.Combine(Root, "README.md");
+            if (File.Exists(readme)) yield return readme;
+            foreach (var dir in new[] { "docs", Path.Combine(".agents", "rules"), Path.Combine(".agents", "skills") })
             {
                 var full = Path.Combine(Root, dir);
                 if (!Directory.Exists(full)) continue;
@@ -307,6 +299,14 @@ namespace Fbt.View.Tests
                 int archBytes = Encoding.UTF8.GetByteCount(File.ReadAllText(archPath));
                 Assert.LessOrEqual(archBytes, MaxArchitectureBytes,
                     $"docs/ARCHITECTURE.md is {archBytes} B (max {MaxArchitectureBytes} B). Keep ARCHITECTURE.md a compact system map.");
+            }
+
+            var decisionsPath = Path.Combine(Root, "docs", "DECISIONS.md");
+            if (File.Exists(decisionsPath))
+            {
+                int decisionsBytes = Encoding.UTF8.GetByteCount(File.ReadAllText(decisionsPath));
+                Assert.LessOrEqual(decisionsBytes, MaxDecisionsBytes,
+                    $"docs/DECISIONS.md is {decisionsBytes} B (max {MaxDecisionsBytes} B). Keep DECISIONS.md to systemic architectural trade-offs only and archive old per-hero/session logs under docs/archive/.");
             }
 
             var rulesDir = Path.Combine(Root, ".agents", "rules");

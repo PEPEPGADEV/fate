@@ -1,5 +1,6 @@
 ---
-trigger: manual
+trigger: model_decision
+description: Fbt.Core simulation rules, snapshot serialization, tick step order, shared Core primitives, and mandatory interrupt/clash/grab safety checklist. Apply when planning or editing Assets/Fbt/Core.
 ---
 # Fbt.Core rules
 
@@ -18,12 +19,9 @@ trigger: manual
 - New modifier: register append-only in `ModifierTypes` (index = network id); override `Modifier.Write`/`Modifier.Read`.
 - New ability: subclass `Ability`, override `Ability.Execute` (`Ability.OnDashHit` for dashes), wire in `Loadouts`,
   and load KV numbers via `HeroData` (`Assets/Data/Resources/npc` `.kv.txt`).
-- **Core extension hygiene** (see `AGENTS.md` for global anti-duplication, `SimEvent`, and decomposition rules):
-  - Search the `Fbt.Core` section of `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `StandControllerAbility`, `ChargePool`, `Modifier`, `MapNavGrid`, `SimEventKind`, `AbilityRoles.cs`) before adding helpers.
-  - Reuse shared Core primitives instead of hero-local copies: `Ability.EmitCue`, `Unit.FindAbility`/`Unit.FindModifier`/`Unit.SnapPosition`, `Simulation.CanGrabEnemy`, `Simulation.HasBlockingDefense`, `Simulation.BeginItemDamageScope`/`Simulation.BeginMasterDamageScope`/`Simulation.BeginDamageSourceScope`, `ChargePool`, `StandControllerAbility`, `SharedStatusModifiers.cs` (`TremorModifier`/`MangModifier`), and `StatusEffects.cs` (`BurnModifier`, `StatusEffects.ApplyBurn`, `StatusEffects.AddTremor`).
-  - Put rare 1–2-hero role interfaces (`I*`) in `AbilityRoles.cs` rather than adding one-off virtual flags to `Ability.cs`, and delete any interface once its last implementation is removed (`DocsFreshnessTests.AbilityRolesInterfaces_AllHaveImplementations`).
-  - Shared `Fbt.Core` files outside registries (`Loadouts`, `TalentCatalog`, `ItemCatalog`, `ModifierTypes`) must have zero references to concrete hero classes (`Loadouts.PlayableHeroes` + `Loadouts.SandboxHeroes`), and hero files must never cross-couple (`DocsFreshnessTests` enforced).
-  - A Core hook in which an ability may strike later than its cast or dash runs inside `Simulation.Acting`, so the hit names its ability, LVL and cast.
+- **Shared Core primitives** (global anti-duplication/hero-isolation rules live in `AGENTS.md`; check `Fbt.Core` in `docs/API_INDEX.md` first):
+  - Reuse `Ability.EmitCue`, `Unit.FindAbility`/`Unit.FindModifier`/`Unit.SnapPosition`, `Simulation.CanGrabEnemy`, `Simulation.HasBlockingDefense`, `Simulation.BeginItemDamageScope`/`Simulation.BeginMasterDamageScope`/`Simulation.BeginDamageSourceScope`, `ChargePool`, `StandControllerAbility`, `SharedStatusModifiers.cs` (`TremorModifier`/`MangModifier`), and `StatusEffects.cs` (`BurnModifier`, `StatusEffects.ApplyBurn`, `StatusEffects.AddTremor`).
+  - A Core hook in which an ability may strike later than its cast or dash runs inside `Simulation.Acting`, so the hit names its ability, LVL, and cast.
 - Step order: time scales, dash/projectile tick resets, passive & item cooldowns, `Ability.StepAlways`,
   dead-unit `Ability.StepWhileDead` + `Modifier.SurvivesDeath`; live units in spawn order (StepUnit:
   modifiers, cooldowns, lock, knockback, stun, turn, dash/cast/move/attack); projectiles, watched attacks,
@@ -31,10 +29,10 @@ trigger: manual
 - Ability hooks run on the client mirror too: any state change outside authority-only helpers must be deterministic.
   Never call `Simulation.Spawn` when `!Simulation.IsAuthority`; clear `Unit.BufferedOrders` on loadout/round resets.
 - Combat & status invariants:
-  - Notify `IkkiT` of cast start before start hook/effect (delayed second hits tick outside StepUnit); `IkkiFF` windup sets slow immunity before `IkkiD` checks it, preserves F on windup interrupt, and ticks miss hold while stunned.
+  - Notify `IEnemyCastReactionAbility` listeners of cast start before start hook/effect.
   - Clear `Unit.IsDirectOnly` on `DashEnd.Collide` (keeping `DashEnd.Parried` for deflecting dashes) so winning projectiles hit clashed dashers same-tick.
   - Equal-LVL collisions emit `SimEventKind.AttackClash`; higher-LVL defeating lower-LVL emits `SimEventKind.DefensePierced`.
-  - Dispelling (basic or strong) the last `ZenitsuD` mark during `ZenitsuD.Finishing` must clear `ZenitsuD.Finishing`; `Unit.ArePassivesDisabled` gates passive procs/marks (`IkkiD`, `ZenitsuD`, `VespaD`). Zenitsu + Len charge-cancel-refund is intentional.
+  - `Unit.ArePassivesDisabled` gates all hero passive procs, marks, and auras.
 - **Interrupt, clash & grab safety checklist (mandatory on every new/edited skill, counter, grab, or custom dash)**:
   - **Never call `Simulation.ForceEndHeroCombos` from non-combo skills**: only G combos may force-end enemy combos; calling it from a regular skill/counter breaks active combos and extinguishes timed/round combo buffs (`HeiCombo` Blackout, `IkkiCombo`).
   - **Never bypass CC/shield/combo guards with raw `Simulation.CancelCast`, `Simulation.EndDash`, or undispellable locks**: prefer `Simulation.ApplyModifier` (`StunModifier`) and `Simulation.ResolveDefense`. Any custom grab, hold, counter lock, or dash halt on a non-combo skill must explicitly respect active combos (`Ability.IsCombo`, `Unit.IsComboProtected`, `Unit.IsComboAnchored`), stun-immune casts/dashes/actives (`Simulation.IgnoresActiveStun`, `Ability.IgnoresStunDuringCast`, `Ability.IgnoresStunDuringDash`, `Ability.IgnoresStunDuringActive`), `Unit.IsAnchored`, `ReactionCharmModifier.IsStunGuarded`, `Simulation.IsKnockbackBlocked`, and equal/higher-LVL `DefenseModifier`, and must never lock distant targets outside follow-up reach.

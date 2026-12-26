@@ -1,5 +1,6 @@
 ---
-trigger: manual
+trigger: model_decision
+description: Fbt.Net FishNet glue, server/client tick pipeline, MTU chunking, epoch guards, and spectator/reconnect rules. Apply when planning or editing Assets/Fbt/Net or netcode.
 ---
 # Fbt.Net rules
 
@@ -8,17 +9,11 @@ trigger: manual
   interpolation live in Core (`docs/DECISIONS.md`).
 - FishNet is pinned to git tag 4.7.3 in `Packages/manifest.json`. Tag 4.7.4 does not
   compile from git. Before bumping, check that the new tag compiles.
-- Server tick in `GameNet`: `GameNet.BeforeNetworkTick` fires in `TimeManager.OnUpdate` before
-  `TimeManager.OnTick` so `PlayerInput` samples combat input before the current frame's 60 Hz tick. On host,
-  enqueue local input via `ClientPrediction.CreateLocalHostFrame`, run `ServerInputQueue.ApplyTick`
-  for each player, `Simulation.Step`, sync host directly via `ClientPrediction.SyncLocalHost` (zero
-  loopback or interpolation buffer), and send 30 Hz `SnapshotBroadcast` (`SnapshotChunks.TicksPerSnapshot`)
-  to authenticated remote connections only. On remote clients, fresh discrete orders flush immediately
-  after `GameNet.BeforeNetworkTick` (deduped against same-frame ticks), while 60 Hz client ticks
-  stream continuous moves/aims, unacked UDP resends, and 4 Hz idle RTT heartbeats. `GameNet`
-  enables FishNet variable network timing, flushes Tugboat socket wakeups only on dirty frames (plus
-  LateUpdate outgoing flush for late-frame UI/HUD broadcasts), and keeps LiteNetLib's default 15 ms
-  sleep so internal disconnect timers stay accurate.
+- Tick & input cadence in `GameNet`:
+  - `GameNet.BeforeNetworkTick` fires in `TimeManager.OnUpdate` before `TimeManager.OnTick` so `PlayerInput` samples combat input before the current frame's 60 Hz tick.
+  - On host: enqueue local input via `ClientPrediction.CreateLocalHostFrame`, run `ServerInputQueue.ApplyTick` per player, `Simulation.Step`, sync host directly via `ClientPrediction.SyncLocalHost` (zero loopback or interpolation buffer), and send 30 Hz `SnapshotBroadcast` (`SnapshotChunks.TicksPerSnapshot`) to authenticated remote connections only.
+  - On remote clients: fresh discrete orders flush immediately after `GameNet.BeforeNetworkTick` (deduped against same-frame ticks), while 60 Hz client ticks stream continuous moves/aims, unacked UDP resends, and 4 Hz idle RTT heartbeats.
+  - `GameNet` enables FishNet variable network timing, flushes Tugboat socket wakeups only on dirty frames (plus LateUpdate outgoing flush for late-frame UI/HUD broadcasts), and keeps LiteNetLib's default 15 ms sleep so internal disconnect timers stay accurate.
 - Broadcast fields are primitives and byte arrays; `GameNet` converts game types. Every
   value from a client is validated by `Simulation.Apply`.
 - The tick rate comes from `Simulation.TickRate` and is set on `TimeManager` in

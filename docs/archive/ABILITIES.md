@@ -1067,24 +1067,17 @@ and `+1` Seal. Empowered Seals (`Unit.MasterEmpowered`) reduce Q/W/E/D Seal cost
 
 - `5` base max Seals (`90` s restore), standard Common Command Seals Q / W / E / D (`Loadouts.Slots`),
   **upgraded by default** (`MasterCore.IsUpgradedByDefault`).
-- **Passive — Black Grail Devour** (`MasterCore.DevoursOwnGrailShards`, `MasterCoreAbility.DevouredGrailShards`):
-  automatically devours every Holy Grail shard granted to her player (standard Grail boons are
-  unavailable; the paired hero still receives their Round 6 Yellow Talent via `Simulation.AddHolyGrailShards`),
-  permanently raising `Unit.MasterMaxMana` by `+1` and granting `+1` Seal per devoured shard (persists
-  across rounds, snapshot-synced).
-- **F — Shadow Giant** (`DarkSakuraShadowGiant`, `0` Seals, `45` s CD, `0.45` s cast + `0.4` s manifest linger, `850` u range around owner hero, **LVL 3**):
-  manifests behind her hero for a `0.45` s interruptible cast, then summons a towering volumetric
-  3D Shadow Giant (`Assets/Art/Masters/DarkSakura/shadow_giant.fbx`, rendered via `DarkSakuraShadowGiantView`,
-  `DarkSakuraCorruptionVfx.shader`, and 2-pass `DarkSakuraCrownVfx.shader` over a curb/wall-safe opaque
-  Grail swamp with a built-in segmented crimson countdown ring) at the aimed ground center. After a
-  clearly telegraphed `1.25` s overhead windup, the Giant smashes its fist dead-center across a `340` u
-  radius, resolving LVL 3 defenses via `Simulation.ResolveDefense` (`canParry: false`), dealing
-  `3.5 × max(STR, AGI, INT)` magical Master damage, applying `1.1` s `StunModifier`, and radially knocking
-  back victims `320` u over `0.3` s (strictly respecting `ReactionCharmModifier.IsStunGuarded`,
-  `Simulation.IgnoresActiveStun`, `Unit.IsComboProtected`, `Unit.IsAnchored`, and
-  `Simulation.IsKnockbackBlocked`), before sinking back into the swamp over `0.85` s.
-- **R — Grail Corruption** (`DarkSakuraCorruption`, `0` Seals, `15` s CD enemy / `150` s CD ally raise, `1.2` s cast + `0.45` s manifest linger, `750` u range around owner hero):
-  whenever Dark Sakura's player kills an enemy `UnitKind.Hero` (`IKillListener`), the Shadow captures that Servant's soul (unused soul charge persists across rounds so it works in 1v1 as well as team fights). Casting R manifests Dark Sakura and tears open a Heaven's Feel Grail Mud portal (`DarkSakuraCorruptionView`, `DarkSakuraCorruptionVfx.shader`, 2-pass `DarkSakuraCrownVfx.shader`), summoning a fully player-controllable blackened `UnitKind.Decoy` copy of that hero (`CorruptedHeroModifier`, shader `_Corruption` blackened obsidian + creeping blood-crimson Grail veins). Aiming R onto a fallen allied `UnitKind.Hero`'s body (within `180` u snap and `750` u range, even without an enemy soul; does not consume a held enemy soul) raises that ally's blackened body instead (`150` s CD, hiding their fallen corpse while active) and assigns full control directly to that allied player via `CorruptedHeroModifier.ControllerHeroId` / `Unit.CompanionControllerHeroId` (suppressing `DeathRecapPanel` while active). Both enemy and ally corrupted bodies can use all abilities and basic attacks **except G** (`Unit.BlocksComboAbilities`), all combat/defense levels `>= 1` (and their Stands) are hard-capped to **LVL 1** via `Unit.HardCombatLevelCap` / `Simulation.ClampUnitLevelCap` while **LVL 0 non-clashable** stays LVL 0 non-clashable, and HP drains unmitigated at `7.5%/s` (upgraded by default; `10%/s` unupgraded) until collapse. Control auto-switches to the Corrupted Hero on summon (switch back via Hero/Master/Tab keys or clicking units via `PlayerControlSelector` and `Order.ForCompanion`).
+- **Passive — Shared 5-Stage Evolution & Black Grail Devour** (`AngraMainyuEventState`, `MasterCore.DevoursOwnGrailShards`, `MasterCoreAbility.DevouredGrailShards`):
+  - **Shared 5 stages across all Dark Sakura players in the match**: thresholds `10,000` / `25,000` / `50,000` / `75,000` / `100,000` fed by damage dealt by players whose Master is `Loadouts.DarkSakura` (`Simulation.CreditSakuraEvolutionDamage`) plus `+5,000` per corpse devoured by R (`AngraMainyuEventState.CorpseDevourDamageBonus`).
+  - Each stage permanently grants `+1` max Command Seal (`+1`..`+5`) to every Dark Sakura Master (`Simulation.SyncAllDarkSakuraMaxMana`).
+  - **Black Shadow → Dark Sakura model swap**: Stages 0–2 manifest as **Black Shadow** (`Assets/Art/Masters/DarkSakura/black_shadow.fbx`, built from FUC `1009.gmo`); reaching Stage 3 (`50,000`, `AngraMainyuEventState.IsDarkSakuraModelUnlocked`) awakens the true **Dark Sakura** model (`Assets/Art/Masters/DarkSakura/dark_sakura.fbx`) for all Sakuras in the match.
+  - **Stage 5 Special Event — «Призыв Ангра Майнью» (`RoundEventId.AngraMainyu`)**: reaching `100,000` queues a once-per-match PvPvE Greater Grail (`Loadouts.AngraGrail`, `Assets/Art/Masters/DarkSakura/angra_grail.fbx`) eruption on the **next eligible normal Fuyuki round** (cleanly deferring around Round 8/16 Duel, Round 10 Tohno Mansion, and Round 12 Pepsiman; supports `EventBriefingState` pause & skip vote, F10 Events tab controls, and `AngraMainyuEventView` Crimson Eclipse lighting + FUC Stage 8 / Boss Battle OST). Phase 1 → Phase 2 (`<= 50%` boss HP or `>= 45` s): LVL 2 Shadow Giant slams (`DarkSakuraShadowGiantView`), boiling Black Mud pools (`65` DPS + `30%` `AngraMudSlowModifier`), LVL 1 radial Curse Orbs, and Phase 2 LVL 2 Grail Shockwave — all respecting defenses, active combos, stun-immunity, and `ReactionCharmModifier.IsStunGuarded`. Defeating the Greater Grail clears hazards and ends the eclipse; no extra permanent rewards yet.
+  - **Black Grail Devour**: automatically devours every Holy Grail shard granted to her player (`+1` max Seal and `+1` Seal immediately; standard Grail boons unavailable; Round 6 Yellow Talent preserved via `Simulation.AddHolyGrailShards`). All Grail-shard scaling on R is removed.
+- **R — Corpse Devour** (`DarkSakuraDevourCorpse`, `0` Seals, `25` s CD, `1.15` s cast + `0.45` s manifest linger, `850` u range, `220` u snap):
+  targets any fallen ally or enemy `UnitKind.Hero` corpse (`Unit.CorpseDevoured == false`) once per death. Visually reels the actual fallen hero corpse across the ground with 6 writhing crimson-obsidian tendrils into Sakura's abyssal vortex (`DarkSakuraDevourView`), hiding the devoured corpse, applying `DarkSakuraDevourHealModifier` (`50%` hero max HP gradually over `5` s), restoring **all** Master mana, and adding `+5,000` to `AngraMainyuEventState.SharedSakuraDamage`.
+- **Temporarily commented out in `Loadouts.DarkSakura`** (kept compiled in `MasterDarkSakura.cs` for future restoration):
+  - **F — Shadow Giant** (`DarkSakuraShadowGiant`, slot `-1`).
+  - **Legacy R — Grail Corruption** (`DarkSakuraCorruption`, shard scaling removed).
 
 ## Metal Bat (`Loadouts.MetalBat`, `metal_bat.kv.txt`, `metal_bat_abilities.kv.txt`)
 

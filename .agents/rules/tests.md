@@ -1,5 +1,6 @@
 ---
-trigger: manual
+trigger: model_decision
+description: EditMode test rules — invariant-only scope, hard bans on KV/presentation/sprawl tests, SimTest and TestTime helpers, DocsFreshnessTests, and batchmode execution. Apply when creating, editing, or running tests.
 ---
 # Test rules
 
@@ -19,6 +20,8 @@ trigger: manual
   - `Fbt.View.Tests` (`Assets/Fbt/Tests/View`): `DocsFreshnessTests` and `LayerAuditFixTests` (`GameNet`/FoW/`PredictedEventFilter`).
   Never use `AppDomain` string reflection to reach `Fbt.View` or `Fbt.Tools` from `Fbt.Core.Tests`; place
   any cross-layer tests in `Fbt.View.Tests` with direct compile-checked type references.
+- Batchmode tests (when Unity Editor is closed; paths from `AGENTS.local.md`):
+  `& '<Unity.exe>' -batchmode -projectPath <repo> -runTests -testPlatform EditMode -testResults TestResults\editmode.xml -logFile Logs\tests.log`
 - Cache shared disk/editor assets (`.vpcf.txt` trees, `.kv.txt`, `fuyuki.nav`, FBX prefabs, `VfxModelTable`)
   in `[OneTimeSetUp]` rather than re-reading or instantiating inside every `[TestCase]`.
 - Particle emitters floor floating accumulation; an integer duration/rate product can
