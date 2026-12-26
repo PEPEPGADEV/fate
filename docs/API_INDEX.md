@@ -883,6 +883,7 @@ byte ZoneId(float x, float y)
 virtual bool AffectsDamageOverTime { get; }
 virtual float AgilityBonus { get; }
 virtual float AllStatsPercent { get; }
+internal virtual bool AllowsDeadAllyCompanionControl { get; }
 virtual bool Anchors { get; }
 virtual float BarrierAmount { get; }
 virtual float BarrierMaxAmount { get; }
@@ -1841,6 +1842,7 @@ const int TimeChannelCount = 5
 internal static byte GetModifierOverrideCaps(Type type)
 IReadOnlyList<Ability> Abilities { get; }
 float Agility { get; }
+internal bool AllowsDeadAllyCompanionControl { get; }
 bool AllowsZeroLevelReduction { get; }
 bool AppearsDeadToEnemies { get; }
 bool AreMasterAbilitiesRevoked { get; }
