@@ -148,8 +148,8 @@ Shader "Fbt/RyougiKnife"
                 float stateBoost = lerp(0.55, 1.12, max(_Highlight * 0.88, _WarnFrac));
 
                 lit += activeGlow * (edgeBand * 0.28 + rimGlow * 0.38) * _EdgeIntensity * stateBoost * nightBoost;
-                // Crisp silver-cyan edge glint when W-highlighted so the blade catches the eye from 15 m without turning neon.
-                lit += float3(0.65, 1.10, 1.08) * (fresnel * steelBlade * _Highlight * 0.30);
+                // Crisp Mystic Ice-Blue edge glint when W-highlighted so the blade catches the eye from 15 m without turning neon.
+                lit += float3(0.45, 0.95, 1.32) * (fresnel * steelBlade * _Highlight * 0.30);
 
                 return half4(lit, 1.0);
             }
@@ -216,7 +216,7 @@ Shader "Fbt/RyougiKnife"
             half4 FragOutline(Varyings IN) : SV_Target
             {
                 float3 baseInk = _RimInkColor.rgb;
-                float3 hiInk = float3(0.04, 0.24, 0.26);
+                float3 hiInk = float3(0.03, 0.16, 0.30);
                 float3 warnInk = float3(0.32, 0.02, 0.04);
                 float3 col = lerp(baseInk, hiInk, _Highlight * 0.72 * IN.bladeMask);
                 col = lerp(col, warnInk, _WarnFrac * 0.88 * IN.bladeMask);

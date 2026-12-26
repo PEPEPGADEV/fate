@@ -897,6 +897,11 @@ namespace Fbt.Core
             int duelist0Id = Rounds.Duel.Duelist0Id;
             int duelist1Id = Rounds.Duel.Duelist1Id;
             Rounds.Duel.BeginFight(duelist0Id, duelist1Id);
+            if (Rounds.Duel.IsTriad)
+            {
+                uint seed = unchecked((uint)(Tick * 2654435761L) ^ ((uint)(duelist0Id + 17) * 2246822519u) ^ ((uint)(duelist1Id + 31) * 3266489917u) ^ 0x7A1AD301u);
+                Rounds.Duel.ResetTriadFightMalfunctions(seed);
+            }
             ClearAllMasterDuelState();
 
             Rounds.Remaining = RoundState.RoundDuration;
@@ -936,7 +941,7 @@ namespace Fbt.Core
 
             int cueUnitId = duelist0Id >= 0 ? duelist0Id : (duelist1Id >= 0 ? duelist1Id : 0);
             if (units.Count > cueUnitId)
-                EmitEvent(cueUnitId, SimEventKind.DuelCue, position: MapNavGrid.DuelArenaCenter, secondaryId: DuelState.CueFightStart);
+                EmitEvent(cueUnitId, SimEventKind.DuelCue, abilityIndex: Rounds.Duel.IsTriad ? 1 : 0, position: MapNavGrid.DuelArenaCenter, secondaryId: DuelState.CueFightStart);
 
             SyncTimeScales();
         }
@@ -1090,6 +1095,119 @@ namespace Fbt.Core
             if (!IsAuthority || !Rounds.Duel.IsFighting) return;
             StepTeamSquashRain(0, globalDt);
             StepTeamSquashRain(1, globalDt);
+        }
+
+        void StepTriadDuelMalfunctions(float globalDt)
+        {
+            if (!IsAuthority || !Rounds.Duel.IsTriadFighting || !(globalDt > 0f)) return;
+            Rounds.Duel.TriadFightElapsed = MathF.Min(3600f, Rounds.Duel.TriadFightElapsed + globalDt);
+            if (Rounds.Duel.TriadMalfunctionCooldown0 > 0f)
+                Rounds.Duel.TriadMalfunctionCooldown0 = MathF.Max(0f, Rounds.Duel.TriadMalfunctionCooldown0 - globalDt);
+            if (Rounds.Duel.TriadMalfunctionCooldown1 > 0f)
+                Rounds.Duel.TriadMalfunctionCooldown1 = MathF.Max(0f, Rounds.Duel.TriadMalfunctionCooldown1 - globalDt);
+        }
+
+        internal void OnTriadDuelistTookDamage(Unit victim, Unit source, float dealt, bool isDoT)
+        {
+            if (!IsAuthority || !Rounds.Duel.IsTriadFighting || victim == null || !victim.IsAlive
+                || victim.Kind != UnitKind.Hero || !Rounds.Duel.IsDuelist(victim))
+                return;
+            if (source == null || !AreHostile(source, victim) || dealt < DuelState.TriadMalfunctionMinDamage)
+                return;
+            int team = victim.Team;
+            if (team != 0 && team != 1) return;
+            float cd = team == 0 ? Rounds.Duel.TriadMalfunctionCooldown0 : Rounds.Duel.TriadMalfunctionCooldown1;
+            if (cd > Epsilon) return;
+
+            var active = Rounds.Duel.TriadMalfunctionsOf(team);
+            Span<TriadMalfunction> unbroken = stackalloc TriadMalfunction[3];
+            int unbrokenCount = 0;
+            if ((active & TriadMalfunction.HandsGunDamaged) == 0) unbroken[unbrokenCount++] = TriadMalfunction.HandsGunDamaged;
+            if ((active & TriadMalfunction.LegsControlsBroken) == 0) unbroken[unbrokenCount++] = TriadMalfunction.LegsControlsBroken;
+            if ((active & TriadMalfunction.HeadConcussed) == 0) unbroken[unbrokenCount++] = TriadMalfunction.HeadConcussed;
+            if (unbrokenCount == 0) return;
+
+            float chance = DuelState.ComputeTriadMalfunctionChance(Rounds.Duel.TriadFightElapsed);
+            if (isDoT) chance *= DuelState.TriadMalfunctionDotScale;
+            if (Rounds.Duel.NextTriadMalfunctionRandom01() >= chance) return;
+
+            var chosen = unbroken[(int)(Rounds.Duel.NextTriadMalfunctionRandom() % (uint)unbrokenCount)];
+            ApplyTriadMalfunctionInternal(team, chosen, victim);
+        }
+
+        internal bool TryTriggerTriadMalfunction(int team, TriadMalfunction malfunction)
+        {
+            if (!IsAuthority || !Rounds.Duel.IsTriadFighting || (team != 0 && team != 1) || !DuelState.IsSingleMalfunction(malfunction))
+                return false;
+            if (Rounds.Duel.HasTriadMalfunction(team, malfunction)) return false;
+            var duelist = GetUnit(Rounds.Duel.DuelistOf(team));
+            if (duelist == null || !duelist.IsAlive) return false;
+            return ApplyTriadMalfunctionInternal(team, malfunction, duelist);
+        }
+
+        bool ApplyTriadMalfunctionInternal(int team, TriadMalfunction malfunction, Unit duelist)
+        {
+            if (team == 0)
+            {
+                Rounds.Duel.TriadMalfunctions0 |= malfunction;
+                Rounds.Duel.TriadMalfunctionCooldown0 = DuelState.TriadMalfunctionIcd;
+                if (malfunction == TriadMalfunction.HeadConcussed)
+                {
+                    byte next = unchecked((byte)(Rounds.Duel.TriadHeadScrambleSeq0 + 1));
+                    Rounds.Duel.TriadHeadScrambleSeq0 = next == 0 ? (byte)1 : next;
+                }
+            }
+            else
+            {
+                Rounds.Duel.TriadMalfunctions1 |= malfunction;
+                Rounds.Duel.TriadMalfunctionCooldown1 = DuelState.TriadMalfunctionIcd;
+                if (malfunction == TriadMalfunction.HeadConcussed)
+                {
+                    byte next = unchecked((byte)(Rounds.Duel.TriadHeadScrambleSeq1 + 1));
+                    Rounds.Duel.TriadHeadScrambleSeq1 = next == 0 ? (byte)1 : next;
+                }
+            }
+
+            short cue = malfunction switch
+            {
+                TriadMalfunction.HandsGunDamaged => DuelState.CueTriadHandsDamaged,
+                TriadMalfunction.LegsControlsBroken => DuelState.CueTriadLegsBroken,
+                _ => DuelState.CueTriadHeadConcussed,
+            };
+            EmitEvent(duelist.Id, SimEventKind.DuelCue, abilityIndex: team, position: duelist.Position, secondaryId: cue);
+            return true;
+        }
+
+        /// <summary>
+        /// Repairs a single active Triad crew/module malfunction on <paramref name="actor"/>'s team.
+        /// Authoritatively restricted to the team's <see cref="TriadRole.Head"/> pilot during Triad Fighting.
+        /// </summary>
+        public bool RepairTriadMalfunction(Unit actor, TriadMalfunction malfunction)
+        {
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !Rounds.Duel.IsTriadFighting) return false;
+            var hero = actor != null && actor.Kind != UnitKind.Hero ? GetHero(actor) : actor;
+            if (hero == null || (hero.Team != 0 && hero.Team != 1)) return false;
+            if (Rounds.Duel.GetTriadRole(hero) != TriadRole.Head) return false;
+            if (!DuelState.IsSingleMalfunction(malfunction)) return false;
+            int team = hero.Team;
+            if (!Rounds.Duel.HasTriadMalfunction(team, malfunction)) return false;
+            var duelist = GetUnit(Rounds.Duel.DuelistOf(team));
+            if (duelist == null || !duelist.IsAlive) return false;
+
+            if (team == 0)
+            {
+                Rounds.Duel.TriadMalfunctions0 &= ~malfunction;
+                Rounds.Duel.TriadMalfunctionCooldown0 = MathF.Max(Rounds.Duel.TriadMalfunctionCooldown0, DuelState.TriadMalfunctionPostRepairGrace);
+            }
+            else
+            {
+                Rounds.Duel.TriadMalfunctions1 &= ~malfunction;
+                Rounds.Duel.TriadMalfunctionCooldown1 = MathF.Max(Rounds.Duel.TriadMalfunctionCooldown1, DuelState.TriadMalfunctionPostRepairGrace);
+            }
+
+            int packed = (team << 4) | (int)malfunction;
+            EmitEvent(duelist.Id, SimEventKind.DuelCue, abilityIndex: packed, position: duelist.Position, secondaryId: DuelState.CueTriadRepaired);
+            return true;
         }
 
         void StepTeamSquashRain(int team, float globalDt)
@@ -1271,13 +1389,9 @@ namespace Fbt.Core
             if (!Rounds.Duel.IsActive) return;
 
             bool wasFighting = Rounds.Duel.IsFighting || Rounds.Duel.IsVoidEscapeHold;
-            bool wasTriad = Rounds.Duel.IsTriad;
             int winnerDuelistId = wasFighting && (winner == 0 || winner == 1)
                 ? Rounds.Duel.DuelistOf(winner)
                 : -1;
-            int winHeadId = wasFighting && wasTriad && (winner == 0 || winner == 1) ? Rounds.Duel.TriadPilotOf(winner, TriadRole.Head) : -1;
-            int winHandsId = wasFighting && wasTriad && (winner == 0 || winner == 1) ? Rounds.Duel.TriadPilotOf(winner, TriadRole.Hands) : -1;
-            int winLegsId = wasFighting && wasTriad && (winner == 0 || winner == 1) ? Rounds.Duel.TriadPilotOf(winner, TriadRole.Legs) : -1;
 
             // Pay out Pig Merchant bets before EndActive clears them (2× payout on win, 1× refund on draw).
             if (wasFighting && Rounds.Duel.Bets.Count > 0)
@@ -1310,24 +1424,11 @@ namespace Fbt.Core
             Rounds.EventBriefing.ClearActive();
             Rounds.Duel.EndActive(winnerDuelistId, recordResult: wasFighting);
 
-            if (wasTriad)
-            {
-                GrantTriadWinnerTalent(winHeadId, -1, -1);
-                GrantTriadWinnerTalent(winHandsId, winHeadId, -1);
-                GrantTriadWinnerTalent(winLegsId, winHeadId, winHandsId);
-            }
-            else if (winnerDuelistId >= 0 && GetUnit(winnerDuelistId) is Unit winnerDuelist
+            if (winnerDuelistId >= 0 && GetUnit(winnerDuelistId) is Unit winnerDuelist
                 && TalentCatalog.HasManualNodesInTier(winnerDuelist.Loadout, TalentTier.Yellow))
             {
                 AddTalentCurrency(winnerDuelist, TalentTier.Yellow, 1);
             }
-        }
-
-        void GrantTriadWinnerTalent(int unitId, int prevA, int prevB)
-        {
-            if (unitId < 0 || unitId == prevA || unitId == prevB) return;
-            if (GetUnit(unitId) is Unit pilot && TalentCatalog.HasManualNodesInTier(pilot.Loadout, TalentTier.Yellow))
-                AddTalentCurrency(pilot, TalentTier.Yellow, 1);
         }
 
         internal Vector2 ResolveNearestInCurrentZone(Vector2 origin, Vector2 desired)

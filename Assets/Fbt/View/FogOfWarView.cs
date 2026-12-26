@@ -44,6 +44,7 @@ namespace Fbt.View
             public uint BlockedDoorMask;
             public int SnowSlot;
             public bool BloodEclipse;
+            public bool TriadHeadConcussed;
 
             public bool Equals(in VisionHeader other) =>
                 OwnTeam == other.OwnTeam
@@ -53,7 +54,8 @@ namespace Fbt.View
                 && DynamicSightStamp == other.DynamicSightStamp
                 && BlockedDoorMask == other.BlockedDoorMask
                 && SnowSlot == other.SnowSlot
-                && BloodEclipse == other.BloodEclipse;
+                && BloodEclipse == other.BloodEclipse
+                && TriadHeadConcussed == other.TriadHeadConcussed;
         }
 
         struct VisionSource
@@ -112,6 +114,7 @@ namespace Fbt.View
         static int boundTeam = -1;
         static int boundOwnUnitId = -1;
         static bool boundIsolated;
+        static bool boundTriadHeadConcussed;
         static bool boundInSnow;
         static int boundSnowSlot;
         static int boundRound = -1;
@@ -147,6 +150,7 @@ namespace Fbt.View
         static Vector4 lastFowTexelSize;
 
         internal static bool IsActive { get; private set; }
+        internal static bool IsTriadHeadConcussed { get; private set; }
         internal static int TextureVersion { get; private set; }
         internal static int MinimapVersion { get; private set; }
 
@@ -233,6 +237,7 @@ namespace Fbt.View
         internal static void Clear()
         {
             IsActive = false;
+            IsTriadHeadConcussed = false;
             hasSnapped = false;
             uploaded = false;
             boundSnowSlot = 0;
@@ -241,6 +246,7 @@ namespace Fbt.View
             boundTeam = -1;
             boundOwnUnitId = -1;
             boundIsolated = false;
+            boundTriadHeadConcussed = false;
             boundInSnow = false;
             boundRound = -1;
             lastStampTime = -100.0;
@@ -406,6 +412,20 @@ namespace Fbt.View
             int ownTeam = ownUnit.Team;
             int ownUnitId = ownUnit.Id;
             bool isolated = world.IsVisionIsolated(ownUnit);
+            var localTriadRole = views?.Input != null && views.Input.LocalTriadRole != TriadRole.None
+                ? views.Input.LocalTriadRole
+                : world.GetTriadRole(ownUnit);
+            int localTriadTeam = ownTeam;
+            if (views?.Input != null && views.Input.LocalTriadActorHeroId >= 0
+                && world.GetUnit(views.Input.LocalTriadActorHeroId) is Unit triadActor
+                && (triadActor.Team == 0 || triadActor.Team == 1))
+            {
+                localTriadTeam = triadActor.Team;
+            }
+            bool triadHeadConcussed = world.Rounds.Duel.IsTriadArena
+                && localTriadRole == TriadRole.Head
+                && (localTriadTeam == 0 || localTriadTeam == 1)
+                && world.Rounds.Duel.HasTriadMalfunction(localTriadTeam, TriadMalfunction.HeadConcussed);
             bool inSnow = MapWorld.Current != null
                 ? MapWorld.Current.ShownZone == MapWorld.SnowZone
                 : (ownUnit.IsAlive && nav.ZoneId(ownUnit.Position.X, ownUnit.Position.Y) == MapNavGrid.ZoneSnow);
@@ -427,7 +447,7 @@ namespace Fbt.View
             bool snowZoneChanged = inSnow != boundInSnow;
             bool snowSlotChanged = snowSlot != boundSnowSlot;
             bool contextChanged = world != boundWorld || navLayoutChanged || ownTeam != boundTeam || roundNumber != boundRound;
-            bool viewerChanged = ownUnitId != boundOwnUnitId || isolated != boundIsolated || snowZoneChanged || snowSlotChanged;
+            bool viewerChanged = ownUnitId != boundOwnUnitId || isolated != boundIsolated || triadHeadConcussed != boundTriadHeadConcussed || snowZoneChanged || snowSlotChanged;
             bool snap = !Application.isPlaying || !hasSnapped || contextChanged || snowZoneChanged || snowSlotChanged;
 
             boundWorld = world;
@@ -435,6 +455,8 @@ namespace Fbt.View
             boundTeam = ownTeam;
             boundOwnUnitId = ownUnitId;
             boundIsolated = isolated;
+            boundTriadHeadConcussed = triadHeadConcussed;
+            IsTriadHeadConcussed = triadHeadConcussed;
             boundInSnow = inSnow;
             boundSnowSlot = snowSlot;
             boundRound = roundNumber;
@@ -449,7 +471,7 @@ namespace Fbt.View
                 int dynamicSightStamp = nav.GetDynamicSightStamp();
                 if (mansionEvent)
                     dynamicSightStamp ^= unchecked((int)(blockedDoorMask * 2654435761u));
-                GatherVisionInputs(world, ownUnit, isolated, dynamicSightStamp, blockedDoorMask, snowSlot, views, out var curHeader);
+                GatherVisionInputs(world, ownUnit, isolated, triadHeadConcussed, localTriadTeam, dynamicSightStamp, blockedDoorMask, snowSlot, views, out var curHeader);
                 if (snap || navChanged || !hasPrevVisionSig || !VisionInputsMatch(in curHeader))
                 {
                     SaveVisionInputs(in curHeader);
@@ -636,7 +658,7 @@ namespace Fbt.View
             }
             else
             {
-                fogColor = isolated || mansionFlashback ? BlackoutFogColor : FogColor;
+                fogColor = isolated || mansionFlashback || triadHeadConcussed ? BlackoutFogColor : FogColor;
             }
             if (!inSnow && !isolated && !mansionFlashback && !mansionEvent && views != null)
             {
@@ -662,7 +684,7 @@ namespace Fbt.View
             EnemyVisionConeView.Update(world, ownUnit, views, active: true);
         }
 
-        static void GatherVisionInputs(Simulation world, Unit ownUnit, bool isolated, int dynamicSightStamp, uint blockedDoorMask, int snowSlot, UnitViews views, out VisionHeader header)
+        static void GatherVisionInputs(Simulation world, Unit ownUnit, bool isolated, bool triadHeadConcussed, int triadTeam, int dynamicSightStamp, uint blockedDoorMask, int snowSlot, UnitViews views, out VisionHeader header)
         {
             int ownTeam = ownUnit.Team;
             int ownUnitId = ownUnit.Id;
@@ -670,8 +692,11 @@ namespace Fbt.View
             bool mansionEvent = world.Rounds.TohnoMansionEvent.Active;
             bool shiftedSnow = snowSlot > 0;
             float snowShiftX = shiftedSnow ? MapNavGrid.SnowSlotOffsetX(snowSlot) : 0f;
-            bool hasZone = !isolated && !shiftedSnow && world.Rounds.IsCaptureZoneActive;
-            bool hasSpawn = !isolated && !shiftedSnow && roundsEnabled && (ownTeam == 0 || ownTeam == 1);
+            bool hasZone = !isolated && !triadHeadConcussed && !shiftedSnow && world.Rounds.IsCaptureZoneActive;
+            bool hasSpawn = !isolated && !triadHeadConcussed && !shiftedSnow && roundsEnabled && (ownTeam == 0 || ownTeam == 1);
+            int triadDuelistId = triadHeadConcussed && (triadTeam == 0 || triadTeam == 1)
+                ? world.Rounds.Duel.DuelistOf(triadTeam)
+                : -1;
 
             bool bloodEclipse = !isolated && views != null && views.IllusionCameraFocus.BloodEclipseActive;
             header = new VisionHeader
@@ -684,6 +709,7 @@ namespace Fbt.View
                 BlockedDoorMask = blockedDoorMask,
                 SnowSlot = snowSlot,
                 BloodEclipse = bloodEclipse,
+                TriadHeadConcussed = triadHeadConcussed,
             };
 
             curSources.Clear();
@@ -771,8 +797,8 @@ namespace Fbt.View
             {
                 var u = units[i];
                 if (u == null) continue;
-                bool isAllied = world.AreAllies(u, ownUnit);
-                if (isAllied && !isolated)
+                bool isAllied = triadHeadConcussed ? u.Team == triadTeam : world.AreAllies(u, ownUnit);
+                if (isAllied && !isolated && !triadHeadConcussed)
                 {
                     var abs = u.Abilities;
                     for (int a = 0; a < abs.Count; a++)
@@ -814,14 +840,17 @@ namespace Fbt.View
                 if (isAllied)
                 {
                     if (isolated && u.Id != ownUnitId) continue;
+                    if (triadHeadConcussed && (triadDuelistId >= 0 ? u.Id != triadDuelistId : u.Id != ownUnitId)) continue;
                     vision = world.GetUnitVision(u);
-                    if (bloodEclipse && u.Id == ownUnitId && vision.MaxRadius > 820f)
+                    if (triadHeadConcussed)
+                        vision = VisionProfile.Circle(Mathf.Min(vision.MaxRadius, DuelState.TriadHeadConcussedVisionRadius), unobstructed: false);
+                    else if (bloodEclipse && u.Id == ownUnitId && vision.MaxRadius > 820f)
                         vision = VisionProfile.Circle(820f, vision.Unobstructed);
                     unobstructed = vision.Unobstructed;
                 }
                 else
                 {
-                    if (mansionEvent) continue;
+                    if (mansionEvent || triadHeadConcussed) continue;
                     if (u.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(u)?.Stage != StrashilkaMineStage.Opening)
                         continue;
                     bool hasTrueSight = isolated ? world.HasTrueSightFor(u, ownUnit) : world.HasTrueSight(u, ownTeam);

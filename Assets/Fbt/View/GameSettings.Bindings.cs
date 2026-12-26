@@ -49,6 +49,8 @@ namespace Fbt.View
             ActionBinding.Shop => shopBind,
             ActionBinding.QuickBuy => quickBuyBind,
             ActionBinding.StickyBuy => stickyBuyBind,
+            ActionBinding.StickyBuy2 => stickyBuy2Bind,
+            ActionBinding.StickyBuy3 => stickyBuy3Bind,
             _ => InputBind.Empty,
         };
 
@@ -199,13 +201,15 @@ namespace Fbt.View
             ActionBinding.Scoreboard => "Таблица счёта",
             ActionBinding.PauseMatch => "Пауза матча",
             ActionBinding.Ping => "Пинг на карте",
-            ActionBinding.DrawStory => "Режим рисования (Написать историю)",
+            ActionBinding.DrawStory => "Режим рисования (Рохан)",
             ActionBinding.RemovePortal => "Удалить портал (Бруно)",
             ActionBinding.SeveredHand => "Отрезать руку (Кира)",
             ActionBinding.SelfCast => "Применение на себя",
             ActionBinding.Shop => "Лавка (магазин)",
             ActionBinding.QuickBuy => "Быстрая покупка (очередь)",
-            ActionBinding.StickyBuy => "Купить закреплённый предмет",
+            ActionBinding.StickyBuy => "Купить закреплённый слот 1",
+            ActionBinding.StickyBuy2 => "Купить закреплённый слот 2",
+            ActionBinding.StickyBuy3 => "Купить закреплённый слот 3",
             _ => action.ToString(),
         };
 
@@ -371,6 +375,14 @@ namespace Fbt.View
                 case ActionBinding.StickyBuy:
                     stickyBuyBind = bind;
                     setString(KeyStickyBuyStr, bind.ToString());
+                    break;
+                case ActionBinding.StickyBuy2:
+                    stickyBuy2Bind = bind;
+                    setString(KeyStickyBuy2Str, bind.ToString());
+                    break;
+                case ActionBinding.StickyBuy3:
+                    stickyBuy3Bind = bind;
+                    setString(KeyStickyBuy3Str, bind.ToString());
                     break;
             }
         }

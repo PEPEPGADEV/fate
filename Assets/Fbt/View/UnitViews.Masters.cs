@@ -96,7 +96,11 @@ namespace Fbt.View
                     case DarkSakuraShadowGiant.CueCastStart:
                     {
                         if (!hidden)
-                            PlaySound(e, "Masters/sakura_f_voice");
+                        {
+                            var world = owner.boundClient?.World;
+                            bool sakuraModel = world == null || world.Rounds.AngraMainyu.IsDarkSakuraModelUnlocked;
+                            PlaySound(e, sakuraModel ? "Masters/sakura_f_voice" : "Masters/sakura_stage_shadow");
+                        }
                         break;
                     }
                     case DarkSakuraShadowGiant.CueGiantSummon:
@@ -135,16 +139,6 @@ namespace Fbt.View
 
                 switch (ev.SecondaryId)
                 {
-                    case DarkSakuraCorruption.CueSoulCaptured:
-                    {
-                        if (posVisible)
-                        {
-                            DarkSakuraCorruptionView.SpawnSoulCapture(world, ev.Position, friendly);
-                            owner.PlayPositionalSound("Masters/sakura_r_capture", worldPos, unit.TimeScale, unit.Id,
-                                volumeScale: own ? 1.0f : 0.78f, minDist: 28f, maxDist: 120f);
-                        }
-                        break;
-                    }
                     case DarkSakuraCorruption.CueCastStart:
                     {
                         if (!hidden)
@@ -217,7 +211,7 @@ namespace Fbt.View
                         if (posVisible)
                         {
                             int targetHeroId = world?.GetMasterTargetHero(unit)?.Id ?? -1;
-                            DarkSakuraDevourView.SpawnDevourComplete(world, ev.Position, targetHeroId, friendly);
+                            DarkSakuraDevourView.SpawnDevourComplete(world, unit.Id, ev.Position, targetHeroId, friendly);
                             owner.PlayPositionalSound("Masters/sakura_devour_gulp", worldPos, unit.TimeScale, unit.Id,
                                 volumeScale: own ? 1.0f : 0.80f, minDist: 26f, maxDist: 115f);
                             bool nearViewer = own || (ownUnit != null && ev.Position != default
@@ -867,6 +861,8 @@ namespace Fbt.View
                     string desiredClip = casting
                         ? ((sakuraCast == dsc || sakuraCast == dsd) ? "spell_r" : "spell_f")
                         : (!string.IsNullOrEmpty(mv.DarkSakuraCastClip) ? mv.DarkSakuraCastClip : "spell_r");
+                    if (e.Animation != null && e.Animation[desiredClip] == null && e.Animation["spell_r"] != null)
+                        desiredClip = "spell_r";
                     bool isR = desiredClip == "spell_r";
                     float clipLen = e.Animation != null && e.Animation[desiredClip] != null
                         ? Mathf.Max(0.1f, e.Animation[desiredClip].length)

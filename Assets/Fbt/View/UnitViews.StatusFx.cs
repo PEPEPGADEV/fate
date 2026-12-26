@@ -899,10 +899,15 @@ namespace Fbt.View
             if (drawn.Loadout == Loadouts.Squash && SquashAbility.Of(drawn) is SquashAbility privSq && privSq.IsPrivateHallucination)
                 return drawn.IsAlive && viewer != null && viewer.Id == privSq.PrivateTargetUnitId && drawnSim.IsVisibleTo(drawn, viewer);
             if (viewer == null) return true;
-            if (drawn.IsAlive) return drawnSim.IsVisibleTo(drawn, viewer);
-            if (drawn.IsHiddenFromMap) return false;
-            if (drawnSim.AreAllies(drawn, viewer)) return true;
-            if (!drawnSim.HasSightFor(viewer, drawn.Position)) return false;
+            bool visible;
+            if (drawn.IsAlive) visible = drawnSim.IsVisibleTo(drawn, viewer);
+            else if (drawn.IsHiddenFromMap) visible = false;
+            else if (drawnSim.AreAllies(drawn, viewer)) visible = true;
+            else visible = drawnSim.HasSightFor(viewer, drawn.Position);
+            if (!visible) return false;
+            if (FogOfWarView.IsTriadHeadConcussed && !drawnSim.AreAllies(drawn, viewer)
+                && FogOfWarView.TrySampleSimPointVisible(drawn.Position, out bool headVis) && !headVis)
+                return false;
             return true;
         }
 

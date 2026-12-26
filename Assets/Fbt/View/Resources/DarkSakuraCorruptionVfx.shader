@@ -10,6 +10,9 @@ Shader "Fbt/DarkSakuraCorruptionVfx"
 {
     Properties
     {
+        _NoiseTex ("Painted Flow Noise", 2D) = "gray" {}
+        _SmokeTex ("Abyss Smoke / Fog", 2D) = "gray" {}
+        _CrackTex ("Fissure Crack Map", 2D) = "black" {}
         _PrimaryColor ("Primary Color", Color) = (0.007, 0.002, 0.006, 0.99)
         _AccentColor ("Accent Color", Color) = (1.75, 0.032, 0.038, 1.0)
         _Mode ("Mode (0=Mud, 1=Ribbon, 2=Wisp, 3=Crater, 5=Shard, 6=Telegraph, 7=CastPool, 8=CurseOrb, 9=SkyRift)", Float) = 0.0
@@ -38,6 +41,10 @@ Shader "Fbt/DarkSakuraCorruptionVfx"
             #pragma fragment Frag
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            TEXTURE2D(_NoiseTex); SAMPLER(sampler_NoiseTex);
+            TEXTURE2D(_SmokeTex); SAMPLER(sampler_SmokeTex);
+            TEXTURE2D(_CrackTex); SAMPLER(sampler_CrackTex);
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _PrimaryColor;
@@ -111,53 +118,58 @@ Shader "Fbt/DarkSakuraCorruptionVfx"
 
                 if (mode == 0 || mode == 6 || mode == 7)
                 {
-                    // Deep opaque liquid pitch-black Heaven's Feel Grail mud pool (crisp on both asphalt and sunlit concrete).
+                    // Textured glossy pitch-black Heaven's Feel Grail tar/mud pool (crisp on both dark asphalt and sunlit tile).
+                    // Driven by painted flow noise + abyss smoke + fracture cracks so there is NEVER neon procedural spaghetti.
                     float rRaw = input.uv.x;
                     float ang = input.uv.y * 6.2831853;
                     float2 dir = float2(cos(ang), sin(ang));
                     float prog = saturate(_Progress);
 
-                    // Mode 7 (R CastPool): smoothly opens from 0.34 -> 1.0 radius over the cast so handoff to Mode 0 is 100% seamless.
                     float r = mode == 7
                         ? rRaw / max(0.20, lerp(0.34, 1.0, smoothstep(0.0, 0.92, prog)))
                         : rRaw;
                     float2 p = dir * r;
 
-                    float spin = ang + r * 2.4 - t * 0.72 + _Seed;
-                    float2 swirlP = float2(cos(spin), sin(spin)) * r * 2.6;
-                    float n1 = Fbm2(swirlP + float2(t * 0.16, -t * 0.14) + _Seed * 1.7);
-                    float n2 = Fbm2(p * 4.8 + float2(n1 * 1.9, -n1 * 1.6) - t * 0.22);
+                    float spin = ang + r * 1.9 - t * 0.42 + _Seed;
+                    float2 swirlUv = float2(cos(spin), sin(spin)) * (r * 0.62) + float2(0.5 + _Seed * 0.17, 0.5 - _Seed * 0.13);
+                    float nTex1 = SAMPLE_TEXTURE2D(_NoiseTex, sampler_NoiseTex, swirlUv + float2(t * 0.045, -t * 0.038)).r;
+                    float smokeTex = 1.0 - SAMPLE_TEXTURE2D(_SmokeTex, sampler_SmokeTex, p * 0.85 + float2(0.5 - t * 0.032, 0.5 + t * 0.026) + _Seed * 0.11).r;
+                    float n1 = saturate(lerp(nTex1, smokeTex, 0.45));
+                    float n2 = SAMPLE_TEXTURE2D(_NoiseTex, sampler_NoiseTex, p * 1.65 + float2(n1 * 0.32, -n1 * 0.28) - t * 0.055 + _Seed * 0.23).r;
 
-                    // Organic ink-tendril boundary lobes (living spilled Grail oil — never a rubber circle).
-                    float lobes = sin(ang * 5.0 + _Seed * 1.9) * 0.036
-                        + cos(ang * 9.0 - _Seed * 2.7 + t * 0.35) * 0.022
-                        + (n1 - 0.5) * 0.14 + (n2 - 0.5) * 0.07;
+                    // Organic spilled-tar ink boundary lobes.
+                    float lobes = sin(ang * 5.0 + _Seed * 1.9) * 0.032
+                        + cos(ang * 9.0 - _Seed * 2.7 + t * 0.28) * 0.018
+                        + (n1 - 0.5) * 0.13 + (n2 - 0.5) * 0.06;
                     float radial = r + lobes;
 
-                    // Dense, opaque obsidian body so sunlit concrete NEVER washes it out to grey.
                     half mudMask = 1.0h - (half)smoothstep(0.84, 0.96, radial);
-                    // Subtle dark oily liquid sheen inside the pitch-black mud.
-                    half oilSheen = (half)smoothstep(0.56, 0.90, n1) * mudMask * 0.11h;
+                    // Subtle oily obsidian gloss ripples across the boiling tar.
+                    half oilSheen = (half)smoothstep(0.54, 0.88, n1) * mudMask * 0.13h;
 
-                    // Fine, sinuous Angra Mainyu blood-crimson veins (sharp & understated, zero messy neon spaghetti).
-                    float ridge1 = 1.0 - abs(n2 * 2.0 - 1.0);
-                    half vein = (half)pow(saturate(ridge1), 32.0) * smoothstep(0.90h, 0.14h, (half)radial) * 0.86h;
-                    float spiralDir = mode == 7 ? (r * 6.5 + t * 2.8) : (r * 4.8 - t * 1.35);
-                    float spiralWave = 1.0 - abs(sin(ang * 3.0 + spiralDir + n1 * 2.4));
-                    half spiral = (half)pow(saturate(spiralWave), 28.0) * smoothstep(0.86h, 0.16h, (half)radial)
-                        * (mode == 7 ? 0.52h : 0.28h);
+                    // Authored fracture veins from _CrackTex + restrained swirling dark-crimson seams.
+                    // Keep the body predominantly glossy pitch-black Heaven's Feel Grail tar — razor-fine cracks, never solid red lava sheets!
+                    float2 crackUv = p * 0.78 + 0.5 + float2(n1 - 0.5, n2 - 0.5) * 0.06;
+                    float crackSample = SAMPLE_TEXTURE2D(_CrackTex, sampler_CrackTex, crackUv).r;
+                    float crackSample2 = SAMPLE_TEXTURE2D(_CrackTex, sampler_CrackTex, float2(-p.y, p.x) * 0.96 + 0.5 - float2(n2 - 0.5, n1 - 0.5) * 0.05).r;
+                    half veinIntensity = mode == 0 ? lerp(0.18h, 0.68h, (half)prog) : (mode == 7 ? 0.34h : 0.28h);
+                    half crackSharp = (half)saturate(pow(saturate(crackSample), 4.2) * 1.35 + pow(saturate(crackSample2), 5.0) * 0.60);
+                    half crackVeins = crackSharp * smoothstep(0.90h, 0.14h, (half)radial) * veinIntensity;
+                    float ridge = 1.0 - abs(n2 * 2.0 - 1.0);
+                    half subtleFlow = (half)pow(saturate(ridge), 34.0) * smoothstep(0.86h, 0.18h, (half)radial) * veinIntensity * 0.35h;
 
-                    // Razor-thin broken blood-crimson meniscus hairline along the ink boundary (replaces fat neon sausage ring).
-                    float rimBreak = smoothstep(0.28, 0.78, n1 * 0.7 + n2 * 0.5);
-                    half outerHairline = (half)(exp(-pow((radial - 0.905) * 110.0, 2.0)) * (0.28 + 0.72 * rimBreak));
-                    half outerHalo = (half)(exp(-pow((radial - 0.90) * 34.0, 2.0)) * 0.16 * rimBreak);
-                    half pulse = 0.88h + 0.12h * (half)sin(t * 2.6 + _Seed);
+                    // Razor-fine broken crimson meniscus hairline along the tar edge (never a fat glowing neon rim!).
+                    float rimBreak = smoothstep(0.32, 0.80, n1 * 0.7 + n2 * 0.5);
+                    half rimMult = mode == 0 ? lerp(0.34h, 0.78h, (half)prog) : 0.52h;
+                    half outerHairline = (half)(exp(-pow((radial - 0.905) * 135.0, 2.0)) * (0.20 + 0.80 * rimBreak)) * rimMult;
+                    half outerHalo = (half)(exp(-pow((radial - 0.90) * 42.0, 2.0)) * 0.08 * rimBreak) * rimMult;
+                    half pulse = 0.86h + 0.14h * (half)sin(t * 2.6 + _Seed);
 
-                    half3 obsidian = _PrimaryColor.rgb * (0.35h + 0.40h * (half)n1) + half3(0.055h, 0.005h, 0.011h) * oilSheen;
+                    half3 obsidian = _PrimaryColor.rgb * (0.24h + 0.34h * (half)n1) + half3(0.050h, 0.005h, 0.011h) * oilSheen;
                     half3 crimsonDeep = _AccentColor.rgb * pulse;
-                    half crimsonMask = saturate(vein + spiral + outerHairline * 0.92h + outerHalo);
+                    half crimsonMask = saturate(crackVeins + subtleFlow + outerHairline * 0.82h + outerHalo);
                     rgbOut = lerp(obsidian, crimsonDeep, crimsonMask);
-                    alphaOut = saturate(mudMask * _PrimaryColor.a + outerHairline * 0.65h + outerHalo * 0.50h);
+                    alphaOut = saturate(mudMask * _PrimaryColor.a + outerHairline * 0.50h + outerHalo * 0.30h);
 
                     if (mode == 6)
                     {
@@ -300,46 +312,47 @@ Shader "Fbt/DarkSakuraCorruptionVfx"
                 }
                 else if (mode == 8)
                 {
-                    // Mode 8: Angra Mainyu Black Curse Orb — pitch-black void singularity core + jagged fiery crimson Fresnel ring & outer wisps!
+                    // Mode 8: Angra Mainyu Black-Hole Curse Orb — dense pitch-black void singularity + textured jagged crimson corona & ink flames!
                     float2 d = input.uv * 2.0 - 1.0;
                     float r = length(d);
                     float ang = atan2(d.y, d.x);
-                    float n1 = Fbm2(float2(cos(ang) * 2.4 + _Seed, sin(ang) * 2.4 - t * 2.6));
-                    float n2 = Fbm2(d * 3.8 + float2(t * 0.9, -t * 1.1) + _Seed * 1.3);
-                    float distortR = r + (n1 - 0.5) * 0.22 + (n2 - 0.5) * 0.10;
+                    float2 polUv = float2(ang * 0.31831 + t * 0.48 + _Seed * 0.17, r * 1.15 - t * 0.65);
+                    float nTex = SAMPLE_TEXTURE2D(_NoiseTex, sampler_NoiseTex, polUv).r;
+                    float smoke = 1.0 - SAMPLE_TEXTURE2D(_SmokeTex, sampler_SmokeTex, d * 0.95 + float2(0.5 + t * 0.35, 0.5 - t * 0.28) + _Seed * 0.21).r;
+                    float distortR = r + (nTex - 0.5) * 0.18 + (smoke - 0.5) * 0.12;
 
-                    half voidCore = 1.0h - (half)smoothstep(0.30, 0.44, distortR);
-                    half coronaRing = (half)exp(-pow((distortR - 0.48) * 10.5, 2.0));
-                    half outerFlame = (half)(exp(-pow((distortR - 0.62) * 5.2, 2.0)) * (0.45 + 0.55 * n2));
-                    half silhouette = 1.0h - (half)smoothstep(0.56, 0.96, distortR);
+                    // Unmistakable opaque pitch-black core flanked by razor-bright fiery scarlet eclipse ring
+                    half voidCore = 1.0h - (half)smoothstep(0.32, 0.44, distortR);
+                    half coronaTight = (half)exp(-pow((distortR - 0.47) * 14.5, 2.0)) * (half)(0.72 + 0.58 * nTex);
+                    half outerFlame = (half)(exp(-pow((distortR - 0.64) * 5.8, 2.0)) * (0.38 + 0.72 * smoke));
+                    half outerInk = (1.0h - (half)smoothstep(0.52, 0.94, distortR)) * (half)smoothstep(0.32, 0.78, smoke);
 
-                    half3 voidCol = _PrimaryColor.rgb * 0.20h;
-                    half3 fireCol = lerp(_AccentColor.rgb * 1.25h, half3(2.8h, 0.22h, 0.10h), coronaRing * 0.42h);
-                    rgbOut = lerp(voidCol, fireCol, saturate(coronaRing * 1.15h + outerFlame * 0.65h) * (1.0h - voidCore * 0.85h));
-                    alphaOut = saturate(voidCore * 0.98h + coronaRing * 0.95h + outerFlame * 0.68h * silhouette) * _Alpha * input.color.a;
+                    half3 voidCol = half3(0.004h, 0.001h, 0.003h);
+                    half3 fireCol = lerp(_AccentColor.rgb * 1.20h, half3(2.85h, 0.28h, 0.12h), saturate(coronaTight * 0.55h));
+                    half flameMask = saturate(coronaTight * 1.25h + outerFlame * 0.78h) * (1.0h - voidCore * 0.92h);
+                    rgbOut = lerp(voidCol, fireCol, flameMask);
+                    alphaOut = saturate(voidCore * 0.99h + coronaTight * 0.98h + outerFlame * 0.72h + outerInk * 0.55h) * _Alpha * input.color.a;
                 }
                 else if (mode == 9)
                 {
-                    // Mode 9: Overhead Sky Eclipse Rift / Black Grail Eye in the sky — abyssal void hole + spinning crimson eclipse corona!
+                    // Mode 9: Ethereal Textured Abyssal Eclipse Corona (zero flat neon pancake!)
                     float2 d = input.uv * 2.0 - 1.0;
                     float r = length(d);
                     float ang = atan2(d.y, d.x);
-                    float spin = ang + r * 3.2 - t * 0.45 + _Seed;
-                    float n1 = Fbm2(float2(cos(spin), sin(spin)) * (r * 3.0) + float2(t * 0.14, -t * 0.12));
-                    float n2 = Fbm2(d * 4.5 + float2(n1 * 1.8, -n1 * 1.5) - t * 0.18);
-                    float radial = r + (n1 - 0.5) * 0.14 + (n2 - 0.5) * 0.06;
+                    float2 polUv = float2(ang * 0.47746 + t * 0.14 + _Seed * 0.11, r * 1.6 - t * 0.22);
+                    float s1 = 1.0 - SAMPLE_TEXTURE2D(_SmokeTex, sampler_SmokeTex, polUv).r;
+                    float n1 = SAMPLE_TEXTURE2D(_NoiseTex, sampler_NoiseTex, polUv * 1.7 + float2(-t * 0.10, t * 0.15)).r;
+                    float swirl = saturate(s1 * 0.62 + n1 * 0.48);
+                    float radial = r + (swirl - 0.5) * 0.14;
 
-                    half voidHole = 1.0h - (half)smoothstep(0.24, 0.38, radial);
-                    half eclipseRing = (half)exp(-pow((radial - 0.37) * 16.0, 2.0));
-                    half corona = (half)(exp(-pow((radial - 0.52) * 5.0, 2.0)) * (0.40 + 0.60 * n2));
-                    float rayWave = 1.0 - abs(sin(ang * 5.0 + r * 4.2 - t * 0.65 + n1 * 2.5));
-                    half darkRays = (half)pow(saturate(rayWave), 10.0) * (1.0h - (half)smoothstep(0.32, 0.96, radial)) * (half)smoothstep(0.26, 0.40, radial);
-                    half outerShroud = (1.0h - (half)smoothstep(0.42, 0.98, radial)) * (half)(0.35 + 0.65 * n1);
+                    half voidHole = 1.0h - (half)smoothstep(0.24, 0.35, radial);
+                    half thinRim = (half)exp(-pow((radial - 0.37) * 20.0, 2.0)) * (half)(0.55 + 0.65 * swirl);
+                    half wisps = (half)(smoothstep(0.30, 0.46, radial) * (1.0 - smoothstep(0.52, 0.92, radial))) * (half)pow(swirl, 1.9);
 
-                    half3 voidRgb = half3(0.004h, 0.001h, 0.003h);
-                    half3 crimsonRgb = _AccentColor.rgb * (0.85h + 0.25h * (half)sin(t * 2.0 + _Seed));
-                    rgbOut = lerp(voidRgb, crimsonRgb, saturate(eclipseRing * 1.10h + corona * 0.58h + darkRays * 0.85h) * (1.0h - voidHole * 0.92h));
-                    alphaOut = saturate(voidHole * 0.96h + eclipseRing * 0.92h + corona * 0.62h + outerShroud * 0.72h) * _Alpha * input.color.a;
+                    half3 voidRgb = half3(0.003h, 0.001h, 0.003h);
+                    half3 crimsonRgb = _AccentColor.rgb * (0.85h + 0.20h * (half)sin(t * 2.2 + _Seed));
+                    rgbOut = lerp(voidRgb, crimsonRgb, saturate(thinRim * 1.15h + wisps * 0.55h) * (1.0h - voidHole * 0.95h));
+                    alphaOut = saturate(voidHole * 0.92h + thinRim * 0.90h + wisps * 0.58h) * _Alpha * input.color.a;
                 }
                 else
                 {

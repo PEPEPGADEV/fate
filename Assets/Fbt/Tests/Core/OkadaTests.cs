@@ -595,7 +595,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(okada.FindModifier<OkadaUltProtectModifier>());
             Assert.IsNull(okada.FindModifier<RootModifier>(), "Completed Domain must Strong Dispel debuffs on emerge");
             Assert.Greater(okada.Position.X, enemy.Position.X, "Completed Domain must emerge behind nearest enemy");
-            Assert.Less(enemy.Health, enemyHpBeforeFull - 300f, "Completed Domain must deal periodic + finisher Pure damage");
+            Assert.Less(enemy.Health, enemyHpBeforeFull - okada.Agility * (r.LastStrikeAgiMult + r.StrikeAgiMult * 3f), "Completed Domain must deal periodic + finisher Pure damage");
             Assert.IsTrue(enemy.IsStunned, "Completed Domain finisher must stun enemies in AoE");
         }
 
@@ -750,7 +750,7 @@ namespace Fbt.Core.Tests
             float billyHpBeforeEarlyT = billy.Health;
             Assert.IsTrue(sim.Apply(okada, Order.Cast(rIdx, billy.Position)), "Recasting T under SkyOnThatDay must trigger early emerge");
             Assert.AreEqual(OkadaRStage.None, r.Stage);
-            Assert.Less(billy.Health, billyHpBeforeEarlyT - 100f, "Blood Thread must let early T emerge hit enemies who stepped slightly outside after ≥2 ticks");
+            Assert.Less(billy.Health, billyHpBeforeEarlyT - okada.Agility * r.LastStrikeAgiMult * OkadaTalents.SkyDomainMinFinisherScale * 0.9f, "Blood Thread must let early T emerge hit enemies who stepped slightly outside after ≥2 ticks");
 
             // Manslayer sustained by hero damage under SkyOnThatDay:
             OkadaCommon.RemoveModifiers<OkadaManslayerModifier>(okada);
@@ -881,7 +881,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(okada, Order.Cast(shimIdx, metalBat.Position)));
             SimTest.StepSeconds(sim, shim.CastTimeFor(okada) + 0.05f);
 
-            Assert.Less(metalBat.Health, mbHpBeforeDeathblow - 180f, "R Deathblow must deal heavy Pure damage");
+            Assert.Less(metalBat.Health, mbHpBeforeDeathblow - okada.Agility * OkadaTalents.SteelRhythmDeathblowActiveAgiMult * 0.9f, "R Deathblow must deal heavy Pure damage");
             Assert.IsNull(OkadaPostureModifier.Of(metalBat, okada), "Deathblow must consume the Posture mark");
             Assert.AreEqual(0f, q.CooldownRemaining, 1e-3f, "Deathblow must reset Q CD");
             Assert.AreEqual(0f, w.CooldownRemaining, 1e-3f, "Deathblow must reset W CD");
@@ -1061,7 +1061,7 @@ namespace Fbt.Core.Tests
             Assert.Less(Vector2.Distance(okada.Position, clone1Pos), 25f, "0-charge W must blink Okada to the clone nearest cursor without Alt");
             Assert.AreEqual(3, w.DecoyCount, "W swap must preserve clone count by leaving a clone at Okada's previous position");
             Assert.Less(Vector2.Distance(w.GetDecoy(1).Position, okadaBeforeSwap), 25f, "Swapped clone must stand at Okada's old position");
-            Assert.Greater(w.SwapCooldownRemaining, 1.5f, "W swap must go on 2.25 s swap cooldown");
+            Assert.Greater(w.SwapCooldownRemaining, OkadaTalents.PhantomIaidoSwapCooldown - 0.5f, "W swap must go on PhantomIaido swap cooldown");
             Assert.AreEqual(0, w.Charges, "W swap must not touch W charge pool");
 
             // 2b) Smart W cursor-hover swap WITH charges available: hovering directly on clone0 swaps WITHOUT spending a charge!
@@ -1084,7 +1084,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(okada, Order.Cast(eIdx, enemy.Position)));
             SimTest.StepSeconds(sim, 0.30f);
             Assert.AreEqual(0, w.DecoyCount, "E lunge must consume active decoys into synchronized lunges");
-            Assert.Less(enemy.Health, enemyHpBeforeSync - 200f, "Synchronized E + clone lunges must damage enemy");
+            Assert.Less(enemy.Health, enemyHpBeforeSync - okada.Agility * (e.AgiMultiplier + w.CloneAgiMultiplier) * 0.65f, "Synchronized E + clone lunges must damage enemy");
 
             // 4) T Domain of Silence pauses decoy expiry inside domain, lunges decoys on emerge, and leaves a fresh decoy!
             okada.Position = Vector2.Zero;
@@ -1240,7 +1240,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(okada.MoveTarget, "Entering D parry stance must stop movement immediately");
             Assert.IsFalse(sim.Apply(okada, Order.Move(new Vector2(400f, 0f))));
             SimTest.StepSeconds(sim, d.ParryDuration + 0.05f);
-            Assert.Greater(d.CooldownRemaining, 9.0f, "Whiffed parry must keep full 10 s cooldown");
+            Assert.Greater(d.CooldownRemaining, d.Cooldown - 1.0f, "Whiffed parry must keep full cooldown");
             d.CooldownRemaining = 0f;
 
             // 1) Billy Q projectile -> WindBlade ("ВОЛН"), D CD = 3 s, R CD reset.
@@ -1484,7 +1484,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(okada, Order.Cast(eIdx, enemy.Position)));
             SimTest.StepSeconds(sim, e.CastTime + e.StanceDuration + 0.30f);
             Assert.IsFalse(e.StanceActive);
-            Assert.Less(enemy.Health, hpBeforeAutoE - 180f, "Unstunned E at full charge must automatically lunge forward");
+            Assert.Less(enemy.Health, hpBeforeAutoE - okada.Agility * e.AgiMultiplier * 0.9f, "Unstunned E at full charge must automatically lunge forward");
             Assert.Greater(okada.Position.X, 400f, "Auto-lunge E must dash forward along stance facing");
 
             // Base 1b) Stunned E must cancel cleanly without auto-lunging.
@@ -1533,8 +1533,8 @@ namespace Fbt.Core.Tests
             e.CooldownRemaining = 8f;
             Assert.IsTrue(sim.Apply(okada, Order.Cast(qIdx, enemy.Position)));
             SimTest.StepSeconds(sim, q.CastTime + 0.40f);
-            Assert.Less(w.CooldownRemaining, 6.2f, "Q hero hit under CompressedStride must trim W CD by 1.5 s");
-            Assert.Less(e.CooldownRemaining, 6.2f, "Q hero hit under CompressedStride must trim E CD by 1.5 s");
+            Assert.Less(w.CooldownRemaining, 8f - OkadaTalents.CompressedStrideWECooldownReduction - 0.2f, "Q hero hit under CompressedStride must trim W CD");
+            Assert.Less(e.CooldownRemaining, 8f - OkadaTalents.CompressedStrideWECooldownReduction - 0.2f, "Q hero hit under CompressedStride must trim E CD");
 
             // White 2 (PhantomGlint): decoy starts at 30% charge, +0.8 s duration, W2 swap grants +25% MS (round-trips!).
             okada.Position = Vector2.Zero;
@@ -1593,10 +1593,10 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(billy, Order.Cast(billyQIdx, okada.Position)));
             SimTest.StepSeconds(sim, 0.40f);
             Assert.IsTrue(shim.HasStolenMove);
-            Assert.Less(q.CooldownRemaining, 5.2f, "Successful D parry under DuelistNerves must trim Q CD by 1.5 s");
-            Assert.Less(w.CooldownRemaining, 5.2f);
-            Assert.Less(e.CooldownRemaining, 5.2f);
-            Assert.Less(f.CooldownRemaining, 5.2f);
+            Assert.Less(q.CooldownRemaining, 7f - OkadaTalents.DuelistNervesParryCdr - 0.2f, "Successful D parry under DuelistNerves must trim Q CD");
+            Assert.Less(w.CooldownRemaining, 7f - OkadaTalents.DuelistNervesParryCdr - 0.2f);
+            Assert.Less(e.CooldownRemaining, 7f - OkadaTalents.DuelistNervesParryCdr - 0.2f);
+            Assert.Less(f.CooldownRemaining, 7f - OkadaTalents.DuelistNervesParryCdr - 0.2f);
             Assert.AreEqual(shim.StolenRange * 1.15f, shim.EffectiveStolenRange(okada), 1e-1f);
             Assert.AreEqual(1f + OkadaTalents.BladeMirrorDamageBonus, shim.EffectiveStolenDamageMultiplier(okada), 1e-3f);
 
@@ -1802,7 +1802,7 @@ namespace Fbt.Core.Tests
             float brunoHpBeforeProc = bruno.Health;
             Assert.IsTrue(OkadaCommon.TryConsumeDeathblowProc(sim, okada, stand, OkadaQ.Of(okada)), "Hitting Stand must consume owner's Broken Posture for Deathblow");
             Assert.IsNull(OkadaPostureModifier.Of(bruno, okada));
-            Assert.Less(bruno.Health, brunoHpBeforeProc - 100f);
+            Assert.Less(bruno.Health, brunoHpBeforeProc - okada.Agility * OkadaTalents.SteelRhythmDeathblowProcAgiMult * 0.9f);
 
             // 4) Yellow 8 GeniusEye: classifies BillyQ as WindBlade (not CrossCleaver) AND ignores unrevealed invisible casters!
             Assert.IsTrue(sim.AddTalentCurrency(okada, TalentTier.Yellow, 1));

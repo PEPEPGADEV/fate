@@ -245,6 +245,12 @@ namespace Fbt.View
                             pNode.Children.Add(projNode);
                         }
                     }
+                    else if (masterLoadout == Loadouts.DarkSakura)
+                    {
+                        pNode.Tags.Add(new CodexTag("5 общих стадий · пороги × число Сакур в матче", CodexTagKind.Synergy));
+                        pNode.Tags.Add(new CodexTag($"За 1 Сакуру: {AngraMainyuEventState.StageThresholdFor(1, 1):N0} / {AngraMainyuEventState.StageThresholdFor(2, 1):N0} / {AngraMainyuEventState.StageThresholdFor(3, 1):N0} / {AngraMainyuEventState.StageThresholdFor(4, 1):N0} / {AngraMainyuEventState.StageThresholdFor(5, 1):N0}", CodexTagKind.Passive));
+                        pNode.Tags.Add(new CodexTag("Поглощает осколки Грааля (+1 макс. печать и +1 сразу)", CodexTagKind.Upgrade));
+                    }
                     kit.PrimaryAbilities.Add(pNode);
                     break;
                 }
@@ -287,6 +293,20 @@ namespace Fbt.View
                     }
                     kit.PrimaryAbilities.Add(orbNode);
                 }
+                else if (upgradeAb is DarkSakuraDevourCorpse devourAb)
+                {
+                    var devourNode = CreateNode(devourAb, master, masterUpgradeSlot, null, "СТАДИИ 0–2", CodexLinkKind.MasterUpgrade);
+                    devourNode.Tags.Add(new CodexTag($"Труп союзника или врага · лечение {devourAb.HealPercent:0}% здоровья за {devourAb.HealDuration:0.#} с", CodexTagKind.Synergy));
+                    devourNode.Tags.Add(new CodexTag($"+{devourAb.ManaRestore} мана Мастера · +макс. здоровье тела в стадии", CodexTagKind.Upgrade));
+                    if (devourAb.Corruption != null)
+                    {
+                        var corrNode = CreateNode(devourAb.Corruption, master, -1, "R (3+)", "3-Я СТАДИЯ · ЗАМЕНА R", CodexLinkKind.MasterUpgrade);
+                        corrNode.Tags.Add(new CodexTag($"Труп врага ({devourAb.Corruption.Cooldown:0} с, 4-я ст. — {devourAb.Corruption.Stage4Cooldown:0} с) или союзника ({devourAb.Corruption.AllyRaiseCooldown:0} с, 4-я ст. — {devourAb.Corruption.Stage4AllyRaiseCooldown:0} с) · засчитывается как поглощение", CodexTagKind.Synergy));
+                        corrNode.Tags.Add(new CodexTag($"Распад {devourAb.Corruption.UpgradedHpDecayPctPerSec:0.#}%/с · LVL 1 · без G · копией врага могут управлять и павшие союзники", CodexTagKind.Upgrade));
+                        devourNode.Children.Add(corrNode);
+                    }
+                    kit.PrimaryAbilities.Add(devourNode);
+                }
             }
 
             for (int slot = 0; slot < slotIndices.Count; slot++)
@@ -294,7 +314,7 @@ namespace Fbt.View
                 int abIdx = slotIndices[slot];
                 if (abIdx < 0 || abIdx >= master.Abilities.Count) continue;
                 var ab = master.Abilities[abIdx];
-                if (ab is MasterProvisionPassive || ab is HeraclesCharge || ab is LenSleepOrb || slot == masterUniqueSlot) continue;
+                if (ab is MasterProvisionPassive || ab is HeraclesCharge || ab is LenSleepOrb || ab is DarkSakuraDevourCorpse || slot == masterUniqueSlot) continue;
 
                 var sealNode = CreateNode(ab, master, slot);
                 EnrichMasterSealNode(sealNode, ab, master, withUpgrade, withEmpowered);
@@ -1121,7 +1141,7 @@ namespace Fbt.View
             switch (ability)
             {
                 case KiritsuguShot:
-                    node.Tags.Add(new CodexTag(withUpgrade ? "Пробивает неуязвимость · засада на Мастера" : "Улучшение: пробитие неуязвимости и засада", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag(withUpgrade ? "Пробивает неуязвимость · оглушение · засада на Мастера" : "Улучшение: пробитие неуязвимости, 25% макс. здоровья и засада", CodexTagKind.Upgrade));
                     break;
                 case RinBoundedField r:
                     node.Tags.Add(new CodexTag("Ловушка для рывков · проламывается превосходящим LVL", CodexTagKind.Synergy));
@@ -1159,15 +1179,17 @@ namespace Fbt.View
                     break;
                 }
                 case DarkSakuraShadowGiant g:
+                    node.Tags.Add(new CodexTag("Открывается на 2-й стадии Чёрного Грааля", CodexTagKind.Upgrade));
                     node.Tags.Add(new CodexTag($"Задержка удара {g.SlamDelay:0.##} с · радиус {g.AoeRadius:0} · подбрасывание {g.KnockupDuration:0.##} с", CodexTagKind.Synergy));
                     break;
                 case DarkSakuraCorruption dc:
-                    node.Tags.Add(new CodexTag($"Враг ({dc.Cooldown:0} с перезарядка) или тело павшего союзника ({dc.AllyRaiseCooldown:0} с, управляет союзник)", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag($"Распад {dc.UpgradedHpDecayPctPerSec:0.#}%/с · LVL 1 · без G", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag("Открывается на 3-й стадии Чёрного Грааля", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag($"Труп врага ({dc.Cooldown:0} с, 4-я ст. — {dc.Stage4Cooldown:0} с) или союзника ({dc.AllyRaiseCooldown:0} с, 4-я ст. — {dc.Stage4AllyRaiseCooldown:0} с) · засчитывается как поглощение", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Распад {dc.UpgradedHpDecayPctPerSec:0.#}%/с · LVL 1 · без G · копией врага могут управлять и павшие союзники", CodexTagKind.Upgrade));
                     break;
                 case DarkSakuraDevourCorpse dev:
                     node.Tags.Add(new CodexTag($"Труп союзника или врага · лечение {dev.HealPercent:0}% здоровья за {dev.HealDuration:0.#} с", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag($"Полная мана Мастера · +{dev.StageDamageBonus:N0} в общий счётчик стадий", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag($"+{dev.ManaRestore} мана Мастера · +макс. здоровье тела в стадии", CodexTagKind.Upgrade));
                     break;
                 case ShiroSwordBarrage sb:
                     if (!ShiroEvolution.RoutesEnabled)

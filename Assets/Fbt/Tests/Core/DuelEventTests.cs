@@ -3297,7 +3297,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Round16_TriadDuel_RewardsAll3WinningPilots_AndRoundTripsSnapshotsAndAimPackets()
+        public void Round16_TriadDuel_RewardsOnlyArenaHero_AndRoundTripsSnapshotsAndAimPackets()
         {
             var sim = CreateMatchSim(4, out var t0, out var t1, out _, out _, useNav: false);
             sim.StartTriadDuelEventRound(showBriefing: false);
@@ -3355,17 +3355,19 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(135, copy.Rounds.Duel.TriadCameraZoom0);
             Assert.IsTrue(copy.Rounds.Duel.TriadCameraLocked0);
 
-            // 3. Winning Triad Duel grants +1 Yellow Talent to ALL 3 winning pilots (Head, Hands, Legs), NOT to the 4th spectator!
+            // 3. Winning Triad Duel grants +1 Yellow Talent ONLY to the winning hero that entered the arena (NOT to other pilots or spectators).
             int y0Before = t0[0].YellowTalentCurrency;
             int y1Before = t0[1].YellowTalentCurrency;
             int y2Before = t0[2].YellowTalentCurrency;
             int y3Before = t0[3].YellowTalentCurrency;
+            int yEnemyBefore = t1[0].YellowTalentCurrency;
 
             sim.EndRound(0, RoundEndReason.Elimination);
-            Assert.AreEqual(y0Before + 1, t0[0].YellowTalentCurrency, "Winning Legs pilot must receive +1 Yellow Talent.");
-            Assert.AreEqual(y1Before + 1, t0[1].YellowTalentCurrency, "Winning Head pilot must receive +1 Yellow Talent.");
-            Assert.AreEqual(y2Before + 1, t0[2].YellowTalentCurrency, "Winning Hands pilot must receive +1 Yellow Talent.");
-            Assert.AreEqual(y3Before, t0[3].YellowTalentCurrency, "4th spectator must not receive pilot Yellow Talent.");
+            Assert.AreEqual(y0Before + 1, t0[0].YellowTalentCurrency, "Winning hero that entered the arena must receive +1 Yellow Talent.");
+            Assert.AreEqual(y1Before, t0[1].YellowTalentCurrency, "Other Head pilot must NOT receive Yellow Talent.");
+            Assert.AreEqual(y2Before, t0[2].YellowTalentCurrency, "Other Hands pilot must NOT receive Yellow Talent.");
+            Assert.AreEqual(y3Before, t0[3].YellowTalentCurrency, "4th spectator must NOT receive Yellow Talent.");
+            Assert.AreEqual(yEnemyBefore, t1[0].YellowTalentCurrency, "Losing arena hero must NOT receive Yellow Talent.");
         }
 
         [Test]
@@ -3570,6 +3572,159 @@ namespace Fbt.Core.Tests
             RoundTrip(simMansionLose, loseClone);
             Assert.AreEqual((sbyte)0, loseClone.Rounds.EventBriefing.LastSkipMansionOutcome);
             Assert.AreEqual(expectedLoseChance, loseClone.Rounds.TohnoMansionEvent.RolledChancePercent, 1e-2f);
+        }
+
+        [Test]
+        public void TriadDuel_Malfunctions_EscalateProcScrambleRepairAndRoundTrip()
+        {
+            // 1. Escalating chance curve starts at BaseChance, rises with elapsed time, and caps cleanly at MaxChance.
+            float c0 = DuelState.ComputeTriadMalfunctionChance(0f);
+            float c30 = DuelState.ComputeTriadMalfunctionChance(30f);
+            float c90 = DuelState.ComputeTriadMalfunctionChance(90f);
+            float c600 = DuelState.ComputeTriadMalfunctionChance(600f);
+            Assert.AreEqual(DuelState.TriadMalfunctionBaseChance, c0, 1e-4f);
+            Assert.Greater(c30, c0);
+            Assert.Greater(c90, c30);
+            Assert.AreEqual(DuelState.TriadMalfunctionMaxChance, c600, 1e-4f);
+
+            // 2. Head concussion key scramble is a strict derangement on slots 0..6 and always leaves slot 7 (Repair Book G) fixed.
+            for (byte seq = 1; seq <= 8; seq++)
+            {
+                for (int team = 0; team <= 1; team++)
+                {
+                    var seen = new System.Collections.Generic.HashSet<int>();
+                    for (int s = 0; s < DuelState.TriadScrambleSkillCount; s++)
+                    {
+                        int key = DuelState.TriadHeadSkillKeyForSlot(team, seq, s);
+                        Assert.GreaterOrEqual(key, 0);
+                        Assert.Less(key, DuelState.TriadScrambleSkillCount);
+                        Assert.AreNotEqual(s, key, $"Slot {s} must never map to itself when concussed (seq={seq}, team={team}).");
+                        Assert.IsTrue(seen.Add(key), $"Scramble must be a bijection (seq={seq}, team={team}).");
+                        Assert.AreEqual(s, DuelState.TriadHeadSkillSlotForKey(team, seq, key), "KeyForSlot and SlotForKey must be exact inverses.");
+                    }
+                    Assert.AreEqual(7, DuelState.TriadHeadSkillKeyForSlot(team, seq, 7), "Slot 7 (Repair Book G) must never scramble.");
+                    Assert.AreEqual(7, DuelState.TriadHeadSkillSlotForKey(team, seq, 7), "Slot 7 (Repair Book G) must never scramble.");
+                }
+            }
+
+            // 3. Damage procs malfunctions during Triad Fighting, enforces ICD, and only Head can repair them.
+            var sim = CreateMatchSim(3, out var t0, out var t1, out _, out _, useNav: false);
+            sim.StartTriadDuelEventRound(showBriefing: false);
+            Assert.IsTrue(sim.SelectTriadRole(t0[0], TriadRole.Legs));
+            Assert.IsTrue(sim.SelectTriadRole(t0[1], TriadRole.Head));
+            Assert.IsTrue(sim.SelectTriadRole(t0[2], TriadRole.Hands));
+            Assert.IsTrue(sim.SelectTriadRole(t1[0], TriadRole.Head));
+            Assert.IsTrue(sim.SelectTriadRole(t1[1], TriadRole.Hands));
+            Assert.IsTrue(sim.SelectTriadRole(t1[2], TriadRole.Legs));
+
+            StepSeconds(sim, sim.Rounds.Duel.SelectionRemaining + 0.05f);
+            int eventsBeforeFightStart = sim.Events.Count;
+            StepSeconds(sim, sim.Rounds.Duel.IntroRemaining + 0.05f);
+            Assert.IsTrue(sim.Rounds.Duel.IsTriadFighting);
+            bool sawTriadFightStartCue = false;
+            for (int i = eventsBeforeFightStart; i < sim.Events.Count; i++)
+                if (sim.Events[i].Kind == SimEventKind.DuelCue
+                    && sim.Events[i].SecondaryId == DuelState.CueFightStart
+                    && sim.Events[i].AbilityIndex == 1)
+                    sawTriadFightStartCue = true;
+            Assert.IsTrue(sawTriadFightStartCue, "Triad fight start must emit CueFightStart flagged as Triad (AbilityIndex=1).");
+            var d0 = sim.GetUnit(sim.Rounds.Duel.Duelist0Id);
+            var d1 = sim.GetUnit(sim.Rounds.Duel.Duelist1Id);
+            Assert.IsNotNull(d0);
+            Assert.IsNotNull(d1);
+
+            // Tiny sub-threshold damage must not trigger a malfunction even late in the fight.
+            sim.Rounds.Duel.TriadFightElapsed = 120f;
+            d0.MaxHealth = 5000f;
+            d0.Health = 5000f;
+            sim.ApplyDamage(d1, d0, 5f, bypassInvulnerability: true);
+            Assert.AreEqual(TriadMalfunction.None, sim.Rounds.Duel.TriadMalfunctions0, "Damage below min threshold must not proc malfunctions.");
+
+            // Trigger a first malfunction via hostile damage, then verify the full 30 s ICD blocks further procs even after repair.
+            TriadMalfunction firstBroken = TriadMalfunction.None;
+            for (int hit = 0; hit < 16 && firstBroken == TriadMalfunction.None; hit++)
+            {
+                d0.Health = d0.MaxHealth;
+                sim.ApplyDamage(d1, d0, 120f, bypassInvulnerability: true);
+                firstBroken = sim.Rounds.Duel.TriadMalfunctions0;
+            }
+            Assert.AreNotEqual(TriadMalfunction.None, firstBroken, "Sustained late-fight damage must trigger a Triad malfunction.");
+            Assert.AreEqual(DuelState.TriadMalfunctionIcd, sim.Rounds.Duel.TriadMalfunctionCooldown0, 0.05f,
+                "Proc must enforce the full malfunction ICD.");
+
+            // Repairing immediately must NOT shorten the remaining 30 s ICD, and hits during the ICD must never proc again.
+            Assert.IsTrue(sim.RepairTriadMalfunction(t0[1], firstBroken));
+            Assert.Greater(sim.Rounds.Duel.TriadMalfunctionCooldown0, DuelState.TriadMalfunctionIcd - 0.5f,
+                "Repairing must not shorten an active malfunction ICD.");
+            StepSeconds(sim, DuelState.TriadMalfunctionIcd - 0.5f);
+            for (int hit = 0; hit < 16; hit++)
+            {
+                d0.Health = d0.MaxHealth;
+                sim.ApplyDamage(d1, d0, 120f, bypassInvulnerability: true);
+            }
+            Assert.AreEqual(TriadMalfunction.None, sim.Rounds.Duel.TriadMalfunctions0,
+                "No malfunction may trigger before the 30 s ICD expires.");
+
+            // Once the remaining ICD elapses, hostile damage can proc malfunctions again.
+            StepSeconds(sim, 0.6f);
+            Assert.AreEqual(0f, sim.Rounds.Duel.TriadMalfunctionCooldown0, 1e-4f);
+            int procs = 0;
+            for (int hit = 0; hit < 16 && sim.Rounds.Duel.TriadMalfunctions0 != TriadMalfunction.All; hit++)
+            {
+                d0.Health = d0.MaxHealth;
+                sim.Rounds.Duel.TriadMalfunctionCooldown0 = 0f;
+                var before = sim.Rounds.Duel.TriadMalfunctions0;
+                sim.ApplyDamage(d1, d0, 120f, bypassInvulnerability: true);
+                if (sim.Rounds.Duel.TriadMalfunctions0 != before)
+                {
+                    procs++;
+                    Assert.AreEqual(DuelState.TriadMalfunctionIcd, sim.Rounds.Duel.TriadMalfunctionCooldown0, 0.05f,
+                        "Each proc must apply the full malfunction ICD.");
+                }
+            }
+            Assert.GreaterOrEqual(procs, 1, "Sustained late-fight damage after ICD expiry must trigger Triad malfunctions.");
+
+            // Ensure HeadConcussed is also present to test ScrambleSeq + snapshot + Head-only repair.
+            sim.TryTriggerTriadMalfunction(0, TriadMalfunction.HandsGunDamaged);
+            sim.TryTriggerTriadMalfunction(0, TriadMalfunction.LegsControlsBroken);
+            sim.TryTriggerTriadMalfunction(0, TriadMalfunction.HeadConcussed);
+            Assert.AreEqual(TriadMalfunction.All, sim.Rounds.Duel.TriadMalfunctions0);
+            Assert.GreaterOrEqual(sim.Rounds.Duel.TriadHeadScrambleSeq0, 1);
+
+            // Snapshot round-trip preserves all Triad malfunction fields.
+            var snap = new Simulation(isAuthority: false);
+            RoundTrip(sim, snap);
+            Assert.AreEqual(sim.Rounds.Duel.TriadFightElapsed, snap.Rounds.Duel.TriadFightElapsed, 0.05f);
+            Assert.AreEqual(sim.Rounds.Duel.TriadMalfunctions0, snap.Rounds.Duel.TriadMalfunctions0);
+            Assert.AreEqual(sim.Rounds.Duel.TriadHeadScrambleSeq0, snap.Rounds.Duel.TriadHeadScrambleSeq0);
+            Assert.AreEqual(sim.Rounds.Duel.TriadMalfunctionRngState, snap.Rounds.Duel.TriadMalfunctionRngState);
+
+            // Non-Head teammates and enemy Head cannot repair team 0's malfunctions.
+            Assert.IsFalse(sim.RepairTriadMalfunction(t0[0], TriadMalfunction.HandsGunDamaged), "Legs must not be able to repair.");
+            Assert.IsFalse(sim.RepairTriadMalfunction(t0[2], TriadMalfunction.HandsGunDamaged), "Hands must not be able to repair.");
+            Assert.IsFalse(sim.RepairTriadMalfunction(t1[0], TriadMalfunction.HandsGunDamaged), "Enemy Head must not repair team 0.");
+            Assert.IsFalse(sim.RepairTriadMalfunction(t0[1], TriadMalfunction.All), "Must repair a single malfunction flag at a time.");
+            Assert.AreEqual(TriadMalfunction.All, sim.Rounds.Duel.TriadMalfunctions0);
+
+            // Team 0 Head repairs each module cleanly, emitting CueTriadRepaired and granting post-repair grace ICD.
+            int eventsBeforeRepair = sim.Events.Count;
+            sim.Rounds.Duel.TriadMalfunctionCooldown0 = 0f;
+            Assert.IsTrue(sim.RepairTriadMalfunction(t0[1], TriadMalfunction.HandsGunDamaged));
+            Assert.IsFalse(sim.Rounds.Duel.HasTriadMalfunction(0, TriadMalfunction.HandsGunDamaged));
+            Assert.IsTrue(sim.Rounds.Duel.HasTriadMalfunction(0, TriadMalfunction.LegsControlsBroken));
+            Assert.IsTrue(sim.Rounds.Duel.HasTriadMalfunction(0, TriadMalfunction.HeadConcussed));
+            Assert.GreaterOrEqual(sim.Rounds.Duel.TriadMalfunctionCooldown0, DuelState.TriadMalfunctionPostRepairGrace - 0.05f);
+
+            bool sawRepairCue = false;
+            for (int i = eventsBeforeRepair; i < sim.Events.Count; i++)
+                if (sim.Events[i].Kind == SimEventKind.DuelCue && sim.Events[i].SecondaryId == DuelState.CueTriadRepaired)
+                    sawRepairCue = true;
+            Assert.IsTrue(sawRepairCue, "Repairing a malfunction must emit CueTriadRepaired.");
+
+            Assert.IsFalse(sim.RepairTriadMalfunction(t0[1], TriadMalfunction.HandsGunDamaged), "Repairing an already-fixed module must return false.");
+            Assert.IsTrue(sim.RepairTriadMalfunction(t0[1], TriadMalfunction.LegsControlsBroken));
+            Assert.IsTrue(sim.RepairTriadMalfunction(t0[1], TriadMalfunction.HeadConcussed));
+            Assert.AreEqual(TriadMalfunction.None, sim.Rounds.Duel.TriadMalfunctions0);
         }
 
         static byte[] WriteBytes(Simulation src)

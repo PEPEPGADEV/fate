@@ -1626,7 +1626,7 @@ namespace Fbt.Core
         public bool IsSlotVisible(Unit unit, int abilityIndex)
         {
             if (unit == null || abilityIndex < 0 || abilityIndex >= unit.abilities.Count) return false;
-            if (unit.abilities[abilityIndex].IsHiddenSlot(unit)) return false;
+            if (unit.abilities[abilityIndex].IsHiddenSlot(this, unit)) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].HidesOtherSlots(unit, abilityIndex)) return false;
             return true;
@@ -1788,6 +1788,21 @@ namespace Fbt.Core
 
         internal static bool IsFinite(Vector2 v) =>
             !float.IsNaN(v.X) && !float.IsInfinity(v.X) && !float.IsNaN(v.Y) && !float.IsInfinity(v.Y);
+
+        /// <summary>Sandbox/F10 helper: immediately kills any live unit (or downs a Master), bypassing shields, revives, and dummy infinite HP.</summary>
+        public bool KillTrainingUnit(Unit unit)
+        {
+            if (!IsAuthority || unit == null) return false;
+            if (unit.Kind == UnitKind.Master)
+            {
+                if (unit.MasterState == MasterState.Downed) return false;
+                MasterCore.DownMaster(this, unit);
+                return true;
+            }
+            if (!unit.IsAlive) return false;
+            ForceKill(unit, preventRevive: true);
+            return true;
+        }
 
         internal void ForceKill(Unit unit, bool preventRevive = false)
         {

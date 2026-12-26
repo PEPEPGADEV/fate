@@ -21,7 +21,8 @@ namespace Fbt.View
         bool HasHoveredTooltip =>
             hoveredSlot != null || hoveredMasterSlot != null || hoveredBuff != null
             || hoveredItemSlot >= 0 || hoveredGrailBoon > 0 || hoveredRelicOffer
-            || hoveredShopItem != ItemId.None || hoveredMasterService || hoveredBloodlustBar || hoveredMadnessBar;
+            || hoveredShopItem != ItemId.None || hoveredMasterService || hoveredBloodlustBar || hoveredMadnessBar
+            || hoveredTriadRepairBanner;
 
         void ClearTooltipHoverState()
         {
@@ -39,6 +40,7 @@ namespace Fbt.View
             hoveredMasterServiceAnchor = null;
             hoveredBloodlustBar = false;
             hoveredMadnessBar = false;
+            hoveredTriadRepairBanner = false;
         }
 
         void ResetTooltipPosition()
@@ -223,6 +225,18 @@ namespace Fbt.View
             sig = unchecked(sig * 31 + cardUnit.TalentMask);
             sig = unchecked(sig * 31 + (cardUnit.MasterUpgraded ? 1 : 0));
             sig = unchecked(sig * 31 + cardUnit.MasterMaxMana);
+            var idxsCheck = Loadouts.Slots(cardUnit.Loadout);
+            int visMask = 0;
+            if (world != null)
+            {
+                for (int i = 0; i < idxsCheck.Count && i < 30; i++)
+                {
+                    int aIdx = idxsCheck[i];
+                    if (aIdx >= 0 && aIdx < cardUnit.Abilities.Count && world.IsSlotVisible(cardUnit, aIdx))
+                        visMask |= 1 << i;
+                }
+            }
+            sig = unchecked(sig * 31 + visMask);
             if (cardUnit.Loadout != masterSlotsLoadout || sig != masterSlotsSig)
             {
                 masterSlotsLoadout = cardUnit.Loadout;
@@ -435,16 +449,27 @@ namespace Fbt.View
         bool HasActiveFirstPersonSlots =>
             !IsReadOnlyInspect && unit != null && unit.Kind == UnitKind.Hero && Simulation.HasFirstPersonMode(unit);
 
+        bool IsTriadHeadConcussedHud =>
+            triadArenaActive && triadHudRole == TriadRole.Head && !isInspecting
+            && world != null && unit != null && unit.Kind != UnitKind.Master
+            && (unit.Team == 0 || unit.Team == 1)
+            && world.Rounds.Duel.HasTriadMalfunction(unit.Team, TriadMalfunction.HeadConcussed);
+
         void SyncDisorientKeyLabels()
         {
             var skillDis = !IsReadOnlyInspect ? LiShuwenDisorientModifier.Of(unit) : null;
             var itemDis = !IsReadOnlyInspect ? LiShuwenDisorientModifier.Of(economyHero) : null;
+            bool triadConcussed = IsTriadHeadConcussedHud;
+            int triadScrambleSeq = triadConcussed ? world.Rounds.Duel.TriadHeadScrambleSeqOf(unit.Team) : 0;
             int sig = 17;
             sig = unchecked(sig * 31 + (unit?.Id ?? -1));
             sig = unchecked(sig * 31 + (skillDis != null ? skillDis.HitSeq + 1 : 0));
             sig = unchecked(sig * 31 + (economyHero?.Id ?? -1));
             sig = unchecked(sig * 31 + (itemDis != null ? itemDis.HitSeq + 1 : 0));
             sig = unchecked(sig * 31 + (HasActiveFirstPersonSlots ? 1 : 0));
+            sig = unchecked(sig * 31 + (triadConcussed ? 1 : 0));
+            sig = unchecked(sig * 31 + triadScrambleSeq);
+            sig = unchecked(sig * 31 + (IsTriadRepairBookBannerActive ? 1 : 0));
             if (sig == shownDisorientKeySig) return;
             shownDisorientKeySig = sig;
             RefreshKeyLabels();
@@ -453,8 +478,12 @@ namespace Fbt.View
         int ResolveSkillKeySlot(int actualSlot)
         {
             if (IsReadOnlyInspect) return actualSlot;
+            if (actualSlot == 7 && IsTriadRepairBookBannerActive) return 7;
             var dis = LiShuwenDisorientModifier.Of(unit);
-            return dis != null ? dis.SkillKeyForSlot(actualSlot) : actualSlot;
+            int keySlot = dis != null ? dis.SkillKeyForSlot(actualSlot) : actualSlot;
+            if (IsTriadHeadConcussedHud)
+                keySlot = DuelState.TriadHeadSkillKeyForSlot(unit.Team, world.Rounds.Duel.TriadHeadScrambleSeqOf(unit.Team), keySlot);
+            return keySlot;
         }
 
         int ResolveItemKeySlot(int actualSlot)
@@ -496,6 +525,11 @@ namespace Fbt.View
                 var label = FormatKeyFromBind(bind);
                 if (label != comboSlot.Key) comboKeycap.text = comboSlot.Key = label;
                 HudChrome.SetClass(comboKeycap, "scrambled", !fpSlots && keySlot != comboSlot.SlotIndex);
+            }
+            else if (IsTriadRepairBookBannerActive && comboKeycap != null)
+            {
+                comboKeycap.text = FormatKeyFromBind(settings.GetSlotBind(7));
+                HudChrome.SetClass(comboKeycap, "scrambled", false);
             }
             for (int i = 0; i < ItemCatalog.MainSlotCount; i++)
             {
@@ -561,6 +595,67 @@ namespace Fbt.View
 
         string FormatSlotKey(int slot) =>
             FormatKeyFromBind(GameSettings.Current.GetSlotBind(ResolveSkillKeySlot(slot)));
+
+        void OpenTriadRepairBookTooltip(VisualElement anchor)
+        {
+            if (unit == null || world == null || !IsTriadRepairBookBannerActive) return;
+            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredTriadRepairBanner;
+            ClearTooltipHoverState();
+            if (!sameAnchor) ResetTooltipPosition();
+            hoveredTriadRepairBanner = true;
+            RefreshTriadRepairBookTooltipContent();
+            SetDisplay(tooltip, DisplayStyle.Flex);
+            PositionTooltipAbove(anchor);
+            nextTooltipRefresh = Time.unscaledTime + 0.1f;
+        }
+
+        void RefreshTriadRepairBookTooltipContent()
+        {
+            if (unit == null || world == null) return;
+            var duel = world.Rounds.Duel;
+            int team = unit.Team;
+            var malf = (team == 0 || team == 1) ? duel.TriadMalfunctionsOf(team) : TriadMalfunction.None;
+            int riskPct = Mathf.RoundToInt(DuelState.ComputeTriadMalfunctionChance(duel.TriadFightElapsed) * 100f);
+            string keyLabel = FormatKeyFromBind(GameSettings.Current.GetSlotBind(7));
+
+            SetLabelText(tooltipTitle, "Книга починки");
+            SetLabelText(tooltipKey, keyLabel);
+            ApplyLvlBadge(0, false);
+            SetLabelText(tooltipType, "Инструмент Головы");
+            HudChrome.SetClass(tooltipType, "dmg-magical", false);
+            HudChrome.SetClass(tooltipType, "dmg-pure", false);
+            HudChrome.SetClass(tooltipType, "dmg-adaptive", false);
+            SetDisplay(tooltipCast, DisplayStyle.None);
+            SetLabelText(tooltipCd, $"Риск поломки: {riskPct}%");
+            SetDisplay(tooltipCd, DisplayStyle.Flex);
+            SetDisplay(tooltipMeta, DisplayStyle.Flex);
+
+            string statusLine;
+            if (malf == TriadMalfunction.None)
+            {
+                statusLine = "Все узлы исправны.";
+            }
+            else
+            {
+                string broken = "";
+                if ((malf & TriadMalfunction.HandsGunDamaged) != 0) broken = "Орудие (Руки)";
+                if ((malf & TriadMalfunction.LegsControlsBroken) != 0)
+                    broken = string.IsNullOrEmpty(broken) ? "Ходовая (Ноги)" : $"{broken}, Ходовая (Ноги)";
+                if ((malf & TriadMalfunction.HeadConcussed) != 0)
+                    broken = string.IsNullOrEmpty(broken) ? "Командир (Голова)" : $"{broken}, Командир (Голова)";
+                statusLine = $"Требуют ремонта: {broken}.";
+            }
+            SetTooltipBody(
+                DescriptionBlocks.Create()
+                    .Summary(statusLine)
+                    .Summary($"Нажмите [{keyLabel}], чтобы открыть полевой ремонт и устранить поломки команды в 3 нажатия по порядку (I → II → III).")
+                    .Section("Боевые поломки при получении урона",
+                        "Орудие (Руки): прицел Рук трясётся и начинает двигаться крайне медленно.",
+                        "Ходовая (Ноги): управление Ног инвертируется, получает задержку и занос.",
+                        "Командир (Голова): личный обзор Головы сильно обрезается, а клавиши способностей случайно перемешиваются.")
+                    .Note($"Чем дольше длится схватка, тем выше шанс поломки при получении урона (не чаще раза в {DuelState.TriadMalfunctionIcd:0} с). Клавиша Книги починки всегда остаётся на месте.")
+                    .ToString());
+        }
 
         void OpenSlotTooltip(Slot slot, VisualElement anchor)
         {
@@ -851,28 +946,29 @@ namespace Fbt.View
             {
                 string extra = defaultUpg
                     ? "Тёмная Сакура улучшена по умолчанию — осколок Грааля для улучшения не требуется."
-                    : "Тёмная Сакура автоматически пожирает все осколки Грааля своего игрока: дары Грааля недоступны, вместо этого каждый осколок навсегда даёт +1 к макс. печатям и усиливает R (слабее распад и +15% к здоровью и характеристикам призванного).";
+                    : "Тёмная Сакура автоматически пожирает все осколки Грааля своего игрока: дары Грааля недоступны, вместо этого каждый осколок навсегда даёт +1 к максимальным печатям и +1 печать сразу.";
                 body = string.IsNullOrEmpty(body) ? extra : $"{body}\n{DescriptionBlocks.Create().Note(extra)}";
             }
             SetTooltipBody(body);
         }
 
-        void OpenQuickBuyEntryTooltip(ShopPinEntry entry, VisualElement anchor, bool isSticky)
+        void OpenQuickBuyEntryTooltip(ShopPinEntry entry, VisualElement anchor, int stickySlot)
         {
             if (entry.IsEmpty || anchor == null) return;
+            int mode = stickySlot >= 0 ? 2 + stickySlot : 1;
             switch (entry.Kind)
             {
                 case ShopPinKind.BaseItem:
-                    OpenShopItemTooltip(entry.Item, anchor, isSticky ? 2 : 1);
+                    OpenShopItemTooltip(entry.Item, anchor, mode);
                     break;
                 case ShopPinKind.HeroRelic:
-                    OpenRelicOfferTooltip(anchor, isSticky ? 2 : 1);
+                    OpenRelicOfferTooltip(anchor, mode);
                     break;
                 case ShopPinKind.MasterSeal:
-                    OpenMasterServiceTooltip(anchor, isRefresh: false, isSticky ? 2 : 1);
+                    OpenMasterServiceTooltip(anchor, isRefresh: false, mode);
                     break;
                 case ShopPinKind.MasterRefresh:
-                    OpenMasterServiceTooltip(anchor, isRefresh: true, isSticky ? 2 : 1);
+                    OpenMasterServiceTooltip(anchor, isRefresh: true, mode);
                     break;
             }
         }
@@ -885,11 +981,12 @@ namespace Fbt.View
                 string keyPart = !string.IsNullOrEmpty(key) ? $" · {key} — купить след." : "";
                 return DescriptionBlocks.AppendHint(body, $"Быстрая покупка: ЛКМ — купить · ПКМ — убрать · Alt+ЛКМ — в чат{keyPart}");
             }
-            if (hoveredQuickBuyMode == 2)
+            if (hoveredQuickBuyMode >= 2)
             {
-                string key = GameSettings.Current.GetActionBind(ActionBinding.StickyBuy).FormatShort();
-                string keyPart = !string.IsNullOrEmpty(key) ? $" · {key} — купить 1-й" : "";
-                return DescriptionBlocks.AppendHint(body, $"Закреплённый предмет: ЛКМ — купить · ПКМ — открепить · перетащить — поменять{keyPart}");
+                int stickySlot = hoveredQuickBuyMode - 2;
+                string key = GameSettings.Current.GetActionBind(GameSettings.GetStickyBuyAction(stickySlot)).FormatShort();
+                string keyPart = !string.IsNullOrEmpty(key) ? $" · {key} — купить" : "";
+                return DescriptionBlocks.AppendHint(body, $"Закреплённый слот {stickySlot + 1}: ЛКМ — купить · ПКМ — открепить · перетащить — поменять{keyPart}");
             }
             return body;
         }

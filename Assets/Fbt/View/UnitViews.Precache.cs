@@ -693,6 +693,8 @@ namespace Fbt.View
                     LoadClip("Events/AngraMainyu/sakura_agony_2", defaultIkkiFolder: false);
                     LoadClip("Events/AngraMainyu/sakura_agony_break", defaultIkkiFolder: false);
                     LoadClip("Events/AngraMainyu/angra_abyss_drone", defaultIkkiFolder: false);
+                    VfxPlayer.Precache("war3mapimported/hero_shadowfiend_n4s_x_boom.mdx", 2);
+                    VfxPlayer.Precache("war3mapimported/hero_shadowfiend_n4s_r_missile_1.mdx", 4);
                     AngraIntroTheaterView.PrewarmAssets();
                     break;
 
@@ -709,6 +711,7 @@ namespace Fbt.View
 
                 case Loadouts.RyougiShiki:
                     RyougiShikiVfxEngine.PrewarmAssets();
+                    RyougiBoundaryArenaView.PrewarmShaders();
                     break;
             }
         }

@@ -424,7 +424,70 @@ namespace Fbt.View
 
         void UpdateComboBanner(Slot slot, float now)
         {
-            if (unit == null || world == null || slot.AbilityIndex >= unit.Abilities.Count)
+            if (IsTriadRepairBookBannerActive)
+            {
+                HudChrome.SetDisplay(comboCol, DisplayStyle.Flex);
+                HudChrome.SetDisplay(comboDivider, DisplayStyle.Flex);
+                HudChrome.SetDisplay(comboKeycap, true);
+                if (!shownTriadRepairBookArt)
+                {
+                    shownTriadRepairBookArt = true;
+                    if (slot != null) slot.ShownIcon = null;
+                    var tomeIcon = HudStyleEngine.LoadIcon("icon_tome");
+                    if (tomeIcon != null)
+                    {
+                        comboArt.style.backgroundImage = new StyleBackground(tomeIcon);
+                        comboArt.style.backgroundSize = new BackgroundSize(Length.Percent(66f), Length.Percent(66f));
+                        comboArt.style.backgroundColor = new Color(0.18f, 0.13f, 0.08f, 1f);
+                        HudChrome.SetDisplay(comboFallback, false);
+                    }
+                    else
+                    {
+                        HudChrome.SetDisplay(comboFallback, true);
+                    }
+                }
+                int team = unit.Team;
+                var malf = (team == 0 || team == 1) ? world.Rounds.Duel.TriadMalfunctionsOf(team) : TriadMalfunction.None;
+                int brokenCount = DuelState.CountMalfunctions(malf);
+                bool urgent = brokenCount > 0;
+                bool pulse = urgent && Mathf.Sin(now * 8.5f) > 0f;
+                comboArt.style.unityBackgroundImageTintColor = urgent
+                    ? (pulse ? new Color(1.00f, 0.50f, 0.24f, 1f) : new Color(1.00f, 0.84f, 0.44f, 1f))
+                    : new Color(0.92f, 0.80f, 0.48f, 1f);
+                comboProgress?.SetProgress(0f, -1f, urgent ? 1f : -1f);
+                HudChrome.SetClass(comboBanner, "ready", !urgent);
+                HudChrome.SetClass(comboBanner, "cooling", false);
+                HudChrome.SetClass(comboBanner, "silenced", false);
+                HudChrome.SetClass(comboBanner, "active", urgent && !pulse);
+                HudChrome.SetClass(comboBanner, "rejected", pulse);
+                HudChrome.SetClass(comboBanner, "illusion-skill-grace", false);
+                HudChrome.SetClass(comboBanner, "illusion-skill-forbid", false);
+                HudChrome.SetClass(comboCol, "cooling", false);
+                HudChrome.SetClass(comboCol, "active", urgent);
+
+                int repairKind = urgent ? 20 + brokenCount : 20;
+                if (repairKind != shownComboKind || brokenCount != shownComboVal)
+                {
+                    shownComboKind = repairKind;
+                    shownComboVal = brokenCount;
+                    string rText = urgent ? $"ПОЧИНКА ({brokenCount})" : "починка";
+                    if (rText != shownComboStatus)
+                        comboStatus.text = shownComboStatus = rText;
+                }
+                return;
+            }
+            if (shownTriadRepairBookArt)
+            {
+                shownTriadRepairBookArt = false;
+                comboArt.style.unityBackgroundImageTintColor = StyleKeyword.Null;
+                comboArt.style.backgroundColor = StyleKeyword.Null;
+                comboArt.style.backgroundSize = StyleKeyword.Null;
+                if (slot != null) slot.ShownIcon = null;
+                shownComboKind = -1;
+                shownComboVal = -1;
+            }
+
+            if (unit == null || world == null || slot == null || slot.AbilityIndex >= unit.Abilities.Count)
             {
                 HudChrome.SetDisplay(comboCol, DisplayStyle.None);
                 HudChrome.SetDisplay(comboDivider, DisplayStyle.None);

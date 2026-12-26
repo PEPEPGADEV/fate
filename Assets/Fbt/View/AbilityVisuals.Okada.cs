@@ -111,9 +111,9 @@ namespace Fbt.View
         {
             var q = a as OkadaQ;
             float range = q != null ? q.EffectiveCastRange(u) : OkadaKv(OkadaQ.Name, "cast_range", 700f);
-            float mult = q != null ? q.EffectiveAgiMultiplier(u) : OkadaKv(OkadaQ.Name, "agi_mult", 2.60f);
-            float width = q?.StrikeWidth ?? OkadaKv(OkadaQ.Name, "strike_width", 190f);
-            float clonePct = q?.ClonesDamagePercent ?? OkadaKv(OkadaQ.Name, "clones_damage_pct", 30f);
+            float mult = q != null ? q.EffectiveAgiMultiplier(u) : OkadaKv(OkadaQ.Name, "agi_mult", 1.60f);
+            float width = q?.StrikeWidth ?? OkadaKv(OkadaQ.Name, "strike_width", 170f);
+            float clonePct = q?.ClonesDamagePercent ?? OkadaKv(OkadaQ.Name, "clones_damage_pct", 25f);
             float saDur = q?.SaDebuffDuration ?? OkadaKv(OkadaQ.Name, "sa_debuff_duration", 0.65f);
 
             var desc = DescriptionBlocks.Create()
@@ -142,10 +142,10 @@ namespace Fbt.View
         {
             var w = a as OkadaW;
             float dist = w != null ? w.EffectiveDistance(u) : OkadaKv(OkadaW.Name, "distance", 460f);
-            float rad = w != null ? w.EffectiveSlashRadius(u) : OkadaKv(OkadaW.Name, "radius", 340f);
-            float mult = w != null ? w.EffectiveAgiMultiplier(u) : OkadaKv(OkadaW.Name, "agi_mult", 2.60f);
-            float cloneMult = w?.CloneAgiMultiplier ?? OkadaKv(OkadaW.Name, "clone_agi_mult", 2.00f);
-            float maxChargePct = w?.MaxChargeBonusPercent ?? OkadaKv(OkadaW.Name, "max_charge_bonus_pct", 75f);
+            float rad = w != null ? w.EffectiveSlashRadius(u) : OkadaKv(OkadaW.Name, "radius", 290f);
+            float mult = w != null ? w.EffectiveAgiMultiplier(u) : OkadaKv(OkadaW.Name, "agi_mult", 1.48f);
+            float cloneMult = w?.CloneAgiMultiplier ?? OkadaKv(OkadaW.Name, "clone_agi_mult", 1.20f);
+            float maxChargePct = w?.MaxChargeBonusPercent ?? OkadaKv(OkadaW.Name, "max_charge_bonus_pct", 50f);
             float maxCloneMult = cloneMult * (1f + maxChargePct / 100f);
             float dur = w != null ? w.EffectiveDecoyDuration(u) : OkadaKv(OkadaW.Name, "clone_duration", 2.6f);
             float rootDur = w?.CloneRootDuration ?? OkadaKv(OkadaW.Name, "clone_root_duration", 0.65f);
@@ -181,13 +181,13 @@ namespace Fbt.View
             float dist = e != null ? e.EffectiveDashDistance(u, manslayer) : OkadaKv(OkadaE.Name, "dash_distance", 620f);
             float rad = e?.TriggerRadius ?? OkadaKv(OkadaE.Name, "trigger_radius", 280f);
             float dur = e?.StanceDuration ?? OkadaKv(OkadaE.Name, "stance_duration", 2.4f);
-            float mult = e != null ? e.EffectiveAgiMultiplier(u) : OkadaKv(OkadaE.Name, "agi_mult", 3.20f);
-            float maxChargePct = e?.MaxChargeBonusPercent ?? OkadaKv(OkadaE.Name, "max_charge_bonus_pct", 75f);
+            float mult = e != null ? e.EffectiveAgiMultiplier(u) : OkadaKv(OkadaE.Name, "agi_mult", 1.72f);
+            float maxChargePct = e?.MaxChargeBonusPercent ?? OkadaKv(OkadaE.Name, "max_charge_bonus_pct", 50f);
             float maxMult = mult * (1f + maxChargePct / 100f);
             float rootDur = e != null ? e.EffectiveManualRoot(u) : OkadaKv(OkadaE.Name, "root_duration", 0.70f);
             float counterRootDur = e != null ? e.EffectiveCounterRoot(u) : OkadaKv(OkadaE.Name, "trap_root_duration", 0.85f);
             float refundPct = (e != null ? e.EffectiveCancelRefundFraction(u) : 0.50f) * 100f;
-            float reduct = e?.DamageReductionPercent ?? OkadaKv(OkadaE.Name, "dmg_reduct", 35f);
+            float reduct = e?.DamageReductionPercent ?? OkadaKv(OkadaE.Name, "dmg_reduct", 25f);
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Окада садится в иайдо-стойку (визуально неотличимую от клона-приманки W), накапливая концентрацию: чем дольше держится стойка, тем сильнее урон выпада. По достижении полного заряда без оглушения он автоматически срывается в выпад вперёд.")
@@ -223,8 +223,8 @@ namespace Fbt.View
             float parryDur = d != null ? d.EffectiveParryDuration(u) : OkadaKv(OkadaD.Name, "parry_duration", 0.48f);
             int parryLvl = d != null ? d.EffectiveParryLevel(u) : (int)OkadaKv(OkadaD.Name, "parry_level", 2f);
 
-            float parrySuccessCd = d?.ParrySuccessCooldown ?? OkadaKv(OkadaD.Name, "parry_success_cooldown", 4.5f);
-            float baseCd = d?.Cooldown ?? OkadaKv(OkadaD.Name, "custom_cooldown", 13.0f);
+            float parrySuccessCd = d?.ParrySuccessCooldown ?? OkadaKv(OkadaD.Name, "parry_success_cooldown", 6.0f);
+            float baseCd = d?.Cooldown ?? OkadaKv(OkadaD.Name, "custom_cooldown", 16.0f);
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Пассивно: при убийстве вражеского героя или его гибели рядом Окада входит в состояние «Убийцы людей».")
@@ -256,8 +256,8 @@ namespace Fbt.View
         {
             var f = a as OkadaF;
             float range = f != null ? f.EffectiveRange(u) : OkadaKv(OkadaF.Name, "range", 650f);
-            float rad = f != null ? f.EffectiveRadius(u) : OkadaKv(OkadaF.Name, "radius", 320f);
-            float mult = f != null ? f.EffectiveAgiMultiplier(u) : OkadaKv(OkadaF.Name, "agi_mult", 3.80f);
+            float rad = f != null ? f.EffectiveRadius(u) : OkadaKv(OkadaF.Name, "radius", 280f);
+            float mult = f != null ? f.EffectiveAgiMultiplier(u) : OkadaKv(OkadaF.Name, "agi_mult", 2.04f);
             float delay = f != null ? f.EffectiveClonesDelay(u) : OkadaKv(OkadaF.Name, "clones_delay", 0.36f);
             float stun = f != null ? f.EffectiveStunDuration(u) : OkadaKv(OkadaF.Name, "stun_duration", 0.50f);
 
@@ -285,7 +285,7 @@ namespace Fbt.View
 
         static string DescribeOkadaDeathblow(Unit u) => DescriptionBlocks.Create()
             .Summary("Мгновенный прорыв сквозь врага со сломанной Концентрацией: наносит чистый урон (LVL 3), снимает метку и сбрасывает перезарядку Q и W.")
-            .Stat("Чистый урон", $"{DescriptionBlocks.Damage(OkadaAgiDmg(u, OkadaTalents.SteelRhythmDeathblowActiveAgiMult), $"{DescriptionBlocks.Num(OkadaTalents.SteelRhythmDeathblowActiveAgiMult, "0.#")} × ЛОВ", isPure: true)} + {OkadaTalents.SteelRhythmDeathblowActiveMissingHpFraction * 100f:0}% от недостающего здоровья цели")
+            .Stat("Чистый урон", $"{DescriptionBlocks.Damage(OkadaAgiDmg(u, OkadaTalents.SteelRhythmDeathblowActiveAgiMult), $"{DescriptionBlocks.Num(OkadaTalents.SteelRhythmDeathblowActiveAgiMult, "0.##")} × ЛОВ", isPure: true)} + {DescriptionBlocks.Num(OkadaTalents.SteelRhythmDeathblowActiveMissingHpFraction * 100f, "0.#")}% от недостающего здоровья цели")
             .Stat("Дальность рывка", DescriptionBlocks.Val(DescriptionBlocks.Num(OkadaTalents.SteelRhythmDeathblowDashRange, "0")))
             .Note("Не расходует украденный приём «Симацукэн» и не даёт лечения.")
             .ToString();
@@ -406,10 +406,10 @@ namespace Fbt.View
             var r = a as OkadaR;
             float radius = r != null ? r.EffectiveDomainRadius(u) : OkadaKv(OkadaR.Name, "domain_radius", 380f);
             float dur = r?.DomainDuration ?? OkadaKv(OkadaR.Name, "domain_duration", 1.80f);
-            float hitMult = r != null ? r.EffectiveStrikeAgiMult(u) : OkadaKv(OkadaR.Name, "strike_agi_mult", 0.55f);
-            float lastMult = r != null ? r.EffectiveLastAgiMult(u) : OkadaKv(OkadaR.Name, "last_strike_agi_mult", 3.60f);
+            float hitMult = r != null ? r.EffectiveStrikeAgiMult(u) : OkadaKv(OkadaR.Name, "strike_agi_mult", 0.30f);
+            float lastMult = r != null ? r.EffectiveLastAgiMult(u) : OkadaKv(OkadaR.Name, "last_strike_agi_mult", 2.12f);
             float stun = r?.FinisherStun ?? OkadaKv(OkadaR.Name, "finisher_stun", 0.65f);
-            float dr = r != null ? r.EffectiveDamageReduction(u) : OkadaKv(OkadaR.Name, "dmg_reduct", 45f);
+            float dr = r != null ? r.EffectiveDamageReduction(u) : OkadaKv(OkadaR.Name, "dmg_reduct", 35f);
 
             float strikeInt = r?.StrikeInterval ?? OkadaKv(OkadaR.Name, "strike_interval", 0.22f);
             float msStrikeInt = r?.ManslayerStrikeInterval ?? OkadaKv(OkadaR.Name, "manslayer_strike_interval", 0.15f);

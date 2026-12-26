@@ -410,9 +410,8 @@ namespace Fbt.Core
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
         static readonly int[] IlyasvielSlots = { 0, 1, 2, 3, 4, 8, 5, 6 };
-        // Q W E D [F commented out] R(DarkSakuraDevourCorpse) T(Provision) G(ManaRestore).
-        // Legacy layout (with F ShadowGiant & R Corruption): { 0, 1, 2, 3, 4, 8, 5, 6 }.
-        static readonly int[] DarkSakuraSlots = { 0, 1, 2, 3, -1, 7, 4, 5 };
+        // Q W E D F(DarkSakuraShadowGiant, unlocked at Stage 2) R(DarkSakuraDevourCorpse -> Stage 3 DarkSakuraCorruption) T(Provision) G(ManaRestore).
+        static readonly int[] DarkSakuraSlots = { 0, 1, 2, 3, 4, 8, 5, 6 };
         // Q W E D F R(LenSleepOrb / LenSnowstorm, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
         static readonly int[] LenSlots = { 0, 1, 2, 3, 4, 10, 5, 6 };
         // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
@@ -801,9 +800,7 @@ namespace Fbt.Core
                         Rin => RinBoundedField.FromData(),
                         Ilyasviel => IlyasvielBlessing.FromData(),
                         Shiro => ShiroSwordBarrage.FromData(),
-                        // DarkSakura F (Shadow Giant) temporarily commented out:
-                        // DarkSakura => DarkSakuraShadowGiant.FromData(),
-                        DarkSakura => null,
+                        DarkSakura => DarkSakuraShadowGiant.FromData(),
                         _ => LenDream.FromData(),
                     };
                     if (masterF != null) unit.AddAbility(masterF);
@@ -816,9 +813,10 @@ namespace Fbt.Core
                     }
                     else if (unit.Loadout == DarkSakura)
                     {
-                        // Legacy DarkSakura R (Grail Corruption) temporarily commented out:
-                        // unit.AddAbility(DarkSakuraCorruption.FromData());
-                        unit.AddAbility(DarkSakuraDevourCorpse.FromData());
+                        var devour = unit.AddAbility(DarkSakuraDevourCorpse.FromData());
+                        var corruption = unit.AddAbility(DarkSakuraCorruption.FromData());
+                        devour.Corruption = corruption;
+                        corruption.CastFrom = devour;
                     }
                     else if (unit.Loadout == Len)
                     {

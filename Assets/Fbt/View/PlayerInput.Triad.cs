@@ -6,6 +6,20 @@ namespace Fbt.View
 {
     public sealed partial class PlayerInput
     {
+        struct TriadLegsDelayedSample
+        {
+            public float Time;
+            public bool WantMove;
+            public System.Numerics.Vector2 Dir;
+        }
+
+        const int TriadLegsDelayCapacity = 256;
+        const float TriadLegsSampleInterval = 0.008f;
+        const float TriadLegsDelaySeconds = 0.38f;
+        const float TriadLegsCoastSeconds = 0.24f;
+        const float TriadLegsTurnRateRad = 2.5f;
+        const float TriadLegsVeerAmplitudeRad = 0.30f;
+
         TriadRole lastTriadRole = TriadRole.None;
         int lastTriadActorId = -1;
         System.Numerics.Vector2 lastTriadAimPoint;
@@ -14,6 +28,13 @@ namespace Fbt.View
         bool triadLegsWasMoving;
         System.Numerics.Vector2 lastTriadLegsMoveDir;
         float triadLegsAttackGraceUntil;
+        readonly TriadLegsDelayedSample[] triadLegsDelayBuf = new TriadLegsDelayedSample[TriadLegsDelayCapacity];
+        int triadLegsDelayHead;
+        int triadLegsDelayCount;
+        float triadLegsLastSampleTime = -10f;
+        bool triadLegsBrokenActive;
+        System.Numerics.Vector2 triadLegsSteeredDir;
+        float triadLegsCoastUntil;
         bool hasSentTriadCam;
         System.Numerics.Vector2 lastTriadCamFocus;
         int lastTriadCamZoom = -1;
@@ -55,6 +76,46 @@ namespace Fbt.View
             triadLegsWasMoving = false;
             lastTriadLegsMoveDir = default;
             triadLegsAttackGraceUntil = 0f;
+            ResetTriadLegsMalfunctionBuffer();
+            triadLegsBrokenActive = false;
+        }
+
+        void ResetTriadLegsMalfunctionBuffer()
+        {
+            triadLegsDelayHead = 0;
+            triadLegsDelayCount = 0;
+            triadLegsLastSampleTime = -10f;
+            triadLegsSteeredDir = default;
+            triadLegsCoastUntil = 0f;
+        }
+
+        internal bool IsTriadHeadConcussed(Simulation world, Unit hero)
+        {
+            if (world == null || !world.Rounds.Duel.IsTriadArena || LocalTriadRole != TriadRole.Head)
+                return false;
+            int team = hero != null ? hero.Team : -1;
+            return (team == 0 || team == 1)
+                && world.Rounds.Duel.HasTriadMalfunction(team, TriadMalfunction.HeadConcussed);
+        }
+
+        internal int ResolveTriadHeadSkillSlotForKey(Simulation world, Unit commandHero, bool forMaster, int keySlot)
+        {
+            if (!forMaster && IsTriadHeadConcussed(world, commandHero))
+            {
+                int team = commandHero.Team;
+                return DuelState.TriadHeadSkillSlotForKey(team, world.Rounds.Duel.TriadHeadScrambleSeqOf(team), keySlot);
+            }
+            return keySlot;
+        }
+
+        internal int ResolveTriadHeadSkillKeyForSlot(Simulation world, Unit commandHero, bool forMaster, int actualSlot)
+        {
+            if (!forMaster && IsTriadHeadConcussed(world, commandHero))
+            {
+                int team = commandHero.Team;
+                return DuelState.TriadHeadSkillKeyForSlot(team, world.Rounds.Duel.TriadHeadScrambleSeqOf(team), actualSlot);
+            }
+            return actualSlot;
         }
 
         void ResetTriadHeadCameraState()
@@ -349,6 +410,106 @@ namespace Fbt.View
             float fwdAxis = (holdUp ? 1f : 0f) - (holdDown ? 1f : 0f);
             float rightAxis = (holdRight ? 1f : 0f) - (holdLeft ? 1f : 0f);
             bool wantMove = Mathf.Abs(fwdAxis) > 0.01f || Mathf.Abs(rightAxis) > 0.01f;
+
+            bool legsBroken = (commandHero.Team == 0 || commandHero.Team == 1)
+                && world.Rounds.Duel.HasTriadMalfunction(commandHero.Team, TriadMalfunction.LegsControlsBroken);
+            if (legsBroken != triadLegsBrokenActive)
+            {
+                triadLegsBrokenActive = legsBroken;
+                ResetTriadLegsMalfunctionBuffer();
+            }
+
+            if (legsBroken)
+            {
+                float now = Time.unscaledTime;
+                System.Numerics.Vector2 invertedDir = default;
+                if (wantMove)
+                {
+                    ResolveTopDownMoveBasis(out var right2, out var fwd2);
+                    invertedDir = System.Numerics.Vector2.Normalize(fwd2 * (-fwdAxis) + right2 * (-rightAxis));
+                }
+
+                // Buffer player WASD inputs and replay them 0.38 s later, inverted, with sluggish rudder steering & drunken drift.
+                if (triadLegsDelayCount == 0 || freshPress || now - triadLegsLastSampleTime >= TriadLegsSampleInterval)
+                {
+                    triadLegsDelayBuf[triadLegsDelayHead] = new TriadLegsDelayedSample
+                    {
+                        Time = now,
+                        WantMove = wantMove,
+                        Dir = invertedDir,
+                    };
+                    triadLegsDelayHead = (triadLegsDelayHead + 1) % TriadLegsDelayCapacity;
+                    if (triadLegsDelayCount < TriadLegsDelayCapacity) triadLegsDelayCount++;
+                    triadLegsLastSampleTime = now;
+                }
+
+                bool delayedWant = false;
+                System.Numerics.Vector2 delayedDir = default;
+                float cutoff = now - TriadLegsDelaySeconds;
+                for (int k = 0; k < triadLegsDelayCount; k++)
+                {
+                    int idx = (triadLegsDelayHead - 1 - k + TriadLegsDelayCapacity) % TriadLegsDelayCapacity;
+                    if (triadLegsDelayBuf[idx].Time <= cutoff)
+                    {
+                        delayedWant = triadLegsDelayBuf[idx].WantMove;
+                        delayedDir = triadLegsDelayBuf[idx].Dir;
+                        break;
+                    }
+                }
+
+                if (delayedWant && delayedDir.LengthSquared() > 0.01f)
+                {
+                    triadLegsCoastUntil = now + TriadLegsCoastSeconds;
+                    float veer = Mathf.Sin(now * 4.1f) * TriadLegsVeerAmplitudeRad
+                        + Mathf.Sin(now * 1.9f + 1.1f) * 0.14f;
+                    float cs = Mathf.Cos(veer);
+                    float sn = Mathf.Sin(veer);
+                    var targetDir = new System.Numerics.Vector2(
+                        delayedDir.X * cs - delayedDir.Y * sn,
+                        delayedDir.X * sn + delayedDir.Y * cs);
+
+                    if (triadLegsSteeredDir.LengthSquared() < 0.01f)
+                    {
+                        triadLegsSteeredDir = targetDir;
+                    }
+                    else
+                    {
+                        float curAng = Mathf.Atan2(triadLegsSteeredDir.Y, triadLegsSteeredDir.X);
+                        float tgtAng = Mathf.Atan2(targetDir.Y, targetDir.X);
+                        float maxDelta = TriadLegsTurnRateRad * Mathf.Clamp(Time.unscaledDeltaTime, 0.002f, 0.05f);
+                        float nextAng = curAng + Mathf.Clamp(Mathf.DeltaAngle(curAng * Mathf.Rad2Deg, tgtAng * Mathf.Rad2Deg) * Mathf.Deg2Rad, -maxDelta, maxDelta);
+                        triadLegsSteeredDir = new System.Numerics.Vector2(Mathf.Cos(nextAng), Mathf.Sin(nextAng));
+                    }
+
+                    if (commandHero.AttackSwingRemaining > 0f && Time.unscaledTime < triadLegsAttackGraceUntil)
+                    {
+                        triadLegsWasMoving = true;
+                        return;
+                    }
+                    bool startedOrChanged = !triadLegsWasMoving
+                        || (triadLegsSteeredDir - lastTriadLegsMoveDir).LengthSquared() > 0.002f;
+                    lastTriadLegsMoveDir = triadLegsSteeredDir;
+                    triadLegsWasMoving = true;
+                    QueueCommandOrder(Order.MoveDirection(triadLegsSteeredDir), continuous: !startedOrChanged);
+                }
+                else if (now < triadLegsCoastUntil && triadLegsSteeredDir.LengthSquared() > 0.01f)
+                {
+                    if (commandHero.AttackSwingRemaining <= 0f)
+                    {
+                        lastTriadLegsMoveDir = triadLegsSteeredDir;
+                        triadLegsWasMoving = true;
+                        QueueCommandOrder(Order.MoveDirection(triadLegsSteeredDir), continuous: true);
+                    }
+                }
+                else if (triadLegsWasMoving)
+                {
+                    triadLegsWasMoving = false;
+                    triadLegsSteeredDir = default;
+                    if (commandHero.AttackSwingRemaining <= 0f && Time.unscaledTime >= triadLegsAttackGraceUntil)
+                        QueueCommandOrder(Order.Stop());
+                }
+                return;
+            }
 
             if (freshPress)
                 triadLegsAttackGraceUntil = 0f;

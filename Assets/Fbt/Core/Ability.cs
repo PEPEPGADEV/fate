@@ -587,6 +587,7 @@ namespace Fbt.Core
         public virtual int QueuedOrderCount(Unit caster, int abilityIndex) => 0;
         public virtual bool HidesOtherSlots(Unit caster, int slotAbilityIndex) => false;
         internal virtual bool IsHiddenSlot(Unit caster) => false;
+        internal virtual bool IsHiddenSlot(Simulation sim, Unit caster) => IsHiddenSlot(caster);
         public virtual bool HidesHud(Unit caster) => false;
         public virtual bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             Simulation.CanActForCast(caster)

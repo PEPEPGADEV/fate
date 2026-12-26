@@ -38,12 +38,12 @@ namespace Fbt.View
         const float EHitArcLen = 4.55f;
         const float DTakeoffRingLen = 5.40f;
         const float DPlungeLen = 3.15f;
-        const float DDropRingLen = 6.60f;
-        const float DLandRingLen = 6.00f;
+        const float DDropRingLen = 4.30f;
+        const float DLandRingLen = 4.55f;
         const float FThrowSweepLen = 3.70f;
         const float FSpinDiskLen = 4.60f;
         const float FWakeLen = 2.35f;
-        const float FTurnRingLen = 6.15f;
+        const float FTurnRingLen = 3.60f;
         const float FArriveRingLen = 4.60f;
         const float FHitArcLen = 4.85f;
         const float TTossLen = 2.65f;
@@ -189,19 +189,11 @@ namespace Fbt.View
             Quaternion backRot = Quaternion.LookRotation(backDir, Vector3.up);
             Vector3 basePos = new Vector3(takeoffPos.x, floorY, takeoffPos.z);
 
-            RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxAnimeWindCone,
-                basePos + Vector3.up * 0.74f + backDir * 0.82f,
-                backRot * Quaternion.Euler(-12f, 0f, 0f),
-                scale: 0.44f, duration: 0.25f, speedMult: 2.55f, destroyImmediate: false);
+            host.EmitAnimeSonicBurst(basePos + Vector3.up * 0.62f + backDir * 0.24f, backRot * Quaternion.Euler(-12f, 0f, 0f), radius: 0.78f, isCrimson: false);
 
-            RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxAirKickRing,
-                basePos + Vector3.up * 0.48f,
-                backRot * Quaternion.Euler(70f, 0f, 0f),
-                scale: 0.32f, duration: 0.24f, speedMult: 2.25f, destroyImmediate: false);
-
-            var streams = Layer.Ribbon(
+            var streams = host.AnimeRibbon(
                 eBackhopWindMesh ??= RyougiShikiFxMeshes.BuildBackhopWindStreams(EBackhopLen),
-                SkillFxLayer.Anchor.World, 0.36f);
+                SkillFxLayer.Anchor.World, 0.34f);
             streams.Position = basePos;
             streams.Rotation = backRot;
             streams.PathLength = streams.TrailLength = EBackhopLen;
@@ -212,17 +204,18 @@ namespace Fbt.View
             streams.ShapeRect = new Vector4(0.04f, 0.92f, 0.14f, 0.88f);
             streams.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
             streams.NoiseScale = new Vector4(0.32f, 0.90f, 0f, 0f);
+            streams.Chev = new Vector4(3f, 0.62f, 0.40f, 0.34f);
             streams.Colors = RyougiShikiFx.AirSilkRamp;
-            streams.HotTint = RyougiShikiFx.SilverHotTint;
-            streams.AgeCurve = RyougiShikiFx.Line(0f, 0.02f, 0.16f, 0.26f, 0.36f, 0.88f);
-            streams.ErodeCurve = RyougiShikiFx.Line(0f, 0.04f, 0.20f, 0.18f, 0.36f, 1f);
-            streams.AlphaCurve = RyougiShikiFx.Line(0f, 0f, 0.04f, 0.94f, 0.22f, 0.74f, 0.36f, 0f);
-            streams.Intensity = 1.32f;
-            streams.Cover = 0.72f;
+            streams.HotTint = RyougiShikiFx.IceLipWhite;
+            streams.AgeCurve = RyougiShikiFx.Line(0f, 0.02f, 0.16f, 0.26f, 0.34f, 0.88f);
+            streams.ErodeCurve = RyougiShikiFx.Line(0f, 0.04f, 0.18f, 0.18f, 0.34f, 1f);
+            streams.AlphaCurve = RyougiShikiFx.Line(0f, 0f, 0.04f, 0.94f, 0.20f, 0.74f, 0.34f, 0f);
+            streams.Intensity = 1.28f;
+            streams.Cover = 0.78f;
 
-            var thread = Layer.Ribbon(
+            var thread = host.AnimeRibbon(
                 eBackhopThreadMesh ??= RyougiShikiFxMeshes.BuildTaperedKnifeWake("RyougiEBackhopThread", EBackhopLen * 0.85f, 0.14f),
-                SkillFxLayer.Anchor.World, 0.32f);
+                SkillFxLayer.Anchor.World, 0.30f);
             thread.Position = basePos + Vector3.up * 0.86f;
             thread.Rotation = backRot;
             thread.PathLength = thread.TrailLength = EBackhopLen * 0.85f;
@@ -232,13 +225,14 @@ namespace Fbt.View
             thread.ShapeRect = new Vector4(0.04f, 0.92f, 0.14f, 0.88f);
             thread.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
             thread.NoiseScale = new Vector4(0.30f, 0.95f, 0f, 0f);
+            thread.Chev = new Vector4(3f, 0.82f, 0.45f, 0.26f);
             thread.Colors = RyougiShikiFx.CrimsonBladeRamp;
-            thread.HotTint = RyougiShikiFx.CrimsonHotTint;
-            thread.AgeCurve = RyougiShikiFx.Line(0f, 0.04f, 0.16f, 0.30f, 0.32f, 0.88f);
-            thread.ErodeCurve = RyougiShikiFx.Line(0f, 0.06f, 0.18f, 0.24f, 0.32f, 1f);
-            thread.AlphaCurve = RyougiShikiFx.Line(0f, 0.95f, 0.18f, 0.74f, 0.32f, 0f);
-            thread.Intensity = 1.35f;
-            thread.Cover = 0.82f;
+            thread.HotTint = RyougiShikiFx.PureLipWhite;
+            thread.AgeCurve = RyougiShikiFx.Line(0f, 0.04f, 0.15f, 0.30f, 0.30f, 0.88f);
+            thread.ErodeCurve = RyougiShikiFx.Line(0f, 0.06f, 0.17f, 0.24f, 0.30f, 1f);
+            thread.AlphaCurve = RyougiShikiFx.Line(0f, 0.95f, 0.17f, 0.74f, 0.30f, 0f);
+            thread.Intensity = 1.32f;
+            thread.Cover = 0.86f;
 
             for (int i = 0; i < 8; i++)
             {
@@ -256,12 +250,10 @@ namespace Fbt.View
             Vector3 basePos = new Vector3(throwPos.x, floorY, throwPos.z);
             Vector3 launchPos = basePos + Vector3.up * 1.22f + throwDir * 0.44f;
 
-            // Punchy forward knife launch burst (aerodynamic cone + wide arterial-crimson snap streak)
-            RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxSonicCone,
-                launchPos + throwDir * 0.10f, fwdRot,
-                scale: 0.24f, duration: 0.24f, speedMult: 1.35f, destroyImmediate: false);
+            // Punchy forward knife launch burst (razor anime throw snap + crisp 2D-anime release crescent)
+            host.EmitAnimeSonicBurst(launchPos + throwDir * 0.12f, fwdRot, radius: 0.64f, isCrimson: true);
 
-            var snap = Layer.Ribbon(
+            var snap = host.AnimeRibbon(
                 eThrowSnapMesh ??= RyougiShikiFxMeshes.BuildTaperedKnifeWake("RyougiEThrowSnap", EThrowSnapLen, 0.32f),
                 SkillFxLayer.Anchor.World, 0.21f);
             snap.Position = launchPos;
@@ -273,13 +265,14 @@ namespace Fbt.View
             snap.ShapeRect = new Vector4(0.08f, 0.94f, 0.10f, 0.90f);
             snap.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
             snap.NoiseScale = new Vector4(0.32f, 1.25f, 0f, 0f);
+            snap.Chev = new Vector4(3f, 0.84f, 0.62f, 0.26f);
             snap.Colors = RyougiShikiFx.CrimsonBladeRamp;
-            snap.HotTint = RyougiShikiFx.CrimsonHotTint;
+            snap.HotTint = RyougiShikiFx.PureLipWhite;
             snap.AgeCurve = RyougiShikiFx.Line(0f, 0.02f, 0.08f, 0.14f, 0.21f, 0.72f);
             snap.ErodeCurve = RyougiShikiFx.Line(0f, 0.04f, 0.11f, 0.18f, 0.21f, 1f);
             snap.AlphaCurve = RyougiShikiFx.Line(0f, 1f, 0.12f, 0.90f, 0.21f, 0f);
-            snap.Intensity = 1.45f;
-            snap.Cover = 0.86f;
+            snap.Intensity = 1.40f;
+            snap.Cover = 0.88f;
 
             host.EmitStar(launchPos, throwDir * 1.8f, 0.72f, 0.17f, RyougiShikiFx.SeverWhite, RyougiShikiFx.CrimsonFlash, roll: 0f);
             host.EmitGlow(launchPos, 1.45f, 0.16f, RyougiShikiFx.HaloCrimson, RyougiShikiFx.HaloCrimsonEnd);
@@ -319,7 +312,7 @@ namespace Fbt.View
                 float bodyLen = Mathf.Min(EWakeLen * 0.94f, maxDist);
                 float spineLen = Mathf.Min(EWakeLen * 0.86f, maxDist);
 
-                var under = Layer.Ribbon(
+                var under = host.AnimeRibbon(
                     eWakeUnderMesh ??= RyougiShikiFxMeshes.BuildTaperedKnifeWake("RyougiEWakeUnder", EWakeLen, 0.56f),
                     SkillFxLayer.Anchor.World, 0.19f);
                 under.Position = wakeStart;
@@ -330,15 +323,16 @@ namespace Fbt.View
                 under.ShapeRect = new Vector4(0.05f, 0.94f, 0.06f, 0.94f);
                 under.Noise = SkillFxLayer.Texture("LeiHeng/fx_t_noise_15_hw");
                 under.NoiseScale = new Vector4(0.50f, 1.55f, 0f, 0f);
+                under.Chev = new Vector4(1f, 0.90f, 0.78f, 0.0f);
                 under.Colors = RyougiShikiFx.ObsidianUnderRamp;
-                under.HotTint = RyougiShikiFx.CrimsonHotTint;
+                under.HotTint = RyougiShikiFx.PureLipWhite;
                 under.AgeCurve = RyougiShikiFx.Line(0f, 0.10f, 0.19f, 0.72f);
                 under.ErodeCurve = RyougiShikiFx.Line(0f, 0.06f, 0.19f, 1f);
                 under.AlphaCurve = RyougiShikiFx.Line(0f, 0.88f, 0.10f, 0.76f, 0.19f, 0f);
-                under.Intensity = 1.15f;
-                under.Cover = 0.84f;
+                under.Intensity = 1.08f;
+                under.Cover = 0.88f;
 
-                var body = Layer.Ribbon(
+                var body = host.AnimeRibbon(
                     eWakeBodyMesh ??= RyougiShikiFxMeshes.BuildTaperedKnifeWake("RyougiEWakeBody", EWakeLen * 0.94f, 0.38f),
                     SkillFxLayer.Anchor.World, 0.18f);
                 body.Position = wakeStart;
@@ -349,15 +343,16 @@ namespace Fbt.View
                 body.ShapeRect = new Vector4(0.08f, 0.94f, 0.10f, 0.90f);
                 body.Noise = SkillFxLayer.Texture("LeiHeng/fx_t_noise_15_hw");
                 body.NoiseScale = new Vector4(0.42f, 1.45f, 0f, 0f);
+                body.Chev = new Vector4(3f, 0.86f, 0.70f, 0.24f);
                 body.Colors = RyougiShikiFx.CrimsonBladeRamp;
-                body.HotTint = RyougiShikiFx.CrimsonHotTint;
+                body.HotTint = RyougiShikiFx.PureLipWhite;
                 body.AgeCurve = RyougiShikiFx.Line(0f, 0.03f, 0.18f, 0.56f);
                 body.ErodeCurve = RyougiShikiFx.Line(0f, 0.05f, 0.18f, 1f);
                 body.AlphaCurve = RyougiShikiFx.Line(0f, 1f, 0.10f, 0.88f, 0.18f, 0f);
-                body.Intensity = 1.48f;
-                body.Cover = 0.88f;
+                body.Intensity = 1.40f;
+                body.Cover = 0.90f;
 
-                var spine = Layer.Ribbon(
+                var spine = host.AnimeRibbon(
                     eWakeSpineMesh ??= RyougiShikiFxMeshes.BuildTaperedKnifeWake("RyougiEWakeSpine", EWakeLen * 0.86f, 0.16f),
                     SkillFxLayer.Anchor.World, 0.16f);
                 spine.Position = wakeStart;
@@ -368,13 +363,14 @@ namespace Fbt.View
                 spine.ShapeRect = new Vector4(0.04f, 0.94f, 0.14f, 0.88f);
                 spine.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
                 spine.NoiseScale = new Vector4(0.26f, 1.20f, 0f, 0f);
+                spine.Chev = new Vector4(3f, 0.45f, 0.40f, 0.38f);
                 spine.Colors = RyougiShikiFx.RazorRimRamp;
-                spine.HotTint = RyougiShikiFx.CrimsonHotTint;
+                spine.HotTint = RyougiShikiFx.PureLipWhite;
                 spine.AgeCurve = RyougiShikiFx.Line(0f, 0.01f, 0.16f, 0.52f);
                 spine.ErodeCurve = RyougiShikiFx.Line(0f, 0.05f, 0.16f, 1f);
                 spine.AlphaCurve = RyougiShikiFx.Line(0f, 1f, 0.09f, 0.88f, 0.16f, 0f);
-                spine.Intensity = 1.58f;
-                spine.Cover = 0.72f;
+                spine.Intensity = 1.48f;
+                spine.Cover = 0.76f;
 
                 host.EmitShard(wakeStart + UnityEngine.Random.insideUnitSphere * 0.10f,
                     back * UnityEngine.Random.Range(4.0f, 7.4f) + UnityEngine.Random.insideUnitSphere * 1.3f,
@@ -415,7 +411,7 @@ namespace Fbt.View
                 ageCurve: RyougiShikiFx.SlashAge, erodeCurve: RyougiShikiFx.SlashErode, alphaCurve: RyougiShikiFx.SlashAlpha,
                 intensity: 1.44f);
 
-            var pierceUnder = Layer.Ribbon(
+            var pierceUnder = host.AnimeRibbon(
                 eHitPierceMesh ??= RyougiShikiFxMeshes.BuildCenteredSlash("RyougiEHitPierce", EHitPierceLen, 0.56f),
                 SkillFxLayer.Anchor.World, 0.30f);
             pierceUnder.Position = impactPoint - flyDir * 0.62f;
@@ -427,15 +423,16 @@ namespace Fbt.View
             pierceUnder.ShapeRect = new Vector4(0.05f, 0.94f, 0.06f, 0.94f);
             pierceUnder.Noise = SkillFxLayer.Texture("LeiHeng/fx_t_noise_15_hw");
             pierceUnder.NoiseScale = new Vector4(0.55f, 1.55f, 0f, 0f);
+            pierceUnder.Chev = new Vector4(1f, 0.90f, 0.78f, 0.0f);
             pierceUnder.Colors = RyougiShikiFx.ObsidianUnderRamp;
-            pierceUnder.HotTint = RyougiShikiFx.CrimsonHotTint;
+            pierceUnder.HotTint = RyougiShikiFx.PureLipWhite;
             pierceUnder.AgeCurve = RyougiShikiFx.SlashAge;
             pierceUnder.ErodeCurve = RyougiShikiFx.SlashErode;
             pierceUnder.AlphaCurve = RyougiShikiFx.SlashAlpha;
-            pierceUnder.Intensity = 1.15f;
-            pierceUnder.Cover = 0.86f;
+            pierceUnder.Intensity = 1.10f;
+            pierceUnder.Cover = 0.88f;
 
-            var pierceCore = Layer.Ribbon(
+            var pierceCore = host.AnimeRibbon(
                 eHitCoreMesh ??= RyougiShikiFxMeshes.BuildCenteredSlash("RyougiEHitCore", EHitPierceLen, 0.30f),
                 SkillFxLayer.Anchor.World, 0.28f);
             pierceCore.Position = impactPoint - flyDir * 0.62f;
@@ -447,28 +444,25 @@ namespace Fbt.View
             pierceCore.ShapeRect = new Vector4(0.08f, 0.93f, 0.10f, 0.90f);
             pierceCore.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
             pierceCore.NoiseScale = new Vector4(0.32f, 1.25f, 0f, 0f);
+            pierceCore.Chev = new Vector4(3f, 0.86f, 0.65f, 0.24f);
             pierceCore.Colors = RyougiShikiFx.CrimsonBladeRamp;
-            pierceCore.HotTint = RyougiShikiFx.CrimsonHotTint;
+            pierceCore.HotTint = RyougiShikiFx.PureLipWhite;
             pierceCore.AgeCurve = RyougiShikiFx.SlashAge;
             pierceCore.ErodeCurve = RyougiShikiFx.SlashErode;
             pierceCore.AlphaCurve = RyougiShikiFx.SlashAlpha;
-            pierceCore.Intensity = 1.50f;
-            pierceCore.Cover = 0.88f;
+            pierceCore.Intensity = 1.44f;
+            pierceCore.Cover = 0.90f;
 
-            // 2. Full-sweep volumetric crimson MDX slash + BloodSlash burst + Death-Line slice
-            RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxBloodSlash,
-                impactPoint, flyRot,
-                scale: 0.90f, duration: 0.28f, speedMult: 1.65f, destroyImmediate: true);
-
-            RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxCrimsonWaveSlash,
-                impactPoint + flyDir * 0.06f,
-                arcRot,
-                scale: 1.82f, duration: 0.36f, speedMult: 2.45f, destroyImmediate: false, sequenceIndex: 1);
+            // 2. Clean razor anime X-sever + Death-Line flash beam (zero blood-droplet scatter or broken smears!)
+            RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxFlashLine,
+                impactPoint + flyDir * 0.20f,
+                flyRot * Quaternion.Euler(90f, 0f, 0f),
+                scale: 0.145f, duration: 0.24f, speedMult: 1.35f, hueShift: RyougiShikiFx.CrimsonHueShiftFromBlue, destroyImmediate: true);
 
             RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxCutSilver,
                 impactPoint,
                 flyRot * Quaternion.Euler(0f, 0f, -28f),
-                scale: 1.65f, duration: 0.26f, speedMult: 3.35f, hueShift: RyougiShikiFx.CrimsonHueShiftFromBlue, destroyImmediate: false);
+                scale: 1.72f, duration: 0.24f, speedMult: 3.35f, hueShift: RyougiShikiFx.CrimsonHueShiftFromBlue, destroyImmediate: true);
 
             host.EmitImpactCross(impactPoint, 2.25f, 3.55f, 0.28f, 0.28f, RyougiShikiFx.HotScarlet, RyougiShikiFx.DeepCrimson, -28f, cover: 0.96f);
             host.EmitCut(impactPoint, 1.72f, 2.65f, 0.11f, 0.24f, RyougiShikiFx.ObsidianInk, RyougiShikiFx.ObsidianInk, -28f, cover: 0.98f);
@@ -501,18 +495,10 @@ namespace Fbt.View
             // Reset live bone-tracked vault ribbons so the next jump starts cleanly from her real body position.
             StopDVaultTrails(clear: true);
 
-            // 1. Bold takeoff air-break cone + crimson-ink launch shock-ring at her boots!
-            RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxAnimeWindCone,
-                basePos + Vector3.up * 0.54f + vaultDir * 0.28f,
-                fwdRot * Quaternion.Euler(-42f, 0f, 0f),
-                scale: 0.42f, duration: 0.24f, speedMult: 2.65f, destroyImmediate: false);
+            // 1. Snappy 2D-anime takeoff burst + crimson-ink launch shock-ring at her boots!
+            host.EmitAnimeSonicBurst(basePos + Vector3.up * 0.42f + vaultDir * 0.18f, fwdRot * Quaternion.Euler(-38f, 0f, 0f), radius: 0.78f, isCrimson: false);
 
-            RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxAirKickRing,
-                basePos + Vector3.up * 0.24f,
-                fwdRot * Quaternion.Euler(76f, 0f, 0f),
-                scale: 0.34f, duration: 0.26f, speedMult: 2.20f, destroyImmediate: false);
-
-            var takeRing = Layer.Ribbon(
+            var takeRing = host.AnimeRibbon(
                 dTakeoffRingMesh ??= RyougiShikiFxMeshes.BuildHorizontalCircleRing("RyougiDTakeoffRing", 0.86f, 0.24f, DTakeoffRingLen),
                 SkillFxLayer.Anchor.World, 0.30f);
             takeRing.Position = basePos + Vector3.up * 0.10f;
@@ -525,13 +511,14 @@ namespace Fbt.View
             takeRing.ShapeRect = new Vector4(0.06f, 0.94f, 0.10f, 0.90f);
             takeRing.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
             takeRing.NoiseScale = new Vector4(0.42f, 0.85f, 0f, 0f);
+            takeRing.Chev = new Vector4(3f, 0.84f, 0.55f, 0.24f);
             takeRing.Colors = RyougiShikiFx.KickInkRamp;
-            takeRing.HotTint = RyougiShikiFx.CrimsonHotTint;
+            takeRing.HotTint = RyougiShikiFx.PureLipWhite;
             takeRing.AgeCurve = LandRingAge;
             takeRing.ErodeCurve = LandRingErode;
             takeRing.AlphaCurve = LandRingAlpha;
-            takeRing.Intensity = 1.38f;
-            takeRing.Cover = 0.86f;
+            takeRing.Intensity = 1.36f;
+            takeRing.Cover = 0.88f;
 
             host.EmitStepScuff(basePos + Vector3.up * 0.035f, fwdRot);
             host.EmitStar(basePos + Vector3.up * 0.48f, vaultDir * 1.6f + Vector3.up * 2.0f, 0.68f, 0.17f, RyougiShikiFx.SeverWhite, RyougiShikiFx.CrimsonFlash, roll: 0f);
@@ -640,8 +627,8 @@ namespace Fbt.View
             {
                 var g = new Gradient();
                 g.SetKeys(
-                    new[] { new GradientColorKey(new Color(1.00f, 0.98f, 1.00f), 0f), new GradientColorKey(new Color(0.88f, 0.90f, 0.96f), 0.55f), new GradientColorKey(new Color(0.72f, 0.76f, 0.86f), 1f) },
-                    new[] { new GradientAlphaKey(0.88f, 0f), new GradientAlphaKey(0.58f, 0.55f), new GradientAlphaKey(0f, 1f) });
+                    new[] { new GradientColorKey(new Color(0.95f, 0.98f, 1.00f), 0f), new GradientColorKey(new Color(0.68f, 0.82f, 0.98f), 0.55f), new GradientColorKey(new Color(0.24f, 0.36f, 0.62f), 1f) },
+                    new[] { new GradientAlphaKey(0.90f, 0f), new GradientAlphaKey(0.60f, 0.55f), new GradientAlphaKey(0f, 1f) });
                 var w = new AnimationCurve(new Keyframe(0f, 0.24f), new Keyframe(0.32f, 0.18f), new Keyframe(1f, 0f));
                 dVaultSilverTrail = CreateVaultTrail("RyougiDVaultSilverTrail", trailParent, dVaultSilverTrailMat, 0.24f, w, g);
             }
@@ -649,9 +636,9 @@ namespace Fbt.View
             {
                 var g = new Gradient();
                 g.SetKeys(
-                    new[] { new GradientColorKey(new Color(1.00f, 0.55f, 0.60f), 0f), new GradientColorKey(new Color(0.98f, 0.12f, 0.24f), 0.48f), new GradientColorKey(new Color(0.52f, 0.04f, 0.12f), 1f) },
-                    new[] { new GradientAlphaKey(1.00f, 0f), new GradientAlphaKey(0.72f, 0.55f), new GradientAlphaKey(0f, 1f) });
-                var w = new AnimationCurve(new Keyframe(0f, 0.14f), new Keyframe(0.30f, 0.11f), new Keyframe(1f, 0f));
+                    new[] { new GradientColorKey(new Color(1.00f, 0.36f, 0.44f), 0f), new GradientColorKey(new Color(0.96f, 0.08f, 0.20f), 0.48f), new GradientColorKey(new Color(0.36f, 0.03f, 0.12f), 1f) },
+                    new[] { new GradientAlphaKey(1.00f, 0f), new GradientAlphaKey(0.74f, 0.55f), new GradientAlphaKey(0f, 1f) });
+                var w = new AnimationCurve(new Keyframe(0f, 0.15f), new Keyframe(0.30f, 0.11f), new Keyframe(1f, 0f));
                 dVaultCrimsonTrail = CreateVaultTrail("RyougiDVaultCrimsonTrail", trailParent, dVaultCrimsonTrailMat, 0.26f, w, g);
             }
         }
@@ -730,8 +717,8 @@ namespace Fbt.View
             Vector3 dir = dropVec.sqrMagnitude > 1e-4f ? dropVec.normalized : Vector3.down;
             Quaternion plungeRot = Quaternion.FromToRotation(Vector3.up, dir);
 
-            // 1. Unmistakable vertical crimson-obsidian plunge spear + bold ground embed shock-ring readable at 15 m!
-            var under = Layer.Ribbon(
+            // 1. Unmistakable vertical crimson-obsidian cel plunge spear + bold ground embed shock-ring readable at 15 m!
+            var under = host.AnimeRibbon(
                 dPlungeUnderMesh ??= RyougiShikiFxMeshes.BuildVerticalStreak("RyougiDPlungeUnder", DPlungeLen, 0.72f),
                 SkillFxLayer.Anchor.World, 0.32f);
             under.Position = airPos;
@@ -743,15 +730,16 @@ namespace Fbt.View
             under.ShapeRect = new Vector4(0.05f, 0.94f, 0.06f, 0.94f);
             under.Noise = SkillFxLayer.Texture("LeiHeng/fx_t_noise_15_hw");
             under.NoiseScale = new Vector4(0.45f, 1.40f, 0f, 0f);
+            under.Chev = new Vector4(1f, 0.90f, 0.78f, 0.0f);
             under.Colors = RyougiShikiFx.ObsidianUnderRamp;
-            under.HotTint = RyougiShikiFx.CrimsonHotTint;
+            under.HotTint = RyougiShikiFx.PureLipWhite;
             under.AgeCurve = RyougiShikiFx.SlashAge;
             under.ErodeCurve = RyougiShikiFx.SlashErode;
             under.AlphaCurve = RyougiShikiFx.SlashAlpha;
-            under.Intensity = 1.18f;
-            under.Cover = 0.86f;
+            under.Intensity = 1.12f;
+            under.Cover = 0.88f;
 
-            var core = Layer.Ribbon(
+            var core = host.AnimeRibbon(
                 dPlungeCoreMesh ??= RyougiShikiFxMeshes.BuildVerticalStreak("RyougiDPlungeCore", DPlungeLen, 0.36f),
                 SkillFxLayer.Anchor.World, 0.30f);
             core.Position = airPos;
@@ -763,40 +751,43 @@ namespace Fbt.View
             core.ShapeRect = new Vector4(0.06f, 0.94f, 0.10f, 0.90f);
             core.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
             core.NoiseScale = new Vector4(0.28f, 1.15f, 0f, 0f);
-            core.Colors = RyougiShikiFx.RazorRimRamp;
-            core.HotTint = RyougiShikiFx.CrimsonHotTint;
+            core.Chev = new Vector4(3f, 0.86f, 0.62f, 0.28f);
+            core.Colors = RyougiShikiFx.CrimsonBladeRamp;
+            core.HotTint = RyougiShikiFx.PureLipWhite;
             core.AgeCurve = RyougiShikiFx.SlashAge;
             core.ErodeCurve = RyougiShikiFx.SlashErode;
             core.AlphaCurve = RyougiShikiFx.SlashAlpha;
-            core.Intensity = 1.56f;
-            core.Cover = 0.88f;
+            core.Intensity = 1.46f;
+            core.Cover = 0.90f;
 
-            var dropRing = Layer.Ribbon(
-                dDropRingMesh ??= RyougiShikiFxMeshes.BuildHorizontalCircleRing("RyougiDDropRing", 1.05f, 0.28f, DDropRingLen),
-                SkillFxLayer.Anchor.World, 0.34f);
+            // Compact crimson ground embed ring staying cleanly INSIDE the 2.10 m blue W-ready knife perimeter!
+            var dropRing = host.AnimeRibbon(
+                dDropRingMesh ??= RyougiShikiFxMeshes.BuildHorizontalCircleRing("RyougiDDropRing", 0.68f, 0.24f, DDropRingLen),
+                SkillFxLayer.Anchor.World, 0.30f);
             dropRing.Position = groundPos + Vector3.up * 0.09f;
             dropRing.Rotation = fwdRot;
             dropRing.PathLength = dropRing.TrailLength = DDropRingLen;
-            dropRing.HeadSpeed = DDropRingLen / 0.044f;
+            dropRing.HeadSpeed = DDropRingLen / 0.042f;
             dropRing.HeadStops = true;
-            dropRing.GrowTo = 0.52f;
+            dropRing.GrowTo = 0.40f;
             dropRing.Shape = SkillFxLayer.Texture("LeiHeng/Fx_T_Shape_Slash_16");
             dropRing.ShapeRect = new Vector4(0.06f, 0.94f, 0.10f, 0.90f);
             dropRing.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
             dropRing.NoiseScale = new Vector4(0.38f, 0.90f, 0f, 0f);
+            dropRing.Chev = new Vector4(3f, 0.86f, 0.55f, 0.24f);
             dropRing.Colors = RyougiShikiFx.CrimsonBladeRamp;
-            dropRing.HotTint = RyougiShikiFx.CrimsonHotTint;
+            dropRing.HotTint = RyougiShikiFx.PureLipWhite;
             dropRing.AgeCurve = LandRingAge;
             dropRing.ErodeCurve = LandRingErode;
             dropRing.AlphaCurve = LandRingAlpha;
-            dropRing.Intensity = 1.44f;
-            dropRing.Cover = 0.88f;
+            dropRing.Intensity = 1.40f;
+            dropRing.Cover = 0.90f;
 
             // 2. Crisp vertical impale flash + apex Mystic glint + concrete/steel spark burst
             RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxCutSilver,
                 groundPos + Vector3.up * 0.32f,
                 fwdRot * Quaternion.Euler(0f, 0f, 88f),
-                scale: 1.55f, duration: 0.26f, speedMult: 3.40f, hueShift: RyougiShikiFx.CrimsonHueShiftFromBlue, destroyImmediate: false);
+                scale: 1.55f, duration: 0.22f, speedMult: 3.55f, hueShift: RyougiShikiFx.CrimsonHueShiftFromBlue, destroyImmediate: true);
 
             host.EmitStar(airPos + Vector3.up * 0.28f, forward * 0.35f, 0.56f, 0.16f, RyougiShikiFx.MysticCore, RyougiShikiFx.MysticGlint, roll: 0f);
             host.EmitImpactCross(groundPos + Vector3.up * 0.20f, 1.50f, 2.40f, 0.22f, 0.24f, RyougiShikiFx.HotScarlet, RyougiShikiFx.DeepCrimson, 45f, cover: 0.94f);
@@ -822,30 +813,27 @@ namespace Fbt.View
             forward = RyougiShikiFx.FlatDir(forward);
             Quaternion rot = Quaternion.LookRotation(forward, Vector3.up);
 
-            RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxAirKickRing,
-                groundPos + Vector3.up * 0.10f, Quaternion.Euler(90f, 0f, 0f),
-                scale: 0.38f, duration: 0.26f, speedMult: 2.25f, destroyImmediate: false);
-
-            var ring = Layer.Ribbon(
-                dLandRingMesh ??= RyougiShikiFxMeshes.BuildHorizontalCircleRing("RyougiDLandRing", 0.96f, 0.26f, DLandRingLen),
-                SkillFxLayer.Anchor.World, 0.32f);
+            var ring = host.AnimeRibbon(
+                dLandRingMesh ??= RyougiShikiFxMeshes.BuildHorizontalCircleRing("RyougiDLandRing", 0.72f, 0.22f, DLandRingLen),
+                SkillFxLayer.Anchor.World, 0.28f);
             ring.Position = groundPos + Vector3.up * 0.08f;
             ring.Rotation = rot;
             ring.PathLength = ring.TrailLength = DLandRingLen;
-            ring.HeadSpeed = DLandRingLen / 0.040f;
+            ring.HeadSpeed = DLandRingLen / 0.038f;
             ring.HeadStops = true;
-            ring.GrowTo = 0.58f;
+            ring.GrowTo = 0.36f;
             ring.Shape = SkillFxLayer.Texture("LeiHeng/Fx_T_Shape_Slash_16");
             ring.ShapeRect = new Vector4(0.06f, 0.94f, 0.10f, 0.90f);
             ring.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
             ring.NoiseScale = new Vector4(0.45f, 0.85f, 0f, 0f);
+            ring.Chev = new Vector4(3f, 0.84f, 0.55f, 0.24f);
             ring.Colors = RyougiShikiFx.KickInkRamp;
-            ring.HotTint = RyougiShikiFx.CrimsonHotTint;
+            ring.HotTint = RyougiShikiFx.PureLipWhite;
             ring.AgeCurve = LandRingAge;
             ring.ErodeCurve = LandRingErode;
             ring.AlphaCurve = LandRingAlpha;
-            ring.Intensity = 1.38f;
-            ring.Cover = 0.86f;
+            ring.Intensity = 1.36f;
+            ring.Cover = 0.88f;
 
             host.EmitStepScuff(groundPos + Vector3.up * 0.035f, rot);
             host.EmitGlow(groundPos + Vector3.up * 0.14f, 1.35f, 0.16f, RyougiShikiFx.HaloCrimson, RyougiShikiFx.HaloCrimsonEnd);
@@ -890,13 +878,11 @@ namespace Fbt.View
                 ageCurve: FThrowSweepAge, erodeCurve: FThrowSweepErode, alphaCurve: FThrowSweepAlpha,
                 intensity: 1.38f);
 
-            RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxSonicCone,
-                origin + launchDir * 0.50f, rot,
-                scale: 0.24f, duration: 0.24f, speedMult: 1.35f, destroyImmediate: false);
+            host.EmitAnimeSonicBurst(origin + launchDir * 0.36f, rot, radius: 0.68f, isCrimson: false);
 
             host.EmitStar(origin + launchDir * 0.45f, launchDir * 1.8f, 0.68f, 0.16f, RyougiShikiFx.MysticCore, RyougiShikiFx.MysticGlint, roll: 0f);
             host.EmitGlow(origin + launchDir * 0.40f, 1.35f, 0.15f, RyougiShikiFx.HaloMystic, RyougiShikiFx.HaloMysticEnd);
-            Layer.Flash(origin + launchDir * 0.45f, new Color(0.24f, 0.94f, 0.90f), 3.6f, 4.4f, 0.15f);
+            Layer.Flash(origin + launchDir * 0.45f, new Color(0.28f, 0.76f, 1.00f), 3.6f, 4.4f, 0.15f);
             host.EmitStepScuff(new Vector3(castPos.x, floorY + 0.035f, castPos.z), rot);
         }
 
@@ -915,8 +901,8 @@ namespace Fbt.View
             {
                 fSlots[slot].Cooldown = 0.020f;
 
-                // 1. Bold spinning vortex crescent orbiting the whirling tanto (clearly readable from 15 m!)
-                var disk = Layer.Ribbon(
+                // 1. Bold spinning MBAACC cel vortex crescent orbiting the whirling tanto (clearly readable from 15 m!)
+                var disk = host.AnimeRibbon(
                     fSpinDiskMesh ??= RyougiShikiFxMeshes.BuildSpinDiskMesh("RyougiFSpinDisk", 0.86f, 0.34f, FSpinDiskLen),
                     SkillFxLayer.Anchor.World, 0.13f);
                 disk.Position = knifePos;
@@ -927,20 +913,21 @@ namespace Fbt.View
                 disk.ShapeRect = new Vector4(0.08f, 0.94f, 0.10f, 0.90f);
                 disk.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
                 disk.NoiseScale = new Vector4(0.32f, 1.15f, 0f, 0f);
+                disk.Chev = new Vector4(0f, 0.90f, 0.65f, 0.24f);
                 disk.Colors = returning ? RyougiShikiFx.CrimsonBladeRamp : RyougiShikiFx.MysticRefreshRamp;
-                disk.HotTint = returning ? RyougiShikiFx.CrimsonHotTint : RyougiShikiFx.SilverHotTint;
+                disk.HotTint = returning ? RyougiShikiFx.PureLipWhite : RyougiShikiFx.IceLipWhite;
                 disk.AgeCurve = RyougiShikiFx.Line(0f, 0.03f, 0.13f, 0.62f);
                 disk.ErodeCurve = RyougiShikiFx.Line(0f, 0.06f, 0.13f, 1f);
                 disk.AlphaCurve = RyougiShikiFx.Line(0f, 0.96f, 0.07f, 0.82f, 0.13f, 0f);
-                disk.Intensity = returning ? 1.52f : 1.38f;
-                disk.Cover = returning ? 0.86f : 0.78f;
+                disk.Intensity = returning ? 1.44f : 1.34f;
+                disk.Cover = returning ? 0.90f : 0.86f;
 
                 // 2. Curved tangential slipstream trailing cleanly behind the spinning blade
                 float maxDist = Mathf.Max(0.32f, traveledMeters - 0.12f);
                 float wakeLen = Mathf.Min(FWakeLen, maxDist);
                 Vector3 wakeStart = knifePos + back * 0.16f;
 
-                var under = Layer.Ribbon(
+                var under = host.AnimeRibbon(
                     fWakeUnderMesh ??= RyougiShikiFxMeshes.BuildTaperedKnifeWake("RyougiFWakeUnder", FWakeLen, 0.52f),
                     SkillFxLayer.Anchor.World, 0.18f);
                 under.Position = wakeStart;
@@ -951,15 +938,16 @@ namespace Fbt.View
                 under.ShapeRect = new Vector4(0.05f, 0.94f, 0.06f, 0.94f);
                 under.Noise = SkillFxLayer.Texture("LeiHeng/fx_t_noise_15_hw");
                 under.NoiseScale = new Vector4(0.50f, 1.55f, 0f, 0f);
-                under.Colors = RyougiShikiFx.ObsidianUnderRamp;
-                under.HotTint = returning ? RyougiShikiFx.CrimsonHotTint : RyougiShikiFx.SilverHotTint;
+                under.Chev = new Vector4(1f, 0.90f, 0.75f, 0.0f);
+                under.Colors = returning ? RyougiShikiFx.ObsidianUnderRamp : RyougiShikiFx.MysticUnderRamp;
+                under.HotTint = returning ? RyougiShikiFx.PureLipWhite : RyougiShikiFx.IceLipWhite;
                 under.AgeCurve = RyougiShikiFx.Line(0f, 0.10f, 0.18f, 0.72f);
                 under.ErodeCurve = RyougiShikiFx.Line(0f, 0.08f, 0.18f, 1f);
                 under.AlphaCurve = RyougiShikiFx.Line(0f, 0.86f, 0.09f, 0.72f, 0.18f, 0f);
-                under.Intensity = 1.12f;
-                under.Cover = 0.84f;
+                under.Intensity = 1.08f;
+                under.Cover = 0.88f;
 
-                var body = Layer.Ribbon(
+                var body = host.AnimeRibbon(
                     fWakeBodyMesh ??= RyougiShikiFxMeshes.BuildTaperedKnifeWake("RyougiFWakeBody", FWakeLen * 0.94f, 0.34f),
                     SkillFxLayer.Anchor.World, 0.17f);
                 body.Position = wakeStart;
@@ -970,13 +958,14 @@ namespace Fbt.View
                 body.ShapeRect = new Vector4(0.08f, 0.94f, 0.10f, 0.90f);
                 body.Noise = SkillFxLayer.Texture("LeiHeng/fx_t_noise_15_hw");
                 body.NoiseScale = new Vector4(0.45f, 1.45f, 0f, 0f);
+                body.Chev = new Vector4(3f, 0.86f, 0.65f, 0.24f);
                 body.Colors = returning ? RyougiShikiFx.CrimsonBladeRamp : RyougiShikiFx.MysticRefreshRamp;
-                body.HotTint = returning ? RyougiShikiFx.CrimsonHotTint : RyougiShikiFx.SilverHotTint;
+                body.HotTint = returning ? RyougiShikiFx.PureLipWhite : RyougiShikiFx.IceLipWhite;
                 body.AgeCurve = RyougiShikiFx.Line(0f, 0.03f, 0.17f, 0.56f);
                 body.ErodeCurve = RyougiShikiFx.Line(0f, 0.06f, 0.17f, 1f);
                 body.AlphaCurve = RyougiShikiFx.Line(0f, 0.98f, 0.09f, 0.84f, 0.17f, 0f);
-                body.Intensity = returning ? 1.50f : 1.38f;
-                body.Cover = 0.86f;
+                body.Intensity = returning ? 1.42f : 1.34f;
+                body.Cover = 0.90f;
 
                 Vector3 sparkVel = back * UnityEngine.Random.Range(4.0f, 7.6f) + UnityEngine.Random.insideUnitSphere * 1.6f;
                 host.EmitShard(knifePos + UnityEngine.Random.insideUnitSphere * 0.22f, sparkVel,
@@ -1005,35 +994,32 @@ namespace Fbt.View
             Quaternion rot = Quaternion.LookRotation(newDir, Vector3.up);
             Vector3 at = new Vector3(apexGroundPos.x, floorY + 1.10f, apexGroundPos.z);
 
-            // Bold phase-flip ignition ring at the far apex: Mystic turquoise -> arterial crimson hook-in!
-            var ring = Layer.Ribbon(
-                fTurnRingMesh ??= RyougiShikiFxMeshes.BuildHorizontalCircleRing("RyougiFTurnRing", 0.98f, 0.26f, FTurnRingLen),
-                SkillFxLayer.Anchor.World, 0.32f);
-            ring.Position = at;
-            ring.Rotation = rot;
-            ring.PathLength = ring.TrailLength = FTurnRingLen;
-            ring.HeadSpeed = FTurnRingLen / 0.042f;
-            ring.HeadStops = true;
-            ring.GrowTo = 0.60f;
-            ring.Shape = SkillFxLayer.Texture("LeiHeng/Fx_T_Shape_Slash_16");
-            ring.ShapeRect = new Vector4(0.06f, 0.94f, 0.10f, 0.90f);
-            ring.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
-            ring.NoiseScale = new Vector4(0.35f, 0.85f, 0f, 0f);
-            ring.Colors = RyougiShikiFx.CrimsonBladeRamp;
-            ring.HotTint = RyougiShikiFx.CrimsonHotTint;
-            ring.AgeCurve = RyougiShikiFx.RefreshRingAge;
-            ring.ErodeCurve = RyougiShikiFx.RefreshRingErode;
-            ring.AlphaCurve = RyougiShikiFx.RefreshRingAlpha;
-            ring.Intensity = 1.48f;
-            ring.Cover = 0.86f;
-
-            RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxAirKickRing,
-                at, Quaternion.Euler(90f, 0f, 0f),
-                scale: 0.38f, duration: 0.26f, speedMult: 2.25f, destroyImmediate: false);
+            // Sculpted 210-deg directional turnaround crescent curving cleanly toward newDir (zero nested circle clutter!)
+            var turnArc = host.AnimeRibbon(
+                fTurnRingMesh ??= RyougiShikiFxMeshes.BuildAnimeTurnArc("RyougiFTurnArc", 0.96f, 0.36f, FTurnRingLen),
+                SkillFxLayer.Anchor.World, 0.28f);
+            turnArc.Position = at;
+            turnArc.Rotation = rot * Quaternion.Euler(6f, 0f, -8f);
+            turnArc.PathLength = turnArc.TrailLength = FTurnRingLen;
+            turnArc.HeadSpeed = FTurnRingLen / 0.040f;
+            turnArc.HeadStops = true;
+            turnArc.GrowTo = 0.28f;
+            turnArc.Shape = SkillFxLayer.Texture("LeiHeng/Fx_T_Shape_Slash_16");
+            turnArc.ShapeRect = new Vector4(0.06f, 0.94f, 0.10f, 0.90f);
+            turnArc.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
+            turnArc.NoiseScale = new Vector4(0.35f, 0.85f, 0f, 0f);
+            turnArc.Chev = new Vector4(0f, 0.92f, 0.72f, 0.14f);
+            turnArc.Colors = RyougiShikiFx.CrimsonBladeRamp;
+            turnArc.HotTint = RyougiShikiFx.PureLipWhite;
+            turnArc.AgeCurve = RyougiShikiFx.RefreshRingAge;
+            turnArc.ErodeCurve = RyougiShikiFx.RefreshRingErode;
+            turnArc.AlphaCurve = RyougiShikiFx.RefreshRingAlpha;
+            turnArc.Intensity = 1.44f;
+            turnArc.Cover = 0.92f;
 
             RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxCutSilver,
                 at, rot * Quaternion.Euler(0f, 0f, -20f),
-                scale: 1.50f, duration: 0.26f, speedMult: 3.40f, hueShift: RyougiShikiFx.CrimsonHueShiftFromBlue, destroyImmediate: false);
+                scale: 1.50f, duration: 0.22f, speedMult: 3.55f, hueShift: RyougiShikiFx.CrimsonHueShiftFromBlue, destroyImmediate: true);
 
             host.EmitImpactCross(at, 1.55f, 2.55f, 0.22f, 0.24f, RyougiShikiFx.HotScarlet, RyougiShikiFx.DeepCrimson, -20f, cover: 0.92f);
             host.EmitStar(at, newDir * 1.4f, 0.92f, 0.20f, RyougiShikiFx.SeverWhite, RyougiShikiFx.CrimsonFlash, roll: 0f);
@@ -1058,7 +1044,7 @@ namespace Fbt.View
             Vector3 right = flyRot * Vector3.right;
             Vector3 impactPoint = new Vector3(victimPos.x, floorY + 1.08f, victimPos.z);
 
-            // Wide curved spinning cleave across the target (sharp crimson-ruby outbound, ferocious backstab sever on return!)
+            // Wide curved spinning cleave across the target: cool Mystic Ice-Blue on outbound pass -> blazing Arterial Crimson on return backstab!
             var main  = fHitMainMesh  ??= RyougiShikiFxMeshes.BuildCalligraphicSlash("RyougiFHitMain",  -76f, +104f, 1.18f, 1.86f, 0.64f, FHitArcLen);
             var under = fHitUnderMesh ??= RyougiShikiFxMeshes.BuildCalligraphicSlash("RyougiFHitUnder", -86f, +112f, 1.20f, 1.96f, 0.90f, FHitArcLen);
             var sheen = fHitSheenMesh ??= RyougiShikiFxMeshes.BuildCalligraphicSlash("RyougiFHitSheen", -58f, +106f, 1.24f, 1.88f, 0.18f, FHitArcLen);
@@ -1068,51 +1054,53 @@ namespace Fbt.View
             host.EmitCalligraphicBladeLayers(
                 impactPoint - flyDir * 0.28f, arcRot, FHitArcLen,
                 main, under, sheen, whip,
-                mainRamp: returning ? RyougiShikiFx.CrimsonBladeRamp : RyougiShikiFx.DarkRubyBladeRamp,
+                mainRamp: returning ? RyougiShikiFx.CrimsonBladeRamp : RyougiShikiFx.MysticRefreshRamp,
                 life: returning ? 0.34f : 0.29f,
                 headTime: 0.036f,
                 ageCurve: RyougiShikiFx.SlashAge, erodeCurve: RyougiShikiFx.SlashErode, alphaCurve: RyougiShikiFx.SlashAlpha,
-                intensity: returning ? 1.48f : 1.32f);
+                intensity: returning ? 1.48f : 1.36f);
 
             RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxCutSilver,
                 impactPoint, flyRot * Quaternion.Euler(0f, 0f, returning ? -24f : +28f),
-                scale: returning ? 1.78f : 1.45f, duration: 0.28f, speedMult: 3.20f, hueShift: RyougiShikiFx.CrimsonHueShiftFromBlue, destroyImmediate: false);
-
-            RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxBloodSlash,
-                impactPoint, flyRot,
-                scale: returning ? 0.96f : 0.74f, duration: 0.28f, speedMult: 1.65f, destroyImmediate: true);
+                scale: returning ? 1.82f : 1.48f, duration: 0.24f, speedMult: 3.35f,
+                hueShift: returning ? RyougiShikiFx.CrimsonHueShiftFromBlue : 0f, destroyImmediate: true);
 
             if (returning)
             {
-                RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxCrimsonWaveSlash,
-                    impactPoint, arcRot,
-                    scale: 1.92f, duration: 0.36f, speedMult: 2.40f, destroyImmediate: false, sequenceIndex: 1);
-
                 RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxFlashLine,
                     impactPoint + flyDir * 0.25f,
                     flyRot * Quaternion.Euler(90f, 0f, 0f),
-                    scale: 0.145f, duration: 0.26f, speedMult: 1.30f, hueShift: RyougiShikiFx.CrimsonHueShiftFromBlue, destroyImmediate: false);
+                    scale: 0.155f, duration: 0.24f, speedMult: 1.35f, hueShift: RyougiShikiFx.CrimsonHueShiftFromBlue, destroyImmediate: true);
             }
 
             host.EmitImpactCross(impactPoint, returning ? 2.35f : 1.78f, returning ? 3.70f : 2.75f,
                 returning ? 0.29f : 0.22f, returning ? 0.30f : 0.24f,
-                RyougiShikiFx.HotScarlet, RyougiShikiFx.DeepCrimson, returning ? -24f : +28f, cover: 0.96f);
+                returning ? RyougiShikiFx.HotScarlet : RyougiShikiFx.MysticGlint,
+                returning ? RyougiShikiFx.DeepCrimson : RyougiShikiFx.MysticCobalt, returning ? -24f : +28f, cover: 0.96f);
             host.EmitCut(impactPoint, returning ? 1.80f : 1.34f, returning ? 2.75f : 2.05f,
                 returning ? 0.11f : 0.088f, 0.24f, RyougiShikiFx.ObsidianInk, RyougiShikiFx.ObsidianInk, returning ? -24f : +28f, cover: 0.98f);
-            host.EmitStar(impactPoint, flyDir * 1.4f, returning ? 0.94f : 0.68f, 0.20f, RyougiShikiFx.SeverWhite, RyougiShikiFx.CrimsonFlash, roll: -24f);
-            host.EmitGlow(impactPoint, returning ? 2.05f : 1.45f, 0.19f, RyougiShikiFx.HaloCrimson, RyougiShikiFx.HaloCrimsonEnd);
-            Layer.Flash(impactPoint + Vector3.up * 0.18f, new Color(1.0f, 0.16f, 0.26f), returning ? 6.2f : 4.2f, returning ? 6.2f : 4.8f, 0.20f);
+            host.EmitStar(impactPoint, flyDir * 1.4f, returning ? 0.94f : 0.68f, 0.20f,
+                returning ? RyougiShikiFx.SeverWhite : RyougiShikiFx.MysticCore,
+                returning ? RyougiShikiFx.CrimsonFlash : RyougiShikiFx.MysticGlint, roll: -24f);
+            host.EmitGlow(impactPoint, returning ? 2.05f : 1.45f, 0.19f,
+                returning ? RyougiShikiFx.HaloCrimson : RyougiShikiFx.HaloMystic,
+                returning ? RyougiShikiFx.HaloCrimsonEnd : RyougiShikiFx.HaloMysticEnd);
+            Layer.Flash(impactPoint + Vector3.up * 0.18f,
+                returning ? new Color(1.0f, 0.16f, 0.26f) : new Color(0.28f, 0.76f, 1.00f),
+                returning ? 6.2f : 4.0f, returning ? 6.2f : 4.6f, 0.20f);
 
             int shards = returning ? 15 : 10;
             for (int i = 0; i < shards; i++)
             {
+                bool crimsonSpark = returning || (i % 4 == 0);
                 bool bright = i % 3 == 0;
                 Vector3 dir = (flyDir * 1.35f + right * UnityEngine.Random.Range(-0.65f, 0.65f) + Vector3.up * UnityEngine.Random.Range(-0.22f, 0.50f)).normalized;
                 host.EmitShard(impactPoint + dir * 0.10f, dir * UnityEngine.Random.Range(6.8f, 12.2f),
-                    bright ? RyougiShikiFx.SeverWhite : RyougiShikiFx.HotScarlet,
-                    bright ? RyougiShikiFx.CrimsonFlash : RyougiShikiFx.DeepCrimson, lifeMin: 0.14f, lifeMax: 0.26f);
+                    crimsonSpark ? (bright ? RyougiShikiFx.SeverWhite : RyougiShikiFx.HotScarlet) : RyougiShikiFx.MysticCore,
+                    crimsonSpark ? (bright ? RyougiShikiFx.CrimsonFlash : RyougiShikiFx.DeepCrimson) : RyougiShikiFx.MysticGlint,
+                    lifeMin: 0.14f, lifeMax: 0.26f);
                 if (i < (returning ? 11 : 6))
-                    host.EmitInkFlake(impactPoint, dir * UnityEngine.Random.Range(2.8f, 5.8f), isCrimson: returning || i % 2 == 0, lifeMax: 0.32f);
+                    host.EmitInkFlake(impactPoint, dir * UnityEngine.Random.Range(2.8f, 5.8f), isCrimson: returning || i % 3 == 0, lifeMax: 0.32f);
             }
 
             if (returning)
@@ -1123,7 +1111,7 @@ namespace Fbt.View
         {
             Vector3 at = new Vector3(targetGroundPos.x, floorY + 1.05f, targetGroundPos.z);
 
-            var ring = Layer.Ribbon(
+            var ring = host.AnimeRibbon(
                 fArriveRingMesh ??= RyougiShikiFxMeshes.BuildHorizontalCircleRing("RyougiFArriveRing", 0.72f, 0.20f, FArriveRingLen),
                 SkillFxLayer.Anchor.World, 0.26f);
             ring.Position = new Vector3(targetGroundPos.x, floorY + 0.16f, targetGroundPos.z);
@@ -1136,13 +1124,14 @@ namespace Fbt.View
             ring.ShapeRect = new Vector4(0.06f, 0.94f, 0.10f, 0.90f);
             ring.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
             ring.NoiseScale = new Vector4(0.36f, 0.85f, 0f, 0f);
+            ring.Chev = new Vector4(3f, 0.84f, 0.55f, 0.24f);
             ring.Colors = RyougiShikiFx.CrimsonBladeRamp;
-            ring.HotTint = RyougiShikiFx.CrimsonHotTint;
+            ring.HotTint = RyougiShikiFx.PureLipWhite;
             ring.AgeCurve = LandRingAge;
             ring.ErodeCurve = LandRingErode;
             ring.AlphaCurve = LandRingAlpha;
             ring.Intensity = 1.36f;
-            ring.Cover = 0.84f;
+            ring.Cover = 0.88f;
 
             host.EmitStar(at, Vector3.up * 0.4f, 0.68f, 0.18f, RyougiShikiFx.SeverWhite, RyougiShikiFx.CrimsonFlash, roll: 45f);
             host.EmitGlow(at, 1.35f, 0.17f, RyougiShikiFx.HaloCrimson, RyougiShikiFx.HaloCrimsonEnd);
@@ -1161,8 +1150,8 @@ namespace Fbt.View
         {
             Vector3 handPos = new Vector3(heroPos.x, floorY + 1.32f, heroPos.z) + (heroRot * Vector3.right) * 0.18f;
 
-            // Clearly readable vertical silver-turquoise toss pillar + sparkling wrist release!
-            var streak = Layer.Ribbon(
+            // Clearly readable vertical Mystic Ice-Blue toss pillar + sparkling wrist release!
+            var streak = host.AnimeRibbon(
                 tTossStreakMesh ??= RyougiShikiFxMeshes.BuildVerticalStreak("RyougiTTossStreak", TTossLen, 0.30f),
                 SkillFxLayer.Anchor.World, 0.28f);
             streak.Position = handPos;
@@ -1174,17 +1163,18 @@ namespace Fbt.View
             streak.ShapeRect = new Vector4(0.06f, 0.94f, 0.10f, 0.90f);
             streak.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
             streak.NoiseScale = new Vector4(0.30f, 1.15f, 0f, 0f);
+            streak.Chev = new Vector4(3f, 0.84f, 0.55f, 0.28f);
             streak.Colors = RyougiShikiFx.MysticRefreshRamp;
-            streak.HotTint = RyougiShikiFx.SilverHotTint;
+            streak.HotTint = RyougiShikiFx.IceLipWhite;
             streak.AgeCurve = RyougiShikiFx.Line(0f, 0.02f, 0.12f, 0.22f, 0.28f, 0.78f);
             streak.ErodeCurve = RyougiShikiFx.Line(0f, 0.04f, 0.14f, 0.18f, 0.28f, 1f);
             streak.AlphaCurve = RyougiShikiFx.Line(0f, 1f, 0.15f, 0.86f, 0.28f, 0f);
-            streak.Intensity = 1.44f;
-            streak.Cover = 0.82f;
+            streak.Intensity = 1.40f;
+            streak.Cover = 0.88f;
 
             host.EmitStar(handPos, Vector3.up * 2.6f, 0.72f, 0.20f, RyougiShikiFx.MysticCore, RyougiShikiFx.MysticGlint, roll: 0f);
             host.EmitGlow(handPos, 1.28f, 0.18f, RyougiShikiFx.HaloMystic, RyougiShikiFx.HaloMysticEnd);
-            Layer.Flash(handPos + Vector3.up * 0.4f, new Color(0.24f, 0.92f, 0.90f), 3.2f, 4.0f, 0.14f);
+            Layer.Flash(handPos + Vector3.up * 0.4f, new Color(0.28f, 0.76f, 1.00f), 3.2f, 4.0f, 0.14f);
             for (int i = 0; i < 10; i++)
             {
                 Vector3 v = Vector3.up * UnityEngine.Random.Range(5.4f, 9.6f) + new Vector3(UnityEngine.Random.Range(-1.4f, 1.4f), 0f, UnityEngine.Random.Range(-1.4f, 1.4f));
@@ -1205,8 +1195,8 @@ namespace Fbt.View
             {
                 tSlots[slot].Cooldown = locked ? 0.024f : 0.036f;
 
-                var streak = Layer.Ribbon(
-                    tPlungeTrailMesh ??= RyougiShikiFxMeshes.BuildVerticalStreak("RyougiTPlungeTrail", TPlungeLen, 0.14f),
+                var streak = host.AnimeRibbon(
+                    tPlungeTrailMesh ??= RyougiShikiFxMeshes.BuildVerticalStreak("RyougiTPlungeTrail", TPlungeLen, 0.16f),
                     SkillFxLayer.Anchor.World, locked ? 0.15f : 0.11f);
                 streak.Position = knifeAirPos + Vector3.up * 0.06f;
                 streak.Rotation = Quaternion.identity;
@@ -1216,13 +1206,14 @@ namespace Fbt.View
                 streak.ShapeRect = new Vector4(0.06f, 0.94f, 0.10f, 0.90f);
                 streak.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
                 streak.NoiseScale = new Vector4(0.28f, 1.15f, 0f, 0f);
-                streak.Colors = locked ? RyougiShikiFx.RazorRimRamp : RyougiShikiFx.SteelCounterRamp;
-                streak.HotTint = locked ? RyougiShikiFx.CrimsonHotTint : RyougiShikiFx.SilverHotTint;
+                streak.Chev = new Vector4(3f, 0.80f, 0.50f, 0.28f);
+                streak.Colors = locked ? RyougiShikiFx.CrimsonBladeRamp : RyougiShikiFx.MysticRefreshRamp;
+                streak.HotTint = locked ? RyougiShikiFx.PureLipWhite : RyougiShikiFx.IceLipWhite;
                 streak.AgeCurve = RyougiShikiFx.Line(0f, 0.04f, locked ? 0.15f : 0.11f, 0.78f);
                 streak.ErodeCurve = RyougiShikiFx.Line(0f, 0.10f, locked ? 0.15f : 0.11f, 1f);
-                streak.AlphaCurve = RyougiShikiFx.Line(0f, locked ? 0.92f : 0.68f, locked ? 0.15f : 0.11f, 0f);
-                streak.Intensity = locked ? 1.48f : 1.08f;
-                streak.Cover = locked ? 0.72f : 0.36f;
+                streak.AlphaCurve = RyougiShikiFx.Line(0f, locked ? 0.94f : 0.76f, locked ? 0.15f : 0.11f, 0f);
+                streak.Intensity = locked ? 1.44f : 1.18f;
+                streak.Cover = locked ? 0.86f : 0.68f;
 
                 host.EmitShard(knifeAirPos + Vector3.up * 0.24f, Vector3.up * UnityEngine.Random.Range(2.4f, 4.8f) + UnityEngine.Random.insideUnitSphere * 0.65f,
                     locked ? RyougiShikiFx.SeverWhite : RyougiShikiFx.MysticCore,
@@ -1248,7 +1239,7 @@ namespace Fbt.View
             Vector3 topPos = groundPos + Vector3.up * TLandCoreLen;
 
             // Crisp vertical plunge spear into the floor + crimson ground impact ring!
-            var core = Layer.Ribbon(
+            var core = host.AnimeRibbon(
                 tLandCoreMesh ??= RyougiShikiFxMeshes.BuildVerticalStreak("RyougiTLandCore", TLandCoreLen, 0.34f),
                 SkillFxLayer.Anchor.World, 0.24f);
             core.Position = topPos;
@@ -1260,15 +1251,16 @@ namespace Fbt.View
             core.ShapeRect = new Vector4(0.06f, 0.94f, 0.10f, 0.90f);
             core.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
             core.NoiseScale = new Vector4(0.28f, 1.15f, 0f, 0f);
-            core.Colors = RyougiShikiFx.RazorRimRamp;
-            core.HotTint = RyougiShikiFx.CrimsonHotTint;
+            core.Chev = new Vector4(3f, 0.86f, 0.58f, 0.28f);
+            core.Colors = RyougiShikiFx.CrimsonBladeRamp;
+            core.HotTint = RyougiShikiFx.PureLipWhite;
             core.AgeCurve = RyougiShikiFx.Line(0f, 0.02f, 0.10f, 0.22f, 0.24f, 0.88f);
             core.ErodeCurve = RyougiShikiFx.Line(0f, 0.04f, 0.12f, 0.20f, 0.24f, 1f);
             core.AlphaCurve = RyougiShikiFx.Line(0f, 1f, 0.12f, 0.88f, 0.24f, 0f);
-            core.Intensity = 1.50f;
-            core.Cover = 0.86f;
+            core.Intensity = 1.46f;
+            core.Cover = 0.90f;
 
-            var ring = Layer.Ribbon(
+            var ring = host.AnimeRibbon(
                 tLandRingMesh ??= RyougiShikiFxMeshes.BuildHorizontalCircleRing("RyougiTLandRing", 0.90f, 0.24f, TLandRingLen),
                 SkillFxLayer.Anchor.World, 0.30f);
             ring.Position = groundPos + Vector3.up * 0.09f;
@@ -1281,18 +1273,19 @@ namespace Fbt.View
             ring.ShapeRect = new Vector4(0.06f, 0.94f, 0.10f, 0.90f);
             ring.Noise = SkillFxLayer.Texture("Valencina/fx_t_noise_08");
             ring.NoiseScale = new Vector4(0.38f, 0.90f, 0f, 0f);
+            ring.Chev = new Vector4(3f, 0.86f, 0.55f, 0.24f);
             ring.Colors = RyougiShikiFx.CrimsonBladeRamp;
-            ring.HotTint = RyougiShikiFx.CrimsonHotTint;
+            ring.HotTint = RyougiShikiFx.PureLipWhite;
             ring.AgeCurve = LandRingAge;
             ring.ErodeCurve = LandRingErode;
             ring.AlphaCurve = LandRingAlpha;
             ring.Intensity = 1.40f;
-            ring.Cover = 0.86f;
+            ring.Cover = 0.90f;
 
             RyougiShikiFx.SpawnMdx(owner, unit, RyougiShikiFx.MdxCutSilver,
                 groundPos + Vector3.up * 0.28f,
                 fwdRot * Quaternion.Euler(0f, 0f, 88f),
-                scale: 1.42f, duration: 0.24f, speedMult: 3.55f, hueShift: RyougiShikiFx.CrimsonHueShiftFromBlue, destroyImmediate: false);
+                scale: 1.42f, duration: 0.22f, speedMult: 3.55f, hueShift: RyougiShikiFx.CrimsonHueShiftFromBlue, destroyImmediate: true);
 
             host.EmitStar(groundPos + Vector3.up * 0.16f, Vector3.up * 0.6f, 0.74f, 0.19f, RyougiShikiFx.SeverWhite, RyougiShikiFx.CrimsonFlash, roll: 45f);
             host.EmitGlow(groundPos + Vector3.up * 0.14f, 1.50f, 0.18f, RyougiShikiFx.HaloCrimson, RyougiShikiFx.HaloCrimsonEnd);

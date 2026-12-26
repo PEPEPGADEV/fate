@@ -786,7 +786,10 @@ namespace Fbt.View
             StopFirstPersonMovesOnExit(world, commandHero, combatActive);
 
             for (int s = 0; s < storySkillSlotMap.Length; s++)
-                storySkillSlotMap[s] = skillDisorient != null ? skillDisorient.SkillSlotForKey(s) : s;
+            {
+                int mapped = ResolveTriadHeadSkillSlotForKey(world, commandHero, forMaster, s);
+                storySkillSlotMap[s] = skillDisorient != null ? skillDisorient.SkillSlotForKey(mapped) : mapped;
+            }
             for (int s = 0; s < storyItemSlotMap.Length; s++)
                 storyItemSlotMap[s] = itemDisorient != null ? itemDisorient.ItemSlotForKey(s) : s;
             if (HandleStoryDrawingMode(world, commandHero, controlled, slots, combatActive, forMaster, settings, keyboard, mouse, !overWorld, storySkillSlotMap, storyItemSlotMap))
@@ -806,7 +809,7 @@ namespace Fbt.View
             var w = combatActive && !forMaster && !comboFlight && controlled?.Loadout == Loadouts.Zenitsu
                 && !(world.Rounds.Duel.IsTriadArena && LocalTriadRole != TriadRole.Head)
                 ? world.ActiveForm(controlled, slots[1]) as ZenitsuW : null;
-            int wKeySlot = skillDisorient != null ? skillDisorient.SkillKeyForSlot(1) : 1;
+            int wKeySlot = ResolveTriadHeadSkillKeyForSlot(world, commandHero, forMaster, skillDisorient != null ? skillDisorient.SkillKeyForSlot(1) : 1);
             bool releaseW = !combatActive || comboFlight || forMaster
                 ? false
                 : UpdateWAim(world, controlled, w, settings, keyboard, mouse, hasAimPoint, castPoint, wKeySlot);
@@ -1009,7 +1012,17 @@ namespace Fbt.View
                     bool altCommandBook = !bind.IsEmpty && !bind.Alt && bind.WithAlt().WasPressedThisFrame(keyboard, mouse);
                     if (!bindPressed && !altCommandBook) continue;
 
-                    int i = skillDisorient != null ? skillDisorient.SkillSlotForKey(keySlot) : keySlot;
+                    if (bindPressed && keySlot == 7 && triadArena && !forMaster && triadRole == TriadRole.Head)
+                    {
+                        if (bind.UsesWheel) ConsumedWheelThisFrame = true;
+                        TryCancelArmedOrder();
+                        var triadActor = LocalTriadActorHeroId >= 0 ? (world.GetUnit(LocalTriadActorHeroId) ?? commandHero) : commandHero;
+                        hud?.ToggleTriadRepairBook(world, triadActor);
+                        continue;
+                    }
+
+                    int triadKeySlot = ResolveTriadHeadSkillSlotForKey(world, commandHero, forMaster, keySlot);
+                    int i = skillDisorient != null ? skillDisorient.SkillSlotForKey(triadKeySlot) : triadKeySlot;
                     if (altCommandBook && i >= 0 && i < slots.Count && slots[i] >= 0)
                     {
                         int altIndex = slots[i];
@@ -1797,6 +1810,13 @@ namespace Fbt.View
             if (world == null || commandHero == null) return;
             var controlled = ResolveControlledUnit(world, commandHero);
             bool forMaster = controlled.Kind == UnitKind.Master;
+            if (slot == 7 && world.Rounds.Duel.IsTriadArena && !forMaster && LocalTriadRole == TriadRole.Head)
+            {
+                TryCancelArmedOrder();
+                var triadActor = LocalTriadActorHeroId >= 0 ? (world.GetUnit(LocalTriadActorHeroId) ?? commandHero) : commandHero;
+                hud?.ToggleTriadRepairBook(world, triadActor);
+                return;
+            }
             var slots = Loadouts.Slots(controlled.Loadout);
             if (slot < 0 || slot >= slots.Count || slots[slot] < 0) return;
             int index = slots[slot];

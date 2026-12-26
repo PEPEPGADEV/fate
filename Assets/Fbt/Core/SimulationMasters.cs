@@ -174,6 +174,15 @@ namespace Fbt.Core
                 if (u.IsAlive && u.CompanionControllerHeroId == hero.Id)
                     return u;
             }
+            if (!hero.IsAlive && !IsBenchedInDuel(hero))
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u.IsAlive && u.AllowsDeadAllyCompanionControl && AreAllies(hero, u))
+                        return u;
+                }
+            }
             return null;
         }
 
@@ -232,6 +241,7 @@ namespace Fbt.Core
             SyncZelretchSword(master);
             ShiroEvolution.Sync(this, master);
             LenPassive.Sync(this, master);
+            SyncSakuraCount();
             return master;
         }
 
@@ -288,6 +298,7 @@ namespace Fbt.Core
                 || preserveManualUpgrade
                 || (ownerHero != null && ownerHero.HasGrailBoon(RoundState.BoonMasterUpgrade));
             RefreshCachedFlags();
+            SyncSakuraCount(evaluateStage: true);
             if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
                 core.HoldingPosition = hold;
             MasterCore.SnapUnit(this, master, hold);

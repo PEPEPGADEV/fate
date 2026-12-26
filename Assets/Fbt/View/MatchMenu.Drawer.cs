@@ -30,8 +30,8 @@ namespace Fbt.View
             public int Team;
         }
 
-        VisualElement hostOptions, previewOptions, previewSpeedRow, testHeroes, testHeroesSection;
-        Button restoreHeroesBtn, openTalentTreeBtn;
+        VisualElement hostOptions, previewOptions, previewSpeedRow, previewKillRow, testHeroes, testHeroesSection;
+        Button restoreHeroesBtn, killSelectedBtn, openTalentTreeBtn;
         readonly Button[] speedButtons = new Button[SpeedChoices.Length];
         readonly Button[] drawerTabButtons = new Button[4];
         readonly VisualElement[] drawerPanes = new VisualElement[4];
@@ -81,6 +81,8 @@ namespace Fbt.View
 
         int shownHostStarted = -1, shownCanPreview = -1, shownWtf = -1, shownNoTimeLimit = -1, shownPreviewPodium = -1, shownWinterMap = -1;
         int shownSpeedHundredths = int.MinValue;
+        int shownKillUnitId = int.MinValue, shownKillUnitEnabled = -1;
+        string shownKillUnitText;
 
         int shownSelectedHeroId = int.MinValue;
         string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText, shownEventDuelStatus, shownEventTriadStatus, shownEventPepsiStatus, shownEventMansionStatus, shownEventAngraStatus;
@@ -107,6 +109,7 @@ namespace Fbt.View
             hostOptions = root.Q("host-options");
             previewOptions = root.Q("preview-options");
             previewSpeedRow = root.Q("preview-speed-row");
+            previewKillRow = root.Q("preview-kill-row");
             diagnostics = root.Q<Label>("diagnostics");
             speedLabel = root.Q<Label>("speed-label");
             activeTargetLabel = root.Q<Label>("drawer-active-target");
@@ -124,6 +127,7 @@ namespace Fbt.View
             eventAngraSkipBtn = root.Q<Button>("event-angra-skip-btn");
             wtf = root.Q<Toggle>("wtf");
             restoreHeroesBtn = root.Q<Button>("restore-heroes");
+            killSelectedBtn = root.Q<Button>("kill-selected-unit");
             openTalentTreeBtn = root.Q<Button>("open-talent-tree-btn");
             testHeroes = root.Q("test-heroes");
             testHeroesSection = root.Q("test-heroes-section");
@@ -247,7 +251,7 @@ namespace Fbt.View
             });
             BindClick(root, "event-angra-quick-btn", () => net?.RequestTestAction(TestActionKind.StartAngraQuick));
             BindClick(root, "event-angra-skip-btn", () => net?.RequestTestAction(TestActionKind.SkipAngraPhase));
-            BindClick(root, "event-angra-dmg-btn", () => net?.RequestTestAction(TestActionKind.AddSakuraStageDamage, arg0: 25000));
+            BindClick(root, "event-angra-dmg-btn", () => net?.RequestTestAction(TestActionKind.AddSakuraStageDamage, arg0: 0));
             BindClick(root, "event-angra-briefing-btn", () => { Show(false); previewEventBriefing?.Invoke(RoundEventId.AngraMainyu); });
             BindClick(root, "event-angra-encyclopedia-btn", () => { Show(false); openEventEncyclopedia?.Invoke(RoundEventId.AngraMainyu); });
             BindClick(root, "win-blue-btn", () => net?.RequestTestAction(TestActionKind.AddRoundWin, arg0: 0));
@@ -281,6 +285,7 @@ namespace Fbt.View
             BindClick(root, "spawn-test-ally", () => net?.SpawnTestAlly(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]));
             BindClick(root, "spawn-test-enemy", () => net?.SpawnTestEnemy(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]));
             BindClick(root, "restore-heroes", () => net?.RestoreTestHeroes());
+            BindClick(root, "kill-selected-unit", () => net?.RequestTestAction(TestActionKind.KillUnit, targetUnitId: CurrentDrawerKillUnitId()));
             BindClick(root, "open-settings", () => { Show(false); openSettings?.Invoke(); });
             BindClick(root, "disconnect", () => { net?.Disconnect(); Show(false); });
 
@@ -315,6 +320,9 @@ namespace Fbt.View
         {
             shownHostStarted = shownCanPreview = shownWtf = -1;
             shownSpeedHundredths = int.MinValue;
+            shownKillUnitId = int.MinValue;
+            shownKillUnitEnabled = -1;
+            shownKillUnitText = null;
             InvalidateTabCaches(0);
             InvalidateTabCaches(1);
             InvalidateTabCaches(2);
@@ -386,6 +394,7 @@ namespace Fbt.View
                 var d = canPreview != 0 ? DisplayStyle.Flex : DisplayStyle.None;
                 if (previewOptions != null) previewOptions.style.display = d;
                 if (restoreHeroesBtn != null) restoreHeroesBtn.style.display = d;
+                if (previewKillRow != null) previewKillRow.style.display = d;
                 if (previewSpeedRow != null) previewSpeedRow.style.display = canSpeed != 0 ? DisplayStyle.Flex : DisplayStyle.None;
                 if (wtf != null)
                 {
@@ -407,6 +416,7 @@ namespace Fbt.View
 
             if (canPreview != 0)
             {
+                UpdateKillSelectedUnitButton();
                 UpdateActiveTab();
                 if (net.Client != null)
                 {
@@ -436,6 +446,82 @@ namespace Fbt.View
                 case 2: UpdateMatchDrawerSection(); break;
                 case 3: UpdateEventsDrawerSection(); break;
             }
+        }
+
+        int CurrentDrawerKillUnitId()
+        {
+            if (net?.Client == null) return -1;
+            return ResolveSelectedKillableUnitId(net.Client.World, net.Client.OwnUnitId);
+        }
+
+        int ResolveSelectedKillableUnitId(Simulation world, int ownId)
+        {
+            if (world == null) return -1;
+            if (playerInput != null)
+            {
+                int inspId = playerInput.InspectedUnitId;
+                if (inspId >= 0 && world.GetUnit(inspId) != null) return inspId;
+                var own = world.GetUnit(ownId);
+                if (playerInput.IsCommandingCompanion && own != null
+                    && world.GetControlledCompanion(own) is Unit comp)
+                    return comp.Id;
+                if (playerInput.ControllingMaster && own != null
+                    && world.GetMaster(own) is Unit ownMaster)
+                    return ownMaster.Id;
+            }
+            return ResolveSelectedHeroId(world, ownId);
+        }
+
+        void UpdateKillSelectedUnitButton()
+        {
+            if (killSelectedBtn == null || net?.Client == null) return;
+            var world = net.Client.World;
+            int ownId = net.Client.OwnUnitId;
+            var ownHero = world.GetUnit(ownId);
+            int killId = ResolveSelectedKillableUnitId(world, ownId);
+            var target = world.GetUnit(killId);
+            bool canKill = target != null && (target.Kind == UnitKind.Master ? target.MasterState != MasterState.Downed : target.IsAlive);
+            int enabledFlag = canKill ? 1 : 0;
+            string text = FormatKillTargetLabel(world, target, ownHero, ownId, canKill);
+
+            if (killId != shownKillUnitId || enabledFlag != shownKillUnitEnabled || text != shownKillUnitText)
+            {
+                shownKillUnitId = killId;
+                shownKillUnitEnabled = enabledFlag;
+                shownKillUnitText = text;
+                killSelectedBtn.text = text;
+                killSelectedBtn.SetEnabled(canKill);
+            }
+        }
+
+        static string FormatKillTargetLabel(Simulation world, Unit target, Unit ownHero, int ownId, bool canKill)
+        {
+            if (target == null) return "УБИТЬ ВЫДЕЛЕННОГО";
+            string name = null;
+            if (!string.IsNullOrEmpty(target.Loadout))
+            {
+                var hv = HeroVisual.For(target, world);
+                if (hv != null && !ReferenceEquals(hv, HeroVisual.For((string)null)))
+                    name = !string.IsNullOrEmpty(hv.ShortName) ? hv.ShortName : hv.Name;
+            }
+            if (string.IsNullOrEmpty(name))
+            {
+                name = target.Kind switch
+                {
+                    UnitKind.Ward => "Вард",
+                    UnitKind.Objective => "Объект",
+                    UnitKind.Decoy => "Приманка",
+                    UnitKind.Summon => "Призыв",
+                    UnitKind.Master => "Мастер",
+                    _ => $"Юнит #{target.Id + 1}",
+                };
+            }
+            string role = target.Id == ownId ? "свой"
+                : target.Kind == UnitKind.Objective ? "объект"
+                : ownHero != null && target.Team != ownHero.Team ? "враг"
+                : target.Kind == UnitKind.Master ? "мастер"
+                : "союз";
+            return canKill ? $"УБИТЬ: {name} · {role}" : $"УБИТЬ: {name} · мёртв";
         }
 
         int CurrentDrawerTargetHeroId()
@@ -697,7 +783,9 @@ namespace Fbt.View
                     : angra.Phase2 ? "ФАЗА 2 · АПОКАЛИПСИС"
                     : "ФАЗА 1 · ПРОРЫВ")
                 : (angra.EventPending ? $"СТАДИЯ 5/5 · СЛЕД. РАУНД"
-                    : $"СТАДИЯ {angra.SakuraStage}/5 · {Mathf.RoundToInt(angra.SharedSakuraDamage):N0}");
+                    : angra.SakuraStage >= AngraMainyuEventState.MaxStage
+                        ? $"СТАДИЯ 5/5 · {Mathf.RoundToInt(angra.SharedSakuraDamage):N0}"
+                        : $"СТАДИЯ {angra.SakuraStage}/5 · {Mathf.RoundToInt(angra.SharedSakuraDamage):N0} / {Mathf.RoundToInt(angra.NextStageThreshold):N0}");
             if (angraStatus != shownEventAngraStatus)
             {
                 shownEventAngraStatus = angraStatus;

@@ -28,6 +28,16 @@ namespace Fbt.Core
         Legs = 3,
     }
 
+    [Flags]
+    public enum TriadMalfunction : byte
+    {
+        None = 0,
+        HandsGunDamaged = 1 << 0,
+        LegsControlsBroken = 1 << 1,
+        HeadConcussed = 1 << 2,
+        All = HandsGunDamaged | LegsControlsBroken | HeadConcussed,
+    }
+
     public enum DuelMerchantOffer : byte
     {
         HorseMotivation = 1,
@@ -131,6 +141,21 @@ namespace Fbt.Core
         public const short CueHorseDisrespectSpawn = 6;
         public const short CueBetWon = 7;
         public const short CueTomatoThrow = 8;
+        public const short CueTriadHandsDamaged = 9;
+        public const short CueTriadLegsBroken = 10;
+        public const short CueTriadHeadConcussed = 11;
+        public const short CueTriadRepaired = 12;
+
+        // Triad Duel escalating crew/module malfunction tuning (World-of-Tanks-style battle damage).
+        public const float TriadMalfunctionBaseChance = 0.06f;
+        public const float TriadMalfunctionRampPerMinute = 0.44f;
+        public const float TriadMalfunctionMaxChance = 0.75f;
+        public const float TriadMalfunctionDotScale = 0.40f;
+        public const float TriadMalfunctionMinDamage = 15f;
+        public const float TriadMalfunctionIcd = 30.0f;
+        public const float TriadMalfunctionPostRepairGrace = 2.5f;
+        public const float TriadHeadConcussedVisionRadius = 480f;
+        public const int TriadScrambleSkillCount = 7; // Q/W/E/D/F/R/T (slot 7 = G stays fixed for the Repair Book)
 
         public DuelPhase Phase { get; internal set; }
         public DuelMode Mode { get; internal set; }
@@ -201,6 +226,18 @@ namespace Fbt.Core
         public bool TriadCameraLocked1 { get; internal set; }
         public bool HasTriadCamera0 { get; internal set; }
         public bool HasTriadCamera1 { get; internal set; }
+
+        /// <summary>Simulated seconds elapsed since Round 16 Triad Fighting began (scales malfunction chance).</summary>
+        public float TriadFightElapsed { get; internal set; }
+        /// <summary>Active crew/module malfunctions per team during Triad Fighting (cleared only by Head's Repair Book on G).</summary>
+        public TriadMalfunction TriadMalfunctions0 { get; internal set; }
+        public TriadMalfunction TriadMalfunctions1 { get; internal set; }
+        /// <summary>Deterministic permutation counter incremented each time a team's Head is concussed.</summary>
+        public byte TriadHeadScrambleSeq0 { get; internal set; }
+        public byte TriadHeadScrambleSeq1 { get; internal set; }
+        internal float TriadMalfunctionCooldown0;
+        internal float TriadMalfunctionCooldown1;
+        internal uint TriadMalfunctionRngState = 0x7A1AD301u;
 
         /// <summary>True when Team 0 / Team 1 purchased the 10 000 g Motivating Horse buff (+15 all stats) for this duel.</summary>
         public bool HorseBuff0 { get; internal set; }
@@ -319,6 +356,96 @@ namespace Fbt.Core
         public bool TriadCameraLockedOf(int team) => team == 0 ? TriadCameraLocked0 : team == 1 && TriadCameraLocked1;
         public bool HasTriadCameraOf(int team) => team == 0 ? HasTriadCamera0 : team == 1 && HasTriadCamera1;
 
+        public TriadMalfunction TriadMalfunctionsOf(int team) =>
+            team == 0 ? TriadMalfunctions0 : team == 1 ? TriadMalfunctions1 : TriadMalfunction.None;
+        public bool HasTriadMalfunction(int team, TriadMalfunction flag) =>
+            flag != TriadMalfunction.None && (TriadMalfunctionsOf(team) & flag) == flag;
+        public byte TriadHeadScrambleSeqOf(int team) =>
+            team == 0 ? TriadHeadScrambleSeq0 : team == 1 ? TriadHeadScrambleSeq1 : (byte)0;
+
+        public static int CountMalfunctions(TriadMalfunction mask)
+        {
+            int c = 0;
+            if ((mask & TriadMalfunction.HandsGunDamaged) != 0) c++;
+            if ((mask & TriadMalfunction.LegsControlsBroken) != 0) c++;
+            if ((mask & TriadMalfunction.HeadConcussed) != 0) c++;
+            return c;
+        }
+
+        public static bool IsSingleMalfunction(TriadMalfunction m) =>
+            m == TriadMalfunction.HandsGunDamaged
+            || m == TriadMalfunction.LegsControlsBroken
+            || m == TriadMalfunction.HeadConcussed;
+
+        public static float ComputeTriadMalfunctionChance(float fightElapsed)
+        {
+            float t = fightElapsed > 0f ? fightElapsed : 0f;
+            float chance = TriadMalfunctionBaseChance + (t / 60f) * TriadMalfunctionRampPerMinute;
+            return chance > TriadMalfunctionMaxChance ? TriadMalfunctionMaxChance : chance;
+        }
+
+        /// <summary>
+        /// Deterministic Sattolo derangement of the 7 non-G skill slots (0..6: Q/W/E/D/F/R/T) while Head is concussed.
+        /// Slot 7 (G) is always left untouched so Head can reliably open the Repair Book.
+        /// </summary>
+        public static int TriadHeadSkillKeyForSlot(int team, byte scrambleSeq, int actualSlot)
+        {
+            if (scrambleSeq == 0 || (uint)actualSlot >= TriadScrambleSkillCount) return actualSlot;
+            Span<int> map = stackalloc int[TriadScrambleSkillCount];
+            BuildTriadHeadScrambleMap(team, scrambleSeq, map);
+            return map[actualSlot];
+        }
+
+        /// <summary>Inverse of <see cref="TriadHeadSkillKeyForSlot"/>: actual ability slot activated by keybind <paramref name="keySlot"/>.</summary>
+        public static int TriadHeadSkillSlotForKey(int team, byte scrambleSeq, int keySlot)
+        {
+            if (scrambleSeq == 0 || (uint)keySlot >= TriadScrambleSkillCount) return keySlot;
+            Span<int> map = stackalloc int[TriadScrambleSkillCount];
+            BuildTriadHeadScrambleMap(team, scrambleSeq, map);
+            for (int i = 0; i < TriadScrambleSkillCount; i++)
+                if (map[i] == keySlot) return i;
+            return keySlot;
+        }
+
+        static void BuildTriadHeadScrambleMap(int team, byte scrambleSeq, Span<int> map)
+        {
+            for (int i = 0; i < TriadScrambleSkillCount; i++) map[i] = i;
+            uint rng = unchecked((uint)(team + 1) * 0x9E3779B9u ^ (uint)scrambleSeq * 0x85EBCA6Bu ^ 0xC2B2AE35u);
+            if (rng == 0u) rng = 0x7A1AD301u;
+            for (int i = TriadScrambleSkillCount - 1; i > 0; i--)
+            {
+                rng ^= rng << 13;
+                rng ^= rng >> 17;
+                rng ^= rng << 5;
+                int j = (int)(rng % (uint)i);
+                (map[i], map[j]) = (map[j], map[i]);
+            }
+        }
+
+        internal uint NextTriadMalfunctionRandom()
+        {
+            uint x = TriadMalfunctionRngState != 0u ? TriadMalfunctionRngState : 0x7A1AD301u;
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            TriadMalfunctionRngState = x;
+            return x;
+        }
+
+        internal float NextTriadMalfunctionRandom01() => (NextTriadMalfunctionRandom() & 0x00FFFFFFu) / 16777216f;
+
+        internal void ResetTriadFightMalfunctions(uint seed)
+        {
+            TriadFightElapsed = 0f;
+            TriadMalfunctions0 = TriadMalfunction.None;
+            TriadMalfunctions1 = TriadMalfunction.None;
+            TriadHeadScrambleSeq0 = 0;
+            TriadHeadScrambleSeq1 = 0;
+            TriadMalfunctionCooldown0 = 0f;
+            TriadMalfunctionCooldown1 = 0f;
+            TriadMalfunctionRngState = seed != 0u ? seed : 0x7A1AD301u;
+        }
+
         internal void SetTriadCursor(int team, Vector2 point, int hoverTargetId)
         {
             if (!Simulation.IsFinite(point)) return;
@@ -380,6 +507,13 @@ namespace Fbt.Core
             TriadCameraLocked1 = false;
             HasTriadCamera0 = false;
             HasTriadCamera1 = false;
+            TriadFightElapsed = 0f;
+            TriadMalfunctions0 = TriadMalfunction.None;
+            TriadMalfunctions1 = TriadMalfunction.None;
+            TriadHeadScrambleSeq0 = 0;
+            TriadHeadScrambleSeq1 = 0;
+            TriadMalfunctionCooldown0 = 0f;
+            TriadMalfunctionCooldown1 = 0f;
         }
         public bool HasHorseBuff(int team) => team == 0 ? HorseBuff0 : team == 1 && HorseBuff1;
         public bool HasHorseDisrespect(int team) => team == 0 ? HorseDisrespect0 : team == 1 && HorseDisrespect1;
@@ -491,6 +625,7 @@ namespace Fbt.Core
             || TriadHead1Id != -1 || TriadHands1Id != -1 || TriadLegs1Id != -1
             || HasTriadCursor0 || HasTriadCursor1
             || HasTriadCamera0 || HasTriadCamera1
+            || TriadFightElapsed > 0f || TriadMalfunctions0 != TriadMalfunction.None || TriadMalfunctions1 != TriadMalfunction.None
             || HorseBuff0 || HorseBuff1 || HorseDisrespect0 || HorseDisrespect1
             || SquashRainBought0 || SquashRainBought1 || SquashSquadBought0 || SquashSquadBought1
             || BigBobBought0 || BigBobBought1
@@ -711,6 +846,14 @@ namespace Fbt.Core
                     w.Write(TriadCamera1.Y);
                     w.Write(TriadCameraZoom1);
                 }
+                w.Write(TriadFightElapsed);
+                w.Write((byte)TriadMalfunctions0);
+                w.Write((byte)TriadMalfunctions1);
+                w.Write(TriadHeadScrambleSeq0);
+                w.Write(TriadHeadScrambleSeq1);
+                w.Write(TriadMalfunctionCooldown0);
+                w.Write(TriadMalfunctionCooldown1);
+                w.Write(TriadMalfunctionRngState);
             }
         }
 
@@ -793,6 +936,12 @@ namespace Fbt.Core
             bool hcam0 = false, hcam1 = false, lockCam0 = false, lockCam1 = false;
             Vector2 cam0 = default, cam1 = default;
             byte zoomCam0 = DefaultTriadCameraZoom, zoomCam1 = DefaultTriadCameraZoom;
+            float triadElapsed = 0f;
+            var malf0 = TriadMalfunction.None;
+            var malf1 = TriadMalfunction.None;
+            byte scramble0 = 0, scramble1 = 0;
+            float malfCd0 = 0f, malfCd1 = 0f;
+            uint malfRng = 0x7A1AD301u;
             if (isTriadMode)
             {
                 th0 = r.ReadInt16();
@@ -836,6 +985,22 @@ namespace Fbt.Core
                     if (!Simulation.IsFinite(cam1) || zoomCam1 < MinTriadCameraZoom || zoomCam1 > MaxTriadCameraZoom)
                         throw new InvalidDataException("Bad triad camera 1.");
                 }
+                triadElapsed = r.ReadSingle();
+                byte rawMalf0 = r.ReadByte();
+                byte rawMalf1 = r.ReadByte();
+                scramble0 = r.ReadByte();
+                scramble1 = r.ReadByte();
+                malfCd0 = r.ReadSingle();
+                malfCd1 = r.ReadSingle();
+                malfRng = r.ReadUInt32();
+                if (!float.IsFinite(triadElapsed) || triadElapsed < 0f || triadElapsed > 3600f
+                    || (rawMalf0 & ~(byte)TriadMalfunction.All) != 0
+                    || (rawMalf1 & ~(byte)TriadMalfunction.All) != 0
+                    || !float.IsFinite(malfCd0) || malfCd0 < 0f || malfCd0 > 60f
+                    || !float.IsFinite(malfCd1) || malfCd1 < 0f || malfCd1 > 60f)
+                    throw new InvalidDataException("Bad triad malfunction state.");
+                malf0 = (TriadMalfunction)rawMalf0;
+                malf1 = (TriadMalfunction)rawMalf1;
             }
 
             Phase = (DuelPhase)phaseByte;
@@ -869,6 +1034,14 @@ namespace Fbt.Core
             TriadCameraZoom1 = zoomCam1;
             TriadCameraLocked0 = lockCam0;
             TriadCameraLocked1 = lockCam1;
+            TriadFightElapsed = triadElapsed;
+            TriadMalfunctions0 = malf0;
+            TriadMalfunctions1 = malf1;
+            TriadHeadScrambleSeq0 = scramble0;
+            TriadHeadScrambleSeq1 = scramble1;
+            TriadMalfunctionCooldown0 = malfCd0;
+            TriadMalfunctionCooldown1 = malfCd1;
+            TriadMalfunctionRngState = malfRng;
             HorseBuff0 = (offerFlags & (1 << 0)) != 0;
             HorseBuff1 = (offerFlags & (1 << 1)) != 0;
             IntroHorseEmitted = (offerFlags & (1 << 2)) != 0;

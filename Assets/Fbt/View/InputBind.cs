@@ -45,6 +45,8 @@ namespace Fbt.View
         Shop,
         QuickBuy,
         StickyBuy,
+        StickyBuy2,
+        StickyBuy3,
     }
 
     public enum FirstPersonBinding

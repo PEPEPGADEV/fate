@@ -2023,6 +2023,8 @@ namespace Fbt.Core
                         if (extraDealt > 0f && Dummy.Enabled) Dummy.RecordHit(this, attackerHero, hpUnit, extraDealt);
                         if (extraDealt > 0f && Rounds.PepsimanRace.IsActive && hpUnit.Kind == UnitKind.Hero)
                             OnPepsimanHeroTookDamage(hpUnit, source, extraDealt);
+                        if (extraDealt > 0f && Rounds.Duel.IsTriadFighting && hpUnit.Kind == UnitKind.Hero && hpUnit.IsAlive)
+                            OnTriadDuelistTookDamage(hpUnit, source, extraDealt, isDoT);
                         if (!hpUnit.IsAlive) KillWithCredit(hpUnit, attackerHero);
                     }
                     else if (delta < -1e-4f && hpUnit.IsAlive)
@@ -2153,6 +2155,8 @@ namespace Fbt.Core
                 if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, hpUnit, dealt);
                 if (Rounds.PepsimanRace.IsActive && hpUnit.Kind == UnitKind.Hero)
                     OnPepsimanHeroTookDamage(hpUnit, source, dealt);
+                if (Rounds.Duel.IsTriadFighting && hpUnit.Kind == UnitKind.Hero && hpUnit.IsAlive)
+                    OnTriadDuelistTookDamage(hpUnit, source, dealt, isDoT);
             }
             if (!hpUnit.IsAlive)
             {

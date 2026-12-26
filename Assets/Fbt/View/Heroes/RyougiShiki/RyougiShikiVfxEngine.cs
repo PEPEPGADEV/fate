@@ -39,10 +39,10 @@ namespace Fbt.View
         static readonly int IdHighlight = Shader.PropertyToID("_Highlight");
         static readonly int IdWarnFrac = Shader.PropertyToID("_WarnFrac");
 
-        static readonly Color SteelMid = new Color(1.05f, 1.38f, 1.95f, 1f);
-        static readonly Color DeathCrimson = new Color(2.85f, 0.16f, 0.28f, 1f);
-        static readonly Color IdleCrimsonSilver = new Color(2.05f, 0.26f, 0.38f, 1f);
-        static readonly Color MysticTurquoise = new Color(0.24f, 1.85f, 1.75f, 1f);
+        static readonly Color SteelMid = new Color(0.92f, 1.32f, 2.05f, 1f);
+        static readonly Color DeathCrimson = new Color(2.75f, 0.14f, 0.28f, 1f);
+        static readonly Color IdleCrimsonSilver = new Color(2.05f, 0.22f, 0.36f, 1f);
+        static readonly Color MysticTurquoise = new Color(0.32f, 1.48f, 2.35f, 1f);
 
         // ── Asset Lifecycle ─────────────────────────────────────────────────
 

@@ -153,23 +153,23 @@ Shader "Fbt/RyougiGroundMarker"
 
                     float warnPulse = lerp(1.0, 0.68 + 0.32 * sin(_Phase * 15.0), warnActive);
 
-                    // Tasteful Fate / Kara no Kyoukai palette (rich crimson idle, luminous cool Mystic teal when W-ready —
-                    // never blown-out pastel cyan-white, and urgent scarlet on expiry).
-                    float3 idleRingCol   = float3(1.45, 0.14, 0.24);
-                    float3 idleSlitCol   = float3(2.05, 0.20, 0.32);
-                    float3 hiRingCol     = float3(0.16, 1.32, 1.26);
-                    float3 hiSlitCol     = float3(0.45, 1.75, 1.68);
-                    float3 warnCol       = float3(2.75, 0.14, 0.24);
+                    // Unified Kara no Kyoukai × MBAACC palette:
+                    // rich arterial crimson idle, crisp Mystic Ice-Blue when W-ready, urgent scarlet on expiry.
+                    float3 idleRingCol   = float3(1.50, 0.12, 0.24);
+                    float3 idleSlitCol   = float3(2.10, 0.16, 0.30);
+                    float3 hiRingCol     = float3(0.24, 1.18, 1.95);
+                    float3 hiSlitCol     = float3(0.46, 1.58, 2.25);
+                    float3 warnCol       = float3(2.75, 0.12, 0.24);
 
-                    float3 ringCol = lerp(idleRingCol, hiRingCol, hi * 0.90);
+                    float3 ringCol = lerp(idleRingCol, hiRingCol, hi * 0.92);
                     ringCol = lerp(ringCol, warnCol, warnActive);
-                    float3 slitCol = lerp(idleSlitCol, hiSlitCol, hi * 0.82);
+                    float3 slitCol = lerp(idleSlitCol, hiSlitCol, hi * 0.86);
                     slitCol = lerp(slitCol, warnCol, warnActive);
-                    float3 tipCol = lerp(float3(2.25, 1.20, 1.32), float3(0.85, 2.05, 1.98), hi * 0.88);
-                    tipCol = lerp(tipCol, float3(2.90, 1.35, 1.45), warnActive);
+                    float3 tipCol = lerp(float3(2.25, 1.15, 1.30), float3(1.15, 1.95, 2.40), hi * 0.90);
+                    tipCol = lerp(tipCol, float3(2.90, 1.30, 1.42), warnActive);
 
-                    float3 veilCol = lerp(float3(0.025, 0.008, 0.014), float3(0.008, 0.028, 0.034), hi * 0.75);
-                    veilCol = lerp(veilCol, float3(0.065, 0.004, 0.010), warnActive * 0.85);
+                    float3 veilCol = lerp(float3(0.022, 0.008, 0.020), float3(0.010, 0.018, 0.044), hi * 0.80);
+                    veilCol = lerp(veilCol, float3(0.065, 0.004, 0.012), warnActive * 0.85);
 
                     float stoneInk = saturate(slitInk + crackInk);
                     float perimGlow = saturate(ghostTrack * 0.38 + lifeStroke + innerEcho * 0.65);
@@ -211,9 +211,9 @@ Shader "Fbt/RyougiGroundMarker"
                     float centerPin = exp(-r * r * lerp(48.0, 160.0, u)) * (0.48 + 0.58 * u);
                     float shadowPool = exp(-r * r * lerp(18.0, 48.0, u)) * lerp(0.24, 0.54, u);
 
-                    float3 ringCol = lerp(float3(0.22, 1.55, 1.48), _AccentColor.rgb, locked);
-                    float3 tickCol = lerp(float3(0.58, 1.95, 1.88), float3(2.85, 1.45, 1.55), locked);
-                    float3 veilCol = lerp(float3(0.010, 0.030, 0.038), float3(0.068, 0.004, 0.012), locked);
+                    float3 ringCol = lerp(float3(0.26, 1.24, 2.00), _AccentColor.rgb, locked);
+                    float3 tickCol = lerp(float3(0.75, 1.72, 2.30), float3(2.85, 1.35, 1.50), locked);
+                    float3 veilCol = lerp(float3(0.010, 0.018, 0.044), float3(0.065, 0.004, 0.014), locked);
 
                     float mRing = saturate(outerHair + closeHair + centerPin * 0.80);
                     float mTick = saturate(lockTicks * 0.88 + centerCross * 1.05);
@@ -233,8 +233,8 @@ Shader "Fbt/RyougiGroundMarker"
                     float lineSoft = exp(-pow(lat / 0.52, 2.0)) * 0.48;
                     float endMask = smoothstep(0.0, 0.04, u) * smoothstep(1.0, 0.96, u);
                     float mask = (lineCore * (0.48 + 0.52 * dashWave) + lineSoft * 0.36) * endMask * IN.color.a;
-                    float3 col = lerp(float3(0.24, 1.65, 1.56), _AccentColor.rgb, isRed);
-                    float3 veil = lerp(float3(0.010, 0.030, 0.038), float3(0.068, 0.004, 0.012), isRed);
+                    float3 col = lerp(float3(0.28, 1.32, 2.05), _AccentColor.rgb, isRed);
+                    float3 veil = lerp(float3(0.010, 0.018, 0.044), float3(0.065, 0.004, 0.014), isRed);
                     return OutPremulGround(veil, mask * 0.62, col * IN.color.rgb, mask * 0.90, IN.fogFactor);
                 }
             }

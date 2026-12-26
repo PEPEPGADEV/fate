@@ -578,21 +578,44 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case AngraGrailAbsorbModifier absorbMod:
+                    {
+                        var icon = HudAssets.LoadTexture("Hud/angra_mainyu_icon");
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "angra-grail-absorb",
+                            Kind = HudBuffKind.Debuff,
+                            Icon = icon,
+                            Glyph = icon == null ? "ГРААЛЬ" : null,
+                            Badge = "ПОГЛОЩЕНИЕ",
+                            Remaining = absorbMod.Remaining,
+                            Fraction = absorbMod.PullDuration > 0.01f ? Mathf.Clamp01(1f - absorbMod.Progress) : -1f,
+                            Title = "Поглощение Граалем",
+                            Description = includeTooltipText
+                                ? "Великий Грааль притягивает сосуд Тёмной Сакуры, чтобы поглотить героя и усилить Ангра Майнью."
+                                : null,
+                        });
+                        break;
+                    }
                     case AngraGrailBossModifier bossMod:
                     {
-                        var icon = HudAssets.LoadTexture("Hud/dark_sakura_r");
+                        var icon = HudAssets.LoadTexture("Hud/angra_mainyu_icon");
+                        int emp = bossMod.AbsorbedSakuraCount;
+                        int pct = emp * Mathf.RoundToInt(AngraMainyuEventState.AbsorbDamageBonusPct * 100f);
                         results.Add(new HudBuffInfo
                         {
                             Key = "angra-grail-boss",
                             Kind = HudBuffKind.Buff,
                             Icon = icon,
                             Glyph = icon == null ? "ГРААЛЬ" : null,
-                            Badge = bossMod.Phase2 ? "ФАЗА II" : "ФАЗА I",
+                            Badge = emp > 0 ? $"УСИЛ. ×{emp}" : (bossMod.Phase2 ? "ФАЗА II" : "ФАЗА I"),
                             Remaining = -1f,
                             Fraction = -1f,
-                            Title = "Ангра Майнью · Великий Грааль",
+                            Title = emp > 0 ? $"Ангра Майнью · Усилен ×{emp}" : "Ангра Майнью · Великий Грааль",
                             Description = includeTooltipText
-                                ? "Неподвижный сосуд проклятий. Обе команды могут атаковать Грааль, чтобы развеять затмение и прекратить атаки теней."
+                                ? (emp > 0
+                                    ? $"Неподвижный сосуд проклятий (поглощено Сакур: {emp} — +{pct}% к запасу здоровья и урону, быстрее атаки и больше сфер). Убийство Грааля приносит команде-победителю +1 осколок Грааля."
+                                    : "Неподвижный сосуд проклятий. Обе команды могут атаковать Грааль — команда, добившая Ангра Майнью, получает +1 осколок Грааля каждому игроку.")
                                 : null,
                         });
                         break;

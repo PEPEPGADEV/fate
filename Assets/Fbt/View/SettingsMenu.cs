@@ -7,9 +7,9 @@ using UnityEngine.UIElements;
 namespace Fbt.View
 {
     /// <summary>
-    /// Standalone-style 9-tab settings modal: Control, Keys (rich binds + per-slot cast modes),
-    /// First-Person (dedicated FPS controls, sensitivity, reticle), Camera, Selection &amp; Cursor,
-    /// Graphics, Sound, Music (playlists &amp; custom tracks), and Interface.
+    /// Standalone-style 10-tab settings modal: Control, Keys (general rich binds + per-slot cast modes),
+    /// Heroes (hero-specific mechanics &amp; binds), First-Person (dedicated FPS controls, sensitivity, reticle),
+    /// Camera, Selection &amp; Cursor, Graphics, Sound, Music (playlists &amp; custom tracks), and Interface.
     /// </summary>
     public sealed partial class SettingsMenu
     {
@@ -27,6 +27,7 @@ namespace Fbt.View
         {
             new TabSpec { Id = "control", ButtonName = "tab-control", Title = "Управление", Description = "каст, приказы, ПКМ" },
             new TabSpec { Id = "keys", ButtonName = "tab-keys", Title = "Клавиши", Description = "способности, камера, меню" },
+            new TabSpec { Id = "heroes", ButtonName = "tab-heroes", Title = "Герои", Description = "особые клавиши и механики" },
             new TabSpec { Id = "firstperson", ButtonName = "tab-firstperson", Title = "От 1-го лица", Description = "ходьба, стрельба, прицел" },
             new TabSpec { Id = "camera", ButtonName = "tab-camera", Title = "Камера", Description = "высота, свободная камера, тряска" },
             new TabSpec { Id = "selection", ButtonName = "tab-selection", Title = "Выделение и курсор", Description = "подсветка, круги, полоски" },
@@ -66,13 +67,12 @@ namespace Fbt.View
             ActionBinding.Shop,
             ActionBinding.QuickBuy,
             ActionBinding.StickyBuy,
+            ActionBinding.StickyBuy2,
+            ActionBinding.StickyBuy3,
             ActionBinding.MatchMenu,
             ActionBinding.Scoreboard,
             ActionBinding.PauseMatch,
             ActionBinding.Ping,
-            ActionBinding.DrawStory,
-            ActionBinding.RemovePortal,
-            ActionBinding.SeveredHand,
         };
 
         readonly GameSettings settings;
@@ -431,6 +431,7 @@ namespace Fbt.View
             {
                 case "control": BuildControlTab(); break;
                 case "keys": BuildKeysTab(); break;
+                case "heroes": BuildHeroesTab(); break;
                 case "firstperson": BuildFirstPersonTab(); break;
                 case "camera": BuildCameraTab(); break;
                 case "selection": BuildSelectionTab(); break;

@@ -144,7 +144,17 @@ namespace Fbt.View
         public static readonly InputBind DefaultShopBind = InputBind.FromKey(Key.B);
         public static readonly InputBind DefaultQuickBuyBind = InputBind.FromKey(Key.F5);
         public static readonly InputBind DefaultStickyBuyBind = InputBind.FromKey(Key.F6);
+        public static readonly InputBind DefaultStickyBuy2Bind = InputBind.FromKey(Key.F7);
+        public static readonly InputBind DefaultStickyBuy3Bind = InputBind.FromKey(Key.F8);
         public const int ShopPinnedSlotCount = 3;
+
+        public static ActionBinding GetStickyBuyAction(int slot) => slot switch
+        {
+            0 => ActionBinding.StickyBuy,
+            1 => ActionBinding.StickyBuy2,
+            2 => ActionBinding.StickyBuy3,
+            _ => ActionBinding.StickyBuy,
+        };
 
         public static readonly int FirstPersonBindCount = Enum.GetValues(typeof(FirstPersonBinding)).Length;
         public static readonly InputBind[] DefaultFirstPersonBinds =
@@ -198,6 +208,8 @@ namespace Fbt.View
         const string KeyShopStr = "Fbt.BindStr.Shop";
         const string KeyQuickBuyStr = "Fbt.BindStr.QuickBuy";
         const string KeyStickyBuyStr = "Fbt.BindStr.StickyBuy";
+        const string KeyStickyBuy2Str = "Fbt.BindStr.StickyBuy2";
+        const string KeyStickyBuy3Str = "Fbt.BindStr.StickyBuy3";
         const string KeyShopPinnedItems = "Fbt.Shop.PinnedItems";
         const string KeyItemBindStrPrefix = "Fbt.BindStr.Item";
         const string KeyItemCastPrefix = "Fbt.CastMode.Item";
@@ -1036,7 +1048,7 @@ namespace Fbt.View
             return 3;
         }
 
-        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind, pingBind, drawStoryBind, removePortalBind, severedHandBind, selfCastBind, shopBind, quickBuyBind, stickyBuyBind;
+        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind, pingBind, drawStoryBind, removePortalBind, severedHandBind, selfCastBind, shopBind, quickBuyBind, stickyBuyBind, stickyBuy2Bind, stickyBuy3Bind;
         string shopPinnedItemsRaw;
         CastMode attackMoveCastMode;
 
@@ -1142,7 +1154,9 @@ namespace Fbt.View
                 || IsExactModifiedBindPress(severedHandBind, exclude, kb, mouse)
                 || IsExactModifiedBindPress(shopBind, exclude, kb, mouse)
                 || IsExactModifiedBindPress(quickBuyBind, exclude, kb, mouse)
-                || IsExactModifiedBindPress(stickyBuyBind, exclude, kb, mouse);
+                || IsExactModifiedBindPress(stickyBuyBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(stickyBuy2Bind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(stickyBuy3Bind, exclude, kb, mouse);
         }
 
         bool HasMoreSpecificRawBindPress(InputBind candidate, Keyboard kb, Mouse mouse)
@@ -1167,7 +1181,9 @@ namespace Fbt.View
                 || IsMoreSpecificRawBindPress(severedHandBind, candidate, kb, mouse)
                 || IsMoreSpecificRawBindPress(shopBind, candidate, kb, mouse)
                 || IsMoreSpecificRawBindPress(quickBuyBind, candidate, kb, mouse)
-                || IsMoreSpecificRawBindPress(stickyBuyBind, candidate, kb, mouse);
+                || IsMoreSpecificRawBindPress(stickyBuyBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(stickyBuy2Bind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(stickyBuy3Bind, candidate, kb, mouse);
         }
 
         /// <summary>True when any configured modified bind (Ctrl/Alt/Shift + key/mouse) matched its exact modifiers this frame.</summary>

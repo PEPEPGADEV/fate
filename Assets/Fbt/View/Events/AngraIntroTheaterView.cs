@@ -211,25 +211,25 @@ namespace Fbt.View
                 shotId = 4;
                 useTheater = true;
                 float t = ViewRuntimeUtils.SmoothStep01((elapsed - Shot3End) / (Shot4End - Shot3End));
-                camPos = o + Vector3.Lerp(new Vector3(0.68f, 1.04f, -3.55f), new Vector3(1.12f, 1.42f, -4.75f), t);
-                lookTarget = o + Vector3.Lerp(new Vector3(-0.35f, 1.78f, 1.50f), new Vector3(-0.32f, 3.15f, 3.20f), t);
-                fov = Mathf.Lerp(46f, 54f, t);
+                camPos = o + Vector3.Lerp(new Vector3(0.68f, 1.04f, -3.55f), new Vector3(1.18f, 1.48f, -5.15f), t);
+                lookTarget = o + Vector3.Lerp(new Vector3(-0.35f, 2.05f, 1.50f), new Vector3(-0.22f, 4.35f, 3.60f), t);
+                fov = Mathf.Lerp(46f, 58f, t);
                 roll = Mathf.Lerp(-3.8f, -1.0f, t);
             }
             else if (elapsed < TheaterEndTime)
             {
                 // Shot 5 (5.65..7.05 s): HARD CUT on shockwave blast — monumental low-angle hero sweep framing BOTH
-                // the full Black Grail monolith AND the colossal Bleeding Eclipse Eye directly above its jagged crown!
+                // the full Black Grail monolith AND the colossal Bleeding Eclipse Eye cleanly hovering above its jagged crown!
                 shotId = 5;
                 useTheater = true;
                 float t = ViewRuntimeUtils.SmoothStep01((elapsed - Shot4End) / (TheaterEndTime - Shot4End));
                 float yaw = Mathf.Lerp(-12f, 9f, t);
-                float dist = Mathf.Lerp(13.6f, 16.0f, t);
-                float h = Mathf.Lerp(2.10f, 4.00f, t);
+                float dist = Mathf.Lerp(16.2f, 18.6f, t);
+                float h = Mathf.Lerp(2.35f, 3.90f, t);
                 Vector3 orbit = Quaternion.Euler(0f, yaw, 0f) * new Vector3(0f, 0f, -dist);
                 camPos = grailPos + orbit + Vector3.up * h;
-                lookTarget = grailPos + new Vector3(0f, Mathf.Lerp(4.85f, 5.20f, t), 0f);
-                fov = Mathf.Lerp(50f, 55f, t);
+                lookTarget = grailPos + new Vector3(0f, Mathf.Lerp(6.45f, 6.75f, t), 0f);
+                fov = Mathf.Lerp(54f, 58f, t);
                 roll = Mathf.Lerp(1.4f, 0f, t);
             }
             else
@@ -367,26 +367,27 @@ namespace Fbt.View
             floorRenderer.SetPropertyBlock(floorMpb);
 
             // 2) Boiling Grail Mud Lake expanding under Sakura's knees -> full abyssal sea under the Grail
+            // Keep floor glossy pitch-obsidian with refined hairline crimson cracks so Sakura & Grail silhouettes read razor-clean!
             float lakeRadius = Mathf.Lerp(1.65f, 6.80f, ViewRuntimeUtils.SmoothRange01(0.20f, 5.10f, elapsed));
             lakeRenderer.transform.localPosition = new Vector3(0f, 0.036f, Mathf.Lerp(0f, GrailOffsetZ * 0.45f, ViewRuntimeUtils.SmoothRange01(3.2f, 5.6f, elapsed)));
             lakeRenderer.transform.localScale = new Vector3(lakeRadius, 1f, lakeRadius);
             lakeMpb.Clear();
             lakeMpb.SetColor(IdPrimaryColor, DarkSakuraCorruptionView.MudObsidian);
-            lakeMpb.SetColor(IdAccentColor, elapsed >= Shot3End ? HotCrimson : DarkSakuraCorruptionView.EnemyCrimson);
+            lakeMpb.SetColor(IdAccentColor, elapsed >= Shot3End ? StageCrimson : new Color(0.95f, 0.024f, 0.035f, 1f));
             lakeMpb.SetFloat(IdMode, 0f);
-            lakeMpb.SetFloat(IdProgress, Mathf.Clamp01(elapsed / 5.5f));
-            lakeMpb.SetFloat(IdAlpha, Mathf.Lerp(0.72f, 0.98f, dread));
+            lakeMpb.SetFloat(IdProgress, Mathf.Lerp(0.08f, 0.42f, ViewRuntimeUtils.SmoothRange01(2.80f, 5.65f, elapsed)));
+            lakeMpb.SetFloat(IdAlpha, Mathf.Lerp(0.76f, 0.98f, dread));
             lakeMpb.SetFloat(IdSeed, 7.77f);
             lakeRenderer.SetPropertyBlock(lakeMpb);
 
-            // 3) Colossal Bleeding Eclipse Eye floating high ABOVE the Black Grail's jagged chalice crown!
+            // 3) Colossal Bleeding Eclipse Eye hovering cleanly ABOVE the Black Grail's jagged chalice crown (exact perspective clearance!)
             float eclipseAlpha = ViewRuntimeUtils.SmoothRange01(2.40f, 4.95f, elapsed) * 0.98f;
             if (eclipseAlpha > 0.01f)
             {
-                float eclipseScale = Mathf.Lerp(5.4f, 8.8f, ViewRuntimeUtils.SmoothRange01(3.4f, 5.8f, elapsed))
-                    + blastFlash * 1.1f;
-                eclipseRenderer.transform.localPosition = new Vector3(0f, 10.65f, GrailOffsetZ + 9.2f);
-                eclipseRenderer.transform.localRotation = Quaternion.Euler(18f, 0f, elapsed * 4f);
+                float eclipseScale = Mathf.Lerp(4.2f, 6.1f, ViewRuntimeUtils.SmoothRange01(3.4f, 5.8f, elapsed))
+                    + blastFlash * 0.75f;
+                eclipseRenderer.transform.localPosition = new Vector3(0f, 13.85f, GrailOffsetZ + 4.8f);
+                eclipseRenderer.transform.localRotation = Quaternion.Euler(10f, 0f, elapsed * 4f);
                 eclipseRenderer.transform.localScale = new Vector3(eclipseScale, eclipseScale, 1f);
                 eclipseMpb.Clear();
                 eclipseMpb.SetFloat(IdMode, 2f);
@@ -478,8 +479,8 @@ namespace Fbt.View
 
             // Sculptural crimson-amber grazing light in front/above the colossal Black Grail so its obsidian claws & fissures read cleanly
             float grailLit = ViewRuntimeUtils.SmoothRange01(3.85f, 5.20f, elapsed);
-            grailLight.color = Color.Lerp(new Color(1.0f, 0.14f, 0.18f), new Color(1.0f, 0.42f, 0.36f), blastFlash);
-            grailLight.intensity = 28.0f * grailLit + blastFlash * 36.0f;
+            grailLight.color = Color.Lerp(new Color(1.0f, 0.22f, 0.24f), new Color(1.0f, 0.48f, 0.40f), blastFlash);
+            grailLight.intensity = 42.0f * grailLit + blastFlash * 44.0f;
         }
 
         static void UpdateSakuraActor(GameObject prefab, float elapsed)
@@ -499,7 +500,11 @@ namespace Fbt.View
                 sakuraGo.name = "AngraTheaterSakura";
                 sakuraGo.hideFlags = HideFlags.HideAndDontSave;
                 sakuraAnim = sakuraGo.GetComponent<Animation>();
-                if (sakuraAnim != null) sakuraAnim.playAutomatically = false;
+                if (sakuraAnim != null)
+                {
+                    sakuraAnim.playAutomatically = false;
+                    sakuraAnim.cullingType = AnimationCullingType.AlwaysAnimate;
+                }
                 sakuraRenderers = sakuraGo.GetComponentsInChildren<Renderer>(true);
                 foreach (var smr in sakuraGo.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 {
@@ -579,11 +584,12 @@ namespace Fbt.View
             var st = sakuraAnim[clip];
             if (st != null)
             {
+                if (!sakuraAnim.IsPlaying(clip))
+                    sakuraAnim.Play(clip, PlayMode.StopAll);
                 st.enabled = true;
                 st.weight = 1f;
                 st.speed = 0f;
                 st.time = Mathf.Clamp01(normT) * st.length;
-                sakuraAnim.Play(clip, PlayMode.StopAll);
                 sakuraAnim.Sample();
             }
         }
@@ -605,7 +611,11 @@ namespace Fbt.View
                 grailGo.name = "AngraTheaterGrail";
                 grailGo.hideFlags = HideFlags.HideAndDontSave;
                 grailAnim = grailGo.GetComponent<Animation>();
-                if (grailAnim != null) grailAnim.playAutomatically = false;
+                if (grailAnim != null)
+                {
+                    grailAnim.playAutomatically = false;
+                    grailAnim.cullingType = AnimationCullingType.AlwaysAnimate;
+                }
                 foreach (var smr in grailGo.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 {
                     smr.updateWhenOffscreen = true;
@@ -629,9 +639,10 @@ namespace Fbt.View
                 var st = clip != null ? grailAnim[clip] : null;
                 if (st != null)
                 {
+                    if (!grailAnim.IsPlaying(clip))
+                        grailAnim.Play(clip, PlayMode.StopAll);
                     st.enabled = true; st.weight = 1f; st.speed = 0f;
                     st.time = Mathf.Lerp(0.18f, 0.96f, riseT) * st.length;
-                    grailAnim.Play(clip, PlayMode.StopAll);
                     grailAnim.Sample();
                 }
             }
@@ -641,10 +652,11 @@ namespace Fbt.View
                 var st = clip != null ? grailAnim[clip] : null;
                 if (st != null)
                 {
+                    if (!grailAnim.IsPlaying(clip))
+                        grailAnim.Play(clip, PlayMode.StopAll);
                     st.enabled = true; st.weight = 1f; st.speed = 0f;
                     float loopT = ((elapsed - Shot4End) * 1.15f) % Mathf.Max(0.1f, st.length);
                     st.time = loopT;
-                    grailAnim.Play(clip, PlayMode.StopAll);
                     grailAnim.Sample();
                 }
             }

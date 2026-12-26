@@ -743,6 +743,13 @@ namespace Fbt.View.Tests
             Assert.AreEqual(ChatChannel.All, ch);
             Assert.AreEqual("го на точку", GameChatPanel.ParseChannelPrefix("/t го на точку", ref ch));
             Assert.AreEqual(ChatChannel.Team, ch);
+
+            // Rich-text escaping neutralizes every '<' (including nested </noparse> attempts).
+            Assert.AreEqual("plain text", GameChatPanel.EscapeRichText("plain text"));
+            Assert.AreEqual("<noparse><</noparse>3 <noparse><</noparse>b>hi<noparse><</noparse>/b>",
+                GameChatPanel.EscapeRichText("<3 <b>hi</b>"));
+            Assert.AreEqual("<noparse><</noparse>/noparse><noparse><</noparse>size=99>",
+                GameChatPanel.EscapeRichText("</noparse><size=99>"));
         }
 
         [Test]
@@ -830,6 +837,11 @@ namespace Fbt.View.Tests
             // Default binds & initial unconfigured sticky pins (null -> defaults).
             Assert.AreEqual(GameSettings.DefaultQuickBuyBind, settings.GetActionBind(ActionBinding.QuickBuy));
             Assert.AreEqual(GameSettings.DefaultStickyBuyBind, settings.GetActionBind(ActionBinding.StickyBuy));
+            Assert.AreEqual(GameSettings.DefaultStickyBuy2Bind, settings.GetActionBind(ActionBinding.StickyBuy2));
+            Assert.AreEqual(GameSettings.DefaultStickyBuy3Bind, settings.GetActionBind(ActionBinding.StickyBuy3));
+            Assert.AreEqual(ActionBinding.StickyBuy, GameSettings.GetStickyBuyAction(0));
+            Assert.AreEqual(ActionBinding.StickyBuy2, GameSettings.GetStickyBuyAction(1));
+            Assert.AreEqual(ActionBinding.StickyBuy3, GameSettings.GetStickyBuyAction(2));
             Assert.IsTrue(settings.ShowShopQuickBuy);
             Assert.IsTrue(settings.ShowShopPinned);
             Assert.IsFalse(settings.ShopQuickBuyCollapsed);

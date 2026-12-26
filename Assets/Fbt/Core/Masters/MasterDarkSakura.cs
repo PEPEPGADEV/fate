@@ -110,7 +110,11 @@ namespace Fbt.Core
             return null;
         }
 
-        protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) => !GiantActive;
+        internal override bool IsHiddenSlot(Simulation sim, Unit caster) =>
+            sim != null && !sim.Rounds.AngraMainyu.IsShadowGiantUnlocked;
+
+        protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
+            sim != null && sim.Rounds.AngraMainyu.IsShadowGiantUnlocked && !GiantActive;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -141,6 +145,8 @@ namespace Fbt.Core
         }
 
         internal override void OnRoundStarted(Simulation sim, Unit owner) => ClearGiant();
+        internal override void OnRoundReset(Simulation sim, Unit owner) => CancelActive(sim, owner);
+        internal override void OnRoundReturn(Simulation sim, Unit owner) => CancelActive(sim, owner);
 
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
@@ -307,11 +313,13 @@ namespace Fbt.Core
         public float Elapsed { get; internal set; }
         public int SourceMasterId { get; set; } = -1;
         public int ControllerHeroId { get; set; } = -1;
+        public bool AllowDeadAllyControl { get; set; }
 
         public override int HardCombatLevelCap => 1;
         public override bool BlocksComboAbilities => true;
         public override bool IsCorruptedHero => true;
         public override int CompanionControllerHeroId => ControllerHeroId;
+        internal override bool AllowsDeadAllyCompanionControl => AllowDeadAllyControl;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
         public float RemainingDecaySeconds(Unit unit) =>
@@ -356,6 +364,7 @@ namespace Fbt.Core
             w.Write(Elapsed);
             w.Write((short)SourceMasterId);
             w.Write((short)ControllerHeroId);
+            w.Write(AllowDeadAllyControl);
         }
 
         internal override void Read(BinaryReader r)
@@ -365,6 +374,7 @@ namespace Fbt.Core
             float elapsed = r.ReadSingle();
             int masterId = r.ReadInt16();
             int controllerId = r.ReadInt16();
+            bool allowDeadAlly = r.ReadBoolean();
             if (!(decay >= 0f && decay <= 100f) || float.IsNaN(decay)
                 || !(elapsed >= 0f && elapsed <= 600f) || float.IsNaN(elapsed)
                 || masterId < -1 || masterId > 4096
@@ -374,22 +384,25 @@ namespace Fbt.Core
             Elapsed = elapsed;
             SourceMasterId = masterId;
             ControllerHeroId = controllerId;
+            AllowDeadAllyControl = allowDeadAlly;
         }
     }
 
     /// <summary>
-    /// Dark Sakura R: Grail Corruption (player_support_dark_sakura_corruption) — whenever Dark Sakura's player
-    /// kills an enemy hero, the Shadow captures that Servant's soul. Casting R manifests Dark Sakura and tears
-    /// open a Heaven's Feel Grail Mud portal at the aimed point, summoning a controllable blackened version of
-    /// that enemy hero. The corrupted Servant can use all of its abilities except G, all of its LVL &gt;= 1
-    /// skills/defenses are capped to LVL 1 (LVL 0 non-clashable remains LVL 0), and its HP drains rapidly.
+    /// Dark Sakura R (Stage 3+): Grail Corruption (player_support_dark_sakura_corruption) — unlocked at Stage 3
+    /// (replacing <see cref="DarkSakuraDevourCorpse"/>). Casting R directly on any fallen hero's corpse (enemy OR ally)
+    /// manifests Dark Sakura and tears open a Heaven's Feel Grail Mud portal at that body: raising the Servant also
+    /// counts as devouring their corpse (consuming the body, gradually healing Sakura's hero for 50% max HP over 5 s,
+    /// restoring +1 Master Command Seal mana, and adding the corpse's max HP to the shared Sakura stage meter),
+    /// while summoning a blackened corrupted version of that hero (enemy corpse under Sakura's control — and any dead
+    /// ally on her team — with 60 s CD, 30 s at Stage 4+; ally corpse under that ally's control with 150 s CD, 75 s at Stage 4+).
+    /// all LVL &gt;= 1 skills/defenses are capped to LVL 1 (LVL 0 untouched), and its HP drains rapidly.
     /// </summary>
-    public sealed class DarkSakuraCorruption : MasterCastAbility, IKillListener, IControllableCompanionAbility
+    public sealed class DarkSakuraCorruption : MasterCastAbility, IControllableCompanionAbility
     {
         public const string Name = "player_support_dark_sakura_corruption";
         public const float ManifestBackOffset = 160f;
 
-        public const int CueSoulCaptured = 1;
         public const int CueCastStart = 2;
         public const int CueCorruptSummon = 3;
         public const int CueCorruptDied = 4;
@@ -397,8 +410,10 @@ namespace Fbt.Core
 
         public float LingerDuration { get; set; } = 0.45f;
         public float CastRange { get; set; } = 750f;
+        public float Stage4Cooldown { get; set; } = 30f;
         public float AllyRaiseCooldown { get; set; } = 150f;
-        public float AllyCorpseSnapRadius { get; set; } = 180f;
+        public float Stage4AllyRaiseCooldown { get; set; } = 75f;
+        public float CorpseSnapRadius { get; set; } = 220f;
         public float HpDecayPctPerSec { get; set; } = 10f;
         public float UpgradedHpDecayPctPerSec { get; set; } = 7.5f;
         public float DecayReductionPctPerShard { get; set; } = 1.5f;
@@ -406,20 +421,10 @@ namespace Fbt.Core
         public float StatBonusPctPerShard { get; set; } = 15f;
         public float MaxStatBonusPct { get; set; } = 75f;
 
-        public string CapturedLoadout { get; private set; }
-        public bool HasSoulCharge { get; private set; }
-        public float CapturedMaxHealth { get; private set; }
-        public float CapturedMoveSpeed { get; private set; }
-        public float CapturedStrength { get; private set; }
-        public float CapturedAgility { get; private set; }
-        public float CapturedIntelligence { get; private set; }
         public Vector2 AimCenter { get; private set; }
         public int SummonedUnitId { get; private set; } = -1;
-        public int PendingAllyUnitId { get; private set; } = -1;
+        public int PendingCorpseUnitId { get; private set; } = -1;
         public bool LastCastWasAllyRaise { get; private set; }
-
-        public bool HasEnemySoulReady =>
-            HasSoulCharge && !string.IsNullOrEmpty(CapturedLoadout) && Loadouts.HeroKey(CapturedLoadout) != null;
 
         public override bool RequiresHeroUnstunned => true;
         public override bool AimOnHudClick => true;
@@ -428,12 +433,22 @@ namespace Fbt.Core
         public override int BaseCombatLevel => 0;
         public override DamageKind DamageKind => DamageKind.None;
         public override float RangeHint => CastRange;
-        public override float AreaHint => 140f;
+        public override float AreaHint => CorpseSnapRadius;
 
-        public override float EffectiveCooldown(Unit master) =>
-            LastCastWasAllyRaise && ((master != null && master.Casting == this) || CooldownRemaining > Simulation.Epsilon)
-                ? AllyRaiseCooldown
-                : base.EffectiveCooldown(master);
+        public float EffectiveEnemyCooldown(Simulation sim) =>
+            sim != null && sim.Rounds.AngraMainyu.IsGrailCorruptionCooldownReduced ? Stage4Cooldown : Cooldown;
+
+        public float EffectiveAllyCooldown(Simulation sim) =>
+            sim != null && sim.Rounds.AngraMainyu.IsGrailCorruptionCooldownReduced ? Stage4AllyRaiseCooldown : AllyRaiseCooldown;
+
+        public override float EffectiveCooldown(Unit master)
+        {
+            var sim = master?.ownerSim;
+            bool allyRaise = LastCastWasAllyRaise
+                && ((master != null && master.Casting == this) || CooldownRemaining > Simulation.Epsilon);
+            float cd = allyRaise ? EffectiveAllyCooldown(sim) : EffectiveEnemyCooldown(sim);
+            return master != null ? cd * master.CooldownMultiplier : cd;
+        }
 
         public static int DevouredShardsOf(Unit master) =>
             master != null ? Math.Max(0, MasterCoreAbility.Of(master)?.DevouredGrailShards ?? 0) : 0;
@@ -446,40 +461,54 @@ namespace Fbt.Core
 
         public float EffectiveStatMultiplier(Unit master) => 1f;
 
-        public override string SlotBadgeText(Unit caster) =>
-            HasSoulCharge && !string.IsNullOrEmpty(CapturedLoadout) ? "ДУША" : null;
+        public override string SlotBadgeText(Unit caster) => null;
 
-        public bool IsRaisableDeadAlly(Simulation sim, Unit caster, Unit target)
+        public bool IsRaisableCorpse(Simulation sim, Unit caster, Unit target)
         {
             if (sim == null || caster == null || target == null) return false;
             var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return false;
-            if (target.Kind != UnitKind.Hero || target.IsAlive || !target.IsAlly(caster) || target.Id == hero.Id)
+            if (target.Kind != UnitKind.Hero || target.IsAlive || target.CorpseDevoured || target.Id == hero.Id)
                 return false;
             if (target.IsHiddenFromMap || sim.IsBenchedInDuel(target) || Loadouts.HeroKey(target.Loadout) == null)
                 return false;
             if (!LenSnowstorm.AreInSameArena(sim, hero, target))
                 return false;
-            return sim.GetControlledCompanion(target) == null;
+            if (target.IsAlly(caster) && HasDedicatedCompanion(sim, target))
+                return false;
+            return !DarkSakuraDevourCorpse.IsCorpseClaimedByOtherSakura(sim, caster, target);
         }
 
-        public bool HasAnyRaisableDeadAlly(Simulation sim, Unit caster)
+        static bool HasDedicatedCompanion(Simulation sim, Unit hero)
+        {
+            if (sim == null || hero == null) return false;
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.IsAlive && u.CompanionControllerHeroId == hero.Id)
+                    return true;
+            }
+            return false;
+        }
+
+        public bool HasAnyRaisableCorpse(Simulation sim, Unit caster)
         {
             if (sim == null || caster == null) return false;
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
-                if (IsRaisableDeadAlly(sim, caster, units[i])) return true;
+                if (IsRaisableCorpse(sim, caster, units[i])) return true;
             return false;
         }
 
-        public Unit FindRaisableDeadAllyNear(Simulation sim, Unit caster, Vector2 point, out bool foundOutOfRange)
+        public Unit FindRaisableCorpseNear(Simulation sim, Unit caster, Vector2 point, out bool foundOutOfRange)
         {
             foundOutOfRange = false;
             if (sim == null || caster == null) return null;
             var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return null;
 
-            float snapR2 = AllyCorpseSnapRadius * AllyCorpseSnapRadius;
+            float snapR2 = CorpseSnapRadius * CorpseSnapRadius;
             float range2 = CastRange * CastRange;
             Unit bestInRange = null;
             float bestInRangeD2 = float.PositiveInfinity;
@@ -490,7 +519,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!IsRaisableDeadAlly(sim, caster, u)) continue;
+                if (!IsRaisableCorpse(sim, caster, u)) continue;
                 float d2 = Vector2.DistanceSquared(u.Position, point);
                 if (d2 > snapR2) continue;
                 if (d2 < bestAnyD2) { bestAnyD2 = d2; bestAny = u; }
@@ -507,7 +536,8 @@ namespace Fbt.Core
         }
 
         public override bool IsOpen(Simulation sim, Unit caster) =>
-            HasEnemySoulReady || HasAnyRaisableDeadAlly(sim, caster);
+            sim != null && sim.Rounds.AngraMainyu.IsGrailCorruptionUnlocked
+            && HasAnyRaisableCorpse(sim, caster);
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -548,9 +578,11 @@ namespace Fbt.Core
                 BaseManaCost = kv != null ? (int)Kv1.Float(kv, "AbilityManaCost", 0f) : 0,
                 CastTime = Val("custom_cast_time", 1.2f),
                 LingerDuration = Val("linger_duration", 0.45f),
-                Cooldown = Val("custom_cooldown", 15f),
+                Cooldown = Val("custom_cooldown", 60f),
+                Stage4Cooldown = Val("stage4_cooldown", 30f),
                 AllyRaiseCooldown = Val("ally_raise_cooldown", 150f),
-                AllyCorpseSnapRadius = Val("ally_corpse_snap_radius", 180f),
+                Stage4AllyRaiseCooldown = Val("stage4_ally_raise_cooldown", 75f),
+                CorpseSnapRadius = Val("corpse_snap_radius", Val("ally_corpse_snap_radius", 220f)),
                 CastRange = Val("cast_range", 750f),
                 HpDecayPctPerSec = Val("hp_decay_pct_per_sec", 10f),
                 UpgradedHpDecayPctPerSec = Val("hp_decay_pct_per_sec_upgraded", 7.5f),
@@ -584,42 +616,27 @@ namespace Fbt.Core
             return u.CompanionControllerHeroId < 0 || u.CompanionControllerHeroId == ownerHeroId ? u : null;
         }
 
-        void IKillListener.OnOwnerKilledUnit(Simulation sim, Unit owner, Unit victim, int abilityIndex)
-        {
-            if (sim == null || !sim.IsAuthority || owner == null || victim == null) return;
-            if (victim.Kind != UnitKind.Hero || !sim.AreHostile(owner, victim)) return;
-            if (string.IsNullOrEmpty(victim.Loadout) || Loadouts.HeroKey(victim.Loadout) == null) return;
-
-            var master = sim.GetMaster(owner);
-            if (master == null || MasterCore.IsPermanentlyDead(master) || master.abilities.IndexOf(this) < 0) return;
-
-            CapturedLoadout = victim.Loadout;
-            HasSoulCharge = true;
-            CapturedMaxHealth = victim.BaseMaxHealth;
-            CapturedMoveSpeed = victim.MoveSpeed;
-            CapturedStrength = victim.BaseStrength;
-            CapturedAgility = victim.BaseAgility;
-            CapturedIntelligence = victim.BaseIntelligence;
-
-            sim.EmitEvent(master.Id, SimEventKind.AbilityCue, master.abilities.IndexOf(this), position: victim.Position, secondaryId: CueSoulCaptured);
-        }
-
         protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
-            !sim.Rounds.Duel.IsTriadArena && (HasEnemySoulReady || HasAnyRaisableDeadAlly(sim, caster));
+            sim != null && sim.Rounds.AngraMainyu.IsGrailCorruptionUnlocked
+            && !sim.Rounds.Duel.IsTriadArena && HasAnyRaisableCorpse(sim, caster);
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
-            FindRaisableDeadAllyNear(sim, caster, target.Point, out _) != null || HasEnemySoulReady;
+            FindRaisableCorpseNear(sim, caster, target.Point, out _) != null;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             var hero = sim.GetMasterTargetHero(caster);
-            var deadAlly = FindRaisableDeadAllyNear(sim, caster, caster.CastTarget.Point, out _);
-            PendingAllyUnitId = deadAlly != null ? deadAlly.Id : -1;
-            LastCastWasAllyRaise = deadAlly != null;
+            var corpse = FindRaisableCorpseNear(sim, caster, caster.CastTarget.Point, out _);
+            PendingCorpseUnitId = corpse != null ? corpse.Id : -1;
+            LastCastWasAllyRaise = corpse != null && corpse.IsAlly(caster);
             base.OnCastStart(sim, caster);
-            if (hero == null || !hero.IsAlive) return;
+            if (hero == null || !hero.IsAlive || corpse == null)
+            {
+                PendingCorpseUnitId = -1;
+                return;
+            }
 
-            AimCenter = deadAlly != null ? deadAlly.Position : ClampAreaCenter(sim, caster, caster.CastTarget.Point);
+            AimCenter = corpse.Position;
             var aimDir = MasterCore.SafeDirection(hero.Position, AimCenter, MasterCore.SafeForward(hero));
             var spawnPos = sim.ClampBlink(hero.Position, hero.Position - aimDir * ManifestBackOffset);
             MasterCore.Manifest(sim, caster, CastTime + LingerDuration, spawnPos);
@@ -635,34 +652,34 @@ namespace Fbt.Core
             if (!startCooldown)
             {
                 LastCastWasAllyRaise = false;
-                PendingAllyUnitId = -1;
+                PendingCorpseUnitId = -1;
             }
         }
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster)
         {
-            PendingAllyUnitId = -1;
+            PendingCorpseUnitId = -1;
             if (caster != null) caster.MasterCastFacingLocked = false;
             base.OnCastInterrupted(sim, caster);
         }
 
         internal override void CancelActive(Simulation sim, Unit owner)
         {
-            PendingAllyUnitId = -1;
+            PendingCorpseUnitId = -1;
             if (owner != null) owner.MasterCastFacingLocked = false;
             DismissActiveSummon(sim);
         }
 
         internal override void OnRoundReturn(Simulation sim, Unit owner)
         {
-            PendingAllyUnitId = -1;
+            PendingCorpseUnitId = -1;
             if (owner != null) owner.MasterCastFacingLocked = false;
             SummonedUnitId = -1;
         }
 
         internal override void OnRoundReset(Simulation sim, Unit owner)
         {
-            PendingAllyUnitId = -1;
+            PendingCorpseUnitId = -1;
             if (owner != null) owner.MasterCastFacingLocked = false;
             SummonedUnitId = -1;
         }
@@ -672,7 +689,12 @@ namespace Fbt.Core
             if (master.Casting != this) return;
             var hero = sim.GetMasterTargetHero(master);
             if (hero == null || !hero.IsAlive)
+            {
                 sim.CancelCast(master, startCooldown: true);
+                return;
+            }
+            if (PendingCorpseUnitId >= 0 && !IsRaisableCorpse(sim, master, sim.GetUnit(PendingCorpseUnitId)))
+                sim.CancelCast(master, startCooldown: false);
         }
 
         internal override void StepAlways(Simulation sim, Unit owner)
@@ -691,89 +713,43 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             caster.MasterCastFacingLocked = false;
-            int allyId = PendingAllyUnitId;
-            PendingAllyUnitId = -1;
+            int corpseId = PendingCorpseUnitId;
+            PendingCorpseUnitId = -1;
             StartMasterCooldown(sim, caster, CastTime);
 
             var hero = sim.GetMasterTargetHero(caster);
-            if (hero == null || !hero.IsAlive)
+            var corpse = corpseId >= 0 ? sim.GetUnit(corpseId) : null;
+            if (hero == null || !hero.IsAlive || !IsRaisableCorpse(sim, caster, corpse))
             {
                 MasterCore.ReturnWhenFree(caster);
                 return;
             }
-
-            if (allyId >= 0)
-            {
-                var ally = sim.GetUnit(allyId);
-                if (!IsRaisableDeadAlly(sim, caster, ally))
-                {
-                    MasterCore.ReturnWhenFree(caster);
-                    return;
-                }
-                if (!sim.IsAuthority) return;
-
-                DismissActiveSummon(sim);
-                float allyStatScale = EffectiveStatMultiplier(caster);
-                var allySummon = sim.SpawnOrReuseCorruptedHero(
-                    caster,
-                    ally.Loadout,
-                    ally.BaseMaxHealth * allyStatScale,
-                    ally.MoveSpeed,
-                    ally.BaseStrength * allyStatScale,
-                    ally.BaseAgility * allyStatScale,
-                    ally.BaseIntelligence * allyStatScale,
-                    controllerUnit: ally);
-                if (allySummon == null) return;
-
-                var allyPlace = sim.FindClearSpace(allySummon, sim.ClampBlink(hero.Position, ally.Position));
-                var allyFaceDir = MasterCore.SafeDirection(caster.Position, allyPlace, MasterCore.SafeForward(ally));
-                MasterCore.SnapUnit(sim, allySummon, allyPlace);
-                Simulation.Face(allySummon, allyFaceDir, instant: true);
-
-                float allyDecayPct = EffectiveDecayPctPerSec(caster);
-                allySummon.modifiers.Add(new CorruptedHeroModifier
-                {
-                    Parent = allySummon,
-                    Caster = caster,
-                    Remaining = allyDecayPct > 0.01f ? 100f / allyDecayPct : 10f,
-                    DecayPctPerSec = allyDecayPct,
-                    SourceMasterId = caster.Id,
-                    ControllerHeroId = ally.Id,
-                });
-                allySummon.RebuildModifierCaches();
-
-                SummonedUnitId = allySummon.Id;
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this), position: allyPlace, secondaryId: CueCorruptSummon);
-                return;
-            }
-
-            if (!HasEnemySoulReady)
-            {
-                MasterCore.ReturnWhenFree(caster);
-                return;
-            }
-
-            string spawnLoadout = CapturedLoadout;
-            if (!sim.Wtf) HasSoulCharge = false;
 
             if (!sim.IsAuthority) return;
 
-            DismissActiveSummon(sim);
+            bool isAllyRaise = corpse.IsAlly(caster);
+            Vector2 corpsePos = corpse.Position;
+            Vector2 corpseForward = MasterCore.SafeForward(isAllyRaise ? corpse : hero);
 
+            // Raising a fallen Servant via R also counts as devouring its body (consume corpse, 50% gradual heal,
+            // +corpse.MaxHealth shared stage progress, full Command Seal mana restore).
+            DarkSakuraDevourCorpse.ApplyCorpseDevourRewards(sim, caster, hero, corpse);
+
+            DismissActiveSummon(sim);
             float statScale = EffectiveStatMultiplier(caster);
             var summon = sim.SpawnOrReuseCorruptedHero(
                 caster,
-                spawnLoadout,
-                CapturedMaxHealth * statScale,
-                CapturedMoveSpeed,
-                CapturedStrength * statScale,
-                CapturedAgility * statScale,
-                CapturedIntelligence * statScale,
-                controllerUnit: caster);
+                corpse.Loadout,
+                corpse.BaseMaxHealth * statScale,
+                corpse.MoveSpeed,
+                corpse.BaseStrength * statScale,
+                corpse.BaseAgility * statScale,
+                corpse.BaseIntelligence * statScale,
+                controllerUnit: isAllyRaise ? corpse : caster);
             if (summon == null) return;
 
-            var place = sim.FindClearSpace(summon, sim.ClampBlink(hero.Position, AimCenter));
-            var faceDir = MasterCore.SafeDirection(caster.Position, place, MasterCore.SafeForward(hero));
+            var place = sim.FindClearSpace(summon, sim.ClampBlink(hero.Position, corpsePos));
+            var faceDir = MasterCore.SafeDirection(caster.Position, place, corpseForward);
             MasterCore.SnapUnit(sim, summon, place);
             Simulation.Face(summon, faceDir, instant: true);
 
@@ -785,7 +761,8 @@ namespace Fbt.Core
                 Remaining = decayPct > 0.01f ? 100f / decayPct : 10f,
                 DecayPctPerSec = decayPct,
                 SourceMasterId = caster.Id,
-                ControllerHeroId = hero.Id,
+                ControllerHeroId = isAllyRaise ? corpse.Id : hero.Id,
+                AllowDeadAllyControl = !isAllyRaise,
             });
             summon.RebuildModifierCaches();
 
@@ -803,106 +780,60 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState =>
-            HasSoulCharge || !string.IsNullOrEmpty(CapturedLoadout) || SummonedUnitId >= 0
-            || PendingAllyUnitId >= 0 || LastCastWasAllyRaise
-            || AimCenter != Vector2.Zero || CapturedMaxHealth != 0f || CapturedMoveSpeed != 0f
-            || CapturedStrength != 0f || CapturedAgility != 0f || CapturedIntelligence != 0f;
+            SummonedUnitId >= 0 || PendingCorpseUnitId >= 0 || LastCastWasAllyRaise || AimCenter != Vector2.Zero;
 
         internal override void WriteState(BinaryWriter w)
         {
-            byte wire = Loadouts.WireIdOf(CapturedLoadout);
-            w.Write(wire);
-            if (wire == Loadouts.WireIdCustomString)
-                w.Write(CapturedLoadout ?? "");
-            w.Write(HasSoulCharge);
-            w.Write(CapturedMaxHealth);
-            w.Write(CapturedMoveSpeed);
-            w.Write(CapturedStrength);
-            w.Write(CapturedAgility);
-            w.Write(CapturedIntelligence);
             w.Write(AimCenter.X);
             w.Write(AimCenter.Y);
             w.Write((short)SummonedUnitId);
-            w.Write((short)PendingAllyUnitId);
+            w.Write((short)PendingCorpseUnitId);
             w.Write(LastCastWasAllyRaise);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
-            byte wire = r.ReadByte();
-            string loadout;
-            if (wire == Loadouts.WireIdCustomString)
-            {
-                loadout = r.ReadString();
-                if (loadout.Length == 0) loadout = null;
-            }
-            else
-            {
-                string resolved = Loadouts.FromWireId(wire);
-                if (resolved == null) throw new InvalidDataException($"Bad Dark Sakura captured loadout wire id {wire}.");
-                loadout = resolved.Length == 0 ? null : resolved;
-            }
-            bool hasCharge = r.ReadBoolean();
-            float maxHp = r.ReadSingle();
-            float ms = r.ReadSingle();
-            float str = r.ReadSingle();
-            float agi = r.ReadSingle();
-            float intel = r.ReadSingle();
             float ax = r.ReadSingle(), ay = r.ReadSingle();
             int summonId = r.ReadInt16();
-            int pendingAllyId = r.ReadInt16();
+            int pendingCorpseId = r.ReadInt16();
             bool lastWasAlly = r.ReadBoolean();
 
-            if (!float.IsFinite(maxHp) || maxHp < 0f || maxHp > 100000f
-                || !float.IsFinite(ms) || ms < 0f || ms > 5000f
-                || !float.IsFinite(str) || str < 0f || str > 5000f
-                || !float.IsFinite(agi) || agi < 0f || agi > 5000f
-                || !float.IsFinite(intel) || intel < 0f || intel > 5000f
-                || !float.IsFinite(ax) || !float.IsFinite(ay)
+            if (!float.IsFinite(ax) || !float.IsFinite(ay)
                 || summonId < -1 || summonId >= sim.Units.Count
-                || pendingAllyId < -1 || pendingAllyId >= sim.Units.Count)
+                || pendingCorpseId < -1 || pendingCorpseId >= sim.Units.Count)
                 throw new InvalidDataException("Bad Dark Sakura Corruption state.");
 
-            CapturedLoadout = loadout;
-            HasSoulCharge = hasCharge;
-            CapturedMaxHealth = maxHp;
-            CapturedMoveSpeed = ms;
-            CapturedStrength = str;
-            CapturedAgility = agi;
-            CapturedIntelligence = intel;
             AimCenter = new Vector2(ax, ay);
             SummonedUnitId = summonId;
-            PendingAllyUnitId = pendingAllyId;
+            PendingCorpseUnitId = pendingCorpseId;
             LastCastWasAllyRaise = lastWasAlly;
         }
 
         internal override void ResetSnapshotState()
         {
-            CapturedLoadout = null;
-            HasSoulCharge = false;
-            CapturedMaxHealth = 0f;
-            CapturedMoveSpeed = 0f;
-            CapturedStrength = 0f;
-            CapturedAgility = 0f;
-            CapturedIntelligence = 0f;
             AimCenter = Vector2.Zero;
             SummonedUnitId = -1;
-            PendingAllyUnitId = -1;
+            PendingCorpseUnitId = -1;
             LastCastWasAllyRaise = false;
         }
     }
 
     /// <summary>
-    /// Dark Sakura R: Corpse Devour (player_support_dark_sakura_devour) — manifests Dark Sakura / Black Shadow
+    /// Dark Sakura R (Stages 0–2): Corpse Devour (player_support_dark_sakura_devour) — manifests Black Shadow
     /// near her hero and lashes shadow tendrils out to drag a fallen hero's corpse (ally OR enemy) smoothly across
     /// the arena into her abyssal shadow vortex. Completing the devour consumes the corpse for the round, gradually
-    /// heals Sakura's owner hero for 50% max HP over 5 s, restores all of Dark Sakura's Command Seal mana, and
-    /// feeds +5,000 damage into the shared 5-stage Dark Sakura evolution meter.
+    /// heals Sakura's owner hero for 50% max HP over 5 s, restores +1 of Dark Sakura's Command Seal mana, and
+    /// feeds that fallen Servant's max HP into the shared 5-stage Dark Sakura evolution meter.
+    /// At Stage 3+, the R slot switches to <see cref="DarkSakuraCorruption"/>, which both devours and raises
+    /// targeted fallen Servant corpses.
     /// </summary>
     public sealed class DarkSakuraDevourCorpse : MasterCastAbility
     {
         public const string Name = "player_support_dark_sakura_devour";
         public const float ManifestBackOffset = 150f;
+        public const float DefaultHealPercent = 50f;
+        public const float DefaultHealDuration = 5.0f;
+        public const int DefaultManaRestore = 1;
 
         public const int CueCastStart = 1;
         public const int CueDevourComplete = 2;
@@ -911,9 +842,11 @@ namespace Fbt.Core
         public float LingerDuration { get; set; } = 0.45f;
         public float CastRange { get; set; } = 850f;
         public float CorpseSnapRadius { get; set; } = 220f;
-        public float HealPercent { get; set; } = 50f;
-        public float HealDuration { get; set; } = 5.0f;
-        public float StageDamageBonus { get; set; } = AngraMainyuEventState.CorpseDevourDamageBonus;
+        public float HealPercent { get; set; } = DefaultHealPercent;
+        public float HealDuration { get; set; } = DefaultHealDuration;
+        public int ManaRestore { get; set; } = DefaultManaRestore;
+
+        public DarkSakuraCorruption Corruption { get; internal set; }
 
         public int TargetCorpseUnitId { get; private set; } = -1;
         public Vector2 CorpseStartPos { get; private set; }
@@ -927,6 +860,15 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.None;
         public override float RangeHint => CastRange;
         public override float AreaHint => CorpseSnapRadius;
+        internal override bool HasActiveForm => Corruption != null;
+
+        protected internal override Ability ActiveForm(Simulation sim, Unit caster)
+        {
+            if (caster != null && caster.Casting == this) return this;
+            return Corruption != null && sim != null && sim.Rounds.AngraMainyu.IsGrailCorruptionUnlocked
+                ? (Ability)Corruption
+                : this;
+        }
 
         public static DarkSakuraDevourCorpse FromData()
         {
@@ -941,12 +883,12 @@ namespace Fbt.Core
                 BaseManaCost = kv != null ? (int)Kv1.Float(kv, "AbilityManaCost", 0f) : 0,
                 CastTime = Val("custom_cast_time", 1.15f),
                 LingerDuration = Val("linger_duration", 0.45f),
-                Cooldown = Val("custom_cooldown", 25f),
+                Cooldown = Val("custom_cooldown", 60f),
                 CastRange = Val("cast_range", 850f),
                 CorpseSnapRadius = Val("corpse_snap_radius", 220f),
-                HealPercent = Val("heal_pct", 50f),
-                HealDuration = Val("heal_duration", 5.0f),
-                StageDamageBonus = Val("stage_damage_bonus", AngraMainyuEventState.CorpseDevourDamageBonus),
+                HealPercent = Val("heal_pct", DefaultHealPercent),
+                HealDuration = Val("heal_duration", DefaultHealDuration),
+                ManaRestore = Math.Max(0, (int)MathF.Round(Val("mana_restore", DefaultManaRestore))),
             };
         }
 
@@ -965,6 +907,59 @@ namespace Fbt.Core
             return Math.Clamp(1f - master.CastRemaining / total, 0f, 1f);
         }
 
+        public static float StageDamageForCorpse(Unit corpse) =>
+            corpse != null ? MathF.Max(1f, corpse.MaxHealth) : 0f;
+
+        internal static bool IsCorpseClaimedByOtherSakura(Simulation sim, Unit caster, Unit target)
+        {
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Id == caster.Id || u.Kind != UnitKind.Master) continue;
+                if (u.Casting is DarkSakuraDevourCorpse otherDev && otherDev.TargetCorpseUnitId == target.Id)
+                    return true;
+                if (u.Casting is DarkSakuraCorruption otherCorr && otherCorr.PendingCorpseUnitId == target.Id)
+                    return true;
+            }
+            return false;
+        }
+
+        internal static void ApplyCorpseDevourRewards(Simulation sim, Unit caster, Unit hero, Unit corpse)
+        {
+            if (!sim.IsAuthority || caster == null || hero == null || corpse == null) return;
+
+            corpse.CorpseDevoured = true;
+
+            var dev = Of(caster);
+            float healPct = dev != null ? dev.HealPercent : DefaultHealPercent;
+            float healDur = MathF.Max(0.5f, dev != null ? dev.HealDuration : DefaultHealDuration);
+            float healTotal = hero.MaxHealth * (healPct * 0.01f);
+            var mod = DarkSakuraDevourHealModifier.Of(hero);
+            if (mod == null)
+            {
+                mod = new DarkSakuraDevourHealModifier { Parent = hero, Caster = caster };
+                hero.modifiers.Add(mod);
+            }
+            else
+            {
+                mod.Caster = caster;
+            }
+            mod.HealPerSecond = healTotal / healDur;
+            mod.TotalDuration = healDur;
+            mod.Remaining = healDur;
+            hero.RebuildModifierCaches();
+
+            // Feed the devoured Servant's max HP FIRST so if devour triggers a stage-up (+1 max mana),
+            // the +1 mana restore can fill into the new cap even if Sakura was already full!
+            sim.AddSakuraStageDamage(StageDamageForCorpse(corpse), caster);
+
+            // Restore +1 Master Command Seal mana (clamped to current max)
+            int manaGain = dev != null ? dev.ManaRestore : DefaultManaRestore;
+            if (manaGain > 0 && caster.MasterMaxMana > 0)
+                caster.MasterMana = Math.Min(caster.MasterMaxMana, caster.MasterMana + manaGain);
+        }
+
         public bool IsDevourableCorpse(Simulation sim, Unit caster, Unit target)
         {
             if (sim == null || caster == null || target == null) return false;
@@ -975,16 +970,7 @@ namespace Fbt.Core
                 return false;
             if (!LenSnowstorm.AreInSameArena(sim, hero, target))
                 return false;
-            // Prevent two Sakuras from pulling the exact same corpse simultaneously
-            var units = sim.Units;
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                if (u.Id == caster.Id || u.Kind != UnitKind.Master) continue;
-                if (u.Casting is DarkSakuraDevourCorpse other && other.TargetCorpseUnitId == target.Id)
-                    return false;
-            }
-            return true;
+            return !IsCorpseClaimedByOtherSakura(sim, caster, target);
         }
 
         public bool HasAnyDevourableCorpse(Simulation sim, Unit caster)
@@ -1035,7 +1021,9 @@ namespace Fbt.Core
         public override string SlotBadgeText(Unit caster) => null;
 
         protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
-            HasAnyDevourableCorpse(sim, caster);
+            sim != null && !sim.Rounds.AngraMainyu.IsGrailCorruptionUnlocked
+            && !sim.Rounds.Duel.IsTriadArena
+            && HasAnyDevourableCorpse(sim, caster);
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
             FindDevourableCorpseNear(sim, caster, target.Point, out _) != null;
@@ -1105,33 +1093,7 @@ namespace Fbt.Core
 
             if (sim.IsAuthority)
             {
-                corpse.CorpseDevoured = true;
-
-                // Gradual 50% max HP heal over HealDuration seconds on Sakura's hero
-                float healTotal = hero.MaxHealth * (HealPercent * 0.01f);
-                float dur = MathF.Max(0.5f, HealDuration);
-                var mod = DarkSakuraDevourHealModifier.Of(hero);
-                if (mod == null)
-                {
-                    mod = new DarkSakuraDevourHealModifier { Parent = hero, Caster = caster };
-                    hero.modifiers.Add(mod);
-                }
-                else
-                {
-                    mod.Caster = caster;
-                }
-                mod.HealPerSecond = healTotal / dur;
-                mod.TotalDuration = dur;
-                mod.Remaining = dur;
-                hero.RebuildModifierCaches();
-
-                // Feed +5,000 shared stage damage FIRST so if devour triggers a stage-up (+1 max mana),
-                // restoring full Master mana immediately fills the new max mana!
-                sim.AddSakuraStageDamage(StageDamageBonus, caster);
-
-                // Restore all Master Command Seal mana
-                caster.MasterMana = caster.MasterMaxMana;
-
+                ApplyCorpseDevourRewards(sim, caster, hero, corpse);
                 sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this), position: caster.Position, secondaryId: CueDevourComplete);
             }
         }

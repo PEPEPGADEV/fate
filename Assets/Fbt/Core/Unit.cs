@@ -1168,7 +1168,16 @@ namespace Fbt.Core
             }
         }
 
-        public bool AreSealsRevoked => IsComboProtected || IsComboAnchored || RevokeModifier.Of(this) != null;
+        public bool AreSealsRevoked
+        {
+            get
+            {
+                if (IsComboProtected || IsComboAnchored) return true;
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i] is RevokeModifier || modifiers[i].RevokesMasterAbilities) return true;
+                return false;
+            }
+        }
 
         public bool IsTeleportLocked
         {
@@ -1186,7 +1195,7 @@ namespace Fbt.Core
             {
                 if (IsComboProtected || IsComboAnchored) return true;
                 for (int i = 0; i < modifiers.Count; i++)
-                    if (modifiers[i] is RevokeModifier r && r.BlocksMasterAbilities) return true;
+                    if ((modifiers[i] is RevokeModifier r && r.BlocksMasterAbilities) || modifiers[i].RevokesMasterAbilities) return true;
                 return false;
             }
         }
@@ -1460,6 +1469,17 @@ namespace Fbt.Core
                     if (id >= 0) return id;
                 }
                 return -1;
+            }
+        }
+
+        /// <summary>True when dead allied heroes on the same team may also issue companion orders to this unit.</summary>
+        internal bool AllowsDeadAllyCompanionControl
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].AllowsDeadAllyCompanionControl) return true;
+                return false;
             }
         }
 

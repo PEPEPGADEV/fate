@@ -22,9 +22,8 @@ namespace Fbt.View
     {
         const float GeomEps = 1.5f;
         const float SakuraVortexRadiusSim = 160f;
-        const float CorpseMawRadiusSim = 132f;
         const float BeaconRadiusSim = 114f;
-        const float GulpBurstRadiusSim = 205f;
+        const float GulpBurstRadiusSim = 195f;
         const float AwakenBurstRadiusSim = 255f;
 
         const float GulpTotalDuration = 0.98f;
@@ -87,14 +86,6 @@ namespace Fbt.View
             public MapNavGrid LastOriginNav;
             public float LastOriginX, LastOriginY;
 
-            public GameObject CorpseGroundGo;
-            public MeshRenderer CorpseGroundRenderer;
-            public Mesh CorpseGroundMesh;
-            public MaterialPropertyBlock CorpseGroundProps;
-            public bool HasCorpseGeom;
-            public MapNavGrid LastCorpseNav;
-            public float LastCorpseX, LastCorpseY;
-
             public GameObject TendrilGo;
             public MeshRenderer TendrilRenderer;
             public Mesh TendrilMesh;
@@ -113,6 +104,8 @@ namespace Fbt.View
         sealed class CompleteBurstSlot
         {
             public BurstKind Kind;
+            public int OwnerMasterId = -1;
+            public bool SuppressGround;
             public MapNavGrid Nav;
             public Num.Vector2 CenterSim;
             public Vector3 CenterWorld;
@@ -244,27 +237,85 @@ namespace Fbt.View
             return false;
         }
 
-        internal static void SpawnDevourComplete(
-            Simulation world, Num.Vector2 sakuraPosSim, int targetHeroUnitId, bool isFriendly)
+        /// <summary>
+        /// True while <see cref="DarkSakuraDevourView"/> owns the ground abyssal vortex/gulp puddle under
+        /// <paramref name="masterUnitId"/> so <see cref="DarkSakuraCorruptionView"/> does not stack a second puddle on top.
+        /// </summary>
+        internal static bool HasActiveOriginPoolFor(int masterUnitId)
         {
-            SpawnCompleteBurst(world, BurstKind.DevourGulp, sakuraPosSim, targetHeroUnitId,
+            if (masterUnitId < 0) return false;
+            if (activePulls.TryGetValue(masterUnitId, out var pull) && pull.SeenThisFrame && pull.CorpseUnitId >= 0)
+                return true;
+            for (int i = 0; i < activeBursts.Count; i++)
+            {
+                var b = activeBursts[i];
+                if (b.Kind == BurstKind.DevourGulp && b.OwnerMasterId == masterUnitId && b.Elapsed < b.Duration)
+                    return true;
+            }
+            return false;
+        }
+
+        static bool IsCorpseBeingPulled(int corpseUnitId)
+        {
+            if (corpseUnitId < 0) return false;
+            foreach (var kv in activePulls)
+                if (kv.Value.SeenThisFrame && kv.Value.CorpseUnitId == corpseUnitId)
+                    return true;
+            return false;
+        }
+
+        static bool HasNearbyActiveDevour(Num.Vector2 centerSim)
+        {
+            const float maxDistSq = 360f * 360f;
+            foreach (var kv in activePulls)
+            {
+                var p = kv.Value;
+                if (p.SeenThisFrame && p.CorpseUnitId >= 0
+                    && Num.Vector2.DistanceSquared(p.OriginSim, centerSim) <= maxDistSq)
+                    return true;
+            }
+            for (int i = 0; i < activeBursts.Count; i++)
+            {
+                var b = activeBursts[i];
+                if (b.Kind == BurstKind.DevourGulp && b.Elapsed < b.Duration
+                    && Num.Vector2.DistanceSquared(b.CenterSim, centerSim) <= maxDistSq)
+                    return true;
+            }
+            return false;
+        }
+
+        internal static void SpawnDevourComplete(
+            Simulation world, int ownerMasterId, Num.Vector2 sakuraPosSim, int targetHeroUnitId, bool isFriendly)
+        {
+            const float maxDistSq = 360f * 360f;
+            for (int i = 0; i < activeBursts.Count; i++)
+            {
+                var b = activeBursts[i];
+                if (b.Kind != BurstKind.DevourGulp && b.Elapsed < 0.08f
+                    && Num.Vector2.DistanceSquared(b.CenterSim, sakuraPosSim) <= maxDistSq)
+                {
+                    b.SuppressGround = true;
+                    if (b.GroundGo != null && b.GroundGo.activeSelf) b.GroundGo.SetActive(false);
+                }
+            }
+            SpawnCompleteBurst(world, BurstKind.DevourGulp, ownerMasterId, sakuraPosSim, targetHeroUnitId,
                 GulpBurstRadiusSim, GulpTotalDuration, isFriendly);
         }
 
         internal static void SpawnStagePulse(Simulation world, Num.Vector2 posSim, bool isFriendly)
         {
-            SpawnCompleteBurst(world, BurstKind.StagePulse, posSim, -1,
+            SpawnCompleteBurst(world, BurstKind.StagePulse, -1, posSim, -1,
                 GulpBurstRadiusSim * 1.05f, StagePulseDuration, isFriendly);
         }
 
         internal static void SpawnStage3Awaken(Simulation world, Num.Vector2 posSim, bool isFriendly)
         {
-            SpawnCompleteBurst(world, BurstKind.Stage3Awaken, posSim, -1,
+            SpawnCompleteBurst(world, BurstKind.Stage3Awaken, -1, posSim, -1,
                 AwakenBurstRadiusSim, AwakenDuration, isFriendly);
         }
 
         static void SpawnCompleteBurst(
-            Simulation world, BurstKind kind, Num.Vector2 centerSim, int targetHeroUnitId,
+            Simulation world, BurstKind kind, int ownerMasterId, Num.Vector2 centerSim, int targetHeroUnitId,
             float radiusSim, float duration, bool isFriendly)
         {
             var burstMat = DarkSakuraCorruptionView.GetBurstGroundMaterial();
@@ -276,6 +327,8 @@ namespace Fbt.View
             var nav = world?.Nav;
             var slot = burstPool.Count > 0 ? burstPool.Pop() : CreateCompleteBurstSlot(burstMat, crownMat, aerialMat);
             slot.Kind = kind;
+            slot.OwnerMasterId = ownerMasterId;
+            slot.SuppressGround = kind != BurstKind.DevourGulp && HasNearbyActiveDevour(centerSim);
             slot.Nav = nav;
             slot.CenterSim = centerSim;
             float cx = centerSim.X * WorldScale.MetersPerUnit;
@@ -337,7 +390,7 @@ namespace Fbt.View
             var camRight = cam != null ? cam.transform.right : Vector3.right;
             var camUp = cam != null ? cam.transform.up : Vector3.up;
 
-            // 1) Active Corpse Devour Pulls
+            // 1) Active Corpse Devour Pulls (Stages 0–2 manual R)
             foreach (var kv in activePulls) kv.Value.SeenThisFrame = false;
 
             var units = world.Units;
@@ -419,16 +472,18 @@ namespace Fbt.View
                 UpdateCompleteBurst(b, world, views, camPos);
             }
 
-            // 3) Devourable Corpse Beacons (ally & enemy corpses when local player has Dark Sakura R ready)
+            // 3) Devourable Corpse Beacons (Stages 0–2 manual R only; at Stage 3+ R is Grail Corruption)
             foreach (var kv in corpseBeacons) kv.Value.SeenThisFrame = false;
 
             var ownMaster = ownUnit != null ? world.GetMaster(ownUnit) : null;
             var ownDevour = ownMaster != null && ownMaster.Loadout == Loadouts.DarkSakura
                 && !world.Rounds.Duel.IsTriadArena
+                && !world.Rounds.AngraMainyu.IsGrailCorruptionUnlocked
                 ? DarkSakuraDevourCorpse.Of(ownMaster)
                 : null;
             bool showBeacons = ownDevour != null && ownUnit != null && ownUnit.IsAlive
                 && ownMaster.MasterState != MasterState.Downed
+                && ownMaster.Casting != ownDevour
                 && ownDevour.IsReadyFor(world, ownMaster);
 
             if (showBeacons)
@@ -436,9 +491,12 @@ namespace Fbt.View
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
-                    if (!ownDevour.IsDevourableCorpse(world, ownMaster, u)) continue;
+                    if (IsCorpseBeingPulled(u.Id) || !ownDevour.IsDevourableCorpse(world, ownMaster, u)) continue;
+                    bool isFriendlyCorpse = ownUnit.IsAlly(u);
                     var drawnTr = views.Drawn(u.Id, out _);
-                    if (drawnTr == null || !drawnTr.gameObject.activeInHierarchy) continue;
+                    if (drawnTr == null || !drawnTr.gameObject.activeInHierarchy
+                        || (!isFriendlyCorpse && !views.IsPointVisible(u.Position)))
+                        continue;
 
                     var beacon = EnsureBeaconSlot(u.Id, auraMat, aerialMat);
                     beacon.SeenThisFrame = true;
@@ -608,18 +666,8 @@ namespace Fbt.View
                 slot.LastOriginY = slot.OriginSim.Y;
             }
 
-            if (!slot.HasCorpseGeom || slot.LastCorpseNav != nav
-                || Mathf.Abs(slot.CorpseStartSim.X - slot.LastCorpseX) > GeomEps
-                || Mathf.Abs(slot.CorpseStartSim.Y - slot.LastCorpseY) > GeomEps)
-            {
-                DarkSakuraCorruptionView.RebuildTerrainDiscMesh(slot.CorpseGroundMesh, nav, slot.CorpseStartSim, CorpseMawRadiusSim, 48, 10, 0.068f);
-                slot.HasCorpseGeom = true;
-                slot.LastCorpseNav = nav;
-                slot.LastCorpseX = slot.CorpseStartSim.X;
-                slot.LastCorpseY = slot.CorpseStartSim.Y;
-            }
-
-            // 1) Boiling abyssal swallowing vortex under Sakura (_Mode = 7 ritual pool)
+            // 1) Single boiling abyssal swallowing vortex under Black Shadow / Dark Sakura (_Mode = 7 ritual pool;
+            // no second black puddle under the dragged corpse)
             float originAlpha = Mathf.Clamp01(p / 0.14f) * (0.90f + 0.10f * Mathf.Sin(p * Mathf.PI));
             slot.OriginGroundGo.SetActive(originAlpha > 0.01f);
             if (slot.OriginGroundGo.activeSelf)
@@ -634,25 +682,10 @@ namespace Fbt.View
                 slot.OriginGroundRenderer.SetPropertyBlock(slot.OriginGroundProps);
             }
 
-            // 2) Tearing shadow maw under corpse start point (fades as corpse is yanked away)
-            float corpsePoolFade = Mathf.Clamp01(p / 0.12f) * (1f - ViewRuntimeUtils.SmoothRange01(0.42f, 0.85f, p));
-            slot.CorpseGroundGo.SetActive(corpsePoolFade > 0.01f);
-            if (slot.CorpseGroundGo.activeSelf)
-            {
-                slot.CorpseGroundProps.Clear();
-                slot.CorpseGroundProps.SetColor(IdPrimaryColor, DarkSakuraCorruptionView.MudObsidian);
-                slot.CorpseGroundProps.SetColor(IdAccentColor, accent);
-                slot.CorpseGroundProps.SetFloat(IdMode, 0f);
-                slot.CorpseGroundProps.SetFloat(IdProgress, p);
-                slot.CorpseGroundProps.SetFloat(IdAlpha, corpsePoolFade * 0.92f);
-                slot.CorpseGroundProps.SetFloat(IdSeed, slot.Seed + 4.7f);
-                slot.CorpseGroundRenderer.SetPropertyBlock(slot.CorpseGroundProps);
-            }
-
-            // 3) 6 Writhing 3D Heaven's Feel Shadow Tendrils connecting Sakura -> dragged corpse
+            // 2) 6 Writhing 3D Heaven's Feel Shadow Tendrils + 2 coiling bindings connecting Sakura -> dragged corpse
             UpdatePullTendrils(slot, p, accent, camPos);
 
-            // 4) Swirling dark-crimson soul wisps peeling off the dragged corpse toward Sakura
+            // 3) Swirling dark-crimson soul wisps peeling off the dragged corpse toward Sakura
             UpdatePullTrailWisps(slot, p, accent, camRight, camUp);
         }
 
@@ -873,10 +906,11 @@ namespace Fbt.View
                 ? AwakenCrimsonGold
                 : (b.IsFriendly ? DarkSakuraCorruptionView.AllyCrimson : DarkSakuraCorruptionView.EnemyCrimson);
 
-            // 1) Ground Abyssal Splash Disc
-            float gIn = Mathf.Clamp01(p / 0.08f);
+            // 1) Ground Abyssal Splash Disc (seamless handoff from OriginGroundGo on DevourGulp;
+            // suppressed on StagePulse/Awaken if a DevourGulp pool is already active right beside it)
+            float gIn = b.Kind == BurstKind.DevourGulp ? 1f : Mathf.Clamp01(p / 0.08f);
             float gOut = 1f - ViewRuntimeUtils.SmoothStep01(Mathf.Clamp01((p - 0.52f) / 0.48f));
-            float gAlpha = gIn * gOut * (isAwaken ? 0.98f : 0.94f);
+            float gAlpha = b.SuppressGround ? 0f : gIn * gOut * (isAwaken ? 0.98f : 0.94f);
             b.GroundGo.SetActive(gAlpha > 0.01f);
             if (b.GroundGo.activeSelf)
             {
@@ -1091,7 +1125,6 @@ namespace Fbt.View
                 return slot;
 
             var originGo = DarkSakuraCorruptionView.CreateVfxMeshObject($"SakuraDevourOrigin_{masterId}", burstMat, out var originMesh, out var originMr);
-            var corpseGo = DarkSakuraCorruptionView.CreateVfxMeshObject($"SakuraDevourMaw_{masterId}", burstMat, out var corpseMesh, out var corpseMr);
 
             int vertsPerTendril = (TendrilSegs + 1) * 2;
             var tVerts = new Vector3[TotalTendrilRibbons * vertsPerTendril];
@@ -1132,10 +1165,6 @@ namespace Fbt.View
                 OriginGroundRenderer = originMr,
                 OriginGroundMesh = originMesh,
                 OriginGroundProps = new MaterialPropertyBlock(),
-                CorpseGroundGo = corpseGo,
-                CorpseGroundRenderer = corpseMr,
-                CorpseGroundMesh = corpseMesh,
-                CorpseGroundProps = new MaterialPropertyBlock(),
                 TendrilGo = tendrilGo,
                 TendrilRenderer = tendrilMr,
                 TendrilMesh = tendrilMesh,
@@ -1286,7 +1315,6 @@ namespace Fbt.View
         {
             if (s == null) return;
             if (s.OriginGroundGo != null && s.OriginGroundGo.activeSelf) s.OriginGroundGo.SetActive(false);
-            if (s.CorpseGroundGo != null && s.CorpseGroundGo.activeSelf) s.CorpseGroundGo.SetActive(false);
             if (s.TendrilGo != null && s.TendrilGo.activeSelf) s.TendrilGo.SetActive(false);
             if (s.TrailGo != null && s.TrailGo.activeSelf) s.TrailGo.SetActive(false);
         }
@@ -1338,8 +1366,6 @@ namespace Fbt.View
                 var s = kv.Value;
                 ViewRuntimeUtils.DestroySafe(s.OriginGroundGo);
                 ViewRuntimeUtils.DestroySafe(s.OriginGroundMesh);
-                ViewRuntimeUtils.DestroySafe(s.CorpseGroundGo);
-                ViewRuntimeUtils.DestroySafe(s.CorpseGroundMesh);
                 ViewRuntimeUtils.DestroySafe(s.TendrilGo);
                 ViewRuntimeUtils.DestroySafe(s.TendrilMesh);
                 ViewRuntimeUtils.DestroySafe(s.TrailGo);

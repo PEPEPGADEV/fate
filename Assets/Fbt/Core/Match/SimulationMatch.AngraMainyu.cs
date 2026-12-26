@@ -9,17 +9,32 @@ namespace Fbt.Core
         bool suppressNextAngraBriefing;
         internal bool IsStartingForcedAngraMainyu => forceNextAngraMainyu;
 
-        public bool HasAnyDarkSakuraInMatch()
+        public int CountDarkSakurasInMatch()
         {
+            int count = 0;
             for (int i = 0; i < units.Count; i++)
                 if (units[i].Kind == UnitKind.Master && units[i].Loadout == Loadouts.DarkSakura)
-                    return true;
-            return false;
+                    count++;
+            return count;
+        }
+
+        public bool HasAnyDarkSakuraInMatch() => CountDarkSakurasInMatch() > 0;
+
+        /// <summary>
+        /// Refreshes <see cref="AngraMainyuEventState.SakuraCount"/> from live units so scaled stage thresholds
+        /// stay in sync across spawns, loadout swaps, match resets, and snapshot restores.
+        /// </summary>
+        internal void SyncSakuraCount(bool evaluateStage = false)
+        {
+            var state = Rounds.AngraMainyu;
+            state.SakuraCount = (byte)Math.Min(255, CountDarkSakurasInMatch());
+            if (evaluateStage && IsAuthority)
+                AdvanceSakuraStageIfNeeded(sourceMaster: null);
         }
 
         /// <summary>
         /// Credits damage dealt by a player whose Master is Dark Sakura to the match-wide shared
-        /// 5-stage Sakura evolution meter (10k / 25k / 50k / 75k / 100k).
+        /// 5-stage Sakura evolution meter (5k / 15k / 25k / 40k / 65k per Dark Sakura in the match).
         /// </summary>
         internal void CreditSakuraEvolutionDamage(Unit attackerHero, float delta)
         {
@@ -38,14 +53,21 @@ namespace Fbt.Core
         public void AddSakuraStageDamage(float delta, Unit sourceMaster = null)
         {
             if (!IsAuthority || !float.IsFinite(delta) || MathF.Abs(delta) <= 1e-4f) return;
+            SyncSakuraCount();
             var state = Rounds.AngraMainyu;
-            float floor = state.CurrentStageFloor;
+            float floor = MathF.Min(state.CurrentStageFloor, state.SharedSakuraDamage);
             float nextDmg = state.SharedSakuraDamage + delta;
             if (delta < 0f) nextDmg = MathF.Max(floor, nextDmg);
             state.SharedSakuraDamage = Math.Clamp(nextDmg, 0f, 100_000_000f);
 
+            AdvanceSakuraStageIfNeeded(sourceMaster);
+        }
+
+        void AdvanceSakuraStageIfNeeded(Unit sourceMaster)
+        {
+            var state = Rounds.AngraMainyu;
             byte prevStage = state.SakuraStage;
-            byte computed = AngraMainyuEventState.ComputeStage(state.SharedSakuraDamage);
+            byte computed = state.ComputeStageForCurrentCount(state.SharedSakuraDamage);
             if (computed <= prevStage) return;
 
             state.SakuraStage = computed;
@@ -80,7 +102,7 @@ namespace Fbt.Core
 
             if (prevStage < AngraMainyuEventState.MaxStage && computed >= AngraMainyuEventState.MaxStage)
             {
-                if (!state.EventConsumed && !state.Active)
+                if (AngraMainyuEventState.AutoSpawnInMatchesEnabled && !state.EventConsumed && !state.Active)
                     state.EventPending = true;
                 EmitEvent(cueUnitId, SimEventKind.AngraCue, abilityIndex: computed, position: cuePos, secondaryId: AngraCueKind.Stage5RitualReady);
             }
@@ -105,7 +127,8 @@ namespace Fbt.Core
         }
 
         internal bool ShouldTriggerAngraMainyuRound() =>
-            forceNextAngraMainyu || (Rounds.AngraMainyu.EventPending && !Rounds.AngraMainyu.EventConsumed);
+            forceNextAngraMainyu
+            || (AngraMainyuEventState.AutoSpawnInMatchesEnabled && Rounds.AngraMainyu.EventPending && !Rounds.AngraMainyu.EventConsumed);
 
         /// <summary>F10 / test trigger: starts the Stage 5 Angra Mainyu special event round immediately.</summary>
         public void StartAngraMainyuEventRound(bool showBriefing = true)
@@ -152,8 +175,12 @@ namespace Fbt.Core
                 if (u.Kind == UnitKind.Ward) { u.Health = 0f; u.modifiers.Clear(); }
             }
             // Ensure Sakura stage is at least 5 when testing directly from F10
+            SyncSakuraCount();
             if (Rounds.AngraMainyu.SakuraStage < AngraMainyuEventState.MaxStage)
-                AddSakuraStageDamage(AngraMainyuEventState.StageThresholds[AngraMainyuEventState.MaxStage - 1] - Rounds.AngraMainyu.SharedSakuraDamage);
+            {
+                float stage5 = Rounds.AngraMainyu.StageThreshold(AngraMainyuEventState.MaxStage);
+                AddSakuraStageDamage(MathF.Max(0f, stage5 - Rounds.AngraMainyu.SharedSakuraDamage));
+            }
             Rounds.AngraMainyu.EventConsumed = false;
             Rounds.AngraMainyu.EventPending = true;
             unchecked { Rounds.FreshMatchSeq++; }
@@ -226,6 +253,10 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
                 if (IsRoundHero(units[i])) heroCount++;
             float bossHp = AngraMainyuEventState.BossBaseHp + AngraMainyuEventState.BossHpPerHero * Math.Max(2, heroCount);
+            ev.BaseBossMaxHp = bossHp;
+            ev.AbsorbedSakuraCount = 0;
+            ev.KillerTeam = -1;
+            ev.KillerUnitId = -1;
 
             var boss = SpawnOrReuseObjectiveUnit(
                 team: 2,
@@ -269,10 +300,152 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.Kind == UnitKind.Hero)
-                    u.modifiers.RemoveAll(m => m is AngraMudSlowModifier);
+                if (u.Kind == UnitKind.Hero && u.modifiers.RemoveAll(m => m is AngraMudSlowModifier || m is AngraGrailAbsorbModifier) > 0)
+                    u.RebuildModifierCaches();
             }
             ev.ClearActive();
+        }
+
+        internal void OnAngraBossKilled(Unit boss, Unit killerHero)
+        {
+            if (!IsAuthority) return;
+            var ev = Rounds.AngraMainyu;
+            if (!ev.Active || !ev.BossAlive) return;
+
+            ev.BossAlive = false;
+            ev.BossDefeated = true;
+            ev.ClearHazards();
+
+            int killerTeam = killerHero != null && (killerHero.Team == 0 || killerHero.Team == 1)
+                ? killerHero.Team
+                : -1;
+            ev.KillerTeam = (sbyte)killerTeam;
+            ev.KillerUnitId = killerHero != null ? killerHero.Id : -1;
+
+            ReleaseAngraAbsorbedHeroesSafely();
+
+            if (killerTeam == 0 || killerTeam == 1)
+                GrantAngraKillRewards(killerTeam);
+
+            EmitEvent(boss != null ? boss.Id : -1, SimEventKind.AngraCue, abilityIndex: killerTeam, position: ev.ArenaCenter, secondaryId: AngraCueKind.BossDefeated);
+        }
+
+        void GrantAngraKillRewards(int team)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Team != team) continue;
+                bool eligible = Rounds.Enabled
+                    ? IsRoundHero(u)
+                    : (u.Kind == UnitKind.Hero && !u.IsCorruptedHero && Loadouts.HeroKey(u.Loadout) != null);
+                if (!eligible) continue;
+                AddHolyGrailShards(u, AngraMainyuEventState.KillRewardGrailShards, grantYellowTalent: false);
+            }
+        }
+
+        void ReleaseAngraAbsorbedHeroesSafely()
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Hero || u.modifiers.RemoveAll(m => m is AngraGrailAbsorbModifier) <= 0) continue;
+                u.RebuildModifierCaches();
+                if (u.IsAlive)
+                    MasterCore.SnapUnit(this, u, FindClearSpace(u, u.Position));
+            }
+        }
+
+        void StepAngraSakuraAbsorption(Unit boss)
+        {
+            if (!IsAuthority || boss == null || !boss.IsAlive) return;
+            var ev = Rounds.AngraMainyu;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Hero || !u.IsAlive || u.IsCorruptedHero || u.IsHiddenFromMap || IsBenchedInDuel(u))
+                    continue;
+                if (Rounds.Enabled ? !IsRoundHero(u) : Loadouts.HeroKey(u.Loadout) == null)
+                    continue;
+                var master = GetMaster(u);
+                if (master == null || master.Loadout != Loadouts.DarkSakura) continue;
+                if (AngraGrailAbsorbModifier.Of(u) != null) continue;
+                if (u.IsComboProtected || u.IsComboAnchored) continue;
+
+                if (u.Casting != null && !u.Casting.IsComboFor(u))
+                    CancelCast(u, startCooldown: false);
+                if (u.Dash != null && (u.Dash.AbilityIndex < 0 || !u.abilities[u.Dash.AbilityIndex].IsComboFor(u)))
+                    EndDash(u, DashEnd.Interrupted);
+                u.MoveTarget = null;
+                u.Knockback = null;
+                u.AttackWardId = -1;
+                u.AttackSwingRemaining = 0f;
+                u.ClearBufferedOrders();
+                u.ClearPendingCast();
+                u.ClearPendingItem();
+
+                if (master.MasterState == MasterState.Active)
+                {
+                    if (master.Casting != null) CancelCast(master, startCooldown: false);
+                    MasterCore.ReturnToHolding(this, master);
+                }
+
+                float dist = Vector2.Distance(u.Position, ev.ArenaCenter);
+                float dur = Math.Clamp(
+                    AngraMainyuEventState.AbsorbMinPullDuration + dist / AngraMainyuEventState.AbsorbPullSpeed,
+                    AngraMainyuEventState.AbsorbMinPullDuration,
+                    AngraMainyuEventState.AbsorbMaxPullDuration);
+
+                u.modifiers.Add(new AngraGrailAbsorbModifier
+                {
+                    Parent = u,
+                    Caster = boss,
+                    StartPos = u.Position,
+                    TargetPos = ev.ArenaCenter,
+                    Elapsed = 0f,
+                    PullDuration = dur,
+                    Remaining = dur,
+                });
+                u.RebuildModifierCaches();
+
+                EmitEvent(u.Id, SimEventKind.AngraCue, abilityIndex: 0, position: u.Position, secondaryId: AngraCueKind.SakuraPullStart);
+            }
+        }
+
+        internal void CompleteAngraSakuraAbsorption(Unit victim)
+        {
+            if (!IsAuthority || victim == null || !victim.IsAlive) return;
+            var ev = Rounds.AngraMainyu;
+            if (!ev.Active || !ev.BossAlive) return;
+            var boss = ev.BossUnitId >= 0 && ev.BossUnitId < units.Count ? units[ev.BossUnitId] : null;
+            if (boss == null || !boss.IsAlive) return;
+
+            victim.Position = ev.ArenaCenter;
+            victim.CorpseDevoured = true;
+
+            if (GetMaster(victim) is Unit m && m.MasterState == MasterState.Active)
+            {
+                if (m.Casting != null) CancelCast(m, startCooldown: false);
+                MasterCore.ReturnToHolding(this, m);
+            }
+
+            ForceKill(victim, preventRevive: true);
+
+            ev.AbsorbedSakuraCount = (byte)Math.Min(32, ev.AbsorbedSakuraCount + 1);
+            float baseHp = ev.BaseBossMaxHp > 1f ? ev.BaseBossMaxHp : AngraMainyuEventState.BossBaseHp;
+            float hpGain = baseHp * AngraMainyuEventState.AbsorbHpBonusPct;
+            boss.BaseMaxHealth += hpGain;
+            boss.Health = MathF.Min(boss.MaxHealth, boss.Health + hpGain);
+
+            float cdScale = ev.CooldownMultiplier;
+            ev.GiantCooldown = MathF.Min(ev.GiantCooldown, (ev.Phase2 ? AngraMainyuEventState.GiantCooldownP2 : AngraMainyuEventState.GiantCooldownP1) * cdScale);
+            ev.MudCooldown = MathF.Min(ev.MudCooldown, (ev.Phase2 ? AngraMainyuEventState.MudCooldownP2 : AngraMainyuEventState.MudCooldownP1) * cdScale);
+            ev.OrbCooldown = MathF.Min(ev.OrbCooldown, (ev.Phase2 ? AngraMainyuEventState.OrbCooldownP2 : AngraMainyuEventState.OrbCooldownP1) * cdScale);
+            if (ev.Phase2)
+                ev.ShockwaveCooldown = MathF.Min(ev.ShockwaveCooldown, AngraMainyuEventState.ShockwaveCooldownP2 * cdScale);
+
+            SyncAngraBossModifier();
+            EmitEvent(boss.Id, SimEventKind.AngraCue, abilityIndex: ev.AbsorbedSakuraCount, position: ev.ArenaCenter, secondaryId: AngraCueKind.SakuraAbsorbed);
         }
 
         internal void StepAngraMainyuEvent(float dt)
@@ -284,10 +457,16 @@ namespace Fbt.Core
             var boss = ev.BossUnitId >= 0 && ev.BossUnitId < units.Count ? units[ev.BossUnitId] : null;
             if (ev.BossAlive && (boss == null || !boss.IsAlive))
             {
-                ev.BossAlive = false;
-                ev.BossDefeated = true;
-                ev.ClearHazards();
-                EmitEvent(boss != null ? boss.Id : -1, SimEventKind.AngraCue, abilityIndex: 0, position: ev.ArenaCenter, secondaryId: AngraCueKind.BossDefeated);
+                if (IsAuthority)
+                {
+                    OnAngraBossKilled(boss, killerHero: null);
+                }
+                else
+                {
+                    ev.BossAlive = false;
+                    ev.BossDefeated = true;
+                    ev.ClearHazards();
+                }
                 return;
             }
 
@@ -306,6 +485,9 @@ namespace Fbt.Core
 
             ev.Elapsed += dt;
 
+            if (IsAuthority && ev.Elapsed >= AngraMainyuEventState.AbsorbStartDelay - Epsilon)
+                StepAngraSakuraAbsorption(boss);
+
             if (!ev.Phase2 && (boss.Health <= boss.MaxHealth * 0.5f || ev.Elapsed >= AngraMainyuEventState.Phase2TimeTrigger))
                 EnterAngraPhase2();
 
@@ -316,25 +498,27 @@ namespace Fbt.Core
 
             if (IsAuthority)
             {
+                float cdScale = ev.CooldownMultiplier;
+
                 ev.GiantCooldown -= dt;
                 if (ev.GiantCooldown <= 0f)
                 {
                     SpawnAngraGiantWave(boss);
-                    ev.GiantCooldown = ev.Phase2 ? AngraMainyuEventState.GiantCooldownP2 : AngraMainyuEventState.GiantCooldownP1;
+                    ev.GiantCooldown = (ev.Phase2 ? AngraMainyuEventState.GiantCooldownP2 : AngraMainyuEventState.GiantCooldownP1) * cdScale;
                 }
 
                 ev.MudCooldown -= dt;
                 if (ev.MudCooldown <= 0f)
                 {
                     SpawnAngraMudPoolWave(boss);
-                    ev.MudCooldown = ev.Phase2 ? AngraMainyuEventState.MudCooldownP2 : AngraMainyuEventState.MudCooldownP1;
+                    ev.MudCooldown = (ev.Phase2 ? AngraMainyuEventState.MudCooldownP2 : AngraMainyuEventState.MudCooldownP1) * cdScale;
                 }
 
                 ev.OrbCooldown -= dt;
                 if (ev.OrbCooldown <= 0f)
                 {
                     SpawnAngraOrbVolley(boss);
-                    ev.OrbCooldown = ev.Phase2 ? AngraMainyuEventState.OrbCooldownP2 : AngraMainyuEventState.OrbCooldownP1;
+                    ev.OrbCooldown = (ev.Phase2 ? AngraMainyuEventState.OrbCooldownP2 : AngraMainyuEventState.OrbCooldownP1) * cdScale;
                 }
 
                 if (ev.Phase2 && !ev.ShockwaveActive)
@@ -344,7 +528,7 @@ namespace Fbt.Core
                     {
                         ev.ShockwaveActive = true;
                         ev.ShockwaveElapsed = 0f;
-                        ev.ShockwaveCooldown = AngraMainyuEventState.ShockwaveCooldownP2;
+                        ev.ShockwaveCooldown = AngraMainyuEventState.ShockwaveCooldownP2 * cdScale;
                         EmitEvent(boss.Id, SimEventKind.AngraCue, abilityIndex: 0, position: ev.ArenaCenter, secondaryId: AngraCueKind.ShockwaveCharge);
                     }
                 }
@@ -379,6 +563,7 @@ namespace Fbt.Core
             mod.ShockwaveProgress = ev.ShockwaveActive
                 ? Math.Clamp(ev.ShockwaveElapsed / AngraMainyuEventState.ShockwaveTelegraphDuration, 0f, 1f)
                 : 0f;
+            mod.AbsorbedSakuraCount = ev.AbsorbedSakuraCount;
         }
 
         void SpawnAngraGiantWave(Unit boss)
@@ -466,7 +651,7 @@ namespace Fbt.Core
         void SpawnAngraOrbVolley(Unit boss)
         {
             var ev = Rounds.AngraMainyu;
-            int count = ev.Phase2 ? 8 : 6;
+            int count = ev.EffectiveOrbCount;
             float baseAngle = ev.NextFloat01() * MathF.PI * 2f;
             float step = MathF.PI * 2f / count;
             int spawned = 0;
@@ -503,7 +688,8 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!IsRoundHero(u) || !u.IsAlive || u.IsHiddenFromMap || u.IsComboProtected || u.Id == excludeUnitId) continue;
+                if (!IsRoundHero(u) || !u.IsAlive || u.IsHiddenFromMap || u.IsComboProtected || u.Id == excludeUnitId
+                    || AngraGrailAbsorbModifier.Of(u) != null) continue;
                 if (preferOtherTeam >= 0 && u.Team == preferOtherTeam) continue;
                 count++;
             }
@@ -515,7 +701,8 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!IsRoundHero(u) || !u.IsAlive || u.IsHiddenFromMap || u.IsComboProtected || u.Id == excludeUnitId) continue;
+                if (!IsRoundHero(u) || !u.IsAlive || u.IsHiddenFromMap || u.IsComboProtected || u.Id == excludeUnitId
+                    || AngraGrailAbsorbModifier.Of(u) != null) continue;
                 if (preferOtherTeam >= 0 && u.Team == preferOtherTeam) continue;
                 if (pick-- == 0) return u;
             }
@@ -537,6 +724,7 @@ namespace Fbt.Core
                     if (IsAuthority)
                     {
                         float r2 = g.Radius * g.Radius;
+                        float giantDamage = AngraMainyuEventState.GiantDamage * ev.DamageMultiplier;
                         for (int uIdx = 0; uIdx < units.Count; uIdx++)
                         {
                             var target = units[uIdx];
@@ -548,10 +736,10 @@ namespace Fbt.Core
                             var def = ResolveDefense(
                                 target, AngraMainyuEventState.GiantCombatLevel, travel, g.Center,
                                 canParry: false, out _, targetPosition: target.Position,
-                                blockedDamage: AngraMainyuEventState.GiantDamage, attacker: boss);
+                                blockedDamage: giantDamage, attacker: boss);
                             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
-                            ApplyMagicalDamage(boss, target, AngraMainyuEventState.GiantDamage, isDirect: false, triggerReactions: false);
+                            ApplyMagicalDamage(boss, target, giantDamage, isDirect: false, triggerReactions: false);
                             if (!target.IsAlive || !target.IsTargetable || target.IsProtected || target.IsComboProtected) continue;
 
                             if (!ReactionCharmModifier.IsStunGuarded(target) && !IgnoresActiveStun(target))
@@ -588,7 +776,7 @@ namespace Fbt.Core
                 if (IsAuthority && m.Elapsed >= AngraMainyuEventState.MudTelegraphDuration && m.Elapsed < m.Duration)
                 {
                     float r2 = m.Radius * m.Radius;
-                    float tickDmg = AngraMainyuEventState.MudDps * dt;
+                    float tickDmg = AngraMainyuEventState.MudDps * ev.DamageMultiplier * dt;
                     for (int uIdx = 0; uIdx < units.Count; uIdx++)
                     {
                         var target = units[uIdx];
@@ -632,17 +820,18 @@ namespace Fbt.Core
                         if (Vector2.DistanceSquared(target.Position, o.Position) > hitR2) continue;
 
                         if ((uint)target.Id < 64u) o.HitMask |= 1UL << target.Id;
+                        float orbDamage = AngraMainyuEventState.OrbDamage * ev.DamageMultiplier;
                         var def = ResolveDefense(
                             target, AngraMainyuEventState.OrbCombatLevel, o.Direction, o.Position,
                             canParry: true, out _, targetPosition: target.Position,
-                            blockedDamage: AngraMainyuEventState.OrbDamage, attacker: boss);
+                            blockedDamage: orbDamage, attacker: boss);
                         if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
                         {
                             o = default;
                             break;
                         }
 
-                        ApplyMagicalDamage(boss, target, AngraMainyuEventState.OrbDamage, isDirect: false, triggerReactions: false);
+                        ApplyMagicalDamage(boss, target, orbDamage, isDirect: false, triggerReactions: false);
                         EmitEvent(boss.Id, SimEventKind.AngraCue, abilityIndex: i, position: o.Position, secondaryId: AngraCueKind.OrbHit);
                         o = default;
                         break;
@@ -668,6 +857,7 @@ namespace Fbt.Core
             if (!IsAuthority) return;
 
             float r2 = AngraMainyuEventState.ShockwaveRadius * AngraMainyuEventState.ShockwaveRadius;
+            float shockDamage = AngraMainyuEventState.ShockwaveDamage * ev.DamageMultiplier;
             for (int uIdx = 0; uIdx < units.Count; uIdx++)
             {
                 var target = units[uIdx];
@@ -679,10 +869,10 @@ namespace Fbt.Core
                 var def = ResolveDefense(
                     target, AngraMainyuEventState.ShockwaveCombatLevel, pushDir, ev.ArenaCenter,
                     canParry: false, out _, targetPosition: target.Position,
-                    blockedDamage: AngraMainyuEventState.ShockwaveDamage, attacker: boss);
+                    blockedDamage: shockDamage, attacker: boss);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
-                ApplyMagicalDamage(boss, target, AngraMainyuEventState.ShockwaveDamage, isDirect: false, triggerReactions: false);
+                ApplyMagicalDamage(boss, target, shockDamage, isDirect: false, triggerReactions: false);
                 if (!target.IsAlive || !target.IsTargetable || target.IsProtected || target.IsComboProtected) continue;
 
                 if (!ReactionCharmModifier.IsStunGuarded(target)

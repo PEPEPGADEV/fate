@@ -7,10 +7,11 @@ using Num = System.Numerics;
 namespace Fbt.View
 {
     /// <summary>
-    /// Oppressive Heaven's Feel presentation, Blood Eclipse lighting/sky/drone audio, 7.5 s dramatic
-    /// intro cutscene (Dark Sakura breaking down as the Black Grail gradually manifests behind her),
-    /// Sky Eclipse Rift, drifting crimson ash/fog, upgraded black-core Curse Orbs, Black Mud pools,
-    /// Phase 2 Shockwave, and curated shadow-only SFX / stage-only Sakura voice cues.
+    /// Oppressive Heaven's Feel presentation, Blood Eclipse lighting/sky/drone audio, 8.0 s dramatic
+    /// intro cutscene (isolated 3D Heaven's Feel Theater with Dark Sakura breaking down as the Black Grail
+    /// manifests behind her, followed by a clean high-angle Fuyuki handoff), Sky Eclipse Rift, drifting
+    /// crimson ash/fog, upgraded black-core Curse Orbs, Black Mud pools, Phase 2 Shockwave, and curated
+    /// shadow-only SFX / stage-only Sakura voice cues.
     /// </summary>
     internal static class AngraMainyuEventView
     {
@@ -19,7 +20,17 @@ namespace Fbt.View
         const float ShockwaveBlastDuration = 1.05f;
         const float ShockwaveCrownDuration = 0.68f;
         const int ShockwaveCrownSegs = 72;
-        const int AshCount = 36;
+        const int AshCount = 48;
+        const int GrailTendrilMax = 8;
+        const int GrailTendrilSegs = 14;
+        const int MudWispCount = 4;
+        const int AbsorbTendrilCount = 6;
+        const int AbsorbBindRings = 2;
+        const int AbsorbTotalRibbons = AbsorbTendrilCount + AbsorbBindRings;
+        const int AbsorbTendrilSegs = 14;
+
+        const string MdxBurstPath = "war3mapimported/hero_shadowfiend_n4s_x_boom.mdx";
+        const string MdxVortexPath = "war3mapimported/hero_shadowfiend_n4s_r_missile_1.mdx";
 
         const string BgmPhase1Path = "Audio/Events/AngraMainyu/angra_stage08_p1";
         const string BgmPhase2Path = "Audio/Events/AngraMainyu/angra_boss_p2";
@@ -42,8 +53,10 @@ namespace Fbt.View
         static readonly Color EclipseAmbP2 = new Color(0.28f, 0.08f, 0.11f, 1f);
         static readonly Color EclipseDirP1 = new Color(0.76f, 0.34f, 0.38f, 1f);
         static readonly Color EclipseDirP2 = new Color(0.88f, 0.22f, 0.28f, 1f);
-        static readonly Color OrbHaloCrimson = new Color(2.35f, 0.07f, 0.09f, 1f);
-        static readonly Color AshCrimson = new Color(1.85f, 0.09f, 0.12f, 1f);
+        static readonly Color OrbHaloCrimson = new Color(2.45f, 0.08f, 0.10f, 1f);
+        static readonly Color AshCrimson = new Color(1.95f, 0.10f, 0.12f, 1f);
+        static readonly Color MdxCrimsonP1 = new Color(1.12f, 0.08f, 0.11f, 1f);
+        static readonly Color MdxCrimsonP2 = new Color(1.78f, 0.14f, 0.18f, 1f);
 
         sealed class MudSlot
         {
@@ -51,6 +64,12 @@ namespace Fbt.View
             public MeshRenderer GroundRenderer;
             public Mesh GroundMesh;
             public MaterialPropertyBlock GroundProps;
+            public GameObject WispGo;
+            public MeshRenderer WispRenderer;
+            public Mesh WispMesh;
+            public MaterialPropertyBlock WispProps;
+            public Vector3[] WispVerts;
+            public Color[] WispColors;
             public bool HasCachedGeom;
             public MapNavGrid LastNav;
             public float LastX, LastY, LastRadius;
@@ -73,6 +92,17 @@ namespace Fbt.View
             public Color[] TailColors;
         }
 
+        sealed class AbsorbPullSlot
+        {
+            public GameObject TendrilGo;
+            public MeshRenderer TendrilRenderer;
+            public Mesh TendrilMesh;
+            public MaterialPropertyBlock TendrilProps;
+            public Vector3[] TendrilVerts;
+            public Color[] TendrilColors;
+            public bool SeenThisFrame;
+        }
+
         sealed class ShockwaveBurstSlot
         {
             public MapNavGrid Nav;
@@ -93,7 +123,7 @@ namespace Fbt.View
             public Color[] CrownColors;
         }
 
-        // Abyssal Grail Lake + Sky Eclipse Rift + Ash + Shockwave Telegraph
+        // Abyssal Grail Lake + Grail Sculpted Base Tendrils + Authored MDX Vortex + Sculpt Point Light + Ash + Shockwave Telegraph
         static GameObject lakeGo;
         static MeshRenderer lakeRenderer;
         static Mesh lakeMesh;
@@ -102,10 +132,18 @@ namespace Fbt.View
         static MapNavGrid lakeLastNav;
         static float lakeLastX, lakeLastY;
 
-        static GameObject skyRiftGo;
-        static MeshRenderer skyRiftRenderer;
-        static Mesh skyRiftMesh;
-        static MaterialPropertyBlock skyRiftProps;
+        static GameObject grailTendrilGo;
+        static MeshRenderer grailTendrilRenderer;
+        static Mesh grailTendrilMesh;
+        static MaterialPropertyBlock grailTendrilProps;
+        static Vector3[] grailTendrilVerts;
+        static Color[] grailTendrilColors;
+
+        static GameObject grailLightGo;
+        static Light grailSculptLight;
+        static VfxPlayer.Effect grailCrownVfx;
+        static VfxPlayer.Effect grailBaseVfx;
+        static bool grailVfxPhase2;
 
         static GameObject ashGo;
         static MeshRenderer ashRenderer;
@@ -124,6 +162,8 @@ namespace Fbt.View
 
         static readonly MudSlot[] mudSlots = new MudSlot[AngraMainyuEventState.MaxMudPools];
         static readonly OrbSlot[] orbSlots = new OrbSlot[AngraMainyuEventState.MaxCurseOrbs];
+        static readonly Dictionary<int, AbsorbPullSlot> absorbPullSlots = new Dictionary<int, AbsorbPullSlot>(4);
+        static readonly List<int> staleAbsorbIds = new List<int>(4);
         static readonly List<ShockwaveBurstSlot> activeBlasts = new List<ShockwaveBurstSlot>(2);
         static readonly Stack<ShockwaveBurstSlot> blastPool = new Stack<ShockwaveBurstSlot>(2);
 
@@ -189,7 +229,7 @@ namespace Fbt.View
 
         internal static void Update(
             Simulation world, Unit ownUnit, UnitViews views, GameObject darkSakuraPrefab, GameObject angraGrailPrefab,
-            bool inMatchWorld, float frameDt, bool comboMusicPlaying)
+            bool inMatchWorld, float frameDt, bool comboMusicPlaying, bool suppressWorldVisuals = false)
         {
             float dt = Mathf.Clamp(frameDt, 0f, 0.1f);
             bool paused = VfxPlayer.Paused;
@@ -236,9 +276,9 @@ namespace Fbt.View
                 : introActive ? Mathf.Clamp01(introElapsed / 4.2f)
                 : 1f;
 
-            // 1) Oppressive Crimson Eclipse atmosphere (dimmed cleanly during isolated Theater shots), abyssal drone, and BGM
+            // 1) Oppressive Crimson Eclipse atmosphere (dimmed cleanly during isolated Theater or other black-backdrop combos), abyssal drone, and BGM
             bool eclipseOn = bossActive && !inBuyPhase;
-            StepEclipseAtmosphere(eclipseOn, ev.Phase2, introRamp, inTheater, dt);
+            StepEclipseAtmosphere(eclipseOn, ev.Phase2, introRamp, inTheater || suppressWorldVisuals, dt);
 
             bool droneOn = bossActive && !inBuyPhase && !briefingPaused;
             bool playMusic = bossActive && !inBuyPhase && !briefingPaused && (!introActive || introElapsed >= 4.25f);
@@ -246,7 +286,7 @@ namespace Fbt.View
 
             if (!paused) animClock += dt;
 
-            // 2) Active Shockwave Blasts (finish cleanly even after boss death)
+            // 2) Active Shockwave Blasts (finish cleanly even after boss death; hidden while another BlackBackdrop combo owns the camera)
             for (int i = activeBlasts.Count - 1; i >= 0; i--)
             {
                 var b = activeBlasts[i];
@@ -258,7 +298,7 @@ namespace Fbt.View
                     activeBlasts.RemoveAt(i);
                     continue;
                 }
-                if (!introActive && !views.IsPointVisible(b.CenterSim))
+                if (inTheater || suppressWorldVisuals || (!introActive && !views.IsPointVisible(b.CenterSim)))
                 {
                     SetBlastActive(b, false);
                     continue;
@@ -300,6 +340,12 @@ namespace Fbt.View
             }
             AngraIntroTheaterView.Hide();
 
+            if (suppressWorldVisuals)
+            {
+                HideActiveEventMeshes();
+                return;
+            }
+
             // 4) Abyssal Grail Lake under ArenaCenter (live Fuyuki Shot 6 & combat)
             bool centerVis = introActive || views.IsPointVisible(ev.ArenaCenter);
             if (centerVis)
@@ -321,21 +367,26 @@ namespace Fbt.View
                 lakeProps.SetColor(IdPrimaryColor, DarkSakuraCorruptionView.MudObsidian);
                 lakeProps.SetColor(IdAccentColor, ev.Phase2 ? OrbHaloCrimson : DarkSakuraCorruptionView.EnemyCrimson);
                 lakeProps.SetFloat(IdMode, introActive && lakeProg < 0.85f ? 7f : 0f);
-                lakeProps.SetFloat(IdProgress, introActive ? lakeProg : (ev.Phase2 ? 0.85f : 0.35f));
+                lakeProps.SetFloat(IdProgress, introActive ? lakeProg : (ev.Phase2 ? 0.92f : 0.24f));
                 lakeProps.SetFloat(IdAlpha, lakeAlpha);
                 lakeProps.SetFloat(IdSeed, 7.77f);
                 lakeRenderer.SetPropertyBlock(lakeProps);
                 if (!lakeGo.activeSelf) lakeGo.SetActive(true);
 
-                // 5) Compact swirling Black Grail chalice crown vortex (never blocks top-down gameplay camera!)
-                float riftAlpha = ev.Phase2 ? 0.94f : 0.80f;
-                UpdateSkyRift(world.Nav, ev.ArenaCenter, riftAlpha, ev.Phase2, introWideSky: false, aerialMat);
+                // 5) Volumetric Grail Monolith Aura: rising obsidian-crimson base tendrils + authored MDX chalice/base vortex + grazing sculpt light!
+                float shockBoost = ev.ShockwaveActive
+                    ? Mathf.Clamp01(ev.ShockwaveElapsed / AngraMainyuEventState.ShockwaveTelegraphDuration)
+                    : 0f;
+                UpdateGrailMonolithPresence(world.Nav, ev.ArenaCenter, ev.Phase2, ev.AbsorbedSakuraCount, shockBoost, camPos, aerialMat);
             }
             else
             {
                 if (lakeGo != null && lakeGo.activeSelf) lakeGo.SetActive(false);
-                if (skyRiftGo != null && skyRiftGo.activeSelf) skyRiftGo.SetActive(false);
+                HideGrailMonolithPresence();
             }
+
+            // 5b) Crimson Grail Absorption Tendrils reeling Master Sakura players straight into the Greater Grail!
+            UpdateSakuraAbsorbPulls(world, views, ev.ArenaCenter, camPos, aerialMat);
 
             // 6) Drifting oppressive crimson ash & shadow embers around the battlefield
             float ashAlpha = introActive ? ViewRuntimeUtils.SmoothRange01(1.4f, 4.8f, introElapsed) * 0.90f : (ev.Phase2 ? 0.95f : 0.72f);
@@ -382,18 +433,17 @@ namespace Fbt.View
                 shockTeleGo.SetActive(false);
             }
 
-            // 8) Boiling Black Mud Pools
+            // 8) Boiling Black Mud Pools (textured obsidian tar + rising dark-crimson ink curls while active!)
             for (int i = 0; i < AngraMainyuEventState.MaxMudPools; i++)
             {
                 ref var pool = ref ev.MudPools[i];
                 if (!pool.Active || !views.IsPointVisible(pool.Center))
                 {
-                    if (mudSlots[i]?.GroundGo != null && mudSlots[i].GroundGo.activeSelf)
-                        mudSlots[i].GroundGo.SetActive(false);
+                    HideMudSlot(mudSlots[i]);
                     continue;
                 }
 
-                var ms = EnsureMudSlot(i, burstMat);
+                var ms = EnsureMudSlot(i, burstMat, aerialMat);
                 if (!ms.HasCachedGeom || ms.LastNav != world.Nav
                     || Mathf.Abs(pool.Center.X - ms.LastX) > GeomEps
                     || Mathf.Abs(pool.Center.Y - ms.LastY) > GeomEps
@@ -411,6 +461,7 @@ namespace Fbt.View
                 float mode;
                 float prog;
                 float alpha;
+                float wispAlpha = 0f;
                 if (telegraphing)
                 {
                     prog = Mathf.Clamp01(pool.Elapsed / AngraMainyuEventState.MudTelegraphDuration);
@@ -424,22 +475,25 @@ namespace Fbt.View
                     float rem = Mathf.Max(0f, activeTotal - activeElapsed);
                     float fadeOut = Mathf.Clamp01(rem / 0.85f);
                     mode = 0f;
-                    prog = Mathf.Clamp01(activeElapsed / activeTotal);
+                    prog = ev.Phase2 ? 0.82f : 0.42f;
                     alpha = 0.96f * fadeOut;
+                    wispAlpha = Mathf.Clamp01(activeElapsed / 0.35f) * fadeOut;
                 }
 
                 ms.GroundProps.Clear();
                 ms.GroundProps.SetColor(IdPrimaryColor, DarkSakuraCorruptionView.MudObsidian);
-                ms.GroundProps.SetColor(IdAccentColor, DarkSakuraCorruptionView.EnemyCrimson);
+                ms.GroundProps.SetColor(IdAccentColor, ev.Phase2 ? OrbHaloCrimson : DarkSakuraCorruptionView.EnemyCrimson);
                 ms.GroundProps.SetFloat(IdMode, mode);
                 ms.GroundProps.SetFloat(IdProgress, prog);
                 ms.GroundProps.SetFloat(IdAlpha, alpha);
                 ms.GroundProps.SetFloat(IdSeed, i * 2.73f + 3.1f);
                 ms.GroundRenderer.SetPropertyBlock(ms.GroundProps);
                 if (!ms.GroundGo.activeSelf) ms.GroundGo.SetActive(true);
+
+                UpdateMudWisps(ms, world.Nav, pool.Center, pool.Radius, wispAlpha, ev.Phase2, i, camRight, camUp);
             }
 
-            // 9) Upgraded Black-Hole Curse Orbs (_Mode = 8 core + _Mode = 1 razor obsidian tail!)
+            // 9) Upgraded Black-Hole Curse Orbs (textured singularity core _Mode = 8 + razor obsidian ribbon tails _Mode = 1)
             for (int i = 0; i < AngraMainyuEventState.MaxCurseOrbs; i++)
             {
                 ref var orb = ref ev.CurseOrbs[i];
@@ -452,9 +506,9 @@ namespace Fbt.View
                 var os = EnsureOrbSlot(i, aerialMat);
                 float wx = orb.Position.X * WorldScale.MetersPerUnit;
                 float wz = orb.Position.Y * WorldScale.MetersPerUnit;
-                float wy = DarkSakuraCorruptionView.SampleGroundY(world.Nav, wx, wz) + 1.05f + 0.14f * Mathf.Sin(animClock * 7f + i);
+                float wy = DarkSakuraCorruptionView.SampleGroundY(world.Nav, wx, wz) + 1.18f + 0.14f * Mathf.Sin(animClock * 7f + i);
                 var wPos = new Vector3(wx, wy, wz);
-                float orbScale = Mathf.Max(0.52f, orb.Radius * WorldScale.MetersPerUnit * 1.15f);
+                float orbScale = Mathf.Max(0.76f, orb.Radius * WorldScale.MetersPerUnit * 1.48f);
                 UpdateOrbVisual(os, wPos, orb.Direction, orbScale, i, camPos, camRight, camUp);
             }
         }
@@ -467,8 +521,10 @@ namespace Fbt.View
         {
             if (e?.Animation == null || world == null || unit == null || !unit.IsAlive) return false;
             var ev = world.Rounds.AngraMainyu;
-            if (e.Transform.localScale != Vector3.one)
-                e.Transform.localScale = Vector3.one;
+            float empowerScale = 1f + Mathf.Min(ev.AbsorbedSakuraCount, 4) * 0.10f;
+            var targetScale = Vector3.one * empowerScale;
+            if ((e.Transform.localScale - targetScale).sqrMagnitude > 1e-6f)
+                e.Transform.localScale = targetScale;
 
             string desired = ev.Phase2 ? "phase2" : "idle";
             if (e.Animation[desired] == null)
@@ -482,7 +538,7 @@ namespace Fbt.View
                 e.Clip = desired;
                 e.Animation.CrossFade(desired, 0.25f);
             }
-            loopSt.speed = (ev.Phase2 ? 1.25f : 1.0f) * unit.TimeScale;
+            loopSt.speed = ((ev.Phase2 ? 1.25f : 1.0f) + ev.AbsorbedSakuraCount * 0.08f) * unit.TimeScale;
             return true;
         }
 
@@ -581,11 +637,14 @@ namespace Fbt.View
                 }
                 case AngraCueKind.Phase2Awaken:
                 {
-                    // Pure oppressive abyssal roar & blast (no Sakura voice banter during boss fight!)
+                    // Pure oppressive abyssal roar, shockwave crown, and authored crimson-obsidian MDX eruption!
                     Play2dCue("Audio/Events/AngraMainyu/angra_roar_sfx", 0.95f);
                     Play2dCue("Audio/Events/AngraMainyu/angra_blast_sfx", 0.82f);
                     if (hasPos)
-                        SpawnShockwaveBlast(world, ev.Position, AngraMainyuEventState.ShockwaveRadius * 0.75f);
+                    {
+                        SpawnShockwaveBlast(world, ev.Position, AngraMainyuEventState.ShockwaveRadius * 0.78f);
+                        SpawnMdxBurst(MdxBurstPath, worldPos + Vector3.up * 0.15f, 3.2f, MdxCrimsonP2);
+                    }
                     FollowCamera.Shake(15f, 0.50f);
                     break;
                 }
@@ -609,7 +668,10 @@ namespace Fbt.View
                 case AngraCueKind.MudErupt:
                 {
                     if (hasPos && posVisible)
+                    {
                         owner.PlayPositionalSound("Masters/sakura_devour_gulp", worldPos, 1f, -1, 0.75f, 22f, 105f);
+                        SpawnMdxBurst(MdxBurstPath, worldPos + Vector3.up * 0.08f, 0.95f, MdxCrimsonP1);
+                    }
                     break;
                 }
                 case AngraCueKind.OrbVolley:
@@ -621,7 +683,10 @@ namespace Fbt.View
                 case AngraCueKind.OrbHit:
                 {
                     if (hasPos && posVisible)
+                    {
                         owner.PlayPositionalSound("Events/AngraMainyu/angra_orb_hit", worldPos, 1f, -1, 0.82f, 20f, 95f);
+                        SpawnMdxBurst(MdxVortexPath, worldPos + Vector3.up * 1.0f, 0.68f, MdxCrimsonP2);
+                    }
                     break;
                 }
                 case AngraCueKind.ShockwaveCharge:
@@ -635,6 +700,7 @@ namespace Fbt.View
                     if (hasPos && posVisible)
                     {
                         SpawnShockwaveBlast(world, ev.Position, AngraMainyuEventState.ShockwaveRadius);
+                        SpawnMdxBurst(MdxBurstPath, worldPos + Vector3.up * 0.15f, 2.95f, MdxCrimsonP2);
                         owner.PlayPositionalSound("Events/AngraMainyu/angra_blast_sfx", worldPos, 1f, -1, 1.15f, 36f, 185f);
                     }
                     if (ownUnit == null || !hasPos || Num.Vector2.DistanceSquared(ownUnit.Position, ev.Position) <= 1800f * 1800f)
@@ -646,9 +712,37 @@ namespace Fbt.View
                     if (hasPos)
                     {
                         SpawnShockwaveBlast(world, ev.Position, AngraMainyuEventState.ShockwaveRadius * 0.92f);
+                        SpawnMdxBurst(MdxBurstPath, worldPos + Vector3.up * 0.20f, 3.65f, MdxCrimsonP2);
                         owner.PlayPositionalSound("Events/AngraMainyu/angra_blast_sfx", worldPos, 1f, -1, 1.15f, 40f, 200f);
                     }
                     FollowCamera.Shake(14f, 0.55f);
+                    break;
+                }
+                case AngraCueKind.SakuraPullStart:
+                {
+                    if (hasPos && (friendlyUnit || posVisible))
+                        owner.PlayPositionalSound("Masters/sakura_devour_pull", worldPos, 1f, unit?.Id ?? -1, 1.0f, 28f, 145f);
+                    if (ownUnit != null && unit != null && ownUnit.Id == unit.Id)
+                    {
+                        Play2dCue("Audio/Events/AngraMainyu/angra_roar_sfx", 0.72f);
+                        FollowCamera.Shake(10f, 0.35f);
+                    }
+                    else if (hasPos && posVisible)
+                    {
+                        FollowCamera.Shake(5.5f, 0.22f);
+                    }
+                    break;
+                }
+                case AngraCueKind.SakuraAbsorbed:
+                {
+                    Play2dCue("Audio/Events/AngraMainyu/angra_roar_sfx", 0.92f);
+                    Play2dCue("Audio/Masters/sakura_devour_gulp", 0.85f);
+                    if (hasPos)
+                    {
+                        SpawnShockwaveBlast(world, ev.Position, AngraMainyuEventState.ShockwaveRadius * 0.72f);
+                        SpawnMdxBurst(MdxBurstPath, worldPos + Vector3.up * 0.25f, 3.05f, MdxCrimsonP2);
+                    }
+                    FollowCamera.Shake(14f, 0.48f);
                     break;
                 }
             }
@@ -660,15 +754,16 @@ namespace Fbt.View
             ApplyCurrentEclipseSettings(inTheater: AngraIntroTheaterView.IsTheaterStageActive);
         }
 
-        /// <summary>Deterministic visual audit helper for inspecting the 3 cutscene beats and upgraded arena VFX.</summary>
+        /// <summary>Deterministic visual audit helper for inspecting upgraded Phase 1 / Phase 2 arena VFX.</summary>
         internal static void RenderAuditArena(
-            MapNavGrid nav, Num.Vector2 centerSim, bool phase2, Vector3 camPos, Vector3 camRight, Vector3 camUp)
+            MapNavGrid nav, Num.Vector2 centerSim, bool phase2, Vector3 camPos, Vector3 camRight, Vector3 camUp, float auditTime = 1.6f)
         {
             var auraMat = DarkSakuraCorruptionView.GetAuraGroundMaterial();
             var burstMat = DarkSakuraCorruptionView.GetBurstGroundMaterial();
             var aerialMat = DarkSakuraCorruptionView.GetAerialMaterial();
             if (auraMat == null || burstMat == null || aerialMat == null) return;
             EnsureReloadHook();
+            animClock = auditTime;
 
             EnsureLakeObjects(auraMat);
             DarkSakuraCorruptionView.RebuildTerrainDiscMesh(lakeMesh, nav, centerSim, GrailLakeRadiusSim, 64, 14, 0.056f);
@@ -676,84 +771,280 @@ namespace Fbt.View
             lakeProps.SetColor(IdPrimaryColor, DarkSakuraCorruptionView.MudObsidian);
             lakeProps.SetColor(IdAccentColor, phase2 ? OrbHaloCrimson : DarkSakuraCorruptionView.EnemyCrimson);
             lakeProps.SetFloat(IdMode, 0f);
-            lakeProps.SetFloat(IdProgress, phase2 ? 0.85f : 0.35f);
+            lakeProps.SetFloat(IdProgress, phase2 ? 0.92f : 0.24f);
             lakeProps.SetFloat(IdAlpha, 0.96f);
             lakeProps.SetFloat(IdSeed, 7.77f);
             lakeRenderer.SetPropertyBlock(lakeProps);
             lakeGo.SetActive(true);
 
-            UpdateSkyRift(nav, centerSim, phase2 ? 0.94f : 0.80f, phase2, introWideSky: false, aerialMat);
+            UpdateGrailMonolithPresence(nav, centerSim, phase2, absorbedCount: 0, shockBoost: phase2 ? 0.45f : 0f, camPos, aerialMat);
             UpdateAshField(WorldScale.ToWorld(centerSim), phase2 ? 0.95f : 0.78f, phase2, camRight, camUp, aerialMat);
 
-            var mudCenter = centerSim + new Num.Vector2(360f, -160f);
-            var ms = EnsureMudSlot(0, burstMat);
+            var mudCenter = centerSim + new Num.Vector2(420f, -180f);
+            var ms = EnsureMudSlot(0, burstMat, aerialMat);
             DarkSakuraCorruptionView.RebuildTerrainDiscMesh(ms.GroundMesh, nav, mudCenter, AngraMainyuEventState.MudRadius, 52, 12, 0.068f);
             ms.GroundProps.Clear();
             ms.GroundProps.SetColor(IdPrimaryColor, DarkSakuraCorruptionView.MudObsidian);
-            ms.GroundProps.SetColor(IdAccentColor, DarkSakuraCorruptionView.EnemyCrimson);
+            ms.GroundProps.SetColor(IdAccentColor, phase2 ? OrbHaloCrimson : DarkSakuraCorruptionView.EnemyCrimson);
             ms.GroundProps.SetFloat(IdMode, 0f);
-            ms.GroundProps.SetFloat(IdProgress, 0.35f);
+            ms.GroundProps.SetFloat(IdProgress, phase2 ? 0.82f : 0.42f);
             ms.GroundProps.SetFloat(IdAlpha, 0.96f);
             ms.GroundProps.SetFloat(IdSeed, 3.1f);
             ms.GroundRenderer.SetPropertyBlock(ms.GroundProps);
             ms.GroundGo.SetActive(true);
+            UpdateMudWisps(ms, nav, mudCenter, AngraMainyuEventState.MudRadius, 0.92f, phase2, 0, camRight, camUp);
 
-            for (int i = 0; i < 6; i++)
+            int orbCount = phase2 ? 8 : 6;
+            for (int i = 0; i < AngraMainyuEventState.MaxCurseOrbs; i++)
             {
-                float ang = i * (Mathf.PI * 2f / 6f) + 0.35f;
+                if (i >= orbCount)
+                {
+                    HideOrbSlot(orbSlots[i]);
+                    continue;
+                }
+                float ang = i * (Mathf.PI * 2f / orbCount) + 0.35f;
                 var dir = new Num.Vector2(Mathf.Cos(ang), Mathf.Sin(ang));
-                var pos = centerSim + dir * 320f;
+                var pos = centerSim + dir * 380f;
                 var os = EnsureOrbSlot(i, aerialMat);
                 float wx = pos.X * WorldScale.MetersPerUnit;
                 float wz = pos.Y * WorldScale.MetersPerUnit;
-                float wy = DarkSakuraCorruptionView.SampleGroundY(nav, wx, wz) + 1.15f;
-                float orbScale = AngraMainyuEventState.OrbRadius * WorldScale.MetersPerUnit * 1.15f;
+                float wy = DarkSakuraCorruptionView.SampleGroundY(nav, wx, wz) + 1.22f;
+                float orbScale = Mathf.Max(0.76f, AngraMainyuEventState.OrbRadius * WorldScale.MetersPerUnit * 1.48f);
                 UpdateOrbVisual(os, new Vector3(wx, wy, wz), dir, orbScale, i, camPos, camRight, camUp);
             }
         }
 
-        static void UpdateSkyRift(MapNavGrid nav, Num.Vector2 centerSim, float alpha, bool phase2, bool introWideSky, Material aerialMat)
+        static void SpawnMdxBurst(string mdxPath, Vector3 worldPos, float scale, Color tint)
         {
-            if (alpha <= 0.01f)
-            {
-                if (skyRiftGo != null && skyRiftGo.activeSelf) skyRiftGo.SetActive(false);
-                return;
-            }
-            if (skyRiftGo == null)
-            {
-                skyRiftGo = DarkSakuraCorruptionView.CreateVfxMeshObject("AngraSkyEclipseRift", aerialMat, out skyRiftMesh, out skyRiftRenderer);
-                skyRiftMesh.vertices = new[]
-                {
-                    new Vector3(-1f, 0f, -1f), new Vector3(1f, 0f, -1f),
-                    new Vector3(1f, 0f, 1f), new Vector3(-1f, 0f, 1f),
-                };
-                skyRiftMesh.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
-                skyRiftMesh.colors = new[] { Color.white, Color.white, Color.white, Color.white };
-                skyRiftMesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-                skyRiftMesh.RecalculateBounds();
-                skyRiftProps = new MaterialPropertyBlock();
-            }
+            var fx = VfxPlayer.Play(mdxPath, worldPos, Quaternion.identity);
+            if (fx == null) return;
+            fx.SetUniformScale(scale);
+            fx.SetTint(tint);
+        }
 
+        static void UpdateGrailMonolithPresence(
+            MapNavGrid nav, Num.Vector2 centerSim, bool phase2, int absorbedCount, float shockBoost, Vector3 camPos, Material aerialMat)
+        {
             float cx = centerSim.X * WorldScale.MetersPerUnit;
             float cz = centerSim.Y * WorldScale.MetersPerUnit;
             float gy = DarkSakuraCorruptionView.SampleGroundY(nav, cx, cz);
-            // Wide ominous eclipse wound high in the sky during low-angle intro; compact dark void vortex nestled inside
-            // the Grail's upper chalice crown during top-down gameplay so it NEVER blocks the overhead camera!
-            float radiusM = introWideSky ? (phase2 ? 8.2f : 6.8f) : (phase2 ? 2.65f : 2.15f);
-            float heightM = introWideSky ? 12.6f : 8.35f;
-            skyRiftGo.transform.position = new Vector3(cx, gy + heightM, cz);
-            skyRiftGo.transform.rotation = Quaternion.Euler(0f, animClock * (phase2 ? 14f : 7f), 0f);
-            skyRiftGo.transform.localScale = new Vector3(radiusM, 1f, radiusM);
+            var centerWorld = new Vector3(cx, gy, cz);
+            int emp = Mathf.Clamp(absorbedCount, 0, 4);
 
-            skyRiftProps.Clear();
-            skyRiftProps.SetColor(IdPrimaryColor, DarkSakuraCorruptionView.MudObsidian);
-            skyRiftProps.SetColor(IdAccentColor, phase2 ? OrbHaloCrimson : DarkSakuraCorruptionView.EnemyCrimson);
-            skyRiftProps.SetFloat(IdMode, 9f);
-            skyRiftProps.SetFloat(IdProgress, phase2 ? 1f : 0.45f);
-            skyRiftProps.SetFloat(IdAlpha, alpha);
-            skyRiftProps.SetFloat(IdSeed, 13.7f);
-            skyRiftRenderer.SetPropertyBlock(skyRiftProps);
-            if (!skyRiftGo.activeSelf) skyRiftGo.SetActive(true);
+            // 1) Pooled shadowless crimson sculpt light grazing the Grail's obsidian ribs & claws so it pops cleanly out of night!
+            if (grailLightGo == null)
+            {
+                grailLightGo = new GameObject("AngraGrailSculptLight") { hideFlags = HideFlags.HideAndDontSave };
+                grailSculptLight = grailLightGo.AddComponent<Light>();
+                grailSculptLight.type = LightType.Point;
+                grailSculptLight.shadows = LightShadows.None;
+                grailSculptLight.renderMode = LightRenderMode.ForcePixel;
+            }
+            grailLightGo.transform.position = centerWorld + new Vector3(-1.85f, 5.10f + emp * 0.35f, -2.90f);
+            float pulse = Mathf.Sin(animClock * (phase2 ? 4.8f : 2.3f));
+            grailSculptLight.color = Color.Lerp(
+                phase2 || emp > 0 ? new Color(1.00f, 0.22f, 0.20f) : new Color(1.00f, 0.16f, 0.18f),
+                new Color(1.00f, 0.42f, 0.28f),
+                Mathf.Clamp01(shockBoost + emp * 0.12f));
+            grailSculptLight.range = (phase2 ? 22f : 16f) + emp * 2.2f;
+            grailSculptLight.intensity = (phase2 ? 34f + 7f * pulse : 16f + 3f * pulse) + emp * 6.5f + shockBoost * 22f;
+            if (!grailLightGo.activeSelf) grailLightGo.SetActive(true);
+
+            // 2) Rising obsidian-crimson base shadow tendrils hugging the Grail (4 calm in P1 -> up to 8 aggressive with Phase 2 / absorbed Sakuras!)
+            EnsureGrailTendrilObjects(aerialMat);
+            int activeCount = Mathf.Min(GrailTendrilMax, (phase2 ? GrailTendrilMax : 4) + emp * 2);
+            int vPer = (GrailTendrilSegs + 1) * 2;
+            float tSpeed = phase2 ? 2.85f : 1.35f;
+            for (int r = 0; r < GrailTendrilMax; r++)
+            {
+                bool enabled = r < activeCount;
+                float ang0 = (r / (float)activeCount) * Mathf.PI * 2f + animClock * (phase2 ? 0.18f : 0.08f);
+                float startR = (phase2 ? 2.15f : 1.95f) + (r % 2) * 0.35f;
+                float reachH = (phase2 ? 4.45f : 2.85f) * (0.82f + 0.22f * Mathf.Sin(r * 2.1f + animClock * 0.9f));
+                float a = enabled ? (phase2 ? 0.96f : 0.82f) : 0f;
+
+                Vector3 prev = centerWorld + new Vector3(Mathf.Cos(ang0) * startR, 0.04f, Mathf.Sin(ang0) * startR);
+                for (int s = 0; s <= GrailTendrilSegs; s++)
+                {
+                    float vf = s / (float)GrailTendrilSegs;
+                    float sway = Mathf.Sin(vf * Mathf.PI * 1.6f - animClock * tSpeed + r * 1.4f) * (phase2 ? 0.48f : 0.26f) * vf;
+                    float ang = ang0 + vf * (phase2 ? 0.65f : 0.35f) * ((r & 1) == 0 ? 1f : -1f);
+                    float rad = startR + Mathf.Sin(vf * Mathf.PI * 0.85f) * (phase2 ? 1.35f : 0.72f) + sway * 0.45f;
+                    float y = 0.04f + vf * reachH;
+                    Vector3 cur = centerWorld + new Vector3(Mathf.Cos(ang) * rad, y, Mathf.Sin(ang) * rad);
+
+                    Vector3 tang = s == 0 ? Vector3.up : (cur - prev).normalized;
+                    if (tang.sqrMagnitude < 1e-5f) tang = Vector3.up;
+                    prev = cur;
+
+                    Vector3 perp = Vector3.Cross(tang, (camPos - cur).normalized);
+                    if (perp.sqrMagnitude < 1e-4f) perp = Vector3.right;
+                    else perp.Normalize();
+
+                    float halfW = Mathf.Lerp(phase2 ? 0.28f : 0.21f, 0.03f, Mathf.Pow(vf, 0.82f));
+                    int vi = r * vPer + s * 2;
+                    grailTendrilVerts[vi] = cur - perp * halfW;
+                    grailTendrilVerts[vi + 1] = cur + perp * halfW;
+                    var col = new Color(1f, 1f, 1f, a);
+                    grailTendrilColors[vi] = col;
+                    grailTendrilColors[vi + 1] = col;
+                }
+            }
+            grailTendrilMesh.vertices = grailTendrilVerts;
+            grailTendrilMesh.colors = grailTendrilColors;
+            grailTendrilMesh.RecalculateBounds();
+            grailTendrilProps.Clear();
+            grailTendrilProps.SetColor(IdPrimaryColor, DarkSakuraCorruptionView.RibbonObsidian);
+            grailTendrilProps.SetColor(IdAccentColor, phase2 ? OrbHaloCrimson : DarkSakuraCorruptionView.EnemyCrimson);
+            grailTendrilProps.SetFloat(IdMode, 1f);
+            grailTendrilProps.SetFloat(IdProgress, phase2 ? 0.92f : 0.35f);
+            grailTendrilProps.SetFloat(IdAlpha, 0.96f);
+            grailTendrilProps.SetFloat(IdSeed, 9.14f);
+            grailTendrilRenderer.SetPropertyBlock(grailTendrilProps);
+            if (!grailTendrilGo.activeSelf) grailTendrilGo.SetActive(true);
+
+            // 3) Authored WC3 ShadowFiend crimson-obsidian swirling vortex inside the Grail chalice crown (replaces flat red disc!)
+            //    + secondary eruptive base vortex in Phase II so Phase I vs Phase II reads instantaneously at 16 m!
+            if (grailVfxPhase2 != phase2)
+            {
+                grailVfxPhase2 = phase2;
+                StopGrailVfx();
+            }
+
+            var crownPos = centerWorld + Vector3.up * (5.85f + emp * 0.45f);
+            if (grailCrownVfx == null || !grailCrownVfx.IsAlive)
+            {
+                grailCrownVfx = VfxPlayer.Play(MdxVortexPath, crownPos, Quaternion.identity);
+                if (grailCrownVfx != null)
+                {
+                    grailCrownVfx.SetUniformScale((phase2 ? 1.72f : 1.05f) + emp * 0.16f);
+                    grailCrownVfx.SetTint(phase2 || emp > 0 ? MdxCrimsonP2 : MdxCrimsonP1);
+                }
+            }
+            else
+            {
+                grailCrownVfx.SetUniformScale((phase2 ? 1.72f : 1.05f) + emp * 0.16f);
+                grailCrownVfx.SetControlPoint(0, crownPos, Quaternion.Euler(0f, animClock * ((phase2 ? 42f : 20f) + emp * 8f), 0f));
+            }
+
+            if (phase2)
+            {
+                var basePos = centerWorld + Vector3.up * 0.45f;
+                if (grailBaseVfx == null || !grailBaseVfx.IsAlive)
+                {
+                    grailBaseVfx = VfxPlayer.Play(MdxVortexPath, basePos, Quaternion.Euler(0f, 60f, 0f));
+                    if (grailBaseVfx != null)
+                    {
+                        grailBaseVfx.SetUniformScale(2.25f);
+                        grailBaseVfx.SetTint(MdxCrimsonP2);
+                    }
+                }
+                else
+                {
+                    grailBaseVfx.SetControlPoint(0, basePos, Quaternion.Euler(0f, -animClock * 32f, 0f));
+                }
+            }
+            else if (grailBaseVfx != null)
+            {
+                grailBaseVfx.Destroy();
+                grailBaseVfx = null;
+            }
+        }
+
+        static void StopGrailVfx()
+        {
+            if (grailCrownVfx != null) { grailCrownVfx.Destroy(); grailCrownVfx = null; }
+            if (grailBaseVfx != null) { grailBaseVfx.Destroy(); grailBaseVfx = null; }
+        }
+
+        static void HideGrailMonolithPresence()
+        {
+            if (grailTendrilGo != null && grailTendrilGo.activeSelf) grailTendrilGo.SetActive(false);
+            if (grailLightGo != null && grailLightGo.activeSelf) grailLightGo.SetActive(false);
+            StopGrailVfx();
+        }
+
+        static void EnsureGrailTendrilObjects(Material aerialMat)
+        {
+            if (grailTendrilGo != null) return;
+            int vPer = (GrailTendrilSegs + 1) * 2;
+            grailTendrilVerts = new Vector3[GrailTendrilMax * vPer];
+            grailTendrilColors = new Color[grailTendrilVerts.Length];
+            var uvs = new Vector2[grailTendrilVerts.Length];
+            var tris = new int[GrailTendrilMax * GrailTendrilSegs * 6];
+            int ti = 0;
+            for (int r = 0; r < GrailTendrilMax; r++)
+            {
+                for (int s = 0; s <= GrailTendrilSegs; s++)
+                {
+                    int vi = r * vPer + s * 2;
+                    float v = s / (float)GrailTendrilSegs;
+                    uvs[vi] = new Vector2(0f, v);
+                    uvs[vi + 1] = new Vector2(1f, v);
+                    if (s < GrailTendrilSegs)
+                    {
+                        tris[ti++] = vi; tris[ti++] = vi + 1; tris[ti++] = vi + 2;
+                        tris[ti++] = vi + 1; tris[ti++] = vi + 3; tris[ti++] = vi + 2;
+                    }
+                }
+            }
+            grailTendrilGo = DarkSakuraCorruptionView.CreateVfxMeshObject("AngraGrailTendrils", aerialMat, out grailTendrilMesh, out grailTendrilRenderer);
+            grailTendrilMesh.MarkDynamic();
+            grailTendrilMesh.vertices = grailTendrilVerts;
+            grailTendrilMesh.uv = uvs;
+            grailTendrilMesh.colors = grailTendrilColors;
+            grailTendrilMesh.triangles = tris;
+            grailTendrilProps = new MaterialPropertyBlock();
+        }
+
+        static void UpdateMudWisps(
+            MudSlot ms, MapNavGrid nav, Num.Vector2 centerSim, float radiusSim,
+            float alpha, bool phase2, int slotIdx, Vector3 camRight, Vector3 camUp)
+        {
+            if (ms == null || ms.WispGo == null) return;
+            if (alpha <= 0.01f)
+            {
+                if (ms.WispGo.activeSelf) ms.WispGo.SetActive(false);
+                return;
+            }
+            float cx = centerSim.X * WorldScale.MetersPerUnit;
+            float cz = centerSim.Y * WorldScale.MetersPerUnit;
+            float gy = DarkSakuraCorruptionView.SampleGroundY(nav, cx, cz);
+            float radM = radiusSim * WorldScale.MetersPerUnit * 0.65f;
+            float speed = phase2 ? 0.72f : 0.48f;
+
+            for (int w = 0; w < MudWispCount; w++)
+            {
+                float cycle = (animClock * speed + w / (float)MudWispCount + slotIdx * 0.19f) % 1f;
+                float env = Mathf.Sin(cycle * Mathf.PI);
+                float ang = w * 1.5708f + slotIdx * 1.13f + animClock * 0.35f;
+                float r = radM * (0.35f + 0.50f * ((w * 37 + slotIdx * 13) % 10) / 10f);
+                var pos = new Vector3(cx + Mathf.Cos(ang) * r, gy + 0.18f + cycle * (phase2 ? 1.85f : 1.35f), cz + Mathf.Sin(ang) * r);
+                float sz = (phase2 ? 0.34f : 0.25f) * (0.75f + 0.45f * env);
+                var rx = camRight * sz;
+                var ry = camUp * (sz * 1.65f);
+                int vi = w * 4;
+                ms.WispVerts[vi + 0] = pos - rx - ry;
+                ms.WispVerts[vi + 1] = pos + rx - ry;
+                ms.WispVerts[vi + 2] = pos + rx + ry;
+                ms.WispVerts[vi + 3] = pos - rx + ry;
+                var col = new Color(1f, 1f, 1f, alpha * env * 0.90f);
+                ms.WispColors[vi + 0] = col; ms.WispColors[vi + 1] = col;
+                ms.WispColors[vi + 2] = col; ms.WispColors[vi + 3] = col;
+            }
+
+            ms.WispMesh.vertices = ms.WispVerts;
+            ms.WispMesh.colors = ms.WispColors;
+            ms.WispMesh.RecalculateBounds();
+            ms.WispProps.Clear();
+            ms.WispProps.SetColor(IdPrimaryColor, DarkSakuraCorruptionView.RibbonObsidian);
+            ms.WispProps.SetColor(IdAccentColor, phase2 ? OrbHaloCrimson : DarkSakuraCorruptionView.EnemyCrimson);
+            ms.WispProps.SetFloat(IdMode, 2f);
+            ms.WispProps.SetFloat(IdProgress, phase2 ? 0.85f : 0.45f);
+            ms.WispProps.SetFloat(IdAlpha, alpha * 0.92f);
+            ms.WispProps.SetFloat(IdSeed, slotIdx * 3.17f + 2.2f);
+            ms.WispRenderer.SetPropertyBlock(ms.WispProps);
+            if (!ms.WispGo.activeSelf) ms.WispGo.SetActive(true);
         }
 
         static void UpdateAshField(Vector3 centerWorld, float alpha, bool phase2, Vector3 camRight, Vector3 camUp, Material aerialMat)
@@ -796,8 +1087,9 @@ namespace Fbt.View
                     Mathf.Sin(ang) * rad + Mathf.Cos(animClock * 0.9f + i) * 0.45f);
 
                 float env = Mathf.Sin(frac * Mathf.PI);
-                // Mix small glowing crimson embers with drifting dark shadow flakes
-                float sz = (i % 4 == 0 ? 0.46f : 0.22f) * (0.75f + 0.45f * env);
+                // Mix readable glowing crimson embers with rising dark shadow ink curls (larger & brighter in Phase II)
+                float phaseScale = phase2 ? 1.32f : 1.0f;
+                float sz = (i % 3 == 0 ? 0.56f : 0.28f) * phaseScale * (0.75f + 0.45f * env);
                 Vector3 rx = camRight * (sz * 0.65f);
                 Vector3 ry = camUp * sz;
 
@@ -1252,18 +1544,53 @@ namespace Fbt.View
             shockTeleProps = new MaterialPropertyBlock();
         }
 
-        static MudSlot EnsureMudSlot(int i, Material burstMat)
+        static MudSlot EnsureMudSlot(int i, Material burstMat, Material aerialMat)
         {
-            if (mudSlots[i] != null && mudSlots[i].GroundGo != null) return mudSlots[i];
+            if (mudSlots[i] != null && mudSlots[i].GroundGo != null && mudSlots[i].WispGo != null)
+                return mudSlots[i];
             var go = DarkSakuraCorruptionView.CreateVfxMeshObject($"AngraMudPool_{i}", burstMat, out var mesh, out var mr);
+
+            var wVerts = new Vector3[MudWispCount * 4];
+            var wCols = new Color[MudWispCount * 4];
+            var wUvs = new Vector2[MudWispCount * 4];
+            var wTris = new int[MudWispCount * 6];
+            for (int w = 0; w < MudWispCount; w++)
+            {
+                int vi = w * 4, ti = w * 6;
+                wUvs[vi + 0] = new Vector2(0, 0); wUvs[vi + 1] = new Vector2(1, 0);
+                wUvs[vi + 2] = new Vector2(1, 1); wUvs[vi + 3] = new Vector2(0, 1);
+                wTris[ti + 0] = vi + 0; wTris[ti + 1] = vi + 2; wTris[ti + 2] = vi + 1;
+                wTris[ti + 3] = vi + 0; wTris[ti + 4] = vi + 3; wTris[ti + 5] = vi + 2;
+            }
+            var wGo = DarkSakuraCorruptionView.CreateVfxMeshObject($"AngraMudWisps_{i}", aerialMat, out var wMesh, out var wMr);
+            wMesh.MarkDynamic();
+            wMesh.vertices = wVerts;
+            wMesh.uv = wUvs;
+            wMesh.colors = wCols;
+            wMesh.triangles = wTris;
+            wGo.SetActive(false);
+
             mudSlots[i] = new MudSlot
             {
                 GroundGo = go,
                 GroundRenderer = mr,
                 GroundMesh = mesh,
                 GroundProps = new MaterialPropertyBlock(),
+                WispGo = wGo,
+                WispRenderer = wMr,
+                WispMesh = wMesh,
+                WispProps = new MaterialPropertyBlock(),
+                WispVerts = wVerts,
+                WispColors = wCols,
             };
             return mudSlots[i];
+        }
+
+        static void HideMudSlot(MudSlot ms)
+        {
+            if (ms == null) return;
+            if (ms.GroundGo != null && ms.GroundGo.activeSelf) ms.GroundGo.SetActive(false);
+            if (ms.WispGo != null && ms.WispGo.activeSelf) ms.WispGo.SetActive(false);
         }
 
         static OrbSlot EnsureOrbSlot(int i, Material aerialMat)
@@ -1344,17 +1671,202 @@ namespace Fbt.View
             if (b.CrownGo != null && b.CrownGo.activeSelf != active) b.CrownGo.SetActive(active);
         }
 
+        static void UpdateSakuraAbsorbPulls(
+            Simulation world, UnitViews views, Num.Vector2 arenaCenterSim, Vector3 camPos, Material aerialMat)
+        {
+            foreach (var kv in absorbPullSlots) kv.Value.SeenThisFrame = false;
+
+            float gx = arenaCenterSim.X * WorldScale.MetersPerUnit;
+            float gz = arenaCenterSim.Y * WorldScale.MetersPerUnit;
+            float gy = DarkSakuraCorruptionView.SampleGroundY(world.Nav, gx, gz);
+            var grailAnchor = new Vector3(gx, gy + 2.55f, gz);
+
+            var units = world.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Hero || !u.IsAlive) continue;
+                var absorb = AngraGrailAbsorbModifier.Of(u);
+                if (absorb == null) continue;
+                if (!views.IsPointVisible(u.Position) && !views.IsPointVisible(arenaCenterSim)) continue;
+
+                var slot = EnsureAbsorbPullSlot(u.Id, aerialMat);
+                slot.SeenThisFrame = true;
+
+                float ux = u.Position.X * WorldScale.MetersPerUnit;
+                float uz = u.Position.Y * WorldScale.MetersPerUnit;
+                float uy = DarkSakuraCorruptionView.SampleGroundY(world.Nav, ux, uz)
+                    + world.UnitHeight(u) * WorldScale.MetersPerUnit + 0.95f;
+                var victimPos = new Vector3(ux, uy, uz);
+
+                float prog = absorb.Progress;
+                float fadeIn = Mathf.Clamp01(prog / 0.10f);
+                float fadeOut = 1f - ViewRuntimeUtils.SmoothStep01(Mathf.Clamp01((prog - 0.88f) / 0.12f));
+                float alpha = fadeIn * fadeOut;
+
+                Vector3 chord = victimPos - grailAnchor;
+                float dist = Mathf.Max(0.4f, chord.magnitude);
+                Vector3 fwd = chord / dist;
+                Vector3 side = Vector3.Cross(fwd, Vector3.up);
+                if (side.sqrMagnitude < 1e-4f) side = Vector3.right;
+                else side.Normalize();
+                Vector3 up = Vector3.Cross(side, fwd).normalized;
+
+                int vPer = (AbsorbTendrilSegs + 1) * 2;
+                for (int r = 0; r < AbsorbTendrilCount; r++)
+                {
+                    float ang0 = (r / (float)AbsorbTendrilCount) * Mathf.PI * 2f + animClock * 1.4f;
+                    float radialAmp = Mathf.Lerp(0.48f, 0.92f, Mathf.Clamp01(dist / 9f)) * (0.75f + 0.25f * Mathf.Sin(r * 2.1f));
+                    Vector3 prev = grailAnchor;
+                    for (int s = 0; s <= AbsorbTendrilSegs; s++)
+                    {
+                        float vf = s / (float)AbsorbTendrilSegs;
+                        float arch = Mathf.Sin(vf * Mathf.PI);
+                        float twist = ang0 + vf * 4.2f - animClock * 4.8f;
+                        float spread = arch * radialAmp * (1f - prog * 0.45f);
+                        Vector3 cur = Vector3.Lerp(grailAnchor, victimPos, vf)
+                            + side * (Mathf.Cos(twist) * spread)
+                            + up * (Mathf.Sin(twist) * spread * 0.72f + arch * 0.65f);
+
+                        Vector3 tang = s == 0 ? fwd : (cur - prev).normalized;
+                        if (tang.sqrMagnitude < 1e-5f) tang = fwd;
+                        prev = cur;
+
+                        Vector3 perp = Vector3.Cross(tang, (camPos - cur).normalized);
+                        if (perp.sqrMagnitude < 1e-4f) perp = up;
+                        else perp.Normalize();
+
+                        float halfW = Mathf.Lerp(0.24f, 0.085f, vf) * (0.85f + 0.25f * arch);
+                        int vi = r * vPer + s * 2;
+                        slot.TendrilVerts[vi] = cur - perp * halfW;
+                        slot.TendrilVerts[vi + 1] = cur + perp * halfW;
+                        var col = new Color(1f, 1f, 1f, alpha * 0.96f);
+                        slot.TendrilColors[vi] = col;
+                        slot.TendrilColors[vi + 1] = col;
+                    }
+                }
+
+                // 2 crimson binding rings coiled around the pulled hero's torso
+                float ringShrink = prog > 0.68f ? Mathf.Lerp(1f, 0.25f, (prog - 0.68f) / 0.32f) : 1f;
+                for (int b = 0; b < AbsorbBindRings; b++)
+                {
+                    int rIdx = AbsorbTendrilCount + b;
+                    float ringR = (0.58f + b * 0.14f) * ringShrink;
+                    float tilt = b == 0 ? 0.42f : -0.46f;
+                    float spin = animClock * (b == 0 ? 4.5f : -3.8f) + b * 1.9f;
+                    Vector3 prev = victimPos;
+                    for (int s = 0; s <= AbsorbTendrilSegs; s++)
+                    {
+                        float vf = s / (float)AbsorbTendrilSegs;
+                        float ang = vf * Mathf.PI * 2f + spin;
+                        Vector3 local = new Vector3(
+                            Mathf.Cos(ang) * ringR,
+                            Mathf.Sin(ang) * ringR * tilt,
+                            Mathf.Sin(ang) * ringR);
+                        Vector3 cur = victimPos + local;
+                        Vector3 tang = s == 0 ? Vector3.right : (cur - prev).normalized;
+                        if (tang.sqrMagnitude < 1e-5f) tang = Vector3.right;
+                        prev = cur;
+
+                        Vector3 perp = Vector3.Cross(tang, (camPos - cur).normalized);
+                        if (perp.sqrMagnitude < 1e-4f) perp = Vector3.up;
+                        else perp.Normalize();
+
+                        float halfW = 0.095f * ringShrink;
+                        int vi = rIdx * vPer + s * 2;
+                        slot.TendrilVerts[vi] = cur - perp * halfW;
+                        slot.TendrilVerts[vi + 1] = cur + perp * halfW;
+                        var col = new Color(1f, 1f, 1f, alpha * 0.98f);
+                        slot.TendrilColors[vi] = col;
+                        slot.TendrilColors[vi + 1] = col;
+                    }
+                }
+
+                slot.TendrilMesh.vertices = slot.TendrilVerts;
+                slot.TendrilMesh.colors = slot.TendrilColors;
+                slot.TendrilMesh.RecalculateBounds();
+                slot.TendrilProps.Clear();
+                slot.TendrilProps.SetColor(IdPrimaryColor, DarkSakuraCorruptionView.RibbonObsidian);
+                slot.TendrilProps.SetColor(IdAccentColor, OrbHaloCrimson);
+                slot.TendrilProps.SetFloat(IdMode, 1f);
+                slot.TendrilProps.SetFloat(IdProgress, prog);
+                slot.TendrilProps.SetFloat(IdAlpha, alpha);
+                slot.TendrilProps.SetFloat(IdSeed, u.Id * 3.19f + 6.4f);
+                slot.TendrilRenderer.SetPropertyBlock(slot.TendrilProps);
+                if (!slot.TendrilGo.activeSelf) slot.TendrilGo.SetActive(true);
+            }
+
+            staleAbsorbIds.Clear();
+            foreach (var kv in absorbPullSlots)
+                if (!kv.Value.SeenThisFrame) staleAbsorbIds.Add(kv.Key);
+            for (int i = 0; i < staleAbsorbIds.Count; i++)
+            {
+                var st = absorbPullSlots[staleAbsorbIds[i]];
+                if (st.TendrilGo != null && st.TendrilGo.activeSelf) st.TendrilGo.SetActive(false);
+            }
+        }
+
+        static AbsorbPullSlot EnsureAbsorbPullSlot(int unitId, Material aerialMat)
+        {
+            if (absorbPullSlots.TryGetValue(unitId, out var existing) && existing.TendrilGo != null)
+                return existing;
+
+            int vPer = (AbsorbTendrilSegs + 1) * 2;
+            var verts = new Vector3[AbsorbTotalRibbons * vPer];
+            var cols = new Color[verts.Length];
+            var uvs = new Vector2[verts.Length];
+            var tris = new int[AbsorbTotalRibbons * AbsorbTendrilSegs * 6];
+            int ti = 0;
+            for (int r = 0; r < AbsorbTotalRibbons; r++)
+            {
+                for (int s = 0; s <= AbsorbTendrilSegs; s++)
+                {
+                    int vi = r * vPer + s * 2;
+                    float v = s / (float)AbsorbTendrilSegs;
+                    uvs[vi] = new Vector2(0f, v);
+                    uvs[vi + 1] = new Vector2(1f, v);
+                    if (s < AbsorbTendrilSegs)
+                    {
+                        tris[ti++] = vi; tris[ti++] = vi + 1; tris[ti++] = vi + 2;
+                        tris[ti++] = vi + 1; tris[ti++] = vi + 3; tris[ti++] = vi + 2;
+                    }
+                }
+            }
+
+            var go = DarkSakuraCorruptionView.CreateVfxMeshObject($"AngraAbsorbPull_{unitId}", aerialMat, out var mesh, out var mr);
+            mesh.MarkDynamic();
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.colors = cols;
+            mesh.triangles = tris;
+            go.SetActive(false);
+
+            var slot = new AbsorbPullSlot
+            {
+                TendrilGo = go,
+                TendrilRenderer = mr,
+                TendrilMesh = mesh,
+                TendrilProps = new MaterialPropertyBlock(),
+                TendrilVerts = verts,
+                TendrilColors = cols,
+            };
+            absorbPullSlots[unitId] = slot;
+            return slot;
+        }
+
         static void HideActiveEventMeshes()
         {
             if (lakeGo != null && lakeGo.activeSelf) lakeGo.SetActive(false);
-            if (skyRiftGo != null && skyRiftGo.activeSelf) skyRiftGo.SetActive(false);
+            HideGrailMonolithPresence();
             if (ashGo != null && ashGo.activeSelf) ashGo.SetActive(false);
             if (shockTeleGo != null && shockTeleGo.activeSelf) shockTeleGo.SetActive(false);
             for (int i = 0; i < mudSlots.Length; i++)
-                if (mudSlots[i]?.GroundGo != null && mudSlots[i].GroundGo.activeSelf)
-                    mudSlots[i].GroundGo.SetActive(false);
+                HideMudSlot(mudSlots[i]);
             for (int i = 0; i < orbSlots.Length; i++)
                 HideOrbSlot(orbSlots[i]);
+            foreach (var kv in absorbPullSlots)
+                if (kv.Value.TendrilGo != null && kv.Value.TendrilGo.activeSelf)
+                    kv.Value.TendrilGo.SetActive(false);
         }
 
         static void HideAllVisualsOnly()
@@ -1395,8 +1907,11 @@ namespace Fbt.View
 
             ViewRuntimeUtils.DestroySafe(lakeGo); ViewRuntimeUtils.DestroySafe(lakeMesh);
             lakeGo = null; lakeMesh = null; lakeRenderer = null; lakeHasGeom = false;
-            ViewRuntimeUtils.DestroySafe(skyRiftGo); ViewRuntimeUtils.DestroySafe(skyRiftMesh);
-            skyRiftGo = null; skyRiftMesh = null; skyRiftRenderer = null;
+            StopGrailVfx();
+            ViewRuntimeUtils.DestroySafe(grailTendrilGo); ViewRuntimeUtils.DestroySafe(grailTendrilMesh);
+            grailTendrilGo = null; grailTendrilMesh = null; grailTendrilRenderer = null; grailTendrilVerts = null; grailTendrilColors = null;
+            ViewRuntimeUtils.DestroySafe(grailLightGo);
+            grailLightGo = null; grailSculptLight = null;
             ViewRuntimeUtils.DestroySafe(ashGo); ViewRuntimeUtils.DestroySafe(ashMesh);
             ashGo = null; ashMesh = null; ashRenderer = null;
             ViewRuntimeUtils.DestroySafe(shockTeleGo); ViewRuntimeUtils.DestroySafe(shockTeleMesh);
@@ -1407,6 +1922,8 @@ namespace Fbt.View
                 if (mudSlots[i] == null) continue;
                 ViewRuntimeUtils.DestroySafe(mudSlots[i].GroundGo);
                 ViewRuntimeUtils.DestroySafe(mudSlots[i].GroundMesh);
+                ViewRuntimeUtils.DestroySafe(mudSlots[i].WispGo);
+                ViewRuntimeUtils.DestroySafe(mudSlots[i].WispMesh);
                 mudSlots[i] = null;
             }
             for (int i = 0; i < orbSlots.Length; i++)
@@ -1418,6 +1935,14 @@ namespace Fbt.View
                 ViewRuntimeUtils.DestroySafe(orbSlots[i].TailMesh);
                 orbSlots[i] = null;
             }
+            foreach (var kv in absorbPullSlots)
+            {
+                if (kv.Value == null) continue;
+                ViewRuntimeUtils.DestroySafe(kv.Value.TendrilGo);
+                ViewRuntimeUtils.DestroySafe(kv.Value.TendrilMesh);
+            }
+            absorbPullSlots.Clear();
+            staleAbsorbIds.Clear();
             for (int i = 0; i < activeBlasts.Count; i++) DestroyBlastSlot(activeBlasts[i]);
             activeBlasts.Clear();
             while (blastPool.Count > 0) DestroyBlastSlot(blastPool.Pop());

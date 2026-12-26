@@ -673,6 +673,7 @@ namespace Fbt.Core
             if (hasInterpTrailer)
                 SkipInterpTrailer(r, units.Count, projectiles.Count);
             SyncTimeScales();
+            SyncSakuraCount();
         }
 
         /// <summary>Serializes all non-empty hero <see cref="Unit.DeathRecap"/> entries for low-frequency reliable out-of-band sync.</summary>

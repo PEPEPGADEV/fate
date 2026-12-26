@@ -26,6 +26,10 @@ namespace Fbt.View
         const string AssassinMemeFlashPath = "Hud/duel_assassin_flash";
         const string SquashRainMusicPath = "Audio/Items/Squash/duel_squash_rain_vdv";
         const string ArenaZoneMusicPath = "Audio/Events/Duel/duel_arena_zone_music";
+        const string TriadFightStartSoundPath = "Audio/Triad/triad_fight_start";
+        const string TriadHandsDamagedSoundPath = "Audio/Triad/triad_hands_damaged";
+        const string TriadLegsBrokenSoundPath = "Audio/Triad/triad_legs_broken";
+        const string TriadHeadConcussedSoundPath = "Audio/Triad/triad_head_concussed";
         const string SmokePoofEffect = "particles/main/items/kagebunshin/naruto_kagebunshin_poof.vpcf";
         const float SquashRainMusicVolume = 0.78f;
         const float SquashRainFadeOutSeconds = 0.40f;
@@ -91,6 +95,14 @@ namespace Fbt.View
         static bool zoneAudioPaused;
         static bool zoneAudioDucked;
         static float zoneAudioFade;
+        static bool triadClipsLoaded;
+        static AudioClip triadFightStartClip;
+        static AudioClip triadHandsClip;
+        static AudioClip triadLegsClip;
+        static AudioClip triadHeadClip;
+        static AudioClip synthHandsClip;
+        static AudioClip synthLegsClip;
+        static AudioClip synthRepairClip;
         static bool reloadHooked;
 
         internal static bool IsSquashRainMusicActive => rainAudio != null && rainAudio.isPlaying && rainAudioFade > 0.01f;
@@ -124,8 +136,19 @@ namespace Fbt.View
                     TriggerAssassinKneeBreaker(views, subject, subjectPos, own);
                     break;
                 case DuelState.CueFightStart:
-                    CleanupAll();
+                    ClearHorses();
+                    ClearAssassins();
+                    CleanupSquashRainMusic();
+                    CleanupArenaZoneMusic();
+                    DuelTomatoView.CleanupAll();
+                    if (ev.AbilityIndex != 1) CleanupTriadAudio();
                     FollowCamera.Shake(4.2f, 0.16f);
+                    if (ev.AbilityIndex == 1)
+                    {
+                        EnsureTriadClipsLoaded();
+                        if (triadFightStartClip != null)
+                            GameAudioManager.PlayGlobalSfx(triadFightStartClip, 1.0f);
+                    }
                     break;
                 case DuelState.CueTagInReturn:
                     SpawnTagInReturnBurst(subjectPos);
@@ -136,7 +159,131 @@ namespace Fbt.View
                 case DuelState.CueTomatoThrow:
                     DuelTomatoView.SpawnThrow(views, subject, ev);
                     break;
+                case DuelState.CueTriadHandsDamaged:
+                case DuelState.CueTriadLegsBroken:
+                case DuelState.CueTriadHeadConcussed:
+                case DuelState.CueTriadRepaired:
+                    HandleTriadMalfunctionCue(views, subject, cue, ev.AbilityIndex);
+                    break;
             }
+        }
+
+        static void HandleTriadMalfunctionCue(UnitViews views, Unit subject, short cue, int packedMeta)
+        {
+            int affectedTeam = cue == DuelState.CueTriadRepaired
+                ? (packedMeta >> 4)
+                : packedMeta;
+            if (affectedTeam != 0 && affectedTeam != 1)
+                affectedTeam = subject != null ? subject.Team : -1;
+            int viewerTeam = views?.ActiveOwnUnit != null ? views.ActiveOwnUnit.Team : -1;
+            if (viewerTeam != affectedTeam) return;
+
+            EnsureTriadClipsLoaded();
+            switch (cue)
+            {
+                case DuelState.CueTriadHandsDamaged:
+                {
+                    var clip = triadHandsClip != null ? triadHandsClip : (synthHandsClip ??= BuildSynthTriadCueClip(kind: 0));
+                    GameAudioManager.PlayGlobalSfx(clip, triadHandsClip != null ? 1.0f : 0.72f);
+                    FollowCamera.Shake(2.4f, 0.14f);
+                    break;
+                }
+                case DuelState.CueTriadLegsBroken:
+                {
+                    var clip = triadLegsClip != null ? triadLegsClip : (synthLegsClip ??= BuildSynthTriadCueClip(kind: 1));
+                    GameAudioManager.PlayGlobalSfx(clip, triadLegsClip != null ? 1.0f : 0.72f);
+                    FollowCamera.Shake(2.8f, 0.16f);
+                    break;
+                }
+                case DuelState.CueTriadHeadConcussed:
+                {
+                    var clip = triadHeadClip != null ? triadHeadClip : (synthHandsClip ??= BuildSynthTriadCueClip(kind: 0));
+                    GameAudioManager.PlayGlobalSfx(clip, 1.0f);
+                    FollowCamera.Shake(3.2f, 0.18f);
+                    break;
+                }
+                case DuelState.CueTriadRepaired:
+                {
+                    var clip = synthRepairClip ??= BuildSynthTriadCueClip(kind: 2);
+                    GameAudioManager.PlayGlobalSfx(clip, 0.75f);
+                    break;
+                }
+            }
+        }
+
+        static void EnsureTriadClipsLoaded()
+        {
+            if (triadClipsLoaded) return;
+            triadClipsLoaded = true;
+            triadFightStartClip = LoadTriadAudioClip(TriadFightStartSoundPath);
+            triadHandsClip = LoadTriadAudioClip(TriadHandsDamagedSoundPath);
+            triadLegsClip = LoadTriadAudioClip(TriadLegsBrokenSoundPath);
+            triadHeadClip = LoadTriadAudioClip(TriadHeadConcussedSoundPath);
+        }
+
+        static AudioClip LoadTriadAudioClip(string resourcePath)
+        {
+            var clip = Resources.Load<AudioClip>(resourcePath);
+            if (clip != null && clip.loadType != AudioClipLoadType.Streaming && clip.loadState == AudioDataLoadState.Unloaded)
+                clip.LoadAudioData();
+            return clip;
+        }
+
+        static AudioClip BuildSynthTriadCueClip(int kind)
+        {
+            const int sr = 22050;
+            float dur = kind == 2 ? 0.34f : 0.42f;
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            var samples = new float[n];
+            uint rng = (uint)(0x9E3779B9u ^ (kind + 1) * 2654435761u);
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float env = Mathf.Exp(-t * (kind == 2 ? 9.5f : 7.2f));
+                rng = rng * 1664525u + 1013904223u;
+                float noise = ((rng >> 9) / 8388608f) - 1f;
+                float s;
+                if (kind == 0)
+                {
+                    // Metallic cannon-breech clang + resonant ring.
+                    float f1 = Mathf.Lerp(540f, 190f, Mathf.Clamp01(t * 4.5f));
+                    s = (Mathf.Sin(2f * Mathf.PI * f1 * t) * 0.52f
+                        + Mathf.Sin(2f * Mathf.PI * 1180f * t) * 0.24f * Mathf.Exp(-t * 14f)
+                        + noise * 0.35f * Mathf.Exp(-t * 22f)) * env;
+                }
+                else if (kind == 1)
+                {
+                    // Grinding track / chassis crunch.
+                    float grind = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(210f, 82f, t / dur) * t)
+                        * (0.65f + 0.35f * Mathf.Sin(2f * Mathf.PI * 26f * t));
+                    s = (grind * 0.62f + noise * 0.32f * Mathf.Exp(-t * 10f)) * env;
+                }
+                else
+                {
+                    // Crisp wrench ratchet + harmonic confirmation chime.
+                    float click = t < 0.055f ? noise * Mathf.Exp(-t * 60f) * 0.55f : 0f;
+                    float fA = t < 0.14f ? 660f : 990f;
+                    float chimeEnv = t < 0.14f ? Mathf.Exp(-t * 12f) : Mathf.Exp(-(t - 0.14f) * 10f);
+                    s = click + (Mathf.Sin(2f * Mathf.PI * fA * t) * 0.42f + Mathf.Sin(2f * Mathf.PI * fA * 1.5f * t) * 0.16f) * chimeEnv;
+                }
+                samples[i] = Mathf.Clamp(s, -0.95f, 0.95f);
+            }
+            var clip = AudioClip.Create($"TriadCueSynth_{kind}", n, 1, sr, false);
+            clip.hideFlags = HideFlags.HideAndDontSave;
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        static void CleanupTriadAudio()
+        {
+            triadClipsLoaded = false;
+            triadFightStartClip = null;
+            triadHandsClip = null;
+            triadLegsClip = null;
+            triadHeadClip = null;
+            if (synthHandsClip != null) { ViewRuntimeUtils.DestroySafe(synthHandsClip); synthHandsClip = null; }
+            if (synthLegsClip != null) { ViewRuntimeUtils.DestroySafe(synthLegsClip); synthLegsClip = null; }
+            if (synthRepairClip != null) { ViewRuntimeUtils.DestroySafe(synthRepairClip); synthRepairClip = null; }
         }
 
         static void SpawnDuelHorse(UnitViews views, Unit duelist, Vector3 duelistPos, bool disrespect)
@@ -379,6 +526,8 @@ namespace Fbt.View
                 UpdateArenaZoneMusic(world, dt, suppressByComboMusic);
                 return;
             }
+            if (world.Rounds.Duel.IsTriadArena)
+                EnsureTriadClipsLoaded();
             UpdateSquashRainMusic(world, dt);
             UpdateArenaZoneMusic(world, dt, suppressByComboMusic);
             if (world.IsSimulationPaused) return;
@@ -798,6 +947,7 @@ namespace Fbt.View
             ClearAssassins();
             CleanupSquashRainMusic();
             CleanupArenaZoneMusic();
+            CleanupTriadAudio();
             DuelTomatoView.CleanupAll();
         }
 

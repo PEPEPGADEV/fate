@@ -56,7 +56,7 @@ namespace Fbt.View
                     return true;
                 if (ab.SnapsToLockedEnemyMaster(master)
                     && lockedUnit.Kind == UnitKind.Master
-                    && lockedUnit.MasterState == MasterState.Active)
+                    && (lockedUnit.MasterState == MasterState.Active || lockedUnit.MasterState == MasterState.LenLastStand))
                 {
                     float snapRange = ab.RangeHintFor(master);
                     float maxSnap = snapRange > 0f ? snapRange : 1200f;
@@ -223,7 +223,7 @@ namespace Fbt.View
                 int lockedEnemyId = FirstPersonLockedTargetId;
                 if (lockedEnemyId >= 0 && world.GetUnit(lockedEnemyId) is Unit lockedMaster
                     && lockedMaster.Kind == UnitKind.Master
-                    && lockedMaster.MasterState == MasterState.Active
+                    && (lockedMaster.MasterState == MasterState.Active || lockedMaster.MasterState == MasterState.LenLastStand)
                     && IsValidFirstPersonEnemyTarget(world, anchorHero, lockedMaster))
                 {
                     var seenPos = world.SeenPosition(anchorHero, lockedMaster);

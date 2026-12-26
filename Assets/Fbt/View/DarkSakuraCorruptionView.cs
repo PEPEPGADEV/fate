@@ -21,19 +21,16 @@ namespace Fbt.View
         const float RaisableCorpsePuddleRadiusSim = 118f;
         const float CastPoolRadiusSim = 215f;
         const float SummonPortalRadiusSim = 232f;
-        const float SoulCaptureRadiusSim = 185f;
         const float GrailDevourRadiusSim = 195f;
         const float DeathSplashRadiusSim = 195f;
 
         const float SummonPortalDuration = 1.32f;
         const float SummonCrownDuration = 0.60f;
         const float SummonRibbonDuration = 0.78f;
-        const float SoulCaptureDuration = 1.05f;
         const float GrailDevourDuration = 0.95f;
         const float DeathDissolveDuration = 0.92f;
 
         const int PortalRibbonCount = 6;
-        const int CaptureRibbonCount = 6;
         const int DevourRibbonCount = 8;
         const int MaxBurstRibbons = 8;
         const int PersistentWispCount = 8;
@@ -52,6 +49,9 @@ namespace Fbt.View
         static readonly int IdProgress = Shader.PropertyToID("_Progress");
         static readonly int IdAlpha = Shader.PropertyToID("_Alpha");
         static readonly int IdSeed = Shader.PropertyToID("_Seed");
+        static readonly int IdNoiseTex = Shader.PropertyToID("_NoiseTex");
+        static readonly int IdSmokeTex = Shader.PropertyToID("_SmokeTex");
+        static readonly int IdCrackTex = Shader.PropertyToID("_CrackTex");
 
         // Ufotable Heaven's Feel palette: opaque abyssal pitch-black Grail oil + pure deep blood-crimson veins.
         internal static readonly Color MudObsidian = new Color(0.007f, 0.002f, 0.006f, 0.99f);
@@ -62,7 +62,6 @@ namespace Fbt.View
         enum BurstKind : byte
         {
             CastPool,
-            SoulCapture,
             GrailDevour,
             SummonPortal,
             DeathDissolve,
@@ -148,6 +147,16 @@ namespace Fbt.View
             var mainShader = ViewRuntimeUtils.ResolveShader("DarkSakuraCorruptionVfx", "Fbt/DarkSakuraCorruptionVfx");
             if (mainShader == null) return false;
 
+            var noiseTex = Resources.Load<Texture2D>("Vfx/LeiHeng/fx_t_noise_12");
+            var smokeTex = Resources.Load<Texture2D>("Vfx/Angra/angra_fog");
+            var crackTex = Resources.Load<Texture2D>("Vfx/LeiHeng/Fx_T_Shape_Crack_03");
+            void BindTextures(Material m)
+            {
+                if (noiseTex != null) m.SetTexture(IdNoiseTex, noiseTex);
+                if (smokeTex != null) m.SetTexture(IdSmokeTex, smokeTex);
+                if (crackTex != null) m.SetTexture(IdCrackTex, crackTex);
+            }
+
             if (auraGroundMat == null)
             {
                 auraGroundMat = new Material(mainShader)
@@ -156,6 +165,7 @@ namespace Fbt.View
                     renderQueue = QueueAuraGround,
                     hideFlags = HideFlags.HideAndDontSave,
                 };
+                BindTextures(auraGroundMat);
                 VfxPlayer.EnqueueMaterialWarmup(auraGroundMat);
             }
             if (burstGroundMat == null)
@@ -166,6 +176,7 @@ namespace Fbt.View
                     renderQueue = QueueBurstGround,
                     hideFlags = HideFlags.HideAndDontSave,
                 };
+                BindTextures(burstGroundMat);
                 VfxPlayer.EnqueueMaterialWarmup(burstGroundMat);
             }
             if (aerialVfxMat == null)
@@ -176,6 +187,7 @@ namespace Fbt.View
                     renderQueue = QueueAerial,
                     hideFlags = HideFlags.HideAndDontSave,
                 };
+                BindTextures(aerialVfxMat);
                 VfxPlayer.EnqueueMaterialWarmup(aerialVfxMat);
             }
             if (crownMat == null)
@@ -213,9 +225,6 @@ namespace Fbt.View
             RetireCastPoolsForMaster(masterUnitId);
             SpawnBurst(world, BurstKind.CastPool, masterUnitId, posSim, CastPoolRadiusSim, Mathf.Max(0.25f, castDuration + 0.12f), isFriendly, seamlessFromCast: false);
         }
-
-        internal static void SpawnSoulCapture(Simulation world, Num.Vector2 posSim, bool isFriendly) =>
-            SpawnBurst(world, BurstKind.SoulCapture, -1, posSim, SoulCaptureRadiusSim, SoulCaptureDuration, isFriendly, seamlessFromCast: false);
 
         internal static void SpawnGrailDevour(Simulation world, Num.Vector2 posSim, bool isFriendly) =>
             SpawnBurst(world, BurstKind.GrailDevour, -1, posSim, GrailDevourRadiusSim, GrailDevourDuration, isFriendly, seamlessFromCast: false);
@@ -347,9 +356,10 @@ namespace Fbt.View
             var ownMaster = ownUnit != null ? world.GetMaster(ownUnit) : null;
             var ownCorr = ownMaster != null && ownMaster.Loadout == Loadouts.DarkSakura
                 && !world.Rounds.Duel.IsTriadArena
+                && world.Rounds.AngraMainyu.IsGrailCorruptionUnlocked
                 ? DarkSakuraCorruption.Of(ownMaster)
                 : null;
-            bool canHighlightAllyCorpses = ownCorr != null && ownUnit != null && ownUnit.IsAlive
+            bool canHighlightCorpses = ownCorr != null && ownUnit != null && ownUnit.IsAlive
                 && ownMaster.MasterState != MasterState.Downed
                 && ownCorr.IsReadyFor(world, ownMaster);
 
@@ -360,15 +370,14 @@ namespace Fbt.View
                 bool isCorrupted = u.IsAlive && u.IsCorruptedHero;
                 bool isActiveSakura = u.IsAlive && u.Kind == UnitKind.Master
                     && u.Loadout == Loadouts.DarkSakura && u.MasterState == MasterState.Active;
-                bool isRaisableAlly = !isCorrupted && !isActiveSakura && canHighlightAllyCorpses
-                    && ownCorr.IsRaisableDeadAlly(world, ownMaster, u);
-                if (!isCorrupted && !isActiveSakura && !isRaisableAlly) continue;
+                bool isRaisableCorpse = !isCorrupted && !isActiveSakura && canHighlightCorpses
+                    && ownCorr.IsRaisableCorpse(world, ownMaster, u);
+                if (!isCorrupted && !isActiveSakura && !isRaisableCorpse) continue;
 
                 bool isFriendly = ownUnit != null ? ownUnit.IsAlly(u) : u.Team == ownTeam;
                 var drawnTr = views.Drawn(u.Id, out _);
-                bool visible = isRaisableAlly
-                    ? (drawnTr != null && drawnTr.gameObject.activeInHierarchy)
-                    : (drawnTr != null && drawnTr.gameObject.activeInHierarchy && (isFriendly || views.IsPointVisible(u.Position)));
+                bool visible = drawnTr != null && drawnTr.gameObject.activeInHierarchy
+                    && (isFriendly || views.IsPointVisible(u.Position));
                 if (!visible)
                 {
                     if (unitAuras.TryGetValue(u.Id, out var hidden)) HideAuraSlot(hidden);
@@ -377,7 +386,7 @@ namespace Fbt.View
 
                 var aura = EnsureAuraSlot(u.Id);
                 aura.SeenThisFrame = true;
-                aura.Phase += dt * (isRaisableAlly ? 1f : u.TimeScale);
+                aura.Phase += dt * (isRaisableCorpse ? 1f : u.TimeScale);
 
                 float targetRadius = isCorrupted ? PersistentPuddleRadiusSim
                     : isActiveSakura ? SakuraManifestPuddleRadiusSim
@@ -439,17 +448,27 @@ namespace Fbt.View
                 else if (isActiveSakura)
                 {
                     // Dark Sakura manifested shadow presence: sleek dark Grail oil underfoot + drifting shadow curls.
+                    // Suppress underfoot puddle while DarkSakuraDevourView owns the single abyssal vortex/gulp pool
+                    // under this Master so two black puddles NEVER stack concentrically.
                     bool casting = u.Casting != null;
                     float alpha = casting ? 0.90f : 0.72f;
-                    aura.GroundGo.SetActive(true);
-                    aura.GroundProps.Clear();
-                    aura.GroundProps.SetColor(IdPrimaryColor, MudObsidian);
-                    aura.GroundProps.SetColor(IdAccentColor, accent);
-                    aura.GroundProps.SetFloat(IdMode, 0f);
-                    aura.GroundProps.SetFloat(IdProgress, 0f);
-                    aura.GroundProps.SetFloat(IdAlpha, alpha);
-                    aura.GroundProps.SetFloat(IdSeed, unitSeed);
-                    aura.GroundRenderer.SetPropertyBlock(aura.GroundProps);
+                    bool devourOwnsPool = u.Casting is DarkSakuraDevourCorpse || DarkSakuraDevourView.HasActiveOriginPoolFor(u.Id);
+                    if (devourOwnsPool)
+                    {
+                        if (aura.GroundGo.activeSelf) aura.GroundGo.SetActive(false);
+                    }
+                    else
+                    {
+                        aura.GroundGo.SetActive(true);
+                        aura.GroundProps.Clear();
+                        aura.GroundProps.SetColor(IdPrimaryColor, MudObsidian);
+                        aura.GroundProps.SetColor(IdAccentColor, accent);
+                        aura.GroundProps.SetFloat(IdMode, 0f);
+                        aura.GroundProps.SetFloat(IdProgress, 0f);
+                        aura.GroundProps.SetFloat(IdAlpha, alpha);
+                        aura.GroundProps.SetFloat(IdSeed, unitSeed);
+                        aura.GroundRenderer.SetPropertyBlock(aura.GroundProps);
+                    }
 
                     aura.WispGo.SetActive(true);
                     aura.WispGo.transform.position = worldPos;
@@ -661,9 +680,7 @@ namespace Fbt.View
 
             b.RibbonGo.SetActive(true);
             float rpAll = Mathf.Clamp01(b.Elapsed / Mathf.Max(0.05f, ribbonDur));
-            int ribbonCount = b.Kind == BurstKind.GrailDevour ? DevourRibbonCount
-                : b.Kind == BurstKind.SummonPortal ? PortalRibbonCount
-                : CaptureRibbonCount;
+            int ribbonCount = b.Kind == BurstKind.GrailDevour ? DevourRibbonCount : PortalRibbonCount;
             const int segs = 8;
             int vertsPerRibbon = (segs + 1) * 2;
             float maxR = b.RadiusSim * WorldScale.MetersPerUnit * 0.90f;
@@ -682,12 +699,12 @@ namespace Fbt.View
                 float radiusBase;
                 float heightMax;
                 float spiralTwist;
-                bool inward = b.Kind == BurstKind.SoulCapture || b.Kind == BurstKind.GrailDevour;
+                bool inward = b.Kind == BurstKind.GrailDevour;
                 if (inward)
                 {
                     radiusBase = Mathf.Lerp(maxR * 0.96f, 0.24f, Mathf.Pow(rp, 0.85f));
-                    heightMax = Mathf.Lerp(0.42f, b.Kind == BurstKind.GrailDevour ? 2.45f : 2.65f, Mathf.Pow(rp, 0.72f));
-                    spiralTwist = b.Kind == BurstKind.GrailDevour ? 2.8f : 2.3f;
+                    heightMax = Mathf.Lerp(0.42f, 2.45f, Mathf.Pow(rp, 0.72f));
+                    spiralTwist = 2.8f;
                 }
                 else if (b.Kind == BurstKind.SummonPortal)
                 {

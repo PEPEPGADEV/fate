@@ -195,10 +195,15 @@ namespace Fbt.View
             return tex;
         }
 
-        public Elem Ribbon(Mesh mesh, Anchor anchor, float life)
+        public Elem Ribbon(Mesh mesh, Anchor anchor, float life, Material customMaterial = null)
         {
-            if (ribbonMaterial == null) ribbonMaterial = NewMaterial("SkillRibbon", "Fbt/SkillRibbon");
-            var e = Rent(mesh, ribbonMaterial, anchor, life);
+            var mat = customMaterial;
+            if (mat == null)
+            {
+                if (ribbonMaterial == null) ribbonMaterial = NewMaterial("SkillRibbon", "Fbt/SkillRibbon");
+                mat = ribbonMaterial;
+            }
+            var e = Rent(mesh, mat, anchor, life);
             e.Quad = false;
             return e;
         }

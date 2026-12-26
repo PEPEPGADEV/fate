@@ -85,6 +85,8 @@ namespace Fbt.Core
         /// <summary>True when this modifier grants invulnerable protection like <see cref="ProtectionModifier"/>.</summary>
         public virtual bool GrantsProtection => false;
         public virtual bool Anchors => false;
+        /// <summary>True when this modifier temporarily revokes both common seals and Master abilities on <see cref="Parent"/>.</summary>
+        public virtual bool RevokesMasterAbilities => false;
         public virtual bool GrantsUncancelableInvisibility => false;
         /// <summary>True when this modifier makes invisibility immune to True Sight (wards, Dust, reveal marks).</summary>
         public virtual bool IgnoresTrueSight => false;
@@ -193,6 +195,8 @@ namespace Fbt.Core
         public virtual bool IsCorruptedHero => false;
         /// <summary>Hero unit id directly controlling this companion unit (e.g. a dead ally controlling their raised corrupted body), or -1 to default to the owner's hero.</summary>
         public virtual int CompanionControllerHeroId => -1;
+        /// <summary>True when dead allied heroes on the same team (without a dedicated companion of their own) may also control this companion.</summary>
+        internal virtual bool AllowsDeadAllyCompanionControl => false;
         /// <summary>
         /// Optional chromatic color-sever state rendered by hero shaders:
         /// <paramref name="cutCount"/> in [0..10] (1..8 progressive color-band slicing, 9 pure grayscale, 10 pure pitch black),
@@ -1294,6 +1298,7 @@ namespace Fbt.Core
             Register<DarkSakuraDevourHealModifier>();
             Register<AngraGrailBossModifier>();
             Register<AngraMudSlowModifier>();
+            Register<AngraGrailAbsorbModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

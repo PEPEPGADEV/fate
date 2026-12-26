@@ -355,10 +355,11 @@ namespace Fbt.View
             var own = units.Own;
             bool ownDead = ownCoreUnit != null && !ownCoreUnit.IsAlive;
             bool forcedHeroLock = own != null && units.OwnLocksCameraOnHero;
+            bool controllingCompanion = playerInput != null && playerInput.ControllingCompanion && playerInput.InspectedUnitId < 0;
             Transform spectateTarget = null;
             if (spectateUnitId >= 0)
             {
-                if (!ownDead || curWorld == null || forcedHeroLock)
+                if (!ownDead || curWorld == null || forcedHeroLock || controllingCompanion)
                 {
                     spectateUnitId = -1;
                 }
@@ -833,6 +834,8 @@ namespace Fbt.View
             }
 
             int triadTeam = triadActorUnit != null ? triadActorUnit.Team : -1;
+            bool triadHandsGunDamaged = triadHandsScope && (triadTeam == 0 || triadTeam == 1)
+                && curWorld.Rounds.Duel.HasTriadMalfunction(triadTeam, Fbt.Core.TriadMalfunction.HandsGunDamaged);
             bool hasHeadTriadCam = triadCameraFollower && (triadTeam == 0 || triadTeam == 1) && curWorld.Rounds.Duel.HasTriadCameraOf(triadTeam);
             bool headTriadCamLocked = hasHeadTriadCam && curWorld.Rounds.Duel.TriadCameraLockedOf(triadTeam);
             float effectiveDistancePercent = triadHandsScope
@@ -868,7 +871,17 @@ namespace Fbt.View
                             float distM = offset.magnitude * (triadScopeZoomPercent / 100f);
                             float metersPerPx = (2f * distM * Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad)) / Mathf.Max(480f, Screen.height);
                             float scale = metersPerPx * TriadScopeMouseScale;
-                            focusPosition += (panRight * dx + panForward * dy) * scale;
+                            if (triadHandsGunDamaged)
+                                scale *= 0.14f;
+                            Vector3 step = (panRight * dx + panForward * dy) * scale;
+                            if (triadHandsGunDamaged)
+                            {
+                                float maxStep = 3.2f * Mathf.Clamp(camDt, 0.004f, 0.05f);
+                                float stepSq = step.sqrMagnitude;
+                                if (stepSq > maxStep * maxStep)
+                                    step *= maxStep / Mathf.Sqrt(stepSq);
+                            }
+                            focusPosition += step;
                         }
                     }
                 }
@@ -1313,6 +1326,18 @@ namespace Fbt.View
             if (flightLead.sqrMagnitude < 1e-5f && targetLead == Vector3.zero) flightLead = Vector3.zero;
 
             Vector3 renderFocus = !mansionFlash && MapWorld.Current != null ? MapWorld.Current.SoftenFocus(focusPosition) : focusPosition;
+            if (triadHandsGunDamaged && !VfxPlayer.Paused)
+            {
+                float tt = Time.unscaledTime;
+                float zoomScale = Mathf.Clamp(triadScopeZoomPercent / 72f, 0.65f, 1.45f);
+                float jx = (Mathf.Sin(tt * 17.3f) * 0.24f
+                    + Mathf.Sin(tt * 29.7f + 1.4f) * 0.14f
+                    + Mathf.Sin(tt * 5.2f + 0.7f) * 0.48f) * zoomScale;
+                float jz = (Mathf.Cos(tt * 19.1f + 0.6f) * 0.24f
+                    + Mathf.Cos(tt * 33.4f + 2.3f) * 0.14f
+                    + Mathf.Cos(tt * 4.6f + 1.9f) * 0.48f) * zoomScale;
+                renderFocus += panRight * jx + panForward * jz;
+            }
             renderFocus += flightLead;
             if (cameraTiltWeight > 0.0005f)
                 renderFocus += Vector3.forward * (cameraTiltNorthOffset * cameraTiltWeight);

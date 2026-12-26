@@ -168,7 +168,7 @@ namespace Fbt.View
             {
                 state = activeRem > 0.05f ? $"активно ({FormatSec(activeRem)})" : "активно";
             }
-            else if (toggled)
+            else if (toggled && !(ability is IRightClickToggleAbility))
             {
                 state = "включено";
             }

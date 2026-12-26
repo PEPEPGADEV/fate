@@ -43,8 +43,10 @@
 		{
 			"custom_cast_time"                          "1.2"
 			"linger_duration"                           "0.45"
-			"custom_cooldown"                           "15"
+			"custom_cooldown"                           "60"
+			"stage4_cooldown"                           "30"
 			"ally_raise_cooldown"                       "150"
+			"stage4_ally_raise_cooldown"                "75"
 			"ally_corpse_snap_radius"                   "180"
 			"cast_range"                                "750"
 			"hp_decay_pct_per_sec"                      "10"
@@ -71,11 +73,12 @@
 		{
 			"custom_cast_time"                          "1.15"
 			"linger_duration"                           "0.45"
-			"custom_cooldown"                           "25"
+			"custom_cooldown"                           "60"
 			"cast_range"                                "850"
 			"corpse_snap_radius"                        "220"
 			"heal_pct"                                  "50"
 			"heal_duration"                             "5.0"
+			"mana_restore"                              "1"
 			"stage_damage_bonus"                        "5000"
 		}
 	}

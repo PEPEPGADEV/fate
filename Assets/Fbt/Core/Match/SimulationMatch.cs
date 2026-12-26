@@ -30,6 +30,7 @@ namespace Fbt.Core
             carryingVoidTrialAcrossRound = false;
             byte prevSeq = Rounds.FreshMatchSeq;
             Rounds.Reset();
+            SyncSakuraCount();
             Rounds.FreshMatchSeq = unchecked((byte)(prevSeq + 1));
             Rounds.Enabled = true;
             Rounds.BuyTimeDuration = float.IsFinite(buyTime) ? Math.Clamp(buyTime, 0f, 60f) : 0f;
@@ -199,6 +200,7 @@ namespace Fbt.Core
             Rounds.TohnoMansionEvent.Reset();
             CleanupAngraMainyuEvent();
             Rounds.AngraMainyu.Reset();
+            SyncSakuraCount();
             Rounds.NoTimeLimit = false;
             Rounds.ResetWardStock();
             ResetAllUnitsForFreshMatch();
@@ -428,6 +430,7 @@ namespace Fbt.Core
             Rounds.TohnoMansionEvent.Reset();
             CleanupAngraMainyuEvent();
             Rounds.AngraMainyu.Reset();
+            SyncSakuraCount();
             Rounds.NoTimeLimit = false;
             Rounds.ResetWardStock();
 
@@ -809,7 +812,11 @@ namespace Fbt.Core
             }
 
             if (Rounds.Duel.IsFighting)
+            {
                 StepDuelSquashRain(globalDt);
+                if (Rounds.Duel.IsTriad)
+                    StepTriadDuelMalfunctions(globalDt);
+            }
 
             StepBlackMarket(globalDt);
 
@@ -1863,10 +1870,10 @@ namespace Fbt.Core
             }
         }
 
-        public void AddHolyGrailShards(Unit hero, int amount)
+        public void AddHolyGrailShards(Unit hero, int amount, bool grantYellowTalent = true)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || amount <= 0) return;
-            GrantGrailYellowTalent(hero);
+            if (grantYellowTalent) GrantGrailYellowTalent(hero);
             var master = GetMaster(hero);
             if (master != null && MasterCore.DevoursOwnGrailShards(master.Loadout))
             {

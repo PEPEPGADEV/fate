@@ -75,18 +75,8 @@
   ],
   "materials": [
     {
-      "from": "mat_cloth_uchikake_ura",
-      "texture": "void_shiki_cloth_uchikake_ura.png",
-      "twoSided": false
-    },
-    {
-      "from": "mat_cloth_c_sleeve",
-      "texture": "void_shiki_cloth_c_sleeve.png",
-      "twoSided": false
-    },
-    {
-      "from": "mat_cloth_c_uchikake",
-      "texture": "void_shiki_cloth_c_uchikake.png",
+      "from": "mat_cloth_obi",
+      "texture": "void_shiki_cloth_obi.png",
       "twoSided": false
     },
     {
@@ -100,13 +90,18 @@
       "twoSided": false
     },
     {
-      "from": "mat_cloth_kimono_ue",
-      "texture": "void_shiki_cloth_kimono_ue.png",
+      "from": "mat_cloth_sode_l",
+      "texture": "void_shiki_cloth_sode_l.png",
       "twoSided": false
     },
     {
-      "from": "mat_cloth_c",
-      "texture": "void_shiki_cloth_c.png",
+      "from": "mat_cloth_sode_r",
+      "texture": "void_shiki_cloth_sode_r.png",
+      "twoSided": false
+    },
+    {
+      "from": "mat_cloth_kimono_ue",
+      "texture": "void_shiki_cloth_kimono_ue.png",
       "twoSided": false
     },
     {
@@ -125,28 +120,8 @@
       "twoSided": false
     },
     {
-      "from": "mat_s03_face",
-      "texture": "void_shiki_s03_face.png",
-      "twoSided": false
-    },
-    {
-      "from": "mat_foot",
-      "texture": "void_shiki_foot.png",
-      "twoSided": false
-    },
-    {
       "from": "mat_hair",
       "texture": "void_shiki_hair.png",
-      "twoSided": false
-    },
-    {
-      "from": "mat_hair_accse",
-      "texture": "void_shiki_hair_accse.png",
-      "twoSided": false
-    },
-    {
-      "from": "mat_hair_front",
-      "texture": "void_shiki_hair_front.png",
       "twoSided": false
     },
     {

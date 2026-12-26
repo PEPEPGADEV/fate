@@ -55,6 +55,7 @@ namespace Fbt.Net
         StartAngraQuick = 42,
         SkipAngraPhase = 43,
         AddSakuraStageDamage = 44,
+        KillUnit = 45,
     }
 
     /// <summary>Reliable sandbox tool action sent by clients in host-enabled Multiplayer Test Mode (strictly rejected when TestMode is off).</summary>
@@ -211,7 +212,30 @@ namespace Fbt.Net
             SyncDummyControlledUnit();
 
             Unit target = null;
-            if (isHost)
+            if (kind == TestActionKind.KillUnit)
+            {
+                if (isHost)
+                {
+                    if (targetUnitId >= 0 && server.GetUnit(targetUnitId) is Unit explicitKill)
+                        target = explicitKill;
+                    else
+                        target = ResolveSoloActionUnit(actor);
+                }
+                else
+                {
+                    if (targetUnitId >= 0 && server.GetUnit(targetUnitId) is Unit reqKill)
+                    {
+                        var ownerHero = reqKill.Kind == UnitKind.Master ? server.GetHero(reqKill) : reqKill;
+                        if (!IsOwnedByOtherHuman(reqKill, actor) && !IsOwnedByOtherHuman(ownerHero, actor))
+                            target = reqKill;
+                    }
+                    else
+                    {
+                        target = actor.HomeUnit ?? actor.Unit;
+                    }
+                }
+            }
+            else if (isHost)
             {
                 if (targetUnitId >= 0 && server.GetUnit(targetUnitId) is Unit explicitUnit && explicitUnit.Kind == UnitKind.Hero)
                     target = explicitUnit;
@@ -360,8 +384,21 @@ namespace Fbt.Net
                 case TestActionKind.SkipAngraPhase:
                     return server.SkipAngraMainyuPhase();
                 case TestActionKind.AddSakuraStageDamage:
-                    server.AddSakuraStageDamage(arg0 > 0 ? arg0 : 25000f);
+                {
+                    float delta = arg0;
+                    if (delta <= 0f)
+                    {
+                        var angra = server.Rounds.AngraMainyu;
+                        int sakuraCount = Math.Max(1, server.CountDarkSakurasInMatch());
+                        delta = angra.SakuraStage < AngraMainyuEventState.MaxStage
+                            ? Math.Max(1f, AngraMainyuEventState.StageThresholdFor(angra.SakuraStage + 1, sakuraCount) - angra.SharedSakuraDamage)
+                            : AngraMainyuEventState.StageThresholdFor(1, sakuraCount);
+                    }
+                    server.AddSakuraStageDamage(delta);
                     return true;
+                }
+                case TestActionKind.KillUnit:
+                    return server.KillTrainingUnit(target);
                 case TestActionKind.GiveBigPepsiCan:
                     return target != null && server.GiveBigPepsiCanForTesting(target);
                 case TestActionKind.DuelGold20kAll:

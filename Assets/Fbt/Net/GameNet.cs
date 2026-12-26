@@ -89,6 +89,7 @@ namespace Fbt.Net
         PrepareCommandBook = 24,
         SelectTriadRole = 25,
         VoteSkipEventBriefing = 26,
+        TriadRepair = 27,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -553,6 +554,7 @@ namespace Fbt.Net
         public void RequestPlaceDuelBet(int targetTeam, int amount) => SendMatchAction(MatchActionKind.PlaceDuelBet, targetTeam, amount);
         public void RequestBuyDuelBlackMarketItem(ItemId item) => SendMatchAction(MatchActionKind.BuyDuelBlackMarketItem, (int)item, 0);
         public void RequestSelectTriadRole(TriadRole role) => SendMatchAction(MatchActionKind.SelectTriadRole, (int)role, 0);
+        public void RequestTriadRepair(TriadMalfunction malfunction) => SendMatchAction(MatchActionKind.TriadRepair, (int)malfunction, 0);
         public void RequestSelectMasterRoute(int routeId) => SendMatchAction(MatchActionKind.SelectMasterRoute, routeId, 0);
         public void RequestAcknowledgeEventBriefing() => SendMatchAction(MatchActionKind.AcknowledgeEventBriefing, 0, 0);
         public void RequestVoteSkipEventBriefing() => SendMatchAction(MatchActionKind.VoteSkipEventBriefing, 0, 0);
@@ -768,6 +770,8 @@ namespace Fbt.Net
                 MatchActionKind.SelectMasterRoute => server.SelectMasterRoute(actionUnit, arg0),
                 MatchActionKind.SelectTriadRole => arg0 >= 0 && arg0 <= (int)TriadRole.Legs
                     && server.SelectTriadRole(actionUnit, (TriadRole)arg0),
+                MatchActionKind.TriadRepair => DuelState.IsSingleMalfunction((TriadMalfunction)arg0)
+                    && server.RepairTriadMalfunction(actionUnit, (TriadMalfunction)arg0),
                 MatchActionKind.PrepareCommandBook => arg1 == 10
                     ? (arg0 >= -1 && arg0 < 3 && server.SelectCommandBookSlot(actionUnit, arg0))
                     : (arg1 >= -1 && arg1 <= 1 && (arg0 & ~0xFFF) == 0

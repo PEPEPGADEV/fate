@@ -282,22 +282,25 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(Loadouts.DarkSakura, Loadouts.FromWireId(wire));
 
             var slots = Loadouts.Slots(Loadouts.DarkSakura);
-            Assert.AreEqual(-1, slots[4], "Dark Sakura F is temporarily commented out");
-            Assert.AreEqual(7, slots[5], "Dark Sakura R maps to DarkSakuraDevourCorpse at ability index 7");
+            Assert.AreEqual(4, slots[4], "Dark Sakura F (Shadow Giant) is at ability index 4");
+            Assert.AreEqual(8, slots[5], "Dark Sakura R maps to DarkSakuraDevourCorpse at ability index 8");
 
-            // Snapshot round-trip during DarkSakuraDevourCorpse pull cast, post-devour HoT, and Stage 5 Angra Mainyu event!
+            // Snapshot round-trip during DarkSakuraDevourCorpse pull cast, Stage 2 Shadow Giant F,
+            // Stage 5 Angra Mainyu mid-absorption pull, post-absorption empowerment, and boss kill reward!
             {
                 var server = new Simulation();
-                var hero = server.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+                var hero = server.Spawn(0, new Vector2(-600f, 0f), 2000f, 300f, Loadouts.Ikki);
                 var sakura = server.SpawnMaster(hero, Loadouts.DarkSakura);
-                var enemy = server.Spawn(1, new Vector2(360f, 0f), 1800f, 300f, Loadouts.Ricardo);
+                var killer = server.Spawn(1, new Vector2(600f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+                server.SpawnMaster(killer, Loadouts.Rin);
+                var enemy = server.Spawn(1, new Vector2(-240f, 0f), 1800f, 300f, Loadouts.Ricardo);
                 server.ApplyDamage(hero, enemy, 5000f);
                 var devour = DarkSakuraDevourCorpse.Of(sakura);
                 Assert.IsNotNull(devour);
                 hero.Health = 800f;
                 sakura.MasterMana = 0;
 
-                Assert.IsTrue(server.Apply(hero, Order.Cast(7, enemy.Position).WithMaster()));
+                Assert.IsTrue(server.Apply(hero, Order.Cast(8, enemy.Position).WithMaster()));
                 for (int i = 0; i < Ticks(0.45); i++) server.Step();
                 Assert.AreEqual(enemy.Id, devour.TargetCorpseUnitId);
 
@@ -318,20 +321,89 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(mirror.GetUnit(enemy.Id).CorpseDevoured);
                 Assert.IsNotNull(DarkSakuraDevourHealModifier.Of(mirror.GetUnit(hero.Id)));
                 Assert.AreEqual(server.Rounds.AngraMainyu.SharedSakuraDamage, mirror.Rounds.AngraMainyu.SharedSakuraDamage, 1e-3f);
+                Assert.AreEqual(1, mirror.Rounds.AngraMainyu.SakuraCount, "Mirror must derive SakuraCount from synced Master units");
+                Assert.AreEqual(server.Rounds.AngraMainyu.NextStageThreshold, mirror.Rounds.AngraMainyu.NextStageThreshold, 1e-3f);
 
-                // Trigger Stage 5 Angra Mainyu event in bare sandbox and verify active boss + hazards snapshot round-trip!
-                server.AddSakuraStageDamage(100_000f, sakura);
+                // Stage 2 unlocks Shadow Giant F: verify mid-windup snapshot round-trip!
+                server.AddSakuraStageDamage(server.Rounds.AngraMainyu.StageThreshold(2) - server.Rounds.AngraMainyu.SharedSakuraDamage, sakura);
+                Assert.AreEqual(2, server.Rounds.AngraMainyu.SakuraStage);
+                var giant = DarkSakuraShadowGiant.Of(sakura);
+                Assert.IsNotNull(giant);
+                Assert.IsTrue(server.IsSlotVisible(sakura, 4));
+                Assert.IsTrue(server.Apply(hero, Order.Cast(4, hero.Position + new Vector2(280f, 0f)).WithMaster()));
+                for (int i = 0; i < Ticks(giant.CastTime + 0.35); i++) server.Step();
+                Assert.IsTrue(giant.GiantActive);
+                var giantBytes = Snapshot(server);
+                Restore(mirror, giantBytes);
+                CollectionAssert.AreEqual(giantBytes, Snapshot(mirror), "DarkSakuraShadowGiant active windup snapshot must round-trip byte-identically");
+                Assert.IsTrue(DarkSakuraShadowGiant.Of(mirror.GetUnit(sakura.Id)).GiantActive);
+
+                // Stage 3 swaps R to DarkSakuraCorruption (direct corpse raise + devour):
+                // verify mid-cast and post-raise snapshot round-trips byte-identically!
+                server.AddSakuraStageDamage(server.Rounds.AngraMainyu.StageThreshold(3) - server.Rounds.AngraMainyu.SharedSakuraDamage, sakura);
+                Assert.AreEqual(3, server.Rounds.AngraMainyu.SakuraStage);
+                var corr = DarkSakuraCorruption.Of(sakura);
+                Assert.IsNotNull(corr);
+                Assert.AreSame(corr, server.ActiveForm(sakura, 8));
+                var nearEnemy = server.Spawn(1, hero.Position + new Vector2(300f, 0f), 2100f, 300f, Loadouts.MetalBat);
+                server.ApplyDamage(hero, nearEnemy, 5000f);
+                Assert.IsTrue(server.Apply(hero, Order.Cast(8, nearEnemy.Position).WithMaster()));
+                for (int i = 0; i < Ticks(0.40); i++) server.Step();
+                Assert.AreEqual(nearEnemy.Id, corr.PendingCorpseUnitId);
+                var raiseCastBytes = Snapshot(server);
+                Restore(mirror, raiseCastBytes);
+                CollectionAssert.AreEqual(raiseCastBytes, Snapshot(mirror), "Stage 3 DarkSakuraCorruption mid-cast snapshot must round-trip byte-identically");
+                Assert.AreEqual(nearEnemy.Id, DarkSakuraCorruption.Of(mirror.GetUnit(sakura.Id)).PendingCorpseUnitId);
+
+                for (int i = 0; i < Ticks(corr.CastTime); i++) server.Step();
+                Assert.IsTrue(nearEnemy.CorpseDevoured);
+                Assert.IsNotNull(corr.GetActiveSummon(server));
+                var raisePostBytes = Snapshot(server);
+                Restore(mirror, raisePostBytes);
+                CollectionAssert.AreEqual(raisePostBytes, Snapshot(mirror), "Stage 3 DarkSakuraCorruption post-raise + devour snapshot must round-trip byte-identically");
+                Assert.IsTrue(mirror.GetUnit(nearEnemy.Id).CorpseDevoured);
+                Assert.AreEqual(corr.SummonedUnitId, DarkSakuraCorruption.Of(mirror.GetUnit(sakura.Id)).SummonedUnitId);
+
+                // Trigger Stage 5 Angra Mainyu event in bare sandbox and verify mid-absorption pull + post-absorption + kill reward snapshots!
+                server.AddSakuraStageDamage(server.Rounds.AngraMainyu.StageThreshold(5) - server.Rounds.AngraMainyu.SharedSakuraDamage, sakura);
                 server.StartAngraMainyuEventRound(showBriefing: false);
-                for (int i = 0; i < Ticks(AngraMainyuEventState.IntroDuration + 4.5); i++) server.Step();
+                for (int i = 0; i < Ticks(AngraMainyuEventState.IntroDuration + AngraMainyuEventState.AbsorbStartDelay + 0.45); i++) server.Step();
                 Assert.IsTrue(server.Rounds.AngraMainyu.Active);
                 Assert.IsTrue(server.Rounds.AngraMainyu.BossAlive);
+                Assert.IsNotNull(AngraGrailAbsorbModifier.Of(hero), "Sakura hero must be mid-pull into Grail");
+
+                var absorbPullBytes = Snapshot(server);
+                Restore(mirror, absorbPullBytes);
+                CollectionAssert.AreEqual(absorbPullBytes, Snapshot(mirror), "Mid-pull AngraGrailAbsorbModifier snapshot must round-trip byte-identically");
+                Assert.IsNotNull(AngraGrailAbsorbModifier.Of(mirror.GetUnit(hero.Id)));
+
+                // Complete absorption and verify empowered Grail snapshot round-trip!
+                for (int i = 0; i < Ticks(3.0); i++) server.Step();
+                Assert.IsFalse(hero.IsAlive);
+                Assert.AreEqual(1, server.Rounds.AngraMainyu.AbsorbedSakuraCount);
 
                 var angraBytes = Snapshot(server);
                 Restore(mirror, angraBytes);
-                CollectionAssert.AreEqual(angraBytes, Snapshot(mirror), "Active Angra Mainyu event snapshot must round-trip byte-identically");
+                CollectionAssert.AreEqual(angraBytes, Snapshot(mirror), "Empowered Angra Mainyu event snapshot must round-trip byte-identically");
                 Assert.IsTrue(mirror.Rounds.AngraMainyu.Active);
                 Assert.AreEqual(server.Rounds.AngraMainyu.BossUnitId, mirror.Rounds.AngraMainyu.BossUnitId);
+                Assert.AreEqual(1, mirror.Rounds.AngraMainyu.AbsorbedSakuraCount);
                 Assert.AreEqual(5, mirror.Rounds.AngraMainyu.SakuraStage);
+
+                // Kill Grail via Team 1 hero and verify Grail Shard reward + KillerTeam snapshot round-trip!
+                var boss = server.GetUnit(server.Rounds.AngraMainyu.BossUnitId);
+                server.ApplyDamage(killer, boss, boss.MaxHealth * 2f);
+                server.Step();
+                Assert.IsTrue(server.Rounds.AngraMainyu.BossDefeated);
+                Assert.AreEqual(1, server.Rounds.AngraMainyu.KillerTeam);
+                Assert.AreEqual(1, killer.GrailShards);
+
+                var defeatedBytes = Snapshot(server);
+                Restore(mirror, defeatedBytes);
+                CollectionAssert.AreEqual(defeatedBytes, Snapshot(mirror), "Post-kill Angra Mainyu reward snapshot must round-trip byte-identically");
+                Assert.IsTrue(mirror.Rounds.AngraMainyu.BossDefeated);
+                Assert.AreEqual(1, mirror.Rounds.AngraMainyu.KillerTeam);
+                Assert.AreEqual(1, mirror.GetUnit(killer.Id).GrailShards);
             }
 
             foreach (var masterLoadout in Loadouts.PlayableMasters)

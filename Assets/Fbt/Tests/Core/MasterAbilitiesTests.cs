@@ -88,7 +88,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void KiritsuguF_Upgraded_PiercesSealD_Deals25PctMaxHpPure_AndExtendsRevokeWithoutStun()
+        public void KiritsuguF_Upgraded_PiercesSealD_Deals25PctMaxHpPure_StunsAndExtendsRevoke()
         {
             var (hero, kiri) = SpawnPair(Loadouts.Ikki, Loadouts.Kiritsugu);
             var (enemy, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 450f);
@@ -106,7 +106,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(enemy.IsProtected, "Upgraded bullet pierced and dispelled Seal D");
             float expected = 40f * 3f * (1f - enemy.MagicResistance) + 2000f * 0.25f;
             Assert.AreEqual(2000f - expected, enemy.Health, 0.05f);
-            Assert.IsFalse(enemy.IsStunned, "Upgraded Origin Bullet trades stun for 3s revoke + pure damage");
+            Assert.IsTrue(enemy.IsStunned, "Upgraded Origin Bullet also applies stun");
             Assert.Greater(RevokeModifier.Of(enemy).Remaining, 2.4f);
         }
 
@@ -131,6 +131,34 @@ namespace Fbt.Core.Tests
             Run(shot.AmbushCastTime + 0.25);
             Assert.AreEqual(MasterState.Downed, enemyRin.MasterState, "100% MaxHP pure shot downed enemy Master");
             Assert.AreEqual(1f, enemyRin.BaseTimeScale, 1e-4f, "Ambush slow cleared after shot");
+        }
+
+        [Test]
+        public void KiritsuguF_UpgradedAmbush_BypassesLenLastStandAndDownsLenImmediately()
+        {
+            var (hero, kiri) = SpawnPair(Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemyHero, enemyLen) = SpawnPair(Loadouts.Ikki, Loadouts.Len, team: 1, x: 700f, y: 250f);
+            kiri.MasterUpgraded = true;
+            IkkiD.Of(enemyHero).Radius = 0f;
+
+            MasterCore.Activate(sim, enemyLen, 5f, new Vector2(600f, 0f));
+            Simulation.Face(enemyLen, -Vector2.UnitX, instant: true);
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, new Vector2(620f, 0f)).WithMaster()));
+            var shot = KiritsuguShot.Of(kiri);
+            Assert.IsTrue(shot.IsAmbush);
+
+            bool sawLastStand = false;
+            int totalTicks = Ticks(shot.AmbushCastTime + 0.25);
+            for (int i = 0; i < totalTicks; i++)
+            {
+                sim.Step();
+                if (enemyLen.MasterState == MasterState.LenLastStand)
+                    sawLastStand = true;
+            }
+            Assert.IsFalse(sawLastStand, "Kiritsugu ambush shot must bypass Len's Last Stand save");
+            Assert.AreEqual(MasterState.Downed, enemyLen.MasterState, "Ambush shot must immediately down Len");
+            Assert.AreEqual(1f, enemyLen.BaseTimeScale, 1e-4f, "Ambush slow cleared after shot");
         }
 
         [Test]
@@ -1519,11 +1547,13 @@ namespace Fbt.Core.Tests
             sim.StartMatch(s0, s1, Vector2.Zero);
 
             var slots = Loadouts.Slots(Loadouts.DarkSakura);
-            Assert.AreEqual(-1, slots[4], "Dark Sakura F (Shadow Giant) is temporarily commented out");
-            Assert.AreEqual(7, slots[5], "Dark Sakura R maps to DarkSakuraDevourCorpse at ability index 7");
-            Assert.IsNull(DarkSakuraShadowGiant.Of(sakura));
-            Assert.IsNull(DarkSakuraCorruption.Of(sakura));
+            Assert.AreEqual(4, slots[4], "Dark Sakura F (Shadow Giant) is at ability index 4 (unlocked at Stage 2)");
+            Assert.AreEqual(8, slots[5], "Dark Sakura R maps to DarkSakuraDevourCorpse at ability index 8");
+            Assert.IsNotNull(DarkSakuraShadowGiant.Of(sakura));
+            Assert.IsFalse(sim.IsSlotVisible(sakura, 4), "Shadow Giant F must stay hidden before Stage 2");
+            Assert.IsNotNull(DarkSakuraCorruption.Of(sakura));
             Assert.IsNotNull(DarkSakuraDevourCorpse.Of(sakura));
+            Assert.AreSame(DarkSakuraDevourCorpse.Of(sakura), sim.ActiveForm(sakura, 8), "Before Stage 3, R slot resolves to Corpse Devour");
 
             Assert.IsTrue(sakura.MasterUpgraded, "Dark Sakura must start upgraded by default");
             Assert.IsFalse(rin.MasterUpgraded, "Other Masters must not start upgraded by default");
@@ -1547,13 +1577,13 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.SpendHolyGrailShard(hero, RoundState.BoonStats), "Dark Sakura's player cannot spend Grail boons");
             Assert.AreEqual(1, enemy.GrailShards, "Other players must still receive their own Grail shards normally");
 
-            // Verify R scaling on legacy DarkSakuraCorruption is stripped even with 3 devoured shards.
+            // Verify R scaling on DarkSakuraCorruption is stripped even with 3 devoured shards.
             sim.AddHolyGrailShards(hero, 2);
             Assert.AreEqual(3, MasterCoreAbility.Of(sakura).DevouredGrailShards);
             Assert.AreEqual(8, sakura.MasterMaxMana);
-            var legacyCorr = DarkSakuraCorruption.FromData();
-            Assert.AreEqual(0f, legacyCorr.EffectiveStatBonusPct(sakura), 1e-4f, "Grail shard stat scaling on R must be removed");
-            Assert.AreEqual(legacyCorr.UpgradedHpDecayPctPerSec, legacyCorr.EffectiveDecayPctPerSec(sakura), 1e-4f, "Grail shard decay scaling on R must be removed");
+            var corr = DarkSakuraCorruption.Of(sakura);
+            Assert.AreEqual(0f, corr.EffectiveStatBonusPct(sakura), 1e-4f, "Grail shard stat scaling on R must be removed");
+            Assert.AreEqual(corr.UpgradedHpDecayPctPerSec, corr.EffectiveDecayPctPerSec(sakura), 1e-4f, "Grail shard decay scaling on R must be removed");
 
             // Switching enemy (holding 1 unspent shard) to Dark Sakura devours that shard immediately;
             // switching Dark Sakura away to Rin clears Dark Sakura's default upgrade cleanly.
@@ -1569,7 +1599,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void DarkSakuraR_DevourCorpse_Heals50PctGradually_RestoresAllMana_Adds5000StageDamage_WorksOnAllyAndEnemyOnce()
+        public void DarkSakuraR_DevourCorpse_Heals50PctGradually_RestoresOneMana_AddsCorpseMaxHpStageDamage_WorksOnAllyAndEnemyOnce()
         {
             var (hero, sakura) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: 0f);
             var (allyHero, _) = SpawnPair(Loadouts.Zenitsu, Loadouts.Rin, team: 0, x: 240f);
@@ -1577,16 +1607,19 @@ namespace Fbt.Core.Tests
             IkkiD.Of(hero).Radius = 0f;
 
             var devour = DarkSakuraDevourCorpse.Of(sakura);
+            var corr = DarkSakuraCorruption.Of(sakura);
             Assert.IsNotNull(devour);
+            Assert.IsNotNull(corr);
             int devourIdx = Loadouts.Slots(Loadouts.DarkSakura)[5];
-            Assert.AreEqual(7, devourIdx);
+            Assert.AreEqual(8, devourIdx);
             Assert.AreSame(devour, sakura.Abilities[devourIdx]);
+            Assert.AreSame(devour, sim.ActiveForm(sakura, devourIdx));
 
             // Cannot cast R when no hero corpse exists
             Assert.IsFalse(devour.HasAnyDevourableCorpse(sim, sakura));
             Assert.IsFalse(sim.Apply(hero, Order.Cast(devourIdx, enemy.Position).WithMaster()));
 
-            // Kill enemy hero (note: hero dealt 2000 damage -> SharedSakuraDamage = 2000), drop hero HP to 20% and Sakura mana to 0
+            // Kill enemy hero before Stage 3: R stays manual DevourCorpse (no auto-devour, no soul capture)
             sim.ApplyDamage(hero, enemy, 5000f);
             Assert.IsFalse(enemy.IsAlive);
             Assert.IsFalse(enemy.CorpseDevoured);
@@ -1601,11 +1634,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(enemy.Id, devour.TargetCorpseUnitId);
             Assert.AreEqual(MasterState.Active, sakura.MasterState);
 
+            // Killing + devouring 1 enemy (4,000) stays below 1-Sakura Stage 1 (5,000); mana restores +1.
             Run(devour.CastTime + 0.05);
             Assert.IsTrue(enemy.CorpseDevoured, "Devoured enemy corpse must be flagged CorpseDevoured");
-            Assert.AreEqual(sakura.MasterMaxMana, sakura.MasterMana, "Devouring a corpse must restore ALL Master mana");
-            Assert.AreEqual(dmgBeforeDevour + AngraMainyuEventState.CorpseDevourDamageBonus,
-                sim.Rounds.AngraMainyu.SharedSakuraDamage, 0.5f, "Devouring a corpse must add +5,000 shared Sakura stage damage");
+            Assert.AreEqual(0, sim.Rounds.AngraMainyu.SakuraStage);
+            Assert.AreEqual(devour.ManaRestore, sakura.MasterMana, "Devouring a corpse must restore +1 Master mana (not full)");
+            Assert.AreEqual(dmgBeforeDevour + enemy.MaxHealth,
+                sim.Rounds.AngraMainyu.SharedSakuraDamage, 0.5f, "Devouring a corpse must add that corpse's MaxHealth to shared Sakura stage damage");
 
             var healMod = DarkSakuraDevourHealModifier.Of(hero);
             Assert.IsNotNull(healMod, "Hero must receive gradual 50% max HP heal modifier");
@@ -1621,21 +1656,181 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(devour.IsDevourableCorpse(sim, sakura, enemy));
             Assert.IsFalse(sim.Apply(hero, Order.Cast(devourIdx, enemy.Position).WithMaster()));
 
-            // Devouring a fallen ALLY corpse works too — and if +5,000 crosses Stage 1 (10,000), full mana restore fills the NEW +1 max mana!
+            // Devouring a fallen ALLY corpse works too — and if +allyHero.MaxHealth crosses 1-Sakura Stage 1 (5,000), +1 mana fills into the NEW +1 max mana!
             var killer = sim.Spawn(1, new Vector2(620f, 0f), 2000f, 300f, Loadouts.Ikki);
             sim.ApplyDamage(killer, allyHero, 5000f);
             Assert.IsFalse(allyHero.IsAlive);
-            sim.AddSakuraStageDamage(9_000f - sim.Rounds.AngraMainyu.SharedSakuraDamage, sakura);
+            float stage1Target = sim.Rounds.AngraMainyu.StageThreshold(1) - allyHero.MaxHealth * 0.5f;
+            if (sim.Rounds.AngraMainyu.SharedSakuraDamage < stage1Target)
+                sim.AddSakuraStageDamage(stage1Target - sim.Rounds.AngraMainyu.SharedSakuraDamage, sakura);
             Assert.AreEqual(0, sim.Rounds.AngraMainyu.SakuraStage);
             Assert.AreEqual(5, sakura.MasterMaxMana);
-            sakura.MasterMana = 0;
+            sakura.MasterMana = 5;
 
             Assert.IsTrue(sim.Apply(hero, Order.Cast(devourIdx, allyHero.Position).WithMaster()));
             Run(devour.CastTime + 0.05);
             Assert.IsTrue(allyHero.CorpseDevoured, "Fallen ally corpse must also be devourable");
-            Assert.AreEqual(1, sim.Rounds.AngraMainyu.SakuraStage, "Devour +5,000 crossing 10,000 must reach Stage 1");
+            Assert.AreEqual(1, sim.Rounds.AngraMainyu.SakuraStage, "Devour +MaxHealth crossing 1-Sakura Stage 1 (5,000) must reach Stage 1");
             Assert.AreEqual(6, sakura.MasterMaxMana, "Stage 1 must immediately grant +1 max mana");
-            Assert.AreEqual(6, sakura.MasterMana, "Mana refill must fill the new Stage-Up max mana");
+            Assert.AreEqual(6, sakura.MasterMana, "+1 mana restore must fit into the new Stage-Up max mana without overflowing");
+        }
+
+        [Test]
+        public void DarkSakura_Stage3_SwapsRToGrailCorruption_TargetsAnyEnemyOrAllyCorpse_AndCountsAsDevour()
+        {
+            var (hero, sakura) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: 0f);
+            var (allyHero, _) = SpawnPair(Loadouts.Zenitsu, Loadouts.Rin, team: 0, x: 300f);
+            var enemy = sim.Spawn(1, new Vector2(360f, 0f), 2200f, 300f, Loadouts.MetalBat);
+            IkkiD.Of(hero).Radius = 0f;
+
+            var corr = DarkSakuraCorruption.Of(sakura);
+            int rIdx = Loadouts.Slots(Loadouts.DarkSakura)[5];
+
+            // Reach 1-Sakura Stage 3 (25,000): R switches from DevourCorpse -> GrailCorruption!
+            float stage3Thr = sim.Rounds.AngraMainyu.StageThreshold(3);
+            Assert.AreEqual(AngraMainyuEventState.StageThresholds[2], stage3Thr, 0.01f, "1-Sakura thresholds must equal the 1-Sakura baseline");
+            sim.AddSakuraStageDamage(stage3Thr - 200f, sakura);
+            Assert.AreEqual(2, sim.Rounds.AngraMainyu.SakuraStage);
+            sim.AddSakuraStageDamage(200f, sakura);
+            Assert.AreEqual(3, sim.Rounds.AngraMainyu.SakuraStage);
+            Assert.IsTrue(sim.Rounds.AngraMainyu.IsGrailCorruptionUnlocked);
+            Assert.AreSame(corr, sim.ActiveForm(sakura, rIdx), "Stage 3 must switch R slot to DarkSakuraCorruption");
+
+            // Enemy killed by ALLY (not Sakura's player!) — no personal kill required, just target the corpse directly!
+            sim.ApplyDamage(allyHero, enemy, 5000f);
+            Assert.IsFalse(enemy.IsAlive);
+            Assert.IsFalse(enemy.CorpseDevoured);
+
+            // Wait briefly: no auto-devour should occur
+            Run(0.30);
+            Assert.IsFalse(enemy.CorpseDevoured, "Auto-devour is removed; corpses must remain until R is cast");
+
+            // Cannot cast R on empty ground away from any corpse
+            Assert.IsFalse(sim.Apply(hero, Order.Cast(rIdx, new Vector2(-400f, 400f)).WithMaster()),
+                "Stage 3 R must require targeting a dead Servant corpse");
+
+            // Cast R directly on the enemy corpse -> raises corrupted enemy under Sakura's control AND counts as devouring it!
+            hero.Health = hero.MaxHealth * 0.25f;
+            sakura.MasterMana = 0;
+            float dmgBeforeEnemyRaise = sim.Rounds.AngraMainyu.SharedSakuraDamage;
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(rIdx, enemy.Position + new Vector2(40f, 10f)).WithMaster()),
+                "Stage 3 R must target an enemy corpse killed by anyone");
+            Assert.AreSame(corr, sakura.Casting);
+            Assert.AreEqual(enemy.Id, corr.PendingCorpseUnitId);
+            Assert.IsFalse(corr.LastCastWasAllyRaise);
+
+            Run(corr.CastTime + 0.05);
+            Assert.IsTrue(enemy.CorpseDevoured, "Raising an enemy corpse via R must count as devouring it");
+            Assert.AreEqual(dmgBeforeEnemyRaise + enemy.MaxHealth, sim.Rounds.AngraMainyu.SharedSakuraDamage, 0.5f,
+                "Raising an enemy corpse via R must add that corpse's MaxHealth to shared Sakura stage damage");
+            Assert.AreEqual(DarkSakuraDevourCorpse.DefaultManaRestore, sakura.MasterMana, "Raising a corpse via R must restore +1 Master Command Seal mana");
+            Assert.IsNotNull(DarkSakuraDevourHealModifier.Of(hero), "Raising a corpse via R must apply the gradual 50% max HP heal");
+
+            var summonedEnemy = corr.GetActiveSummon(sim);
+            Assert.IsNotNull(summonedEnemy, "Stage 3 R must summon the corrupted enemy Servant");
+            Assert.AreEqual(Loadouts.MetalBat, summonedEnemy.Loadout);
+            Assert.AreEqual(hero.Id, summonedEnemy.CompanionControllerHeroId, "Corrupted enemy must be controlled by Dark Sakura's player");
+            Assert.LessOrEqual(corr.CooldownRemaining, corr.Cooldown + 0.1f, "Enemy raise must use the short enemy cooldown");
+
+            // Same corpse cannot be raised/devoured a second time!
+            corr.CooldownRemaining = 0f;
+            Assert.IsFalse(corr.IsRaisableCorpse(sim, sakura, enemy));
+            Assert.IsFalse(sim.Apply(hero, Order.Cast(rIdx, enemy.Position).WithMaster()));
+
+            // Raising a fallen ALLY corpse via R gives control to the ally, uses AllyRaiseCooldown, AND also counts as devouring it!
+            var killer = sim.Spawn(1, new Vector2(900f, 0f), 2000f, 300f, Loadouts.Ikki);
+            sim.ApplyDamage(killer, allyHero, 5000f);
+            Assert.IsFalse(allyHero.IsAlive);
+            sakura.MasterMana = 0;
+            float dmgBeforeAllyRaise = sim.Rounds.AngraMainyu.SharedSakuraDamage;
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(rIdx, allyHero.Position).WithMaster()));
+            Assert.IsTrue(corr.LastCastWasAllyRaise);
+            Run(corr.CastTime + 0.05);
+
+            Assert.IsTrue(allyHero.CorpseDevoured, "Raising an ally corpse via R must also count as devouring it");
+            Assert.AreEqual(dmgBeforeAllyRaise + allyHero.MaxHealth, sim.Rounds.AngraMainyu.SharedSakuraDamage, 0.5f,
+                "Raising an ally corpse via R must add the ally's MaxHealth to shared Sakura stage damage");
+            Assert.AreEqual(DarkSakuraDevourCorpse.DefaultManaRestore, sakura.MasterMana);
+            var raisedAlly = corr.GetActiveSummon(sim);
+            Assert.IsNotNull(raisedAlly);
+            Assert.AreEqual(allyHero.Id, raisedAlly.CompanionControllerHeroId);
+            Assert.IsFalse(CorruptedHeroModifier.Of(raisedAlly).AllowDeadAllyControl,
+                "Raising an ally's own corpse must stay exclusively controlled by that ally");
+            Assert.Greater(corr.CooldownRemaining, corr.Cooldown + 10f, "Ally raise must apply AllyRaiseCooldown");
+        }
+
+        [Test]
+        public void DarkSakura_Stage4_HalvesRCooldowns_AndAllowsDeadAllyToControlRaisedEnemyCorpse()
+        {
+            var (hero, sakura) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: 0f);
+            var (allyA, _) = SpawnPair(Loadouts.Zenitsu, Loadouts.Rin, team: 0, x: 220f);
+            var (allyB, _) = SpawnPair(Loadouts.LiShuwen, Loadouts.Rin, team: 0, x: 320f);
+            var enemy1 = sim.Spawn(1, new Vector2(360f, 0f), 2200f, 300f, Loadouts.MetalBat);
+            var killer = sim.Spawn(1, new Vector2(800f, 0f), 4000f, 300f, Loadouts.Ikki);
+            IkkiD.Of(hero).Radius = 0f;
+
+            var corr = DarkSakuraCorruption.Of(sakura);
+            int rIdx = Loadouts.Slots(Loadouts.DarkSakura)[5];
+
+            // Reach Stage 4: enemy CD halves (60 -> 30 s) and ally CD halves (150 -> 75 s)
+            sim.AddSakuraStageDamage(sim.Rounds.AngraMainyu.StageThreshold(4), sakura);
+            Assert.AreEqual(4, sim.Rounds.AngraMainyu.SakuraStage);
+            Assert.IsTrue(sim.Rounds.AngraMainyu.IsGrailCorruptionCooldownReduced);
+            Assert.AreEqual(corr.Stage4Cooldown, corr.EffectiveEnemyCooldown(sim), 1e-3f);
+            Assert.AreEqual(corr.Stage4AllyRaiseCooldown, corr.EffectiveAllyCooldown(sim), 1e-3f);
+
+            // Kill enemy1 and allyA; allyB remains alive
+            sim.ApplyDamage(hero, enemy1, 5000f);
+            sim.ApplyDamage(killer, allyA, 5000f);
+            Assert.IsFalse(enemy1.IsAlive);
+            Assert.IsFalse(allyA.IsAlive);
+            Assert.IsTrue(allyB.IsAlive);
+
+            // Raise enemy1 corpse at Stage 4 -> uses Stage4Cooldown (~30 s)
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(rIdx, enemy1.Position).WithMaster()));
+            Run(corr.CastTime + 0.05);
+            var summon = corr.GetActiveSummon(sim);
+            Assert.IsNotNull(summon);
+            Assert.AreEqual(corr.Stage4Cooldown - corr.CastTime, corr.CooldownRemaining, 0.25f,
+                "Stage 4 enemy raise must apply Stage4Cooldown (30 s)");
+            Assert.IsTrue(CorruptedHeroModifier.Of(summon).AllowDeadAllyControl);
+
+            // Alive allyB does NOT share control; dead allyA AND Sakura's player BOTH control the raised enemy!
+            Assert.AreSame(summon, sim.GetControlledCompanion(hero), "Sakura's player must retain control of raised enemy");
+            Assert.AreSame(summon, sim.GetControlledCompanion(allyA), "Dead ally must also be able to control raised enemy");
+            Assert.IsNull(sim.GetControlledCompanion(allyB), "Alive ally must keep controlling their own hero");
+
+            // Dead allyA can issue companion move orders to the raised enemy!
+            Vector2 moveGoal = summon.Position + new Vector2(0f, 350f);
+            Assert.IsTrue(sim.Apply(allyA, Order.Move(moveGoal).WithCompanion()),
+                "Dead ally must be able to move the raised enemy via companion order");
+            Run(0.25);
+            Assert.Greater(summon.Position.Y, 30f, "Raised enemy must execute orders issued by dead ally");
+
+            // Snapshot round-trip preserves AllowDeadAllyControl and dead-ally companion lookup!
+            var mirror = SimTest.RoundTrip(sim);
+            var mSummon = mirror.GetUnit(summon.Id);
+            Assert.IsTrue(CorruptedHeroModifier.Of(mSummon).AllowDeadAllyControl);
+            Assert.AreSame(mSummon, mirror.GetControlledCompanion(mirror.GetUnit(allyA.Id)));
+
+            // Co-controlling a raised enemy must NOT prevent raising dead allyA's own corpse!
+            Assert.IsTrue(corr.IsRaisableCorpse(sim, sakura, allyA),
+                "Dead ally co-controlling an enemy summon must still have their own corpse raisable");
+
+            // Raise dead allyA's own corpse at Stage 4 -> uses Stage4AllyRaiseCooldown (~75 s) and locks exclusive control to allyA
+            corr.CooldownRemaining = 0f;
+            sim.ApplyDamage(killer, allyB, 5000f); // Now allyB is also dead
+            Assert.IsFalse(allyB.IsAlive);
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(rIdx, allyA.Position).WithMaster()));
+            Run(corr.CastTime + 0.05);
+            Assert.AreEqual(corr.Stage4AllyRaiseCooldown - corr.CastTime, corr.CooldownRemaining, 0.25f,
+                "Stage 4 ally raise must apply Stage4AllyRaiseCooldown (75 s)");
+            var raisedAllyA = corr.GetActiveSummon(sim);
+            Assert.IsNotNull(raisedAllyA);
+            Assert.AreSame(raisedAllyA, sim.GetControlledCompanion(allyA), "Raised ally must control their own raised body");
+            Assert.IsNull(sim.GetControlledCompanion(allyB), "Another dead ally must NOT hijack a dedicated raised ally body");
         }
 
         [Test]
@@ -1645,88 +1840,142 @@ namespace Fbt.Core.Tests
             var s1 = new Vector2(1200f, 0f);
             var (heroA, sakuraA) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: -1200f);
             var (heroB, sakuraB) = SpawnPair(Loadouts.Zenitsu, Loadouts.DarkSakura, team: 1, x: 1200f);
-            var (nonSakuraHero, _) = SpawnPair(Loadouts.MetalBat, Loadouts.Rin, team: 0, x: -1000f);
+            var (nonSakuraHero, nonSakuraMaster) = SpawnPair(Loadouts.MetalBat, Loadouts.Rin, team: 0, x: -1000f);
             var dummy = sim.Spawn(1, new Vector2(600f, 0f), 500000f, 300f, Loadouts.Ricardo);
             IkkiD.Of(heroA).Radius = 0f;
             sim.StartMatch(s0, s1, Vector2.Zero);
             nonSakuraHero.BaseMaxHealth = 20000f;
             nonSakuraHero.Health = 20000f;
 
+            // Verify Sakura count scaling invariants: 1 Sakura = StageThresholds (5k/15k/25k/40k/65k), N Sakuras = baseline * N.
+            for (int st = 1; st <= AngraMainyuEventState.MaxStage; st++)
+            {
+                float base1 = AngraMainyuEventState.StageThresholds[st - 1];
+                Assert.AreEqual(base1, AngraMainyuEventState.StageThresholdFor(st, 1), 0.01f);
+                Assert.AreEqual(base1 * 2f, AngraMainyuEventState.StageThresholdFor(st, 2), 0.01f);
+                Assert.AreEqual(base1 * 3f, AngraMainyuEventState.StageThresholdFor(st, 3), 0.01f);
+                Assert.AreEqual(base1 * 4f, AngraMainyuEventState.StageThresholdFor(st, 4), 0.01f);
+            }
+            Assert.AreEqual(2, sim.CountDarkSakurasInMatch());
+            Assert.AreEqual(2, sim.Rounds.AngraMainyu.SakuraCount);
+            // Swapping a master loadout dynamically updates SakuraCount and live thresholds.
+            sim.SetMasterLoadout(nonSakuraMaster, Loadouts.DarkSakura);
+            Assert.AreEqual(3, sim.Rounds.AngraMainyu.SakuraCount);
+            Assert.AreEqual(AngraMainyuEventState.StageThresholdFor(1, 3), sim.Rounds.AngraMainyu.StageThreshold(1), 0.01f);
+            sim.SetMasterLoadout(nonSakuraMaster, Loadouts.Rin);
+            Assert.AreEqual(2, sim.Rounds.AngraMainyu.SakuraCount);
+            Assert.AreEqual(AngraMainyuEventState.StageThresholdFor(1, 2), sim.Rounds.AngraMainyu.StageThreshold(1), 0.01f);
+            float t1 = sim.Rounds.AngraMainyu.StageThreshold(1);
+            float t2 = sim.Rounds.AngraMainyu.StageThreshold(2);
+            float t3 = sim.Rounds.AngraMainyu.StageThreshold(3);
+            float t4 = sim.Rounds.AngraMainyu.StageThreshold(4);
+            float t5 = sim.Rounds.AngraMainyu.StageThreshold(5);
+
             // Non-Sakura player damage must NOT feed the shared Sakura evolution meter!
             sim.ApplyDamage(nonSakuraHero, dummy, 4000f);
             Assert.AreEqual(0f, sim.Rounds.AngraMainyu.SharedSakuraDamage, 0.01f);
             Assert.AreEqual(0, sim.Rounds.AngraMainyu.SakuraStage);
 
-            // Damage dealt by BOTH Dark Sakura players sums into one shared meter across all 5 stages!
-            sim.ApplyDamage(heroA, dummy, 6000f);
-            sim.ApplyDamage(heroB, nonSakuraHero, 4500f); // enemy Sakura dealing damage adds to shared pool too
-            Assert.AreEqual(1, sim.Rounds.AngraMainyu.SakuraStage, "10,500 shared Sakura damage reaches Stage 1");
+            // Damage dealt by BOTH Dark Sakura players sums into one shared meter across all 5 stages (scaled for 2 Sakuras)!
+            sim.ApplyDamage(heroA, dummy, t1 * 0.6f);
+            Assert.AreEqual(0, sim.Rounds.AngraMainyu.SakuraStage, "Below 2-Sakura Stage 1 threshold must remain Stage 0");
+            sim.ApplyDamage(heroB, nonSakuraHero, t1 * 0.5f); // enemy Sakura dealing damage adds to shared pool too
+            Assert.AreEqual(1, sim.Rounds.AngraMainyu.SakuraStage, "Crossing 2-Sakura Stage 1 threshold (5,000) reaches Stage 1");
             Assert.AreEqual(6, sakuraA.MasterMaxMana);
             Assert.AreEqual(6, sakuraB.MasterMaxMana);
             Assert.IsFalse(sim.Rounds.AngraMainyu.IsDarkSakuraModelUnlocked, "Black Shadow form remains active on Stage 1");
 
-            // Stage 2 (25,000) -> +2 max mana, still Black Shadow
-            sim.ApplyDamage(heroA, dummy, 15000f);
+            // Stage 1 -> Shadow Giant F still locked & hidden
+            Assert.IsFalse(sim.IsSlotVisible(sakuraA, 4), "Shadow Giant F must stay hidden at Stage 1");
+            Assert.IsFalse(sim.Apply(heroA, Order.Cast(4, heroA.Position + new Vector2(300f, 0f)).WithMaster()),
+                "Shadow Giant F must not be castable before Stage 2");
+
+            // Stage 2 (2-Sakura threshold 12,500) -> +2 max mana, still Black Shadow, AND Shadow Giant F unlocks!
+            sim.ApplyDamage(heroA, dummy, t2 - sim.Rounds.AngraMainyu.SharedSakuraDamage);
             Assert.AreEqual(2, sim.Rounds.AngraMainyu.SakuraStage);
             Assert.AreEqual(7, sakuraA.MasterMaxMana);
             Assert.IsFalse(sim.Rounds.AngraMainyu.IsDarkSakuraModelUnlocked);
+            Assert.IsTrue(sim.Rounds.AngraMainyu.IsShadowGiantUnlocked, "Stage 2 must unlock Shadow Giant F");
+            Assert.IsTrue(sim.IsSlotVisible(sakuraA, 4), "Shadow Giant F slot must become visible at Stage 2");
+            Assert.IsTrue(sim.IsSlotVisible(sakuraB, 4), "All Dark Sakura masters share Stage 2 unlock");
 
-            // Stage 3 (50,000) -> +3 max mana, unlocks Dark Sakura model!
-            sim.ApplyDamage(heroA, dummy, 25000f);
+            var giantF = DarkSakuraShadowGiant.Of(sakuraA);
+            Assert.IsNotNull(giantF);
+            var castPoint = heroA.Position + new Vector2(320f, 0f);
+            Assert.IsTrue(sim.Apply(heroA, Order.Cast(4, castPoint).WithMaster()),
+                "Black Shadow must be able to cast Shadow Giant F at Stage 2");
+            Run(giantF.CastTime + 0.05);
+            Assert.IsTrue(giantF.GiantActive, "Shadow Giant must manifest after cast");
+            Run(giantF.SlamDelay + giantF.LingerAfterSlam + 0.05);
+            Assert.IsFalse(giantF.GiantActive);
+
+            // Stage 3 (2-Sakura threshold 25,000) -> +3 max mana, unlocks Dark Sakura model, swaps R to Grail Corruption!
+            Assert.AreSame(DarkSakuraDevourCorpse.Of(sakuraA), sim.ActiveForm(sakuraA, 8));
+            sim.ApplyDamage(heroA, dummy, t3 - sim.Rounds.AngraMainyu.SharedSakuraDamage);
             Assert.AreEqual(3, sim.Rounds.AngraMainyu.SakuraStage);
             Assert.AreEqual(8, sakuraA.MasterMaxMana);
             Assert.AreEqual(8, sakuraB.MasterMaxMana);
-            Assert.IsTrue(sim.Rounds.AngraMainyu.IsDarkSakuraModelUnlocked, "Stage 3 (50,000) must unlock Dark Sakura model");
+            Assert.IsTrue(sim.Rounds.AngraMainyu.IsDarkSakuraModelUnlocked, "Stage 3 must unlock Dark Sakura model");
+            Assert.IsTrue(sim.Rounds.AngraMainyu.IsGrailCorruptionUnlocked, "Stage 3 must unlock Grail Corruption R");
+            Assert.AreSame(DarkSakuraCorruption.Of(sakuraA), sim.ActiveForm(sakuraA, 8));
+            Assert.AreSame(DarkSakuraCorruption.Of(sakuraB), sim.ActiveForm(sakuraB, 8));
 
-            // Stage 4 (75,000) -> +4 max mana
-            sim.ApplyDamage(heroA, dummy, 25000f);
+            // Stage 4 (2-Sakura threshold 37,500) -> +4 max mana
+            sim.ApplyDamage(heroA, dummy, t4 - sim.Rounds.AngraMainyu.SharedSakuraDamage);
             Assert.AreEqual(4, sim.Rounds.AngraMainyu.SakuraStage);
             Assert.AreEqual(9, sakuraA.MasterMaxMana);
             Assert.IsFalse(sim.Rounds.AngraMainyu.EventPending);
 
-            // Stage 5 (100,000) -> +5 max mana and queues Angra Mainyu event for the NEXT eligible round!
-            sim.ApplyDamage(heroA, dummy, 25000f);
+            // Stage 5 (2-Sakura threshold 50,000) -> +5 max mana; auto-spawn in matches is disabled (manual F10 trigger only)
+            sim.ApplyDamage(heroA, dummy, t5 - sim.Rounds.AngraMainyu.SharedSakuraDamage);
             Assert.AreEqual(5, sim.Rounds.AngraMainyu.SakuraStage);
             Assert.AreEqual(10, sakuraA.MasterMaxMana);
             Assert.AreEqual(10, sakuraB.MasterMaxMana);
-            Assert.IsTrue(sim.Rounds.AngraMainyu.EventPending, "Stage 5 must queue the Angra Mainyu special event");
-            Assert.IsFalse(sim.Rounds.AngraMainyu.Active, "Event must wait for the next round rather than interrupting mid-round");
+            Assert.IsFalse(sim.Rounds.AngraMainyu.EventPending, "Stage 5 must not queue Angra Mainyu auto-spawn while disabled");
+            Assert.IsFalse(sim.Rounds.AngraMainyu.Active, "Event must not start mid-round");
 
-            // Next round (Round 2) triggers Angra Mainyu Special Event (with briefing)!
+            // Next round (Round 2) remains a normal round when AutoSpawnInMatchesEnabled is false
             sim.EndRound(0);
             sim.Step();
             Assert.AreEqual(2, sim.Rounds.RoundNumber);
-            Assert.IsTrue(sim.Rounds.AngraMainyu.Active, "Next eligible round must launch Angra Mainyu event");
+            Assert.IsFalse(sim.Rounds.AngraMainyu.Active, "Normal rounds must not auto-spawn Angra Mainyu while disabled");
+            Assert.AreEqual(5, sim.Rounds.AngraMainyu.SakuraStage);
+            Assert.AreEqual(10, sakuraA.MasterMaxMana);
+
+            // Manual F10 Polygon launch still starts the Angra Mainyu Special Event (with briefing) cleanly!
+            sim.StartAngraMainyuEventRound(showBriefing: true);
+            Assert.IsTrue(sim.Rounds.AngraMainyu.Active, "F10 StartAngraMainyuEventRound must launch Angra Mainyu event");
             Assert.IsTrue(sim.Rounds.AngraMainyu.EventConsumed);
             Assert.IsFalse(sim.Rounds.AngraMainyu.EventPending);
             Assert.IsTrue(sim.Rounds.AngraMainyu.BossAlive);
             Assert.AreEqual(RoundEventId.AngraMainyu, sim.Rounds.EventBriefing.EventId);
             Assert.IsTrue(sim.IsEventBriefingPaused);
 
-            // All round heroes vote to skip the Event Briefing -> unpauses Round 2 cleanly!
+            // All round heroes vote to skip the Event Briefing -> unpauses cleanly!
             sim.VoteSkipEventBriefing(heroA);
             sim.VoteSkipEventBriefing(heroB);
             sim.VoteSkipEventBriefing(nonSakuraHero);
             sim.VoteSkipEventBriefing(dummy);
             Assert.IsFalse(sim.IsEventBriefingPaused, "Unanimous briefing skip must unpause Angra Mainyu round");
 
-            // Ending Round 2 -> Round 3 must NOT re-trigger Angra Mainyu (once per match) and preserves +5 stage max mana!
+            // Next round after F10 event does NOT re-trigger Angra Mainyu and preserves +5 stage max mana!
             sim.EndRound(0);
             sim.Step();
-            Assert.AreEqual(3, sim.Rounds.RoundNumber);
-            Assert.IsFalse(sim.Rounds.AngraMainyu.Active, "Angra Mainyu must trigger only once per match");
+            Assert.IsFalse(sim.Rounds.AngraMainyu.Active, "Angra Mainyu must not persist or re-trigger into next round");
             Assert.AreEqual(5, sim.Rounds.AngraMainyu.SakuraStage);
             Assert.AreEqual(10, sakuraA.MasterMaxMana);
         }
 
         [Test]
-        public void AngraMainyuEvent_BossLifecycle_DefensesAndComboSafety_AndClearOnBossDeath()
+        public void AngraMainyuEvent_BossLifecycle_SakuraAbsorptionEmpowerment_DefensesAndGrailShardReward()
         {
             var s0 = new Vector2(-1200f, 0f);
             var s1 = new Vector2(1200f, 0f);
-            var (hero0, _) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: -1200f);
+            var (hero0Sakura, _) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: -1200f);
+            var (hero0Ally, _) = SpawnPair(Loadouts.MetalBat, Loadouts.Rin, team: 0, x: -1100f);
             var (hero1, _) = SpawnPair(Loadouts.Zenitsu, Loadouts.Rin, team: 1, x: 1200f);
-            IkkiD.Of(hero0).Radius = 0f;
+            var (hero1Ally, _) = SpawnPair(Loadouts.Ricardo, Loadouts.Kiritsugu, team: 1, x: 1100f);
+            IkkiD.Of(hero0Sakura).Radius = 0f;
             sim.StartMatch(s0, s1, Vector2.Zero);
             sim.StartAngraMainyuEventRound(showBriefing: false);
 
@@ -1738,26 +1987,56 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(Loadouts.AngraGrail, boss.Loadout);
             Assert.AreEqual(UnitKind.Objective, boss.Kind);
             Assert.IsTrue(boss.IsAlive);
+            float baseBossMaxHp = boss.MaxHealth;
+            int baseOrbCount = ev.EffectiveOrbCount;
 
-            // Advance past Buy Phase & 5 s Intro into Phase 1 combat!
-            Run(sim.Rounds.BuyTimeRemaining + AngraMainyuEventState.IntroDuration + 1.0);
+            // Advance past Buy Phase & 8 s Intro + AbsorbStartDelay -> Master Sakura player is latched and pulled toward the Grail!
+            Run(sim.Rounds.BuyTimeRemaining + AngraMainyuEventState.IntroDuration + AngraMainyuEventState.AbsorbStartDelay + 0.15);
             Assert.IsFalse(sim.Rounds.InBuyPhase);
             Assert.AreEqual(0f, ev.IntroRemaining, 0.01f);
             Assert.IsFalse(ev.Phase2);
 
+            var absorbMod = AngraGrailAbsorbModifier.Of(hero0Sakura);
+            Assert.IsNotNull(absorbMod, "Hero paired with Master Dark Sakura must be pulled by the Grail");
+            Assert.IsNull(AngraGrailAbsorbModifier.Of(hero0Ally), "Non-Sakura teammate must not be pulled");
+            Assert.IsNull(AngraGrailAbsorbModifier.Of(hero1), "Non-Sakura enemy must not be pulled");
+            float startDist = Vector2.Distance(absorbMod.StartPos, ev.ArenaCenter);
+
+            // Step mid-pull and confirm hero physically moves closer to the Grail while hovering above ground!
+            Run(0.75);
+            Assert.IsTrue(hero0Sakura.IsAlive);
+            Assert.Less(Vector2.Distance(hero0Sakura.Position, ev.ArenaCenter), startDist - 50f,
+                "Pulled Sakura hero must move smoothly toward the Grail");
+            Assert.Greater(sim.UnitHeight(hero0Sakura), 10f, "Pulled Sakura hero must lift above ground");
+
+            // Finish absorption -> Sakura hero is consumed and the Grail is empowered!
+            Run(absorbMod.PullDuration + 0.25);
+            Assert.IsFalse(hero0Sakura.IsAlive, "Absorbed Dark Sakura hero must die upon reaching the Grail");
+            Assert.IsTrue(hero0Sakura.CorpseDevoured, "Absorbed hero must vanish into the Grail with no corpse left");
+            Assert.AreEqual(1, ev.AbsorbedSakuraCount, "Boss must record 1 absorbed Sakura");
+            Assert.Greater(boss.MaxHealth, baseBossMaxHp, "Absorbing a Sakura must raise Grail max HP");
+            Assert.Greater(ev.DamageMultiplier, 1f, "Absorbing a Sakura must raise Grail damage multiplier");
+            Assert.Less(ev.CooldownMultiplier, 1f, "Absorbing a Sakura must speed up Grail attack cadence");
+            Assert.Greater(ev.EffectiveOrbCount, baseOrbCount, "Absorbing a Sakura must add bonus Curse Orbs");
+
             // Verify both teams can damage the Greater Grail and dropping <=50% HP triggers Phase 2!
             float halfHp = boss.MaxHealth * 0.55f;
-            sim.ApplyDamage(hero0, boss, halfHp);
+            sim.ApplyDamage(hero0Ally, boss, halfHp);
             Run(0.10);
             Assert.IsTrue(ev.Phase2, "Dropping Greater Grail below 50% HP must awaken Phase 2");
 
-            // Place hero0 with LVL 2 defense right at Grail center and trigger Phase 2 Shockwave -> LVL 2 defense BLOCKS LVL 2 shockwave!
-            hero0.Position = ev.ArenaCenter + new Vector2(220f, 0f);
-            hero0.Health = hero0.MaxHealth;
-            hero0.MagicResistance = 0f;
-            sim.ApplyDefense(hero0, hero0, level: 2, duration: 5f, angle: 360f, parry: ParryKind.None);
+            // Clear earlier Mud/Giant hazards and knockbacks before isolated Shockwave defense test
+            ev.ClearHazards();
+            hero0Ally.Knockback = null;
+            hero1.Knockback = null;
 
-            // Also place hero1 with active Reaction Charm stun-guard right next to center -> must NOT be knocked back!
+            // Place hero0Ally with LVL 2 defense right at Grail center and trigger empowered Phase 2 Shockwave -> LVL 2 defense BLOCKS it!
+            hero0Ally.Position = ev.ArenaCenter + new Vector2(220f, 0f);
+            hero0Ally.Health = hero0Ally.MaxHealth;
+            hero0Ally.MagicResistance = 0f;
+            sim.ApplyDefense(hero0Ally, hero0Ally, level: 2, duration: 5f, angle: 360f, parry: ParryKind.None);
+
+            // Place hero1 with active Reaction Charm stun-guard right next to center -> takes EMPOWERED damage, no knockback!
             hero1.Position = ev.ArenaCenter + new Vector2(-220f, 0f);
             hero1.Health = hero1.MaxHealth;
             hero1.MagicResistance = 0f;
@@ -1768,21 +2047,85 @@ namespace Fbt.Core.Tests
             ev.ShockwaveElapsed = AngraMainyuEventState.ShockwaveTelegraphDuration - 0.05f;
             Run(0.12);
             Assert.IsFalse(ev.ShockwaveActive, "Shockwave must execute and clear");
-            Assert.AreEqual(hero0.MaxHealth, hero0.Health, 0.1f, "LVL 2 defense must block LVL 2 Angra Shockwave");
-            Assert.IsNull(hero0.Knockback);
-            Assert.Less(hero1.Health, hero1.MaxHealth, "Unprotected Reaction Charm hero takes damage");
+            Assert.AreEqual(hero0Ally.MaxHealth, hero0Ally.Health, 0.1f, "LVL 2 defense must block LVL 2 Angra Shockwave");
+            Assert.IsNull(hero0Ally.Knockback);
+            float dmgTaken = hero1.MaxHealth - hero1.Health;
+            Assert.Greater(dmgTaken, AngraMainyuEventState.ShockwaveDamage + 10f,
+                "Empowered Grail Shockwave must deal more damage than unempowered base");
             Assert.IsNull(hero1.Knockback, "Reaction Charm must prevent Angra Shockwave knockback");
 
-            // Killing the Greater Grail clears all hazards, sets BossDefeated, and does NOT end the round prematurely!
-            sim.ApplyDamage(hero0, boss, boss.MaxHealth * 2f);
+            // Team 1 (hero1) deals the killing blow to Angra Mainyu -> every hero on Team 1 gets +1 Grail Shard (no premature Yellow Talent)!
+            Assert.AreEqual(0, hero1.GrailShards);
+            Assert.AreEqual(0, hero1Ally.GrailShards);
+            Assert.AreEqual(0, hero0Ally.GrailShards);
+            sim.ApplyDamage(hero1, boss, boss.MaxHealth * 2f);
             Run(0.10);
             Assert.IsFalse(ev.BossAlive);
             Assert.IsTrue(ev.BossDefeated);
+            Assert.AreEqual(1, ev.KillerTeam, "Killing team must be recorded as Team 1");
+            Assert.AreEqual(hero1.Id, ev.KillerUnitId);
+            Assert.AreEqual(AngraMainyuEventState.KillRewardGrailShards, hero1.GrailShards,
+                "Killing hero must receive Grail Shard reward");
+            Assert.AreEqual(AngraMainyuEventState.KillRewardGrailShards, hero1Ally.GrailShards,
+                "Teammates of the killing hero must also receive Grail Shard reward");
+            Assert.AreEqual(0, hero0Ally.GrailShards, "Opposing team must not receive Grail Shard reward");
+            Assert.IsFalse(hero1.GrailYellowTalentGranted, "Angra kill shard must not prematurely consume Round 6 Yellow Talent");
             Assert.IsTrue(sim.Rounds.Active, "Defeating the Grail must not force-end the teamfight round");
             for (int i = 0; i < AngraMainyuEventState.MaxMudPools; i++)
                 Assert.IsFalse(ev.MudPools[i].Active);
             for (int i = 0; i < AngraMainyuEventState.MaxGiantStrikes; i++)
                 Assert.IsFalse(ev.GiantStrikes[i].Active);
+        }
+
+        [Test]
+        public void AngraMainyuEvent_BossDyingMidPull_ReleasesSakuraHeroSafely()
+        {
+            var s0 = new Vector2(-1200f, 0f);
+            var s1 = new Vector2(1200f, 0f);
+            var (heroSakura, _) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: -1200f);
+            var (heroKiller, _) = SpawnPair(Loadouts.Zenitsu, Loadouts.Rin, team: 1, x: 1200f);
+            IkkiD.Of(heroSakura).Radius = 0f;
+            sim.StartMatch(s0, s1, Vector2.Zero);
+            sim.StartAngraMainyuEventRound(showBriefing: false);
+
+            var boss = sim.GetUnit(sim.Rounds.AngraMainyu.BossUnitId);
+            Run(sim.Rounds.BuyTimeRemaining + AngraMainyuEventState.IntroDuration + AngraMainyuEventState.AbsorbStartDelay + 0.35);
+            Assert.IsNotNull(AngraGrailAbsorbModifier.Of(heroSakura), "Sakura hero must be mid-pull");
+
+            // Kill boss while Sakura hero is mid-pull -> hero survives and is freed cleanly!
+            sim.ApplyDamage(heroKiller, boss, boss.MaxHealth * 2f);
+            Run(0.05);
+            Assert.IsTrue(heroSakura.IsAlive, "Hero must survive if Grail is slain before absorption finishes");
+            Assert.IsNull(AngraGrailAbsorbModifier.Of(heroSakura), "Absorb pull modifier must clear on boss death");
+            Assert.AreEqual(0, sim.Rounds.AngraMainyu.AbsorbedSakuraCount);
+        }
+
+        [Test]
+        public void KillTrainingUnit_KillsHeroBypassingInfiniteHp_DownsMaster_AndKillsObjective()
+        {
+            var (hero, master) = SpawnPair(Loadouts.Ikki, Loadouts.DarkSakura, team: 0, x: 0f);
+            var dummy = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            sim.Dummy.Enabled = true;
+            sim.Dummy.InfiniteHp = true;
+            sim.Dummy.ControlledUnitId = hero.Id;
+
+            // Dummy with InfiniteHp still dies immediately to KillTrainingUnit, leaving a devourable corpse
+            Assert.IsTrue(sim.KillTrainingUnit(dummy));
+            Assert.IsFalse(dummy.IsAlive);
+            Assert.IsFalse(sim.KillTrainingUnit(dummy), "Already dead unit returns false");
+
+            // Master is downed cleanly instead of zeroing HP
+            Assert.IsTrue(sim.KillTrainingUnit(master));
+            Assert.AreEqual(MasterState.Downed, master.MasterState);
+            Assert.IsFalse(sim.KillTrainingUnit(master), "Already downed master returns false");
+
+            // Objective unit (Angra Grail) dies cleanly via KillTrainingUnit
+            sim.StartAngraMainyuEventRound(showBriefing: false);
+            var boss = sim.GetUnit(sim.Rounds.AngraMainyu.BossUnitId);
+            Assert.IsNotNull(boss);
+            Assert.IsTrue(boss.IsAlive);
+            Assert.IsTrue(sim.KillTrainingUnit(boss));
+            Assert.IsFalse(boss.IsAlive);
         }
     }
 }

@@ -73,11 +73,7 @@ namespace Fbt.View
         readonly VisualElement goldPopover;
         readonly Label goldPopoverTitle, goldPopoverMeta;
         readonly Button[] goldPopoverBtns = new Button[4];
-        readonly VisualElement angraBanner, angraBarFill;
-        readonly Label angraBannerTitle, angraBannerPhase, angraBannerValue;
-        int shownAngraMode = -1; // 0 = hidden, 1 = sakura stage pill, 2 = boss HP bar
-        int shownAngraSig = int.MinValue;
-        float shownAngraFill = -1f;
+        readonly AngraBossBarView angraBossBar;
         int goldPopoverUnitId = -1;
         Card goldPopoverAnchor;
         int goldPopoverOpenedFrame = -1;
@@ -122,12 +118,12 @@ namespace Fbt.View
             bountyPickText = root.Q<Label>("bounty-pick-text");
 
             goldPopover = BuildAllyGoldPopover(out goldPopoverTitle, out goldPopoverMeta, goldPopoverBtns);
-            angraBanner = BuildAngraBanner(out angraBannerTitle, out angraBannerPhase, out angraBannerValue, out angraBarFill);
+            angraBossBar = new AngraBossBarView();
             if (hudRoot != null)
             {
                 var lobbyEl = hudRoot.Q("lobby");
                 int idx = lobbyEl != null ? hudRoot.IndexOf(lobbyEl) : hudRoot.childCount;
-                if (angraBanner != null) hudRoot.Insert(idx, angraBanner);
+                if (angraBossBar?.Root != null) hudRoot.Insert(idx, angraBossBar.Root);
                 if (goldPopover != null) hudRoot.Insert(idx, goldPopover);
             }
         }
@@ -173,6 +169,12 @@ namespace Fbt.View
             }
         }
 
+        internal void HideFloatingBanners()
+        {
+            ClosePopover();
+            angraBossBar?.Hide();
+        }
+
         public void Update(Simulation world, Simulation remote, Unit own, Unit commandHero = null)
         {
             lastWorld = world;
@@ -197,8 +199,7 @@ namespace Fbt.View
                 ClosePopover();
                 hoveredUnitId = -1;
                 HudChrome.SetDisplay(bountyPickBanner, DisplayStyle.None);
-                HudChrome.SetDisplay(angraBanner, DisplayStyle.None);
-                shownAngraMode = 0;
+                angraBossBar?.Hide();
                 return;
             }
 
@@ -234,7 +235,7 @@ namespace Fbt.View
             bool seeEnemyGold = own?.CanSeeEnemyGold == true;
             bool ownPickOpen = ownBounty != null && ownBounty.IsBountyPickOpen;
             UpdateBountyPickBanner(world, ownBounty, ownPickOpen);
-            UpdateAngraBanner(world, ownPickOpen);
+            angraBossBar?.Update(world, ownPickOpen);
             CollectBountyMarks(world, remote, own);
 
             int heroCardIdx = 0;
@@ -963,180 +964,6 @@ namespace Fbt.View
             {
                 shownBountyBannerText = text;
                 bountyPickText.text = text;
-            }
-        }
-
-        static VisualElement BuildAngraBanner(
-            out Label titleLbl, out Label phaseLbl, out Label valueLbl, out VisualElement barFill)
-        {
-            var wrap = new VisualElement();
-            wrap.name = "angra-status-banner";
-            wrap.pickingMode = PickingMode.Ignore;
-            wrap.style.position = Position.Absolute;
-            wrap.style.top = 66;
-            wrap.style.left = Length.Percent(50);
-            wrap.style.translate = new Translate(Length.Percent(-50), 0);
-            wrap.style.minWidth = 264;
-            wrap.style.maxWidth = 390;
-            wrap.style.flexDirection = FlexDirection.Column;
-            wrap.style.paddingLeft = 10;
-            wrap.style.paddingRight = 10;
-            wrap.style.paddingTop = 4;
-            wrap.style.paddingBottom = 5;
-            wrap.style.backgroundColor = new Color(0.055f, 0.020f, 0.030f, 0.90f);
-            HudChrome.Border(wrap, 1, new Color(0.76f, 0.14f, 0.24f, 0.72f), 5);
-            wrap.style.display = DisplayStyle.None;
-
-            var topRow = new VisualElement();
-            topRow.pickingMode = PickingMode.Ignore;
-            topRow.style.flexDirection = FlexDirection.Row;
-            topRow.style.alignItems = Align.Center;
-            topRow.style.justifyContent = Justify.SpaceBetween;
-            topRow.style.marginBottom = 3;
-
-            titleLbl = new Label();
-            titleLbl.pickingMode = PickingMode.Ignore;
-            titleLbl.style.fontSize = 10.5f;
-            titleLbl.style.letterSpacing = 0.6f;
-            titleLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
-            titleLbl.style.color = new Color(0.98f, 0.84f, 0.86f, 1f);
-            titleLbl.style.marginRight = 8;
-            topRow.Add(titleLbl);
-
-            phaseLbl = new Label();
-            phaseLbl.pickingMode = PickingMode.Ignore;
-            phaseLbl.style.fontSize = 9.5f;
-            phaseLbl.style.letterSpacing = 0.5f;
-            phaseLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
-            phaseLbl.style.color = new Color(1.0f, 0.36f, 0.42f, 1f);
-            topRow.Add(phaseLbl);
-            wrap.Add(topRow);
-
-            var track = new VisualElement();
-            track.pickingMode = PickingMode.Ignore;
-            track.style.height = 7;
-            track.style.backgroundColor = new Color(0.14f, 0.04f, 0.06f, 0.95f);
-            track.style.overflow = Overflow.Hidden;
-            HudChrome.Border(track, 1, new Color(0.45f, 0.10f, 0.16f, 0.65f), 3);
-
-            barFill = new VisualElement();
-            barFill.pickingMode = PickingMode.Ignore;
-            barFill.style.height = Length.Percent(100);
-            barFill.style.width = Length.Percent(0);
-            barFill.style.backgroundColor = new Color(0.84f, 0.11f, 0.20f, 1f);
-            track.Add(barFill);
-            wrap.Add(track);
-
-            valueLbl = new Label();
-            valueLbl.pickingMode = PickingMode.Ignore;
-            valueLbl.style.fontSize = 9.5f;
-            valueLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
-            valueLbl.style.color = new Color(0.88f, 0.72f, 0.76f, 0.95f);
-            valueLbl.style.unityTextAlign = TextAnchor.MiddleCenter;
-            valueLbl.style.marginTop = 2;
-            wrap.Add(valueLbl);
-
-            return wrap;
-        }
-
-        void UpdateAngraBanner(Simulation world, bool bountyBannerVisible)
-        {
-            if (angraBanner == null) return;
-            if (world == null || (world.Rounds.Enabled && world.Rounds.MatchEnded))
-            {
-                if (shownAngraMode != 0)
-                {
-                    shownAngraMode = 0;
-                    HudChrome.SetDisplay(angraBanner, DisplayStyle.None);
-                }
-                return;
-            }
-
-            var angra = world.Rounds.AngraMainyu;
-            Unit boss = angra.Active && angra.BossAlive && angra.BossUnitId >= 0
-                ? world.GetUnit(angra.BossUnitId)
-                : null;
-            bool showBoss = boss != null && boss.IsAlive && boss.MaxHealth > 0f;
-            bool showStage = !showBoss && (world.HasAnyDarkSakuraInMatch() || angra.SharedSakuraDamage > 0f || angra.SakuraStage > 0);
-            int mode = showBoss ? 2 : showStage ? 1 : 0;
-
-            if (mode == 0)
-            {
-                if (shownAngraMode != 0)
-                {
-                    shownAngraMode = 0;
-                    HudChrome.SetDisplay(angraBanner, DisplayStyle.None);
-                }
-                return;
-            }
-
-            // Push slightly lower if the bounty-pick banner occupies top=66
-            float desiredTop = bountyBannerVisible ? 102f : 66f;
-            if (Mathf.Abs(angraBanner.style.top.value.value - desiredTop) > 0.5f)
-                angraBanner.style.top = desiredTop;
-
-            if (shownAngraMode != mode)
-            {
-                shownAngraMode = mode;
-                shownAngraSig = int.MinValue;
-                shownAngraFill = -1f;
-                HudChrome.SetDisplay(angraBanner, DisplayStyle.Flex);
-                angraBanner.style.minWidth = mode == 2 ? 340 : 254;
-            }
-
-            if (mode == 2)
-            {
-                int hpInt = Mathf.CeilToInt(boss.Health);
-                int maxInt = Mathf.Max(1, Mathf.CeilToInt(boss.MaxHealth));
-                int phaseState = angra.IntroRemaining > 0.05f ? 0 : (angra.Phase2 ? 2 : 1);
-                int sig = hpInt * 17 + maxInt * 3 + phaseState;
-                float pct = Mathf.Clamp01(boss.Health / boss.MaxHealth);
-                if (Mathf.Abs(pct - shownAngraFill) > 0.002f)
-                {
-                    shownAngraFill = pct;
-                    angraBarFill.style.width = Length.Percent(pct * 100f);
-                    angraBarFill.style.backgroundColor = phaseState == 2
-                        ? new Color(0.96f, 0.14f, 0.22f, 1f)
-                        : new Color(0.78f, 0.10f, 0.20f, 1f);
-                }
-                if (sig != shownAngraSig)
-                {
-                    shownAngraSig = sig;
-                    angraBannerTitle.text = "АНГРА МАЙНЬЮ · ВЕЛИКИЙ ГРААЛЬ";
-                    angraBannerPhase.text = phaseState == 0 ? "ПРОБУЖДЕНИЕ" : phaseState == 2 ? "ФАЗА II · ЯРОСТЬ" : "ФАЗА I";
-                    angraBannerValue.text = $"{hpInt:N0} / {maxInt:N0}";
-                }
-            }
-            else
-            {
-                int stage = angra.SakuraStage;
-                int dmgInt = Mathf.FloorToInt(angra.SharedSakuraDamage);
-                float nextThr = angra.NextStageThreshold;
-                float floor = angra.CurrentStageFloor;
-                int pendingFlag = angra.EventPending ? 1 : (angra.EventConsumed ? 2 : 0);
-                int sig = dmgInt * 13 + stage * 3 + pendingFlag;
-                float pct = stage >= AngraMainyuEventState.MaxStage
-                    ? 1f
-                    : Mathf.Clamp01((angra.SharedSakuraDamage - floor) / Mathf.Max(1f, nextThr - floor));
-                if (Mathf.Abs(pct - shownAngraFill) > 0.004f)
-                {
-                    shownAngraFill = pct;
-                    angraBarFill.style.width = Length.Percent(pct * 100f);
-                    angraBarFill.style.backgroundColor = stage >= AngraMainyuEventState.SakuraModelUnlockStage
-                        ? new Color(0.86f, 0.14f, 0.30f, 1f)
-                        : new Color(0.58f, 0.10f, 0.20f, 1f);
-                }
-                if (sig != shownAngraSig)
-                {
-                    shownAngraSig = sig;
-                    angraBannerTitle.text = stage >= AngraMainyuEventState.SakuraModelUnlockStage
-                        ? $"ТЁМНАЯ САКУРА · СТАДИЯ {stage}/5"
-                        : $"ЧЁРНАЯ ТЕНЬ · СТАДИЯ {stage}/5";
-                    angraBannerPhase.text = stage > 0 ? $"+{stage} ПЕЧ." : "0/5";
-                    angraBannerValue.text = stage >= AngraMainyuEventState.MaxStage
-                        ? (angra.EventPending ? "ПРИЗЫВ АНГРА МАЙНЬЮ В СЛЕД. РАУНДЕ" : "АНГРА МАЙНЬЮ ПРОБУЖДЁН")
-                        : $"{dmgInt:N0} / {nextThr:N0}";
-                }
             }
         }
     }

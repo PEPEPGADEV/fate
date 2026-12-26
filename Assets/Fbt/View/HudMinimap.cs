@@ -319,7 +319,8 @@ namespace Fbt.View
                         if (drawnWorld.HidesOutOfSightAllies(own) && (u.IsHiddenFromMap || !drawnWorld.IsVisibleTo(u, own)))
                             continue;
                     }
-                    else if (u.IsHiddenFromMap || drawnWorld.IsCamouflagedFrom(u, own) || !drawnWorld.IsVisibleTo(u, own))
+                    else if (u.IsHiddenFromMap || drawnWorld.IsCamouflagedFrom(u, own) || !drawnWorld.IsVisibleTo(u, own)
+                        || (FogOfWarView.IsTriadHeadConcussed && FogOfWarView.TrySampleSimPointVisible(u.Position, out bool headMinimapVis) && !headMinimapVis))
                     {
                         continue;
                     }

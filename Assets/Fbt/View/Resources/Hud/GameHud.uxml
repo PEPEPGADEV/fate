@@ -505,6 +505,9 @@
                         <ui:Button name="restore-heroes" text="ВОССТАНОВИТЬ ХП/КД" class="drawer-restore" tooltip="Оживить и исцелить всех тестовых героев, сбросить перезарядки" />
                         <ui:Toggle name="wtf" class="settings-toggle drawer-toggle-chip drawer-wtf-chip" label="WTF" tooltip="WTF — способности без перезарядки" />
                     </ui:VisualElement>
+                    <ui:VisualElement name="preview-kill-row" class="drawer-quick-row drawer-kill-row">
+                        <ui:Button name="kill-selected-unit" text="УБИТЬ ВЫДЕЛЕННОГО" class="drawer-danger drawer-kill-btn" tooltip="Мгновенно убить выделенного персонажа или юнита (в обход неуязвимости, возрождения и бесконечного здоровья манекена)" />
+                    </ui:VisualElement>
                     <ui:VisualElement name="preview-speed-row" class="drawer-speed-row">
                         <ui:Label name="speed-label" text="ВРЕМЯ" class="drawer-field-label drawer-speed-label" tooltip="Скорость времени" />
                         <ui:VisualElement name="preview-speed" class="drawer-seg-group speed-options">
@@ -690,7 +693,7 @@
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row">
                                     <ui:Button name="event-angra-skip-btn" text="ПРОП. ФАЗУ" tooltip="Пропустить интро (5 с) или сразу перейти во 2-ю фазу Ангра Майнью" />
-                                    <ui:Button name="event-angra-dmg-btn" text="+25 000 УРОНА" tooltip="Добавить +25 000 в общий счётчик стадий Тёмной Сакуры (10k/25k/50k/75k/100k)" />
+                                    <ui:Button name="event-angra-dmg-btn" text="+1 СТАДИЯ" tooltip="Поднять общую стадию Тёмной Сакуры до следующего порога (пороги зависят от числа Сакур в матче)" />
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
                                     <ui:Button name="event-angra-briefing-btn" text="БРИФИНГ" tooltip="Показать стартовый брифинг «Призыва Ангра Майнью» без паузы" />
@@ -722,6 +725,7 @@
                     <ui:VisualElement name="settings-tabs" class="settings-tabs">
                         <ui:Button name="tab-control" class="settings-tab-btn active" />
                         <ui:Button name="tab-keys" class="settings-tab-btn" />
+                        <ui:Button name="tab-heroes" class="settings-tab-btn" />
                         <ui:Button name="tab-firstperson" class="settings-tab-btn" />
                         <ui:Button name="tab-camera" class="settings-tab-btn" />
                         <ui:Button name="tab-selection" class="settings-tab-btn" />

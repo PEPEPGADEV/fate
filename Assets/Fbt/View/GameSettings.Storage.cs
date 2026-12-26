@@ -101,6 +101,8 @@ namespace Fbt.View
             shopBind = LoadActionBind(KeyShopStr, null, Key.None, DefaultShopBind);
             quickBuyBind = LoadActionBind(KeyQuickBuyStr, null, Key.None, DefaultQuickBuyBind);
             stickyBuyBind = LoadActionBind(KeyStickyBuyStr, null, Key.None, DefaultStickyBuyBind);
+            stickyBuy2Bind = LoadActionBind(KeyStickyBuy2Str, null, Key.None, DefaultStickyBuy2Bind);
+            stickyBuy3Bind = LoadActionBind(KeyStickyBuy3Str, null, Key.None, DefaultStickyBuy3Bind);
             shopPinnedItemsRaw = getString(KeyShopPinnedItems, null);
             string rawSelfCast = getString(KeySelfCastStr, null);
             selfCastBind = rawSelfCast != null && InputBind.TryParseSelfCast(rawSelfCast, out var parsedSelfCast)
@@ -223,10 +225,14 @@ namespace Fbt.View
         }
 
 
+        static readonly string[] AllTabIds =
+        {
+            "control", "keys", "heroes", "firstperson", "camera", "selection", "graphics", "sound", "music", "interface",
+        };
+
         public void ResetTab(string tabId)
         {
-            if (!new HashSet<string>(StringComparer.Ordinal)
-                { "control", "keys", "firstperson", "camera", "selection", "graphics", "sound", "music", "interface" }.Contains(tabId))
+            if (Array.IndexOf(AllTabIds, tabId) < 0)
                 return;
 
             ResetTabSilent(tabId);
@@ -237,8 +243,8 @@ namespace Fbt.View
 
         public void ResetToDefaults()
         {
-            foreach (var tab in new[] { "control", "keys", "firstperson", "camera", "selection", "graphics", "sound", "music", "interface" })
-                ResetTabSilent(tab);
+            for (int i = 0; i < AllTabIds.Length; i++)
+                ResetTabSilent(AllTabIds[i]);
             ApplyAudio(lastFocused);
             saveStore();
             Changed?.Invoke();
@@ -254,9 +260,6 @@ namespace Fbt.View
                     rightClickCancelsAim = false; setInt(KeyRightClickCancelsAim, 0);
                     cancelActionOnlyWithStop = false; setInt(KeyCancelActionOnlyWithStop, 0);
                     autoRepeatRightMouse = true; setInt(KeyAutoRepeatRmb, 1);
-                    groundZoneInteractByAttackClick = false; setInt(KeyGroundZoneInteractByAttackClick, 0);
-                    groundTrackInteractByAttackClick = false; setInt(KeyGroundTrackInteractByAttackClick, 0);
-                    lockCommandBookWhenFull = false; setInt(KeyLockCommandBookWhenFull, 0);
                     break;
                 case "keys":
                     for (int i = 0; i < SlotCount; i++)
@@ -286,13 +289,21 @@ namespace Fbt.View
                     WriteActionBind(ActionBinding.Scoreboard, DefaultScoreboardBind);
                     WriteActionBind(ActionBinding.PauseMatch, DefaultPauseMatchBind);
                     WriteActionBind(ActionBinding.Ping, DefaultPingBind);
-                    WriteActionBind(ActionBinding.DrawStory, DefaultDrawStoryBind);
-                    WriteActionBind(ActionBinding.RemovePortal, DefaultRemovePortalBind);
-                    WriteActionBind(ActionBinding.SeveredHand, DefaultSeveredHandBind);
                     WriteActionBind(ActionBinding.SelfCast, DefaultSelfCastBind);
                     WriteActionBind(ActionBinding.Shop, DefaultShopBind);
                     WriteActionBind(ActionBinding.QuickBuy, DefaultQuickBuyBind);
                     WriteActionBind(ActionBinding.StickyBuy, DefaultStickyBuyBind);
+                    WriteActionBind(ActionBinding.StickyBuy2, DefaultStickyBuy2Bind);
+                    WriteActionBind(ActionBinding.StickyBuy3, DefaultStickyBuy3Bind);
+                    SyncLegacyKeyFields();
+                    break;
+                case "heroes":
+                    groundZoneInteractByAttackClick = false; setInt(KeyGroundZoneInteractByAttackClick, 0);
+                    groundTrackInteractByAttackClick = false; setInt(KeyGroundTrackInteractByAttackClick, 0);
+                    lockCommandBookWhenFull = false; setInt(KeyLockCommandBookWhenFull, 0);
+                    WriteActionBind(ActionBinding.DrawStory, DefaultDrawStoryBind);
+                    WriteActionBind(ActionBinding.RemovePortal, DefaultRemovePortalBind);
+                    WriteActionBind(ActionBinding.SeveredHand, DefaultSeveredHandBind);
                     SyncLegacyKeyFields();
                     break;
                 case "firstperson":

@@ -32,7 +32,7 @@ namespace Fbt.View
 
         internal void TryQuickBuyHotkey() => shopQuickBuy?.TryQuickBuyHotkey();
 
-        internal void TryStickyBuyHotkey() => shopQuickBuy?.TryStickyBuyHotkey();
+        internal void TryStickyBuyHotkey(int slot) => shopQuickBuy?.TryStickyBuyHotkey(slot);
 
         void EnsureShopOpenForPin()
         {

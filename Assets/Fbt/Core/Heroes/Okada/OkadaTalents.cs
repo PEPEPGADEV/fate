@@ -10,15 +10,15 @@ namespace Fbt.Core
         // White nodes (0..7 — 1 Manslayer stat petal + 1 focused mechanical petal per Q/W/F/E/D/R/T)
         /// <summary>White 0 — «Кровь хитокири»: +8 AGI and +20 Move Speed, doubled (+16 AGI, +40 MS) while Manslayer (D) is active.</summary>
         public const int HitokiriBlood = 0;
-        /// <summary>White 1 — «Сжатый шаг»: +120 Q cast range; hitting an enemy hero with Q reduces current W and E cooldowns by 1.5 s (once per cast).</summary>
+        /// <summary>White 1 — «Сжатый шаг»: +120 Q cast range; hitting an enemy hero with Q reduces current W and E cooldowns by 1.0 s (once per cast).</summary>
         public const int CompressedStride = 1;
         /// <summary>White 2 — «Обманный блик»: W iaido decoys start at 30% charge and last +0.8 s longer; swapping with a clone (W2 / Phantom swap) grants +25% Move Speed for 1.5 s.</summary>
         public const int PhantomGlint = 2;
         /// <summary>White 3 — «Петля на горло»: +100 F cast range, -0.06 s F snap delay (0.36 -> 0.30 s), and caught enemies lose 10% Magic Resistance for 3.5 s.</summary>
         public const int ThroatNoose = 3;
-        /// <summary>White 4 — «Холодные ножны»: +100 E iaido lunge distance, cancelling E stance refunds 75% cooldown (instead of 50%), and proximity auto-counter deals +0.50x AGI bonus damage.</summary>
+        /// <summary>White 4 — «Холодные ножны»: +100 E iaido lunge distance, cancelling E stance refunds 60% cooldown (instead of 50%), and proximity auto-counter deals +0.28x AGI bonus damage.</summary>
         public const int ColdSheath = 4;
-        /// <summary>White 5 — «Нервы дуэлянта»: +1.5 s active Manslayer duration (4.5 -> 6.0 s) and successful D parry reduces current Q/W/E/F cooldowns by 1.5 s (whiff CD unchanged).</summary>
+        /// <summary>White 5 — «Нервы дуэлянта»: +1.5 s active Manslayer duration (4.5 -> 6.0 s) and successful D parry reduces current Q/W/E/F cooldowns by 1.0 s (whiff CD unchanged).</summary>
         public const int DuelistNerves = 5;
         /// <summary>White 6 — «Зеркало клинка»: stolen R techniques deal +15% damage, gain +15% reach/range, and casting R grants or extends Manslayer by 2.0 s.</summary>
         public const int BladeMirror = 6;
@@ -26,9 +26,9 @@ namespace Fbt.Core
         public const int SilenceBorder = 7;
 
         // Yellow nodes (8..11 — 4 unrestricted mechanical upgrades, all 4 learnable)
-        /// <summary>Yellow 8 — «Взгляд гения»: passive R sight-copy of nearby enemy hero casts (LVL 1, 8 s CD) + D-parry stolen R always Manslayer-empowered with +20% damage (no recast).</summary>
+        /// <summary>Yellow 8 — «Взгляд гения»: passive R sight-copy of nearby enemy hero casts (LVL 1, 12 s CD) + D-parry stolen R always Manslayer-empowered with +15% damage (no recast).</summary>
         public const int GeniusEye = 8;
-        /// <summary>Yellow 9 — «Сжатый шаг · Ловушка»: Q mid-dash recast stops in place with a 250 u circle slash (1.0x AGI), Q roots for 0.60 s, and Q/E dashing through charging F Pincers snaps F immediately and grants 2.5 s Manslayer.</summary>
+        /// <summary>Yellow 9 — «Сжатый шаг · Ловушка»: Q mid-dash recast stops in place with a 250 u circle slash (0.80x AGI), Q roots for 0.60 s, and Q/E dashing through charging F Pincers snaps F immediately and grants 2.5 s Manslayer.</summary>
         public const int CompressedStep = 9;
         /// <summary>Yellow 10 — «Выдержка ножен»: E stance &amp; W decoys charge 50% faster, cancelling E stores the charge for 1.5 s (up to +40% damage on next Q/W/F/R), and charged E/W slashes destroy enemy projectiles (LVL ≤ 1 at ≥50%, LVL ≤ 2 + Pure E damage at 100%, no stun).</summary>
         public const int SheathPoise = 10;
@@ -38,7 +38,7 @@ namespace Fbt.Core
         // Red nodes (12..13 — mutually exclusive capstones)
         /// <summary>
         /// Red 12 — «Театр теней Тосы»: up to 3 persistent W-style iaido clones (6 s, W gains 2 charges, Q &amp; E also plant clones),
-        /// Alt+W position swap with clone nearest cursor (1.5 s CD), synchronized cross-iaido lunges on E/trap/T with anti-oneshot scaling.
+        /// W position swap with clone nearest cursor (3.5 s CD), synchronized cross-iaido lunges on E/trap/T with anti-oneshot scaling.
         /// </summary>
         public const int PhantomIaido = 12;
         /// <summary>
@@ -52,7 +52,7 @@ namespace Fbt.Core
         public const float HitokiriBloodBaseAgi = 5f;
         public const float HitokiriBloodBaseMs = 12f;
         public const float CompressedStrideBonusQRange = 120f;
-        public const float CompressedStrideWECooldownReduction = 1.50f;
+        public const float CompressedStrideWECooldownReduction = 1.00f;
         public const float PhantomGlintBaseCharge = 0.30f;
         public const float PhantomGlintBonusDuration = 0.80f;
         public const float PhantomGlintSwapHastePercent = 25f;
@@ -62,10 +62,10 @@ namespace Fbt.Core
         public const float ThroatNooseMagicResistReduction = 0.10f;
         public const float ThroatNooseShredDuration = 3.50f;
         public const float ColdSheathBonusEDashDist = 100f;
-        public const float ColdSheathCancelRefundFraction = 0.65f;
-        public const float ColdSheathCounterBonusAgiMult = 0.35f;
+        public const float ColdSheathCancelRefundFraction = 0.60f;
+        public const float ColdSheathCounterBonusAgiMult = 0.28f;
         public const float DuelistNervesActiveDurationBonus = 1.50f;
-        public const float DuelistNervesParryCdr = 1.50f;
+        public const float DuelistNervesParryCdr = 1.00f;
         public const float BladeMirrorDamageBonus = 0.10f;
         public const float BladeMirrorRangeBonus = 0.15f;
         public const float BladeMirrorManslayerDuration = 2.00f;
@@ -76,12 +76,12 @@ namespace Fbt.Core
         // Yellow 8 (GeniusEye) tuning
         public const float GeniusEyeObserveRadius = 600f;
         public const float GeniusEyeDecoyObserveRadius = 320f;
-        public const float GeniusEyeObserveCooldown = 7.0f;
+        public const float GeniusEyeObserveCooldown = 12.0f;
         public const float GeniusEyeParryDamageBonus = 0.15f;
 
         // Yellow 9 (CompressedStep) tuning
         public const float CompressedStepBrakeSlashRadius = 250f;
-        public const float CompressedStepBrakeSlashAgiMult = 1.00f;
+        public const float CompressedStepBrakeSlashAgiMult = 0.80f;
         public const float CompressedStepQRootDuration = 0.60f;
         public const float CompressedStepFSnapDelay = 0.04f;
         public const float CompressedStepFManslayerDuration = 2.5f;
@@ -116,7 +116,7 @@ namespace Fbt.Core
         public const float PhantomIaidoWCastGap = 0.35f;
         public const float PhantomIaidoDecoyDuration = 6.0f;
         public const float PhantomIaidoChargeFullTime = 2.60f;
-        public const float PhantomIaidoSwapCooldown = 2.25f;
+        public const float PhantomIaidoSwapCooldown = 3.50f;
         public const float PhantomIaidoCursorSwapRadius = 175f;
         public const float PhantomIaidoESidestepDistance = 160f;
         public const float PhantomIaidoChainRange = 750f;
@@ -139,15 +139,15 @@ namespace Fbt.Core
         public const float SteelRhythmPostureDamageHitCap = 20f;
         public const float SteelRhythmMikiriRootDuration = 0.85f;
         public const float SteelRhythmMeleeCounterRange = 440f;
-        public const float SteelRhythmMeleeCounterAgiMult = 1.15f;
+        public const float SteelRhythmMeleeCounterAgiMult = 0.92f;
         public const float SteelRhythmReflectedSpeedMult = 1.35f;
         public const float SteelRhythmPostureBreakStun = 0.85f;
         public const float SteelRhythmDeathblowWindow = 3.5f;
         public const float SteelRhythmDeathblowDashRange = 680f;
-        public const float SteelRhythmDeathblowActiveAgiMult = 2.80f;
-        public const float SteelRhythmDeathblowActiveMissingHpFraction = 0.08f;
-        public const float SteelRhythmDeathblowProcAgiMult = 1.60f;
-        public const float SteelRhythmDeathblowProcMissingHpFraction = 0.06f;
+        public const float SteelRhythmDeathblowActiveAgiMult = 2.24f;
+        public const float SteelRhythmDeathblowActiveMissingHpFraction = 0.064f;
+        public const float SteelRhythmDeathblowProcAgiMult = 1.28f;
+        public const float SteelRhythmDeathblowProcMissingHpFraction = 0.048f;
 
         public static bool Has(Unit u, int node) => u != null && u.Loadout == Loadouts.Okada && u.HasTalent(node);
         public static bool HasHitokiriBlood(Unit u) => Has(u, HitokiriBlood);

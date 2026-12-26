@@ -42,6 +42,7 @@ namespace Fbt.View
         readonly VisualElement arenaCard;
         readonly Label arenaOwnRoleLabel;
         readonly Label arenaOwnHintLabel;
+        readonly Label arenaMalfunctionLabel;
         readonly Button[] pilotChips = new Button[3];
         readonly Label[] pilotChipTexts = new Label[3];
         readonly int[] pilotChipUnitIds = { -1, -1, -1 };
@@ -236,6 +237,19 @@ namespace Fbt.View
             arenaOwnHintLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
             arenaOwnHintLabel.style.marginTop = 2;
 
+            arenaMalfunctionLabel = HudChrome.Lbl("", 10.5f, new Color(1.00f, 0.84f, 0.56f, 1f), FontStyle.Bold);
+            arenaMalfunctionLabel.style.whiteSpace = WhiteSpace.Normal;
+            arenaMalfunctionLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
+            arenaMalfunctionLabel.style.marginTop = 5;
+            arenaMalfunctionLabel.style.display = DisplayStyle.None;
+            HudChrome.StyleBox(
+                arenaMalfunctionLabel,
+                padV: 3,
+                padH: 10,
+                bg: new Color(0.28f, 0.06f, 0.05f, 0.94f),
+                border: new Color(1.00f, 0.42f, 0.24f, 0.88f),
+                radius: 4);
+
             var chipsRow = new VisualElement { pickingMode = PickingMode.Ignore };
             chipsRow.style.flexDirection = FlexDirection.Row;
             chipsRow.style.flexWrap = Wrap.Wrap;
@@ -277,6 +291,7 @@ namespace Fbt.View
 
             arenaCard.Add(arenaOwnRoleLabel);
             arenaCard.Add(arenaOwnHintLabel);
+            arenaCard.Add(arenaMalfunctionLabel);
             arenaCard.Add(chipsRow);
             arenaWrap.Add(arenaCard);
             HudChrome.MountInHudRoot(root, arenaWrap);
@@ -501,29 +516,42 @@ namespace Fbt.View
             int hId = duel.TriadPilotOf(team, TriadRole.Head);
             int haId = duel.TriadPilotOf(team, TriadRole.Hands);
             int lId = duel.TriadPilotOf(team, TriadRole.Legs);
+            var malf = duel.TriadMalfunctionsOf(team);
             bool canSwitchSandbox = net != null && net.CanCommandForeignUnits;
             int actorId = actorHero != null ? actorHero.Id : -1;
-            int sig = HashCode.Combine(team, (int)myRole, hId, haId, lId, actorId, canSwitchSandbox);
+            int sig = HashCode.Combine(team, (int)myRole, hId, haId, lId, actorId, canSwitchSandbox, (int)malf);
             if (sig == lastArenaSig) return;
             lastArenaSig = sig;
 
             var accent = RoleAccent(myRole);
-            HudChrome.BorderColor(arenaCard, accent);
+            HudChrome.BorderColor(arenaCard, malf != TriadMalfunction.None ? new Color(1.00f, 0.42f, 0.24f, 0.92f) : accent);
             arenaOwnRoleLabel.style.color = accent;
             arenaOwnRoleLabel.text = myRole switch
             {
-                TriadRole.Head => "ВАША РОЛЬ: ГОЛОВА · КАМЕРА · СПОСОБНОСТИ · ПРЕДМЕТЫ",
+                TriadRole.Head => "ВАША РОЛЬ: ГОЛОВА · КАМЕРА · СПОСОБНОСТИ · КНИГА ПОЧИНКИ [G]",
                 TriadRole.Hands => "ВАША РОЛЬ: РУКИ · СНАЙПЕРСКИЙ ПРИЦЕЛ И МАСТЕР",
                 TriadRole.Legs => "ВАША РОЛЬ: НОГИ · ПЕРЕДВИЖЕНИЕ И АВТОАТАКИ",
                 _ => "ЗРИТЕЛЬ ТРИУМВИРАТА",
             };
             arenaOwnHintLabel.text = myRole switch
             {
-                TriadRole.Head => "Ведите камеру для себя и Ног, нажимайте Q/W/E/D/F/R/T и предметы 1–6 — всё летит в прицел Рук (свой курсор скрыт, Alt — показать).",
+                TriadRole.Head => "Ведите камеру для себя и Ног, нажимайте Q/W/E/D/F/R/T и предметы 1–6 в прицел Рук; на [G] — Книга починки.",
                 TriadRole.Hands => "Мышь двигает прицел, колесо — зум, Пробел — на героя; управляйте Мастером (вокруг темно, Alt — курсор).",
                 TriadRole.Legs => "Двигайтесь на WASD или стрелках; ПКМ — автоатака и зоны в прицел Рук (камера за Головой, свой курсор скрыт, Alt — показать).",
                 _ => "Вы наблюдаете за общим героем команды и прицелом Рук.",
             };
+
+            if (malf != TriadMalfunction.None)
+            {
+                string repairKey = GameSettings.Current.GetSlotBind(7).FormatShort();
+                if (string.IsNullOrEmpty(repairKey)) repairKey = "G";
+                arenaMalfunctionLabel.text = FormatMalfunctionAlert(myRole, malf, repairKey);
+                HudChrome.SetDisplay(arenaMalfunctionLabel, DisplayStyle.Flex);
+            }
+            else
+            {
+                HudChrome.SetDisplay(arenaMalfunctionLabel, DisplayStyle.None);
+            }
 
             int[] holders = { hId, haId, lId };
             for (int i = 0; i < 3; i++)
@@ -533,17 +561,55 @@ namespace Fbt.View
                 pilotChipUnitIds[i] = uid;
                 var u = uid >= 0 ? world.GetUnit(uid) : null;
                 bool activeChip = actorId >= 0 && uid == actorId;
+                bool chipBroken = (role == TriadRole.Head && (malf & TriadMalfunction.HeadConcussed) != 0)
+                    || (role == TriadRole.Hands && (malf & TriadMalfunction.HandsGunDamaged) != 0)
+                    || (role == TriadRole.Legs && (malf & TriadMalfunction.LegsControlsBroken) != 0);
                 var chipAccent = RoleAccent(role);
                 pilotChips[i].pickingMode = canSwitchSandbox && uid >= 0 ? PickingMode.Position : PickingMode.Ignore;
                 pilotChips[i].SetEnabled(true);
-                HudChrome.BorderColor(pilotChips[i], activeChip ? HudTheme.GoldBright : new Color(chipAccent.r, chipAccent.g, chipAccent.b, 0.42f));
-                pilotChips[i].style.backgroundColor = activeChip
-                    ? new Color(chipAccent.r * 0.25f + 0.08f, chipAccent.g * 0.25f + 0.08f, chipAccent.b * 0.25f + 0.08f, 0.96f)
-                    : new Color(HudTheme.PanelSoft.r, HudTheme.PanelSoft.g, HudTheme.PanelSoft.b, 0.85f);
+                HudChrome.BorderColor(pilotChips[i], chipBroken
+                    ? new Color(1.00f, 0.36f, 0.26f, 0.96f)
+                    : activeChip ? HudTheme.GoldBright : new Color(chipAccent.r, chipAccent.g, chipAccent.b, 0.42f));
+                pilotChips[i].style.backgroundColor = chipBroken
+                    ? new Color(0.30f, 0.07f, 0.06f, 0.95f)
+                    : activeChip
+                        ? new Color(chipAccent.r * 0.25f + 0.08f, chipAccent.g * 0.25f + 0.08f, chipAccent.b * 0.25f + 0.08f, 0.96f)
+                        : new Color(HudTheme.PanelSoft.r, HudTheme.PanelSoft.g, HudTheme.PanelSoft.b, 0.85f);
                 string who = u != null ? PlayerOrHeroName(u) : "—";
-                pilotChipTexts[i].text = $"{RoleShortTitle(role)}: {who}";
-                pilotChipTexts[i].style.color = activeChip ? HudTheme.GoldBright : HudTheme.Text;
+                pilotChipTexts[i].text = chipBroken
+                    ? $"{RoleShortTitle(role)}: {who} [!]"
+                    : $"{RoleShortTitle(role)}: {who}";
+                pilotChipTexts[i].style.color = chipBroken
+                    ? new Color(1.00f, 0.78f, 0.54f, 1f)
+                    : activeChip ? HudTheme.GoldBright : HudTheme.Text;
             }
+        }
+
+        static string FormatMalfunctionAlert(TriadRole myRole, TriadMalfunction malf, string repairKey)
+        {
+            string list = FormatMalfunctionList(malf);
+            if (myRole == TriadRole.Head)
+            {
+                return (malf & TriadMalfunction.HeadConcussed) != 0
+                    ? $"КОМАНДИР КОНТУЖЕН (ОБЗОР И КЛАВИШИ СБИТЫ) · ОТКРОЙТЕ КНИГУ ПОЧИНКИ [{repairKey}] · {list}"
+                    : $"ПОВРЕЖДЕНО: {list} — ОТКРОЙТЕ КНИГУ ПОЧИНКИ [{repairKey}]!";
+            }
+            if (myRole == TriadRole.Hands && (malf & TriadMalfunction.HandsGunDamaged) != 0)
+                return "НАВОДЧИК КОНТУЖЕН: ПРИЦЕЛ ТРЯСЁТСЯ И ЗАМЕДЛЕН — ГОЛОВА ДОЛЖНА ПОЧИНИТЬ!";
+            if (myRole == TriadRole.Legs && (malf & TriadMalfunction.LegsControlsBroken) != 0)
+                return "ХОДОВАЯ ПОВРЕЖДЕНА: ИНВЕРСИЯ И ЗАДЕРЖКА — ГОЛОВА ДОЛЖНА ПОЧИНИТЬ!";
+            return $"ПОВРЕЖДЕНО: {list} — ГОЛОВА ЧИНИТ ЧЕРЕЗ КНИГУ ПОЧИНКИ";
+        }
+
+        static string FormatMalfunctionList(TriadMalfunction malf)
+        {
+            string res = "";
+            if ((malf & TriadMalfunction.HandsGunDamaged) != 0) res = "Орудие (Руки)";
+            if ((malf & TriadMalfunction.LegsControlsBroken) != 0)
+                res = string.IsNullOrEmpty(res) ? "Ходовая (Ноги)" : $"{res}, Ходовая (Ноги)";
+            if ((malf & TriadMalfunction.HeadConcussed) != 0)
+                res = string.IsNullOrEmpty(res) ? "Командир (Голова)" : $"{res}, Командир (Голова)";
+            return res;
         }
 
         string PlayerOrHeroName(Unit u)
@@ -577,7 +643,7 @@ namespace Fbt.View
 
         internal static string RoleShortDuty(TriadRole role) => role switch
         {
-            TriadRole.Head => "Ведёт камеру Головы и Ног, прожимает способности (Q/W/E/D/F/R/T) и предметы (1–6) в прицел Рук; курсор скрыт.",
+            TriadRole.Head => "Ведёт камеру Головы и Ног, прожимает способности (Q/W/E/D/F/R/T), предметы (1–6) и Книгу починки (G); курсор скрыт.",
             TriadRole.Hands => "Смотрит на бой через снайперский прицел со своей камерой (вокруг темно), наводит цель и управляет Мастером.",
             TriadRole.Legs => "Управляет шагами (WASD / стрелки), автоатаками и зонами (ПКМ) по прицелу Рук; камера за Головой, курсор скрыт.",
             _ => "",

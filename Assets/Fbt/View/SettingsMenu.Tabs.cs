@@ -41,24 +41,71 @@ namespace Fbt.View
                 null,
                 settings.AutoRepeatRightMouse,
                 v => settings.AutoRepeatRightMouse = v);
+        }
+
+        void BuildHeroesTab()
+        {
+            var hint = new Label("Особые клавиши и настройки управления для отдельных героев. Клавиши: ЛКМ — назначить (можно с Ctrl, Alt, Shift и кнопками мыши), ПКМ — снять, Esc — отмена. Режим от первого лица (Билли Кид) настраивается во вкладке «От 1-го лица».");
+            hint.AddToClassList("keys-hint");
+            content.Add(hint);
+
+            AddHeroSectionHeader("БРУНО БУЧЧАРАТИ", "Hud/bruno_portrait");
+
+            content.Add(CreateActionBindCard(
+                ActionBinding.RemovePortal,
+                "Удалить портал",
+                "Мгновенно удаляет стоящий портал под курсором с любой дальности (нельзя применять, пока Бруно внутри портала)."));
 
             AddToggleRow(
-                "Вход в порталы и зоны на земле через A-клик",
+                "Вход в порталы (F) через A-клик",
                 "По умолчанию порталы на земле и стенах (F Бруно, включая союзные) активируются простым ПКМ. Включите, чтобы заходить в них только через приказ атаки (A-клик).",
                 settings.GroundZoneInteractByAttackClick,
                 v => settings.GroundZoneInteractByAttackClick = v);
 
             AddToggleRow(
-                "Заезд на дорожку-молнию (W Бруно) через A-клик",
+                "Заезд на дорожку-молнию (W) через A-клик",
                 "По умолчанию повторный заезд на дорожку-молнию W Бруно срабатывает по ПКМ. Включите, чтобы активировать её только через приказ атаки (A-клик) — настраивается отдельно от порталов.",
                 settings.GroundTrackInteractByAttackClick,
                 v => settings.GroundTrackInteractByAttackClick = v);
 
+            AddHeroSectionHeader("РОХАН КИШИБЕ", "Hud/rohan_portrait");
+
+            content.Add(CreateActionBindCard(
+                ActionBinding.DrawStory,
+                "Режим рисования («Написать историю»)",
+                "Открывает режим рисования чернильными стенами и ластиком при изученном жёлтом таланте «Написать историю»."));
+
             AddToggleRow(
-                "Не открывать книгу Рохана, если все 3 правила собраны",
+                "Не открывать книгу, если все 3 правила собраны",
                 "Когда все 3 слота книги Heaven's Door (D) уже настроены, нажатие D мимо цели не будет открывать окно книги до раздачи новой тройки слов.",
                 settings.LockCommandBookWhenFull,
                 v => settings.LockCommandBookWhenFull = v);
+
+            AddHeroSectionHeader("ЙОШИКАГЕ КИРА", "Hud/kira_portrait");
+
+            content.Add(CreateActionBindCard(
+                ActionBinding.SeveredHand,
+                "Отрезать руку!",
+                "Активирует побег по жёлтому таланту «Отрезать руку!» — 1 раз за раунд, срабатывает в том числе в обычном оглушении."));
+        }
+
+        void AddHeroSectionHeader(string title, string portraitPath)
+        {
+            var header = new VisualElement();
+            header.AddToClassList("settings-hero-header");
+
+            var portrait = new VisualElement { pickingMode = PickingMode.Ignore };
+            portrait.AddToClassList("settings-hero-portrait");
+            var tex = HudAssets.LoadTexture(portraitPath);
+            if (tex != null) portrait.style.backgroundImage = new StyleBackground(tex);
+            header.Add(portrait);
+
+            var label = new Label(title);
+            label.AddToClassList("keys-caption");
+            label.AddToClassList("settings-hero-caption");
+            header.Add(label);
+
+            content.Add(header);
         }
 
         void BuildKeysTab()
@@ -142,16 +189,19 @@ namespace Fbt.View
             return row;
         }
 
-        VisualElement CreateSelfCastRow()
+        VisualElement CreateSelfCastRow() => CreateActionBindCard(
+            ActionBinding.SelfCast,
+            GameSettings.GetActionLabel(ActionBinding.SelfCast),
+            "Удерживайте вместе с клавишей способности или предмета — мгновенно применяет на себя. Можно назначить Alt, Shift, Ctrl, любую клавишу или боковую кнопку мыши.");
+
+        VisualElement CreateActionBindCard(ActionBinding action, string title, string hint)
         {
-            var card = CreateCardWithTexts(
-                GameSettings.GetActionLabel(ActionBinding.SelfCast),
-                "Удерживайте вместе с клавишей способности или предмета — мгновенно применяет на себя. Можно назначить Alt, Shift, Ctrl, любую клавишу или боковую кнопку мыши.");
+            var card = CreateCardWithTexts(title, hint);
             var btn = CreateBindButton(
-                settings.GetActionBind(ActionBinding.SelfCast).FormatDisplay(),
-                onLeft: () => StartActionCapture(ActionBinding.SelfCast),
-                onRight: () => ClearActionBind(ActionBinding.SelfCast));
-            actionBindButtons[ActionBinding.SelfCast] = btn;
+                settings.GetActionBind(action).FormatDisplay(),
+                onLeft: () => StartActionCapture(action),
+                onRight: () => ClearActionBind(action));
+            actionBindButtons[action] = btn;
             card.Add(btn);
             return card;
         }
@@ -521,7 +571,7 @@ namespace Fbt.View
                 });
 
             AddToggleRow("Закреплённые предметы (HUD)",
-                "Постоянные слоты быстрого доступа (Ctrl+ЛКМ / F6) над инвентарём.",
+                "Постоянные слоты быстрого доступа (Ctrl+ЛКМ / F6–F8) над инвентарём.",
                 settings.ShowShopPinned,
                 v =>
                 {

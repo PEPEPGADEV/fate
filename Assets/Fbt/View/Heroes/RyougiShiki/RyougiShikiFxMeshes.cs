@@ -34,24 +34,25 @@ namespace Fbt.View
 
         public static Mesh BuildTightEdgeWhip(string name, float fromDeg, float toDeg, float rBase, float len)
         {
-            const int n = 34;
+            const int n = 36;
             Begin(out var v, out var uv, out var uv1, out var tris);
             var inner = new Vector3[n];
             var outer = new Vector3[n];
-            var tilt = Quaternion.Euler(3f, 0f, -2f);
+            var tilt = Quaternion.Euler(2f, 0f, -2f);
             for (int i = 0; i < n; i++)
             {
                 float f = i / (n - 1f);
                 float a = Mathf.Lerp(fromDeg, toDeg, f) * Mathf.Deg2Rad;
                 var dir = tilt * new Vector3(Mathf.Sin(a) * 0.97f, 0f, Mathf.Cos(a) * 1.13f);
                 var unitDir = dir.normalized;
-                float env = Mathf.Clamp01(Mathf.Pow(f, 0.65f) * Mathf.Pow(1f - f, 0.80f) * 2.60f);
-                float r = rBase * (0.97f + 0.06f * f);
-                float w = Mathf.Max(0.010f, 0.056f * env);
-                outer[i] = dir * r;
-                inner[i] = dir * r - unitDir * w;
+                float env = Mathf.Clamp01(Mathf.Pow(f, 0.58f) * Mathf.Pow(1f - f, 0.78f) * 2.65f);
+                float r = rBase * 1.045f * (0.97f + 0.06f * f);
+                float halfW = Mathf.Max(0.008f, 0.025f * env);
+                Vector3 p = dir * r;
+                outer[i] = p + unitDir * halfW;
+                inner[i] = p - unitDir * halfW;
             }
-            SkillFxLayer.AddBand(v, uv, uv1, tris, inner, outer, len, lag: 0.10f, lengthMul: 0.88f);
+            SkillFxLayer.AddBand(v, uv, uv1, tris, inner, outer, len, lag: 0.12f, lengthMul: 0.88f);
             return SkillFxLayer.BuildMesh(name, v, uv, uv1, tris);
         }
 
@@ -165,50 +166,51 @@ namespace Fbt.View
             return SkillFxLayer.BuildMesh("RyougiVaultCrimsonThread", v, uv, uv1, tris);
         }
 
+        /// <summary>
+        /// Single-plane horizontal tapered knife wake along +Z (consistent 0.82 camera projection in all compass
+        /// directions without dual-quad seam splitting).
+        /// </summary>
         public static Mesh BuildTaperedKnifeWake(string name, float length, float width)
         {
-            const int n = 22;
+            const int n = 24;
             Begin(out var v, out var uv, out var uv1, out var tris);
-            for (int plane = 0; plane < 2; plane++)
+            var across = Vector3.right * (width * 0.56f);
+            var inner = new Vector3[n];
+            var outer = new Vector3[n];
+            for (int i = 0; i < n; i++)
             {
-                var across = (plane == 0 ? Vector3.right : Vector3.up) * (width * 0.5f);
-                var inner = new Vector3[n];
-                var outer = new Vector3[n];
-                for (int i = 0; i < n; i++)
-                {
-                    float f = i / (n - 1f);
-                    float lead = Mathf.Clamp01(f / 0.14f);
-                    float tail = Mathf.Clamp01((1f - f) / 0.86f);
-                    float w = Mathf.Max(0.02f, Mathf.Sqrt(lead) * tail);
-                    var p = Vector3.forward * (length * f);
-                    inner[i] = p - across * w;
-                    outer[i] = p + across * w;
-                }
-                SkillFxLayer.AddBand(v, uv, uv1, tris, inner, outer, length);
+                float f = i / (n - 1f);
+                float lead = Mathf.Clamp01(f / 0.14f);
+                float tail = Mathf.Clamp01((1f - f) / 0.86f);
+                float w = Mathf.Max(0.016f, Mathf.Sqrt(lead) * tail);
+                var p = Vector3.forward * (length * f);
+                inner[i] = p - across * w;
+                outer[i] = p + across * w;
             }
+            SkillFxLayer.AddBand(v, uv, uv1, tris, inner, outer, length);
             return SkillFxLayer.BuildMesh(name, v, uv, uv1, tris);
         }
 
+        /// <summary>
+        /// Single-plane broadside centered pierce/fracture slash along +Z (zero crossed-quad double-bar seam!).
+        /// </summary>
         public static Mesh BuildCenteredSlash(string name, float length, float width)
         {
             const int n = 29;
             Begin(out var v, out var uv, out var uv1, out var tris);
-            for (int plane = 0; plane < 2; plane++)
+            var across = Vector3.right * (width * 0.58f);
+            var inner = new Vector3[n];
+            var outer = new Vector3[n];
+            for (int i = 0; i < n; i++)
             {
-                var across = (plane == 0 ? Vector3.up : Vector3.right) * (width * (plane == 0 ? 0.50f : 0.26f));
-                var inner = new Vector3[n];
-                var outer = new Vector3[n];
-                for (int i = 0; i < n; i++)
-                {
-                    float f = i / (n - 1f);
-                    float env = Mathf.Max(0f, Mathf.Sin(f * Mathf.PI));
-                    float w = Mathf.Max(0.012f, Mathf.Pow(env, 0.82f));
-                    var p = Vector3.forward * (length * f);
-                    inner[i] = p - across * w;
-                    outer[i] = p + across * w;
-                }
-                SkillFxLayer.AddBand(v, uv, uv1, tris, inner, outer, length);
+                float f = i / (n - 1f);
+                float env = Mathf.Max(0f, Mathf.Sin(f * Mathf.PI));
+                float w = Mathf.Max(0.010f, Mathf.Pow(env, 0.85f));
+                var p = Vector3.forward * (length * f);
+                inner[i] = p - across * w;
+                outer[i] = p + across * w;
             }
+            SkillFxLayer.AddBand(v, uv, uv1, tris, inner, outer, length);
             return SkillFxLayer.BuildMesh(name, v, uv, uv1, tris);
         }
 
@@ -231,28 +233,78 @@ namespace Fbt.View
             return SkillFxLayer.BuildMesh(name, v, uv, uv1, tris);
         }
 
-        /// <summary>World-space +Z strip used with <c>HeadAtHero</c> for W's high-speed dash corridor &amp; floor gouge.</summary>
+        /// <summary>
+        /// Single-plane world-space +Z strip used with <c>HeadAtHero</c> for W's high-speed dash corridor &amp; floor gouge
+        /// (cleanly tapered tail, zero dual-plane seam splitting).
+        /// </summary>
         public static Mesh BuildDashCorridorStrip(string name, float length, float width, bool crossed)
         {
             const int n = 36;
             Begin(out var v, out var uv, out var uv1, out var tris);
-            int planes = crossed ? 2 : 1;
-            for (int p = 0; p < planes; p++)
+            var across = Vector3.right * (width * (crossed ? 0.56f : 0.52f));
+            var inner = new Vector3[n];
+            var outer = new Vector3[n];
+            for (int i = 0; i < n; i++)
             {
-                var across = (p == 0 ? Vector3.right : Vector3.up) * (width * (p == 0 ? 0.50f : 0.34f));
-                var inner = new Vector3[n];
-                var outer = new Vector3[n];
-                for (int i = 0; i < n; i++)
-                {
-                    float f = i / (n - 1f);
-                    float tailTap = Mathf.Clamp01(f / 0.06f);
-                    float w = Mathf.Max(0.12f, Mathf.Sqrt(tailTap));
-                    var pos = Vector3.forward * (length * f);
-                    inner[i] = pos - across * w;
-                    outer[i] = pos + across * w;
-                }
-                SkillFxLayer.AddBand(v, uv, uv1, tris, inner, outer, length);
+                float f = i / (n - 1f);
+                float tailTap = Mathf.Clamp01(f / 0.12f);
+                float w = Mathf.Max(0.05f, Mathf.Pow(tailTap, 0.72f));
+                var pos = Vector3.forward * (length * f);
+                inner[i] = pos - across * w;
+                outer[i] = pos + across * w;
             }
+            SkillFxLayer.AddBand(v, uv, uv1, tris, inner, outer, length);
+            return SkillFxLayer.BuildMesh(name, v, uv, uv1, tris);
+        }
+
+        /// <summary>
+        /// Sculpted 2D-anime forward-swept takeoff / throw air-break crescent (replaces murky grey WC3 wind cones with a
+        /// razor-crisp cel-anime shock arc curving back from the launch point along +Z).
+        /// </summary>
+        public static Mesh BuildAnimeSonicCrescent(string name, float radius, float bandW, float len)
+        {
+            const int n = 34;
+            Begin(out var v, out var uv, out var uv1, out var tris);
+            var inner = new Vector3[n];
+            var outer = new Vector3[n];
+            for (int i = 0; i < n; i++)
+            {
+                float f = i / (n - 1f);
+                float a = Mathf.Lerp(-86f, +86f, f) * Mathf.Deg2Rad;
+                // Swept aerodynamic bow curving forward (+Z) at center and trailing back along +/-X flanks
+                var dir = new Vector3(Mathf.Sin(a) * 1.12f, 0f, Mathf.Cos(a) * 0.72f);
+                var unitDir = dir.normalized;
+                float env = Mathf.Clamp01(Mathf.Sin(f * Mathf.PI) * 1.18f);
+                float w = Mathf.Max(0.012f, bandW * Mathf.Pow(env, 0.78f));
+                Vector3 p = dir * radius;
+                outer[i] = p;
+                inner[i] = p - unitDir * w;
+            }
+            SkillFxLayer.AddBand(v, uv, uv1, tris, inner, outer, len);
+            return SkillFxLayer.BuildMesh(name, v, uv, uv1, tris);
+        }
+
+        /// <summary>
+        /// Sculpted 210-degree directional turnaround crescent for F boomerang apex (replaces full nested circle).
+        /// </summary>
+        public static Mesh BuildAnimeTurnArc(string name, float radius, float bandW, float len)
+        {
+            const int n = 36;
+            Begin(out var v, out var uv, out var uv1, out var tris);
+            var inner = new Vector3[n];
+            var outer = new Vector3[n];
+            for (int i = 0; i < n; i++)
+            {
+                float f = i / (n - 1f);
+                float a = Mathf.Lerp(-120f, +95f, f) * Mathf.Deg2Rad;
+                var dir = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
+                float env = Mathf.Clamp01(Mathf.Pow(f, 0.42f) * Mathf.Pow(1f - f, 0.78f) * 2.45f);
+                float r = radius * (0.92f + 0.14f * f);
+                float w = Mathf.Max(0.014f, bandW * Mathf.Pow(env, 0.76f));
+                outer[i] = dir * r;
+                inner[i] = dir * Mathf.Max(0.20f, r - w);
+            }
+            SkillFxLayer.AddBand(v, uv, uv1, tris, inner, outer, len);
             return SkillFxLayer.BuildMesh(name, v, uv, uv1, tris);
         }
 

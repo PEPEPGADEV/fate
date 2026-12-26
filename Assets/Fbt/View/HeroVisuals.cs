@@ -243,7 +243,7 @@ namespace Fbt.View
         {
             Name = "ЧЁРНАЯ ТЕНЬ",
             ShortName = "ЧЁРНАЯ ТЕНЬ",
-            RoleSubtitle = "Сосуд Грааля · 5 стадий тени (Сакура с 3-й стадии), пожирание трупов и Ангра Майнью",
+            RoleSubtitle = "Сосуд Грааля · 5 стадий тени (Сакура с 3-й стадии) и пожирание трупов",
             AccentColor = new Color(0.66f, 0.10f, 0.22f, 1f),
             Portrait = "Hud/black_shadow_portrait",
             Effects = MasterEffects(),
@@ -252,7 +252,7 @@ namespace Fbt.View
         {
             Name = "ТЁМНАЯ САКУРА",
             ShortName = "САКУРА",
-            RoleSubtitle = "Сосуд Грааля · 5 стадий тени, пожирание трупов и Ангра Майнью",
+            RoleSubtitle = "Сосуд Грааля · 5 стадий тени и пожирание трупов",
             AccentColor = new Color(0.76f, 0.14f, 0.28f, 1f),
             Portrait = "Hud/dark_sakura_portrait",
             Effects = MasterEffects(),
@@ -263,8 +263,12 @@ namespace Fbt.View
             ShortName = "ГРААЛЬ",
             RoleSubtitle = "Великий Грааль · Особый ивент 5-й стадии Сакуры",
             AccentColor = new Color(0.86f, 0.08f, 0.14f, 1f),
-            Portrait = "Hud/dark_sakura_r",
-            Effects = System.Array.Empty<string>(),
+            Portrait = "Hud/angra_mainyu_icon",
+            Effects = new[]
+            {
+                "war3mapimported/hero_shadowfiend_n4s_x_boom.mdx",
+                "war3mapimported/hero_shadowfiend_n4s_r_missile_1.mdx",
+            },
         };
         static readonly HeroVisual Vespa = new HeroVisual
         {
@@ -778,15 +782,10 @@ namespace Fbt.View
             {
                 AbilityVisual.ParryEffect,
                 AbilityVisual.StunEffect,
-                RyougiShikiFx.MdxCrimsonWaveSlash,
                 RyougiShikiFx.MdxCrimsonDashCone,
-                RyougiShikiFx.MdxAnimeWindCone,
-                RyougiShikiFx.MdxBloodSlash,
                 RyougiShikiFx.MdxMysticSever,
                 RyougiShikiFx.MdxCutSilver,
                 RyougiShikiFx.MdxFlashLine,
-                RyougiShikiFx.MdxAirKickRing,
-                RyougiShikiFx.MdxSonicCone,
             },
         };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };

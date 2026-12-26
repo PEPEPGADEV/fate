@@ -553,7 +553,11 @@ namespace Fbt.View
             failReason = null;
             if (world == null || hero == null || slot < 0 || slot >= stickySlots.Length) return false;
             var entry = stickySlots[slot];
-            if (entry.IsEmpty) return false;
+            if (entry.IsEmpty)
+            {
+                failReason = $"Закреплённый слот {slot + 1} пуст";
+                return false;
+            }
 
             EvaluateEntry(world, hero, entry, EffectiveGold(hero, now), out var status);
             if (status.State != ShopEntryState.CanBuy)
@@ -565,22 +569,6 @@ namespace Fbt.View
             RecordPendingPurchase(entry, status.Cost, now);
             bought = entry;
             return true;
-        }
-
-        public bool TryBuyFirstSticky(Simulation world, Unit hero, float now, out ShopPinEntry bought, out string failReason)
-        {
-            bought = ShopPinEntry.Empty;
-            failReason = null;
-            if (world == null || hero == null) return false;
-
-            for (int i = 0; i < stickySlots.Length; i++)
-            {
-                if (!stickySlots[i].IsEmpty)
-                    return TryBuyStickySlot(i, world, hero, now, out bought, out failReason);
-            }
-
-            failReason = "Нет закреплённых предметов";
-            return false;
         }
 
         void RecordPendingPurchase(ShopPinEntry entry, int cost, float now)
@@ -858,7 +846,7 @@ namespace Fbt.View
         readonly ShopQuickBuyModel model;
 
         readonly GameNet net;
-        readonly Action<ShopPinEntry, VisualElement, bool> openEntryTooltip;
+        readonly Action<ShopPinEntry, VisualElement, int> openEntryTooltip;
         readonly Action hideTooltip;
         readonly Action<string> showToast;
         readonly Action ensureShopOpen;
@@ -870,7 +858,7 @@ namespace Fbt.View
         int shownClearBtnVisible = -1;
         string lastLoadedSettingsRaw;
         string cachedQuickBuyKey = "";
-        string cachedStickyKey = "";
+        readonly string[] cachedStickyKeys = new string[ShopQuickBuyModel.StickySlotCount];
         int shownKeySlotSig = int.MinValue;
 
         // Shop-card & sticky-slot drag state (reuses HeroPanel's item-drag-ghost & item-drag-hint).
@@ -889,7 +877,7 @@ namespace Fbt.View
             VisualElement dragGhost,
             Label dragHint,
             GameNet net,
-            Action<ShopPinEntry, VisualElement, bool> openEntryTooltip,
+            Action<ShopPinEntry, VisualElement, int> openEntryTooltip,
             Action hideTooltip,
             Action<string> showToast,
             Action ensureShopOpen,
@@ -1006,8 +994,14 @@ namespace Fbt.View
         {
             var settings = GameSettings.Current;
             cachedQuickBuyKey = settings.GetActionBind(ActionBinding.QuickBuy).FormatShort() ?? "";
-            cachedStickyKey = settings.GetActionBind(ActionBinding.StickyBuy).FormatShort() ?? "";
+            for (int i = 0; i < cachedStickyKeys.Length; i++)
+                cachedStickyKeys[i] = settings.GetActionBind(GameSettings.GetStickyBuyAction(i)).FormatShort() ?? "";
             shownKeySlotSig = int.MinValue;
+            for (int i = 0; i < stickySlots.Length; i++)
+            {
+                if (stickySlots[i] != null && stickySlots[i].ShownEntry.IsEmpty)
+                    stickySlots[i].ShownStateSig = int.MinValue;
+            }
         }
 
         public void EnqueueFromShop(ShopPinEntry entry)
@@ -1061,10 +1055,10 @@ namespace Fbt.View
             }
         }
 
-        public void TryStickyBuyHotkey()
+        public void TryStickyBuyHotkey(int slot)
         {
             if (currentReadOnly || currentWorld == null || currentHero == null) return;
-            if (model.TryBuyFirstSticky(currentWorld, currentHero, Time.unscaledTime, out var entry, out string fail))
+            if (model.TryBuyStickySlot(slot, currentWorld, currentHero, Time.unscaledTime, out var entry, out string fail))
             {
                 GameAudioManager.PlayUiClick();
                 SendBuyRequest(entry);
@@ -1152,13 +1146,13 @@ namespace Fbt.View
             bool allowPinned = !settings.ShopQuickBuyCollapsed && settings.ShowShopPinned;
 
             bool hasAnySticky = false;
-            int firstStickyIdx = -1;
+            int stickyFilledMask = 0;
             for (int i = 0; i < stickySlots.Length; i++)
             {
                 if (!model.GetSticky(i).IsEmpty)
                 {
                     hasAnySticky = true;
-                    if (firstStickyIdx < 0) firstStickyIdx = i;
+                    stickyFilledMask |= 1 << i;
                 }
             }
 
@@ -1195,7 +1189,7 @@ namespace Fbt.View
                     {
                         lastVisibleQb = i;
                         int moreBadge = i == quickBuySlots.Length - 1 ? overflow : 0;
-                        SyncSlotVisual(quickBuySlots[i], entry, isSticky: false, world, hero, effGold, moreBadge);
+                        SyncSlotVisual(quickBuySlots[i], entry, stickySlotIndex: -1, world, hero, effGold, moreBadge);
                     }
                 }
                 for (int i = 0; i < quickBuySlots.Length; i++)
@@ -1213,14 +1207,14 @@ namespace Fbt.View
                     if (slotVisible)
                     {
                         lastVisibleSticky = i;
-                        SyncSlotVisual(stickySlots[i], entry, isSticky: true, world, hero, effGold, moreBadge: 0);
+                        SyncSlotVisual(stickySlots[i], entry, stickySlotIndex: i, world, hero, effGold, moreBadge: 0);
                     }
                 }
                 for (int i = 0; i < stickySlots.Length; i++)
                     HudChrome.SetClass(stickySlots[i].Root, "last-visible", i == lastVisibleSticky);
             }
 
-            int keySig = ((model.QuickBuyCount > 0 ? 1 : 0) << 4) ^ ((firstStickyIdx + 1) & 0xF);
+            int keySig = ((model.QuickBuyCount > 0 ? 1 : 0) << 4) ^ stickyFilledMask;
             if (keySig != shownKeySlotSig)
             {
                 shownKeySlotSig = keySig;
@@ -1235,14 +1229,14 @@ namespace Fbt.View
                         HudChrome.SetDisplay(kl, showK ? DisplayStyle.Flex : DisplayStyle.None);
                     }
                 }
-                bool hasStickyKey = !string.IsNullOrEmpty(cachedStickyKey);
                 for (int i = 0; i < stickySlots.Length; i++)
                 {
-                    bool showK = i == firstStickyIdx && hasStickyKey;
+                    string key = cachedStickyKeys[i];
+                    bool showK = ((stickyFilledMask >> i) & 1) != 0 && !string.IsNullOrEmpty(key);
                     var kl = stickySlots[i].KeyLabel;
                     if (kl != null)
                     {
-                        kl.text = showK ? cachedStickyKey : "";
+                        kl.text = showK ? key : "";
                         HudChrome.SetDisplay(kl, showK ? DisplayStyle.Flex : DisplayStyle.None);
                     }
                 }
@@ -1374,7 +1368,7 @@ namespace Fbt.View
                 if (dragActive) return;
                 var entry = isSticky ? model.GetSticky(index) : model.GetQuickBuy(index);
                 if (!entry.IsEmpty)
-                    openEntryTooltip?.Invoke(entry, root, isSticky);
+                    openEntryTooltip?.Invoke(entry, root, isSticky ? index : -1);
             });
             root.RegisterCallback<PointerLeaveEvent>(_ =>
             {
@@ -1453,8 +1447,9 @@ namespace Fbt.View
             }
         }
 
-        void SyncSlotVisual(SlotUi slot, ShopPinEntry entry, bool isSticky, Simulation world, Unit hero, int effGold, int moreBadge)
+        void SyncSlotVisual(SlotUi slot, ShopPinEntry entry, int stickySlotIndex, Simulation world, Unit hero, int effGold, int moreBadge)
         {
+            bool isSticky = stickySlotIndex >= 0;
             var iconTex = ResolveEntryIcon(entry, hero);
             if (entry != slot.ShownEntry || iconTex != slot.ShownIcon)
             {
@@ -1492,9 +1487,18 @@ namespace Fbt.View
                     HudChrome.SetDisplay(slot.ProgressTrack, DisplayStyle.None);
                     HudChrome.SetDisplay(slot.BadgeLabel, DisplayStyle.None);
                     HudChrome.SetDisplay(slot.TimerLabel, DisplayStyle.None);
-                    slot.Root.tooltip = isSticky
-                        ? "Закреплённый слот · Перетащите предмет из лавки, нажмите Ctrl+ЛКМ или значок булавки"
-                        : "Быстрая покупка · Shift+ЛКМ или перетащите предмет из лавки";
+                    if (isSticky)
+                    {
+                        string stickyKey = stickySlotIndex < cachedStickyKeys.Length ? cachedStickyKeys[stickySlotIndex] : "";
+                        string header = !string.IsNullOrEmpty(stickyKey)
+                            ? $"Закреплённый слот {stickySlotIndex + 1} ({stickyKey})"
+                            : $"Закреплённый слот {stickySlotIndex + 1}";
+                        slot.Root.tooltip = $"{header} · Перетащите предмет из лавки, нажмите Ctrl+ЛКМ или значок булавки";
+                    }
+                    else
+                    {
+                        slot.Root.tooltip = "Быстрая покупка · Shift+ЛКМ или перетащите предмет из лавки";
+                    }
                 }
                 return;
             }

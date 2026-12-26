@@ -245,6 +245,8 @@ namespace Fbt.View
             public float FocusNorthOffsetMeters;
             public float FarClipPlane;
             public float BlendRate;
+            public bool HideTopHud;
+            public bool HideAllHud;
         }
 
         /// <summary>Drawn own unit, or null before connecting.</summary>
@@ -547,7 +549,9 @@ namespace Fbt.View
 
         static bool IsLocalOwned(Simulation world, Unit unit, int ownUnitId) =>
             ownUnitId >= 0 && unit != null
-            && (unit.Id == ownUnitId || world.GetHero(unit)?.Id == ownUnitId || unit.CompanionControllerHeroId == ownUnitId);
+            && (unit.Id == ownUnitId || world.GetHero(unit)?.Id == ownUnitId
+                || unit.CompanionControllerHeroId == ownUnitId
+                || (world.GetUnit(ownUnitId) is Unit ownHero && world.GetControlledCompanion(ownHero)?.Id == unit.Id));
 
         internal bool IsPointVisible(System.Numerics.Vector2 simPos)
         {
@@ -1489,6 +1493,15 @@ namespace Fbt.View
                 {
                     StepLivingAnimation(e, drawnWorld, unit, unitSpeed, acting, vanishFading,
                         parkedMaster, despawnedCompanion, stopHiddenIdle, worldPaused);
+                    if (unit.Kind == UnitKind.Hero && AngraGrailAbsorbModifier.Of(unit) is AngraGrailAbsorbModifier absorb)
+                    {
+                        float absorbProg = absorb.Progress;
+                        float shrink = absorbProg > 0.68f
+                            ? Mathf.Lerp(1f, 0.16f, Mathf.Clamp01((absorbProg - 0.68f) / 0.32f))
+                            : 1f;
+                        e.Transform.localScale = Vector3.one * shrink;
+                        e.Transform.rotation = Quaternion.Euler(0f, absorbProg * 420f, 0f);
+                    }
                 }
 
                 if (ownHeroUnit && e.LoadoutView?.LocksOwnCameraOnHero == true)
@@ -1514,7 +1527,8 @@ namespace Fbt.View
                     && e.LoadoutView is ZenitsuLoadoutView zkv && zkv.ZenitsuEffect != null;
                 bool firstPersonOwnHidden = unit.Id == FirstPersonHiddenUnitId;
                 bool raisedDeadBodyHidden = isDead && unit.Kind == UnitKind.Hero
-                    && drawnWorld.GetControlledCompanion(unit) is Unit raisedBody && raisedBody.IsAlive && raisedBody.IsCorruptedHero;
+                    && drawnWorld.GetControlledCompanion(unit) is Unit raisedBody && raisedBody.IsAlive && raisedBody.IsCorruptedHero
+                    && raisedBody.CompanionControllerHeroId == unit.Id;
                 bool devouredCorpseHidden = isDead && unit.Kind == UnitKind.Hero && unit.CorpseDevoured;
                 bool meshHidden = hidden || firstPersonOwnHidden || heraclesHidden || kiritsuguDashHidden || raisedDeadBodyHidden || devouredCorpseHidden || IsUnitBisected(unit.Id) || IsUnitZipperShattered(unit.Id)
                     || fullZenitsuDash
@@ -1694,10 +1708,9 @@ namespace Fbt.View
                 TriadCursorView.HideAll();
                 DuelIntroTheaterView.CleanupAll();
                 RinBoundedFieldView.HideAll();
-            DarkSakuraShadowGiantView.HideAll();
+                DarkSakuraShadowGiantView.HideAll();
                 DarkSakuraCorruptionView.HideAll();
                 DarkSakuraDevourView.HideAll();
-                AngraMainyuEventView.HideAll();
                 LenSnowArenaView.HideAll();
                 RyougiBoundaryArenaView.HideAll();
                 TohnoMansionEventView.HideAll();
@@ -1714,12 +1727,14 @@ namespace Fbt.View
                 DarkSakuraShadowGiantView.Update(world, ownUnit, this, shadowGiantModel, inMatchWorld, frameDt);
                 DarkSakuraCorruptionView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 DarkSakuraDevourView.Update(world, ownUnit, this, inMatchWorld, frameDt);
-                AngraMainyuEventView.Update(world, ownUnit, this, darkSakuraModel, angraGrailModel, inMatchWorld, frameDt, ownComboMusicPlaying);
                 LenSnowArenaView.Update(world, ownUnit, inMatchWorld, frameDt);
                 TohnoMansionEventView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 TohnoMansionIllusionView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 TohnoMansionDoorController.StepActive(world, ownUnit, frameDt);
             }
+            AngraMainyuEventView.Update(
+                world, ownUnit, this, darkSakuraModel, angraGrailModel,
+                inMatchWorld, frameDt, ownComboMusicPlaying, suppressWorldVisuals: blackBackdrop);
             DuelIntroTheaterView.Update(world, inMatchWorld, frameDt, ownComboMusicPlaying);
             ApplyEnvironmentAudioMuffle();
             otherNonPassiveComboMusicActive = nextNonPassiveComboMusicActive;

@@ -11,9 +11,9 @@ using UnityEngine.UIElements;
 namespace Fbt.View
 {
     /// <summary>
-    /// Lightweight F8 toggleable overlay for <see cref="PerfSpikeTracker"/>: records >20 ms frame spikes
+    /// Lightweight F11 toggleable overlay for <see cref="PerfSpikeTracker"/>: records >20 ms frame spikes
     /// silently at zero steady-state allocation, renders live averages and recent spikes at 4 Hz when open,
-    /// and exports a paste-ready report on Shift+F8 or button click (clipboard + persistentDataPath/perf_spikes.txt).
+    /// and exports a paste-ready report on Shift+F11 or button click (clipboard + persistentDataPath/perf_spikes.txt).
     /// </summary>
     sealed class PerfSpikeOverlay
     {
@@ -77,7 +77,7 @@ namespace Fbt.View
             header.style.justifyContent = Justify.SpaceBetween;
             header.style.marginBottom = 4f;
 
-            var title = MakeText("СПАЙКИ КАДРА (>20 мс)  ·  F8 скрыть · Shift+F8 копировать", 11f, new Color(0.95f, 0.82f, 0.46f, 1f), bold: true);
+            var title = MakeText("СПАЙКИ КАДРА (>20 мс)  ·  F11 скрыть · Shift+F11 копировать", 11f, new Color(0.95f, 0.82f, 0.46f, 1f), bold: true);
             header.Add(title);
 
             var btnRow = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -165,7 +165,7 @@ namespace Fbt.View
         public void HandleInput(Keyboard kb, bool editingText)
         {
             if (kb == null || editingText) return;
-            if (kb.f8Key.wasPressedThisFrame)
+            if (kb.f11Key.wasPressedThisFrame)
             {
                 bool shift = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
                 if (shift)

@@ -197,6 +197,8 @@ namespace Fbt.Core
         {
             int ability = victim.LastDamageAbilityCode;
             Kill(victim);
+            if (!victim.IsAlive && victim.Kind == UnitKind.Objective && victim.Loadout == Loadouts.AngraGrail)
+                OnAngraBossKilled(victim, attackerHero);
             if (!victim.IsAlive && attackerHero != null && victim.Kind == UnitKind.Hero && AreHostile(attackerHero, victim))
                 NotifyKillListeners(attackerHero, victim, ability);
         }

@@ -79,8 +79,8 @@ namespace Fbt.View
         bool wasInEBackhop;
         bool eAirThrowLandBlended;
 
-        static readonly Color WAfterimageTint = new Color(0.46f, 0.30f, 0.36f, 1f);
-        static readonly Color WAfterimageGlow = new Color(0.62f, 0.04f, 0.10f, 1f);
+        static readonly Color WAfterimageTint = new Color(0.14f, 0.18f, 0.36f, 1f);
+        static readonly Color WAfterimageGlow = new Color(0.88f, 0.06f, 0.16f, 1f);
         bool rVaultApexGlinted;
         bool lastActionWasBasicAttack;
         bool lastQWasRicocheted;
@@ -104,13 +104,17 @@ namespace Fbt.View
         bool hasActiveRAirKnife;
         Vector3 activeRAirKnifePos;
         Quaternion activeRAirKnifeRot;
+        float activeRAirKnifeTraveledMeters;
 
         bool ownsBoundaryArena;
         bool ownsBoundaryFlash;
         bool boundaryEyeChimePlayed;
+        bool boundaryHidesHud;
         float fxClock;
         int voiceCounter;
         int aaCounter;
+
+        public bool HidesOwnAllHud => boundaryHidesHud;
 
         RyougiShikiFx Fx(UnitViews owner) => fx ??= new RyougiShikiFx(owner != null ? owner.transform : null);
 
@@ -150,6 +154,7 @@ namespace Fbt.View
             if (ownsBoundaryArena)
             {
                 ownsBoundaryArena = false;
+                boundaryHidesHud = false;
                 RyougiBoundaryArenaView.HideAll();
             }
             if (ownsBoundaryFlash)
@@ -197,6 +202,7 @@ namespace Fbt.View
             if (ownsBoundaryArena)
             {
                 ownsBoundaryArena = false;
+                boundaryHidesHud = false;
                 RyougiBoundaryArenaView.HideAll();
             }
             if (ownsBoundaryFlash)
@@ -646,6 +652,7 @@ namespace Fbt.View
                         activeRAirKnifePos = new Vector3(p.Position.X * WorldScale.MetersPerUnit, unitFloorY + hM, p.Position.Y * WorldScale.MetersPerUnit);
                         var d3 = new Vector3(p.Direction.X, 0f, p.Direction.Y);
                         activeRAirKnifeRot = d3.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(d3, Vector3.up) : Quaternion.identity;
+                        activeRAirKnifeTraveledMeters = p.Traveled * WorldScale.MetersPerUnit;
                         hasActiveRAirKnife = true;
                     }
                     else if (pAb is RyougiShikiQ || pAb is RyougiShikiE || pAb is RyougiShikiF)
@@ -837,43 +844,57 @@ namespace Fbt.View
                 {
                     ownsBoundaryArena = false;
                     boundaryEyeChimePlayed = false;
+                    boundaryHidesHud = false;
                     RyougiBoundaryArenaView.HideAll();
                 }
                 return;
             }
 
             ownsBoundaryArena = true;
-            if (g.Stage == RyougiShikiGStage.Preparing && g.PrepareProgress01 < 0.20f)
+            // Hide the ENTIRE HUD throughout the Boundary Reality Marble for pure uninterrupted 2D cinema!
+            boundaryHidesHud = ownHeroUnit && (g.Stage != RyougiShikiGStage.Returning || g.ReturnProgress01 < 0.80f);
+
+            if (g.Stage == RyougiShikiGStage.Preparing && g.PrepareProgress01 < 0.04f)
                 boundaryEyeChimePlayed = false;
-            else if (!boundaryEyeChimePlayed && g.Stage == RyougiShikiGStage.Preparing && g.PrepareProgress01 >= 0.34f)
+            else if (!boundaryEyeChimePlayed && g.Stage == RyougiShikiGStage.Preparing && g.PrepareProgress01 >= 0.06f)
             {
                 boundaryEyeChimePlayed = true;
                 bool localParticipant = ownHeroUnit || (ownUnit != null && g.ContainsParticipant(ownUnit.Id));
-                RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxMysticEyes, RyougiBoundaryArenaView.DefaultStageOrigin + Vector3.up * 2.0f, unit, volumeScale: 0.82f, pitchScale: 1.06f, spatial: !localParticipant);
-                RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxMysticGlint, RyougiBoundaryArenaView.DefaultStageOrigin + Vector3.up * 2.0f, unit, volumeScale: 0.72f, pitchScale: 1.12f, spatial: !localParticipant);
+                RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxMysticEyes, RyougiBoundaryArenaView.DefaultStageOrigin + Vector3.up * 2.0f, unit, volumeScale: 0.62f, pitchScale: 0.94f, spatial: !localParticipant);
+                RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxMysticGlint, RyougiBoundaryArenaView.DefaultStageOrigin + Vector3.up * 2.0f, unit, volumeScale: 0.52f, pitchScale: 0.98f, spatial: !localParticipant);
             }
             float frameDt = (owner != null && owner.wasWorldPaused)
                 ? 0f
                 : (Application.isPlaying ? Mathf.Min(Time.deltaTime, 0.05f) : Simulation.TickDt) * Mathf.Max(0f, drawnWorld.GlobalTimeScale);
             RyougiBoundaryArenaView.Step(owner, drawnWorld, unit, g, frameDt);
 
-            if (owner != null && g.Stage != RyougiShikiGStage.Returning)
+            if (owner != null)
             {
-                float strikeDip = g.Stage == RyougiShikiGStage.Striking
-                    ? Mathf.Sin(Mathf.Clamp01(g.StrikeProgress01 / 0.55f) * Mathf.PI)
-                    : 0f;
-                // Elevated MOBA-first camera (~34 deg) preserves crisp 2D battlefield combat readability while
-                // framing monumental Void Shiki & the Nirvana Kōhai mandala cleanly in the upper third of the screen.
-                owner.SetGameplayCameraTilt(new GameplayCameraTiltState
+                if (g.Stage != RyougiShikiGStage.Returning)
                 {
-                    Active = true,
-                    PitchDegrees = Mathf.Lerp(34.0f, 29.0f, strikeDip),
-                    DistanceScale = Mathf.Lerp(1.04f, 1.00f, strikeDip),
-                    FieldOfView = Mathf.Lerp(62f, 65f, strikeDip),
-                    FocusNorthOffsetMeters = Mathf.Lerp(2.4f, 3.2f, strikeDip),
-                    FarClipPlane = 360f,
-                    BlendRate = strikeDip > 0.01f ? 5.5f : 4.0f,
-                });
+                    // Calm 2D-anime telephoto framing (50 deg FOV, steady pitch, full HUD hidden for every participant!)
+                    owner.SetGameplayCameraTilt(new GameplayCameraTiltState
+                    {
+                        Active = true,
+                        PitchDegrees = 23.0f,
+                        DistanceScale = 1.06f,
+                        FieldOfView = 50f,
+                        FocusNorthOffsetMeters = 4.2f,
+                        FarClipPlane = 360f,
+                        BlendRate = 3.2f,
+                        HideTopHud = true,
+                        HideAllHud = true,
+                    });
+                }
+                else if (g.ReturnProgress01 < 0.80f)
+                {
+                    owner.SetGameplayCameraTilt(new GameplayCameraTiltState
+                    {
+                        Active = false,
+                        HideTopHud = true,
+                        HideAllHud = true,
+                    });
+                }
             }
         }
 
@@ -911,7 +932,7 @@ namespace Fbt.View
             fxClock += dt;
 
             if (hasActiveRAirKnife && fx != null)
-                fx.EmitAirKnifeWake(activeRAirKnifePos, activeRAirKnifeRot);
+                fx.EmitAirKnifeWake(activeRAirKnifePos, activeRAirKnifeRot, activeRAirKnifeTraveledMeters);
 
             if (qProjTrails.Count > 0 || eProjTrails.Count > 0 || fProjTrails.Count > 0 || fallingToDraw.Count > 0)
             {
@@ -1670,16 +1691,12 @@ namespace Fbt.View
                 case RyougiShikiCues.GBoundaryCast:
                 {
                     Vector3 casterWorld = e?.Transform != null ? e.Transform.position : pos;
-                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxMysticEyes, casterWorld + Vector3.up * 1.1f, unit, volumeScale: 0.92f, pitchScale: 0.92f, spatial: !own);
-                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxMysticShatter, casterWorld + Vector3.up * 1.1f, unit, volumeScale: 0.78f, pitchScale: 0.88f, spatial: !own);
-                    RyougiShikiAudio.PlayVoice(e, voice, RyougiShikiAudio.VoiceRFinisher[2], priority: 7, volumeScale: 1.0f, allowSamePriorityOverride: true);
-                    var fxCast = owner.SpawnTimed(RyougiShikiFx.MdxMysticSever, unit, -1, null, 0.80f, casterWorld + Vector3.up * 1.05f, Quaternion.identity, destroyImmediate: false);
-                    if (fxCast != null) fxCast.Scale = 1.45f;
+                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxMysticEyes, casterWorld + Vector3.up * 1.1f, unit, volumeScale: 0.68f, pitchScale: 0.88f, spatial: !own);
+                    RyougiShikiAudio.PlayVoice(e, voice, RyougiShikiAudio.VoiceRFinisher[2], priority: 7, volumeScale: 0.96f, allowSamePriorityOverride: true);
                     if (own)
                     {
-                        FollowCamera.Shake(5.5f, 0.18f);
                         ownsBoundaryFlash = true;
-                        GameHud.TriggerScreenFlash(new Color(0.98f, 0.99f, 1.00f, 0.52f), new Color(0.84f, 0.88f, 0.94f, 0f), 0.38f);
+                        GameHud.TriggerScreenFlash(new Color(1.00f, 0.985f, 0.955f, 0.52f), new Color(0.98f, 0.94f, 0.88f, 0f), 0.42f);
                     }
                     break;
                 }
@@ -1689,13 +1706,12 @@ namespace Fbt.View
                     var gEnter = RyougiShikiG.Of(unit);
                     bool localParticipant = own || (owner?.ActiveOwnUnit != null && gEnter != null && gEnter.ContainsParticipant(owner.ActiveOwnUnit.Id));
                     Vector3 arenaCenter = RyougiBoundaryArenaView.DefaultStageOrigin;
-                    RyougiBoundaryArenaView.TriggerFloorRipple(arenaCenter, 1.5f);
-                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxMysticShatter, arenaCenter + Vector3.up * 1.2f, unit, volumeScale: 0.95f, pitchScale: 0.82f, spatial: !localParticipant);
+                    RyougiBoundaryArenaView.TriggerFloorRipple(arenaCenter, 1.1f);
+                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxMysticGlint, arenaCenter + Vector3.up * 1.2f, unit, volumeScale: 0.56f, pitchScale: 0.82f, spatial: !localParticipant);
                     if (localParticipant)
                     {
-                        FollowCamera.Shake(6.5f, 0.20f);
                         ownsBoundaryFlash = true;
-                        GameHud.TriggerScreenFlash(new Color(1.00f, 1.00f, 1.00f, 0.82f), new Color(0.88f, 0.91f, 0.96f, 0f), 0.45f);
+                        GameHud.TriggerScreenFlash(new Color(1.00f, 0.992f, 0.968f, 0.88f), new Color(0.98f, 0.95f, 0.89f, 0f), 0.52f);
                     }
                     break;
                 }
@@ -1705,27 +1721,13 @@ namespace Fbt.View
                     var gStrike = RyougiShikiG.Of(unit);
                     bool localParticipant = own || (owner?.ActiveOwnUnit != null && gStrike != null && gStrike.ContainsParticipant(owner.ActiveOwnUnit.Id));
                     Vector3 arenaCenter = RyougiBoundaryArenaView.DefaultStageOrigin;
-                    RyougiBoundaryArenaView.TriggerFloorRipple(arenaCenter, 2.0f);
+                    RyougiBoundaryArenaView.TriggerFloorRipple(arenaCenter, 1.45f);
 
-                    var fxSever = owner.SpawnTimed(RyougiShikiFx.MdxMysticSever, unit, -1, null, 0.95f, arenaCenter + Vector3.up * 1.6f, Quaternion.identity, destroyImmediate: false);
-                    if (fxSever != null) fxSever.Scale = 2.60f;
-                    var fxLine = owner.SpawnTimed(RyougiShikiFx.MdxFlashLine, unit, -1, null, 0.65f, arenaCenter + Vector3.up * 1.4f, Quaternion.Euler(0f, 14f, 0f), destroyImmediate: false);
-                    if (fxLine != null)
-                    {
-                        fxLine.Scale = 2.80f;
-                        if (fxLine.Mdx != null) fxLine.Mdx.HueShift = RyougiShikiFx.CrimsonHueShiftFromBlue;
-                    }
-
-                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxFinisherCleave, arenaCenter + Vector3.up * 2.0f, unit, volumeScale: 1.0f, pitchScale: 0.86f, spatial: !localParticipant);
-                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxFinisherSever, arenaCenter + Vector3.up * 2.0f, unit, volumeScale: 0.96f, pitchScale: 0.90f, spatial: !localParticipant);
-                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxDeathLineCut, arenaCenter + Vector3.up * 2.0f, unit, volumeScale: 0.90f, pitchScale: 0.88f, spatial: !localParticipant);
-                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxMysticShatter, arenaCenter + Vector3.up * 2.0f, unit, volumeScale: 0.86f, pitchScale: 0.80f, spatial: !localParticipant);
+                    // Clean, surgical MBAACC katana severance audio — zero noisy 3D explosions or violent shakes!
+                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxFinisherSever, arenaCenter + Vector3.up * 1.8f, unit, volumeScale: 0.90f, pitchScale: 0.92f, spatial: !localParticipant);
+                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxDeathLineCut, arenaCenter + Vector3.up * 1.8f, unit, volumeScale: 0.68f, pitchScale: 0.90f, spatial: !localParticipant);
                     if (localParticipant)
-                    {
-                        FollowCamera.Shake(11.5f, 0.30f);
-                        ownsBoundaryFlash = true;
-                        GameHud.TriggerScreenFlash(new Color(1.00f, 1.00f, 1.00f, 0.90f), new Color(0.86f, 0.90f, 0.95f, 0f), 0.30f);
-                    }
+                        FollowCamera.Shake(2.6f, 0.085f);
                     break;
                 }
 
@@ -1734,11 +1736,11 @@ namespace Fbt.View
                     var gRet = RyougiShikiG.Of(unit);
                     bool localParticipant = own || (owner?.ActiveOwnUnit != null && gRet != null && gRet.ContainsParticipant(owner.ActiveOwnUnit.Id));
                     Vector3 arenaCenter = RyougiBoundaryArenaView.DefaultStageOrigin;
-                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxMysticGlint, arenaCenter + Vector3.up * 1.5f, unit, volumeScale: 0.78f, pitchScale: 0.92f, spatial: !localParticipant);
+                    RyougiShikiAudio.PlayPositional(owner, RyougiShikiAudio.SfxMysticGlint, arenaCenter + Vector3.up * 1.5f, unit, volumeScale: 0.46f, pitchScale: 0.86f, spatial: !localParticipant);
                     if (localParticipant)
                     {
                         ownsBoundaryFlash = true;
-                        GameHud.TriggerScreenFlash(new Color(1.00f, 1.00f, 1.00f, 0.55f), new Color(0.86f, 0.90f, 0.95f, 0f), 0.52f);
+                        GameHud.TriggerScreenFlash(new Color(1.00f, 0.992f, 0.970f, 0.68f), new Color(0.98f, 0.95f, 0.90f, 0f), 0.58f);
                     }
                     break;
                 }

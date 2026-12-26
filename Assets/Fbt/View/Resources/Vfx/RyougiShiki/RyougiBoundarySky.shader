@@ -4,13 +4,16 @@ Shader "Fbt/RyougiBoundarySky"
     {
         // _SkyParams = (Time, Charge01, RealmAlpha, FlashAmount)
         _SkyParams ("Time, Charge01, RealmAlpha, FlashAmount", Vector) = (0, 0, 1, 0)
-        // _SlashParams = (SlashIntensity, SlashSweep01, RiftOpen01, SkyFracture01)
-        _SlashParams ("SlashIntensity, SlashSweep01, RiftOpen01, SkyFracture01", Vector) = (0, 0, 0, 0)
-        // _RootDir = normalized view direction toward Void Shiki & minimal threshold eclipse
-        _RootDir ("Root Direction XYZ, Radius", Vector) = (0, -0.10, 0.99, 0.30)
-        _InkColor ("Sumi Ink Black", Color) = (0.045, 0.052, 0.072, 1.0)
-        _MistColor ("Silver Ash Veil", Color) = (0.50, 0.55, 0.63, 1.0)
-        _CrimsonColor ("Arterial Line of Death", Color) = (0.86, 0.09, 0.13, 1.0)
+        // _SlashParams = (DeathLines01, EyeStrip01, EyeWaveAge01, RiftOpen01)
+        _SlashParams ("DeathLines01, EyeStrip01, EyeWaveAge01, RiftOpen01", Vector) = (0, 0, 0, 0)
+        // _StripWindow = (StripMinV, StripMaxV, EyeStrip01, Unused) — pixel-exact screen-space alignment with Act II cut-in!
+        _StripWindow ("StripMinV, StripMaxV, EyeStrip01, Unused", Vector) = (0.64, 0.85, 0, 0)
+        // _RootDir = normalized view direction toward centered Void Shiki's eyes, w = angular scale
+        _RootDir ("Root Direction XYZ, Scale", Vector) = (0, 0.08, 0.99, 0.34)
+        _InkColor ("Sumi Ink Black (sRGB)", Color) = (0.12, 0.10, 0.10, 1.0)
+        _CrimsonColor ("Line of Death Vermilion (sRGB)", Color) = (0.82, 0.12, 0.18, 1.0)
+        _MysticCyan ("Mystic Eye Cyan (sRGB)", Color) = (0.20, 0.82, 0.96, 1.0)
+        _MysticMagenta ("Mystic Eye Magenta (sRGB)", Color) = (0.94, 0.18, 0.56, 1.0)
     }
 
     SubShader
@@ -40,10 +43,12 @@ Shader "Fbt/RyougiBoundarySky"
             CBUFFER_START(UnityPerMaterial)
                 float4 _SkyParams;
                 float4 _SlashParams;
+                float4 _StripWindow;
                 float4 _RootDir;
                 float4 _InkColor;
-                float4 _MistColor;
                 float4 _CrimsonColor;
+                float4 _MysticCyan;
+                float4 _MysticMagenta;
             CBUFFER_END
 
             struct Attributes
@@ -56,6 +61,11 @@ Shader "Fbt/RyougiBoundarySky"
                 float4 positionCS : SV_POSITION;
                 float3 localDir   : TEXCOORD0;
             };
+
+            float3 SrgbToLin(float3 c)
+            {
+                return pow(max(c, 0.0), 2.2);
+            }
 
             Varyings Vert(Attributes IN)
             {
@@ -72,11 +82,10 @@ Shader "Fbt/RyougiBoundarySky"
                 return frac(p.x * p.y);
             }
 
-            float3 Hash33(float3 p3)
+            float2 Hash22(float2 p)
             {
-                p3 = frac(p3 * float3(0.1031, 0.1030, 0.0973));
-                p3 += dot(p3, p3.yxz + 33.33);
-                return frac((p3.xxy + p3.yxx) * p3.zyx);
+                float n = sin(dot(p, float2(41.0, 289.0)));
+                return frac(float2(262144.0, 32768.0) * n);
             }
 
             float Noise2(float2 p)
@@ -104,141 +113,169 @@ Shader "Fbt/RyougiBoundarySky"
                 return s;
             }
 
-            // Quiet drifting soul-light motes rising slowly into white oblivion
-            float3 WhiteVoidMotes(float3 dir, float scale, float density, float t)
+            float VoronoiEdge(float2 p)
             {
-                float3 p = dir * scale;
-                float3 id = floor(p);
-                float3 f = frac(p) - 0.5;
-                float3 rnd = Hash33(id);
-                float present = step(1.0 - density, rnd.z);
-                float3 dVec = f - (rnd - 0.5) * 0.62;
-                float d = length(dVec);
-                float core = exp2(-d * d * 240.0);
-                float twinkle = 0.55 + 0.45 * sin(t * (1.0 + rnd.x * 2.2) + rnd.y * 42.0);
-                return float3(1.18, 1.20, 1.24) * core * present * twinkle * 0.35;
+                float2 n = floor(p);
+                float2 f = frac(p);
+                float2 mg = 0.0, mr = 0.0;
+                float md = 8.0;
+                [unroll]
+                for (int j = -1; j <= 1; j++)
+                {
+                    [unroll]
+                    for (int i = -1; i <= 1; i++)
+                    {
+                        float2 g = float2((float)i, (float)j);
+                        float2 o = Hash22(n + g) * 0.72 + 0.14;
+                        float2 r = g + o - f;
+                        float d = dot(r, r);
+                        if (d < md) { md = d; mr = r; mg = g; }
+                    }
+                }
+                md = 8.0;
+                [unroll]
+                for (int j2 = -1; j2 <= 1; j2++)
+                {
+                    [unroll]
+                    for (int i2 = -1; i2 <= 1; i2++)
+                    {
+                        float2 g = mg + float2((float)i2, (float)j2);
+                        float2 o = Hash22(n + g) * 0.72 + 0.14;
+                        float2 r = g + o - f;
+                        if (dot(mr - r, mr - r) > 0.0001)
+                            md = min(md, dot(0.5 * (mr + r), normalize(r - mr)));
+                    }
+                }
+                return md;
             }
 
             half4 Frag(Varyings IN) : SV_Target
             {
                 float3 dir = normalize(IN.localDir);
+                float2 screenUV = GetNormalizedScreenSpaceUV(IN.positionCS);
                 float t = _SkyParams.x;
                 float charge = saturate(_SkyParams.y);
                 float realmAlpha = saturate(_SkyParams.z);
                 float flash = saturate(_SkyParams.w);
 
-                float slashInt = saturate(_SlashParams.x);
-                float slashSweep = saturate(_SlashParams.y);
-                float riftOpen = saturate(_SlashParams.z);
-                float skyFracture = saturate(_SlashParams.w);
+                float deathLines = saturate(_SlashParams.x);
+                float eyeStrip = saturate(_SlashParams.y);
+                float eyeWaveAge = saturate(_SlashParams.z);
+                float spaceShear = saturate(_SlashParams.w);
 
-                // 1. Stark High-Key White Expanse ("The Final Boundary / End of Life"):
-                // Boundless luminous alabaster-white mist merging seamlessly where sky meets horizon.
-                // As charge approaches 1.0, the pale world hushes and bleaches even cleaner toward absolute stillness.
-                float elev = dir.y;
-                float3 coolSilverSky = lerp(float3(0.76, 0.80, 0.86), float3(0.84, 0.87, 0.91), charge * 0.60);
-                float3 pureHorizonWhite = lerp(float3(0.93, 0.94, 0.96), float3(0.98, 0.985, 0.995), charge * 0.65);
-                float3 lowerMistWhite = lerp(float3(0.86, 0.89, 0.93), float3(0.92, 0.94, 0.96), charge * 0.50);
-
-                // Horizon band centers right around Void Shiki's viewing elevation (-0.11 at 34 deg MOBA pitch)
-                float horizonBand = exp(-pow((elev + 0.11) / 0.22, 2.0));
-                float3 col = lerp(lowerMistWhite, coolSilverSky, smoothstep(-0.36, 0.16, elev));
-                col = lerp(col, pureHorizonWhite, horizonBand * 0.82);
-
-                // Slow drifting whisper-thin silver-ash cloud veils (like snow-mist fading into pure white)
-                float2 cloudUv = float2(atan2(dir.x, dir.z) * 1.75, elev * 4.2);
-                float c1 = Fbm2(cloudUv * 1.10 + float2(t * 0.014, -t * 0.005));
-                float c2 = Fbm2(cloudUv * 2.25 - float2(t * 0.010, t * 0.006));
-                float mistWave = smoothstep(0.32, 0.82, c1 * 0.65 + c2 * 0.35);
-                float mistMask = exp(-pow((elev + 0.10) / 0.28, 2.0));
-                // Subtle cool-ash shadow streaks inside the white mist so depth reads clearly without ever looking dark/dirty
-                col = lerp(col, float3(0.72, 0.76, 0.83), (1.0 - mistWave) * mistMask * 0.26);
-                col += float3(0.08, 0.09, 0.10) * mistWave * mistMask;
-
-                col += WhiteVoidMotes(dir, 52.0, 0.09, t) * smoothstep(-0.35, -0.02, elev);
-
-                // 2. Minimal Final-Boundary Eclipse Halo directly behind Void Shiki
-                // (NO ornate flowers/wheels/yellow sunbursts — just a haunting pale ink-wash veil so her white kimono
-                //  glows like an apparition on the last threshold of existence!)
                 float3 rootFwd = normalize(_RootDir.xyz);
                 float3 rootRight = normalize(cross(float3(0.0, 1.0, 0.0), rootFwd));
                 float3 rootUp = cross(rootFwd, rootRight);
                 float align = dot(dir, rootFwd);
-                float2 lp = float2(dot(dir, rootRight), dot(dir, rootUp)) / max(0.10, _RootDir.w);
+                float2 lp = float2(dot(dir, rootRight), dot(dir, rootUp)) / max(0.12, _RootDir.w);
+
+                // Calibrated for URP Neutral Tonemapping: luminous warm MBAACC milk-ivory -> cream -> soft apricot-peach!
+                float3 milkIvory   = SrgbToLin(float3(0.998, 0.990, 0.968)) * 1.44;
+                float3 warmCream   = SrgbToLin(float3(0.992, 0.962, 0.904)) * 1.38;
+                float3 sunlitPeach = SrgbToLin(float3(0.964, 0.878, 0.774)) * 1.30;
+                float3 warmApricot = SrgbToLin(float3(0.930, 0.808, 0.678)) * 1.24;
+                float3 cyanLin     = SrgbToLin(_MysticCyan.rgb) * 1.45;
+                float3 magLin      = SrgbToLin(_MysticMagenta.rgb) * 1.45;
+                float3 crimLin     = SrgbToLin(_CrimsonColor.rgb) * 1.25;
+
+                float elev = dir.y;
+                float3 col = lerp(warmApricot, sunlitPeach, smoothstep(-0.46, -0.14, elev));
+                col = lerp(col, warmCream, smoothstep(-0.18, 0.12, elev));
+                col = lerp(col, milkIvory, smoothstep(0.06, 0.42, elev));
+
+                // Delicate horizontal painterly washi-paper brush washes drifting peacefully across the sky canvas
+                float2 washUv = float2(atan2(dir.x, dir.z) * 1.15, elev * 6.5);
+                float w1 = Fbm2(washUv * float2(0.85, 1.65) + float2(t * 0.008, -t * 0.002));
+                float w2 = Fbm2(washUv * float2(1.90, 3.10) - float2(t * 0.006, t * 0.003));
+                float brushBand = smoothstep(0.26, 0.78, w1 * 0.65 + w2 * 0.35);
+                float airBand = exp(-pow((elev + 0.03) / 0.30, 2.0));
+                col = lerp(col, sunlitPeach * 0.97, (1.0 - brushBand) * airBand * 0.16);
+                col = lerp(col, milkIvory * 1.04, brushBand * airBand * 0.22);
+
+                // Subtle centered vertical diffuse light column behind Void Shiki & the duelists
+                float3 centerFwd = normalize(float3(0.0, -0.05, 1.0));
+                float3 centerRight = normalize(cross(float3(0.0, 1.0, 0.0), centerFwd));
+                float cx = dot(dir, centerRight);
+                float cAlign = saturate(dot(dir, centerFwd));
+                float pillar = exp(-cx * cx * 18.0) * smoothstep(0.25, 0.95, cAlign) * smoothstep(-0.38, 0.14, elev);
+                col = lerp(col, milkIvory * 1.08, pillar * (0.40 + 0.10 * charge));
+
+                // Act II: Pixel-exact sleek cool pearl-dusk horizontal backdrop band matching her Mystic Eyes strip!
+                float stripMask = saturate(_StripWindow.z);
+                if (stripMask > 0.01)
+                {
+                    float sMin = _StripWindow.x;
+                    float sMax = _StripWindow.y;
+                    float inStripY = smoothstep(sMin - 0.004, sMin + 0.004, screenUV.y)
+                        * (1.0 - smoothstep(sMax - 0.004, sMax + 0.004, screenUV.y));
+                    float horizFade = 1.0 - smoothstep(0.32, 0.49, abs(screenUV.x - 0.5));
+                    float centerGlow = exp(-pow((screenUV.x - 0.5) / 0.20, 2.0));
+                    // Serene cool twilight-pearl gradient that makes glowing cyan + magenta Mystic Eyes pop cleanly!
+                    float3 stripOuter = SrgbToLin(float3(0.76, 0.83, 0.90)) * 1.15;
+                    float3 stripInner = SrgbToLin(float3(0.90, 0.95, 0.98)) * 1.32;
+                    float3 stripBg = lerp(stripOuter, stripInner, centerGlow * 0.65);
+                    col = lerp(col, stripBg, inStripY * horizFade * stripMask * 0.62);
+                }
 
                 if (align > 0.10)
                 {
                     float r = length(lp);
-                    float ang = atan2(lp.y, lp.x);
-                    float slowDrift = t * 0.04;
-                    float fwR = max(fwidth(r), 0.004);
+                    float fwR = max(fwidth(r), 0.003);
 
-                    // Soft misty silver-ash eclipse veil centered right behind Void Shiki's head & eyes so her ivory kimono,
-                    // dark hair, and icy blue Mystic Eyes command the entire upper horizon!
-                    float eyeAwaken = smoothstep(0.26, 0.46, charge) * (1.0 - smoothstep(0.76, 0.96, charge) * 0.45);
-                    float eclipseVeil = exp(-r * r * 1.35) * (0.44 + 0.14 * charge);
-                    float3 veilCol = lerp(float3(0.58, 0.62, 0.70), float3(0.46, 0.52, 0.62), charge * 0.45);
-                    col = lerp(col, veilCol, eclipseVeil);
-
-                    // Subtle backlit breath behind her silhouette — whispers icy Mystic-Eye cyan during Act II gaze-lock!
-                    float innerBreath = exp(-pow((r - 0.62) / (0.060 + fwR), 2.0)) * (0.46 + 0.30 * charge);
-                    float3 breathCol = lerp(float3(1.06, 1.07, 1.10), float3(0.86, 1.04, 1.12), eyeAwaken * 0.62);
-                    col = lerp(col, breathCol, innerBreath * 0.68);
-
-                    // ONE whisper-thin minimal threshold circle framing her gaze (quiet, haunting, sparse — zero bullseye!)
-                    float fineRing = exp(-pow((r - 0.96) / (0.0065 + fwR * 0.7), 2.0));
-                    float arcBreath = 0.38 + 0.62 * smoothstep(-0.20, 0.55, sin(ang + slowDrift + 0.85));
-                    float3 ringCol = lerp(_InkColor.rgb, float3(0.08, 0.42, 0.64), eyeAwaken * 0.58);
-                    col = lerp(col, ringCol, fineRing * arcBreath * (0.24 + 0.20 * charge));
-
-                    // Delicate Mystic-Eye awakening resonance wave radiating once across the white stillness in Act II (charge 0.32..0.56)
-                    float eyeWaveAge = saturate((charge - 0.32) / 0.24);
-                    if (eyeWaveAge > 0.001 && eyeWaveAge < 0.999)
+                    // Razor-delicate double concentric cyan + subtle magenta-violet perception ripple from her Mystic Eyes!
+                    if (eyeWaveAge > 0.002 && eyeWaveAge < 0.998)
                     {
-                        float eyeWaveR = 0.35 + eyeWaveAge * 1.95;
-                        float eyeWaveMask = sin(eyeWaveAge * 3.14159265) * exp(-pow((r - eyeWaveR) / (0.016 + fwR), 2.0));
-                        col = lerp(col, float3(0.14, 0.62, 0.86), eyeWaveMask * 0.42);
+                        float waveEnv = sin(eyeWaveAge * 3.14159265);
+                        float waveR = 0.22 + eyeWaveAge * 2.95;
+                        float ringOuter = exp(-pow((r - waveR) / (0.008 + fwR * 0.7), 2.0));
+                        float ringInner = exp(-pow((r - waveR * 0.76) / (0.006 + fwR * 0.7), 2.0)) * 0.52;
+                        col = lerp(col, cyanLin, saturate(ringOuter * waveEnv * 0.55));
+                        col = lerp(col, magLin, saturate(ringInner * waveEnv * 0.34));
                     }
 
-                    // Climax quiet shockwave ring expanding across the white emptiness
-                    if (skyFracture > 0.01)
+                    // Razor-thin porcelain-glass Kara no Kyoukai sky-fracture "Lines of Death" (crisp hairline, NEVER thick veins!)
+                    if (deathLines > 0.01)
                     {
-                        float waveR = 0.65 + slashSweep * 2.45;
-                        float waveDark = exp(-pow((r - waveR) / (0.018 + fwR), 2.0)) * (1.0 - smoothstep(1.8, 2.9, waveR));
-                        float waveWhite = exp(-pow((r - waveR * 0.88) / (0.045 + fwR), 2.0)) * (1.0 - smoothstep(1.6, 2.8, waveR));
-                        col = lerp(col, _InkColor.rgb, waveDark * skyFracture * 0.32);
-                        col = lerp(col, float3(1.15, 1.16, 1.18), waveWhite * skyFracture * 0.50);
-                    }
-
-                    // 3. Climax Stark Sky Sever — single unified obsidian-ink tear with soft crimson bleed (zero double-rail!)
-                    // Sweeps UPPER-RIGHT -> LOWER-LEFT synced 1-to-1 with Void Shiki's katana!
-                    if (slashInt > 0.002 || riftOpen > 0.002)
-                    {
-                        float2 cutAxis = normalize(float2(-0.92, -0.39));
-                        float2 cutNorm = float2(-cutAxis.y, cutAxis.x);
-                        float along = dot(lp, cutAxis);
-                        float perp = dot(lp, cutNorm);
-                        float jag = (Fbm2(float2(along * 4.0, 2.3)) - 0.5) * 0.006;
-                        float dCut = abs(perp + jag);
-
-                        float sweepReach = lerp(-2.2, 2.8, slashSweep);
-                        float sweepMask = (1.0 - smoothstep(sweepReach - 0.25, sweepReach + 0.12, along))
-                                        * smoothstep(-2.6, -1.7, along);
-
-                        float taper = 1.0 - smoothstep(1.2, 2.45, abs(along));
-                        float seamW = lerp(0.004, 0.016, riftOpen) * taper;
-                        float inkCore = (1.0 - smoothstep(seamW * 0.25, seamW, dCut)) * max(slashInt * 0.85, riftOpen) * sweepMask;
-                        float crimBleed = exp(-dCut * 38.0) * taper * sweepMask * max(slashInt * 0.90, riftOpen * 0.58);
-                        float whiteFlashCore = exp(-dCut * dCut * 6200.0) * taper * sweepMask * slashInt;
-
-                        col = lerp(col, _CrimsonColor.rgb * 1.05, crimBleed * 0.65);
-                        col = lerp(col, _InkColor.rgb, inkCore * 0.95);
-                        col += float3(1.85, 1.88, 1.95) * whiteFlashCore * 1.15;
+                        float2 warp = float2(
+                            Fbm2(lp * 0.78 + float2(1.9, -2.3)) - 0.5,
+                            Fbm2(lp * 0.78 + float2(-3.4, 2.8)) - 0.5) * 0.64;
+                        float e = VoronoiEdge(lp * 0.92 + warp);
+                        float fwE = max(fwidth(e), 0.0020);
+                        float crackSharp = 1.0 - smoothstep(0.0005, 0.0032 + fwE * 0.95, e);
+                        float crackHalo = (1.0 - smoothstep(0.003, 0.014 + fwE * 1.4, e)) * 0.14;
+                        float growMask = 1.0 - smoothstep(deathLines * 3.0 - 0.45, deathLines * 3.0 + 0.15, r);
+                        float haloFade = smoothstep(0.42, 1.15, r) * (1.0 - smoothstep(2.3, 3.5, r));
+                        float pulse = 0.76 + 0.24 * sin(t * 2.4 - r * 2.0);
+                        float3 lineCol = lerp(crimLin, cyanLin, eyeStrip * 0.48);
+                        col = lerp(col, lineCol, saturate((crackSharp * 0.72 + crackHalo) * growMask * haloFade * deathLines * pulse));
                     }
                 }
 
-                // Blinding pure-white stillness pulse at the exact millisecond her blade cuts through center
-                col = lerp(col, float3(1.18, 1.19, 1.22), flash * 0.72);
+                // Act 3 Sky Spatial Cleave: PURE RADIANT WHITE light-slit with razor-subtle warm-sepia edge bevel (ZERO blue/red!)
+                if (spaceShear > 0.01)
+                {
+                    float xShift = screenUV.x - 0.50;
+                    float skyBow = -0.10 * xShift * xShift;
+                    float diagDist = (screenUV.y - 0.74 + skyBow) + xShift * 0.42;
+                    float jag = (Fbm2(float2(screenUV.x * 6.5, 2.7)) - 0.5) * 0.008;
+                    float signedSky = diagDist + jag;
+                    float dSkyCut = abs(signedSky);
+                    float edgeTaper = smoothstep(0.02, 0.14, screenUV.x) * (1.0 - smoothstep(0.86, 0.98, screenUV.x));
+                    float portraitClear = smoothstep(0.10, 0.24, abs(xShift));
+                    float mask = edgeTaper * (0.30 + 0.70 * portraitClear) * spaceShear;
+
+                    float3 pureWhite = float3(2.20, 2.20, 2.20);
+                    float3 sepiaLip  = SrgbToLin(float3(0.48, 0.37, 0.31)) * 0.95;
+                    float whiteCore  = exp(-pow(dSkyCut / 0.0028, 2.0)) * mask;
+                    float whiteBloom = exp(-dSkyCut * 38.0) * mask * 0.42;
+                    float edgeShade  = exp(-pow((dSkyCut - 0.0042) / 0.0022, 2.0)) * step(0.0, -signedSky) * mask * 0.45;
+
+                    col = lerp(col, pureWhite, saturate(whiteBloom));
+                    col = lerp(col, sepiaLip, saturate(edgeShade));
+                    col = lerp(col, pureWhite, saturate(whiteCore * 0.95));
+                }
+
+                col = lerp(col, milkIvory * 1.15, flash * 0.85);
 
                 return half4(col, realmAlpha);
             }

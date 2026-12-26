@@ -146,6 +146,12 @@ namespace Fbt.View
         int dragItemSlot = -1;
         bool triadArenaActive;
         TriadRole triadHudRole;
+        bool shownTriadRepairBookArt;
+        bool hoveredTriadRepairBanner;
+
+        bool IsTriadRepairBookBannerActive =>
+            triadArenaActive && triadHudRole == TriadRole.Head && !isInspecting
+            && world != null && unit != null && unit.Kind != UnitKind.Master;
         int dropTargetSlot = -1;
         int dropAllyUnitId = -1;
         bool dropAllyValid;
@@ -380,6 +386,13 @@ namespace Fbt.View
                 comboBanner.tabIndex = 0;
                 comboBanner.RegisterCallback<PointerDownEvent>(e =>
                 {
+                    if (IsTriadRepairBookBannerActive)
+                    {
+                        if (e.button != 0) return;
+                        e.StopPropagation();
+                        this.playerInput?.ClickHudSlot(7);
+                        return;
+                    }
                     if (HudChatAnnouncer.IsAltClick(e) && comboSlot != null)
                     {
                         e.StopPropagation();
@@ -395,6 +408,11 @@ namespace Fbt.View
                 });
                 comboBanner.RegisterCallback<PointerEnterEvent>(_ =>
                 {
+                    if (IsTriadRepairBookBannerActive)
+                    {
+                        OpenTriadRepairBookTooltip(comboBanner);
+                        return;
+                    }
                     if (comboSlot == null) return;
                     if (!IsReadOnlyInspect && this.playerInput != null) this.playerInput.HoveredSlot = comboSlot.SlotIndex;
                     OpenSlotTooltip(comboSlot, comboBanner);
@@ -403,10 +421,14 @@ namespace Fbt.View
                 {
                     if (comboSlot != null && this.playerInput != null && this.playerInput.HoveredSlot == comboSlot.SlotIndex)
                         this.playerInput.HoveredSlot = -1;
-                    if (hoveredSlot == comboSlot) HideTooltip();
+                    if (hoveredSlot == comboSlot || hoveredTriadRepairBanner) HideTooltip();
                 });
-                comboBanner.RegisterCallback<FocusInEvent>(_ => { if (comboSlot != null) OpenSlotTooltip(comboSlot, comboBanner); });
-                comboBanner.RegisterCallback<FocusOutEvent>(_ => { if (hoveredSlot == comboSlot) HideTooltip(); });
+                comboBanner.RegisterCallback<FocusInEvent>(_ =>
+                {
+                    if (IsTriadRepairBookBannerActive) OpenTriadRepairBookTooltip(comboBanner);
+                    else if (comboSlot != null) OpenSlotTooltip(comboSlot, comboBanner);
+                });
+                comboBanner.RegisterCallback<FocusOutEvent>(_ => { if (hoveredSlot == comboSlot || hoveredTriadRepairBanner) HideTooltip(); });
             }
 
             tooltip = root.Q("ability-tooltip");
@@ -808,7 +830,7 @@ namespace Fbt.View
             SyncDisorientKeyLabels();
 
             for (int i = 0; i < slots.Count; i++) UpdateSlot(slots[i], now);
-            if (comboSlot != null) UpdateComboBanner(comboSlot, now);
+            if (comboSlot != null || IsTriadRepairBookBannerActive) UpdateComboBanner(comboSlot, now);
 
             if (suppressTooltip || unit == null || world == null)
             {
@@ -818,7 +840,16 @@ namespace Fbt.View
             else if (HasHoveredTooltip && tooltip.style.display == DisplayStyle.Flex && now >= nextTooltipRefresh)
             {
                 nextTooltipRefresh = now + 0.1f;
-                if (hoveredSlot != null)
+                if (hoveredTriadRepairBanner)
+                {
+                    if (!IsTriadRepairBookBannerActive) HideTooltip();
+                    else
+                    {
+                        RefreshTriadRepairBookTooltipContent();
+                        PositionTooltipAbove(comboBanner, isRefresh: true);
+                    }
+                }
+                else if (hoveredSlot != null)
                 {
                     var anchor = hoveredSlot == comboSlot ? comboBanner : hoveredSlot.Root;
                     RefreshSlotTooltipContent(hoveredSlot);
