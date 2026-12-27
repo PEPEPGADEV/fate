@@ -685,7 +685,7 @@
                             <ui:VisualElement name="event-angra-card" class="drawer-card">
                                 <ui:VisualElement class="drawer-card-head">
                                     <ui:Label text="5 СТАДИЯ САКУРЫ · АНГРА МАЙНЬЮ" class="drawer-title" />
-                                    <ui:Label name="event-angra-status" text="СТАДИЯ 0/5 · 0" class="drawer-meta-pill" tooltip="Общий прогресс стадий Тёмной Сакуры и фаза ивента Ангра Майнью" />
+                                    <ui:Label name="event-angra-status" text="СТАДИЯ 1/5 · 0" class="drawer-meta-pill" tooltip="Общий прогресс стадий Тёмной Сакуры и фаза ивента Ангра Майнью" />
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row">
                                     <ui:Button name="event-angra-start-btn" text="С БРИФИНГОМ" class="drawer-accent" tooltip="Запустить ивент «Призыв Ангра Майнью» с экраном брифинга" />

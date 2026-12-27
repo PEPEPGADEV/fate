@@ -108,6 +108,7 @@ namespace Fbt.View
         StandoffDuelOverlay standoffDuelOverlay;
         PepsimanRaceOverlayView pepsimanOverlay;
         AngraCinematicOverlay angraOverlay;
+        DarkSakuraCorpsePromptOverlay sakuraCorpsePrompts;
         LocalIllusionOverlay localIllusionOverlay;
         MansionHeartbeatEdgeOverlay mansionHeartbeatEdgeOverlay;
         UnitBars bars;
@@ -467,6 +468,7 @@ namespace Fbt.View
             standoffDuelOverlay = new StandoffDuelOverlay(root);
             pepsimanOverlay = new PepsimanRaceOverlayView(root);
             angraOverlay = new AngraCinematicOverlay(root);
+            sakuraCorpsePrompts = new DarkSakuraCorpsePromptOverlay(root);
             localIllusionOverlay = new LocalIllusionOverlay(root, settings);
             mansionHeartbeatEdgeOverlay = new MansionHeartbeatEdgeOverlay(root);
 
@@ -677,6 +679,8 @@ namespace Fbt.View
             pepsimanOverlay?.Dispose();
             pepsimanOverlay = null;
             angraOverlay = null;
+            sakuraCorpsePrompts?.Dispose();
+            sakuraCorpsePrompts = null;
             localIllusionOverlay?.Dispose();
             localIllusionOverlay = null;
             mansionHeartbeatEdgeOverlay?.Dispose();
@@ -2264,6 +2268,7 @@ namespace Fbt.View
                 var viewer = inLobby || victoryShown ? null : own;
                 phantomSounds.Update(gameObject, world, viewer);
                 bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: inLobby || victoryShown || shownCinematicHideHud);
+                sakuraCorpsePrompts?.Update(root.panel, mainCam, world, own, views, hidden: inLobby || victoryShown || shownCinematicHideHud || shownMinimalHud);
                 firstPersonOverlay?.RefreshTargetLockProjection(world, views);
                 ProjectWorldOverlays(world, remote, own);
                 pingController?.UpdateAndProject(mainCam, world, remote, own, hideWorld: LobbyBlocking || victoryShown || shownMinimalHud || shownCinematicHideHud || (world != null && world.Rounds.TohnoMansionEvent.Active));

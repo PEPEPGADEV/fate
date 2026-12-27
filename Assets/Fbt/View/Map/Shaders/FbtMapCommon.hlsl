@@ -24,6 +24,12 @@ float4 _FbtMadnessParams;
 float4 _FbtMadnessHeroPos;
 float4 _FbtMadnessLampPos;
 
+// Angra Mainyu Phase 3 Fuyuki World-Devour uniforms (all zero when inactive -> zero cost).
+// _FbtAngraDevourOrigin: xyz = Phase 3 eruption origin (m), w = expanding wave radius (m)
+// _FbtAngraDevourParams: x = intensity01, y = devourClock, z = maxBuildingSinkMeters, w = pulse01
+float4 _FbtAngraDevourOrigin;
+float4 _FbtAngraDevourParams;
+
 TEXTURE2D(_FbtFowTex);
 SAMPLER(sampler_FbtFowTex);
 float4 _FbtFowBounds;
@@ -251,6 +257,118 @@ void FbtApplyBuildingMadnessWarp(inout float3 posWS)
     posWS.y += mask * (0.24 + 0.40 * highMad) * (0.45 + 0.55 * sin(t * 0.82 + distXZ * 0.22 + cantA));
 }
 
+float FbtAngraDevourFactor(float3 posWS)
+{
+    float intensity = _FbtAngraDevourParams.x;
+    if (intensity <= 0.001) return 0.0;
+    float2 d = posWS.xz - _FbtAngraDevourOrigin.xz;
+    float distM = length(d);
+    float jitter = sin(posWS.x * 0.11 + posWS.z * 0.09) * 2.4 + cos(posWS.x * 0.07 - posWS.z * 0.13) * 1.8;
+    return saturate((_FbtAngraDevourOrigin.w + jitter - distM) / 14.0) * intensity;
+}
+
+// Crushes, shudders, and drags Fuyuki buildings downward into boiling Grail mud during Angra Mainyu Phase 3.
+// Gated on snowScale >= 0.72 so walkable stairs, bridges, curbs, and roads never deform or sink.
+void FbtApplyBuildingAngraDevour(inout float3 posWS, float snowScale)
+{
+    if (_FbtAngraDevourParams.x <= 0.001 || snowScale < 0.72) return;
+    float dev = FbtAngraDevourFactor(posWS);
+    if (dev <= 0.001) return;
+
+    float t = _FbtAngraDevourParams.y;
+    float upperMask = smoothstep(0.85, 6.2, posWS.y);
+    float roofMask = smoothstep(2.2, 9.0, posWS.y);
+    float blockHash = frac(sin(dot(floor(posWS.xz * 0.16), float2(127.1, 311.7))) * 43758.5453);
+
+    // Stage 1: violent seismic shudder + constricting lateral crush while tendrils wrap the facade
+    float activeCrush = smoothstep(0.04, 0.35, dev) * (1.0 - smoothstep(0.78, 1.0, dev) * 0.45);
+    float shudderX = sin(t * 24.0 + blockHash * 31.0 + posWS.y * 0.7) * 0.10 * activeCrush * upperMask;
+    float shudderZ = cos(t * 21.0 + blockHash * 19.0 - posWS.y * 0.6) * 0.10 * activeCrush * upperMask;
+    float squeezeX = sin(posWS.y * 0.55 + t * 2.1 + blockHash * 12.0) * 0.20 * dev * roofMask;
+    float squeezeZ = cos(posWS.y * 0.48 - t * 1.9 + blockHash * 9.0) * 0.20 * dev * roofMask;
+
+    // Stage 2: dragged steadily downward into the boiling obsidian mud (scaled smoothly by height so low houses never disappear!)
+    float sinkT = smoothstep(0.24, 1.0, dev);
+    sinkT = sinkT * sinkT * (3.0 - 2.0 * sinkT);
+    float sinkM = sinkT * _FbtAngraDevourParams.z * upperMask;
+
+    posWS.x += shudderX + squeezeX;
+    posWS.z += shudderZ + squeezeZ;
+    posWS.y -= sinkM;
+}
+
+void FbtApplyWorldAngraDevour(float3 posWS, float3 nWS, inout half3 albedo, inout half3 emission)
+{
+    float dev = FbtAngraDevourFactor(posWS);
+    if (dev <= 0.001) return;
+
+    float t = _FbtAngraDevourParams.y;
+    float pulse = 0.72 + 0.28 * sin(t * 3.2 + posWS.x * 0.20 - posWS.z * 0.16);
+    float nBroad = FbtWinterFbm(posWS.xz * 0.20 + float2(t * 0.03, -t * 0.02));
+    float nFine = FbtWinterFbm(posWS.xz * 0.78 + float2(posWS.y * 0.30, -t * 0.14));
+
+    bool isVertical = abs(nWS.y) < 0.52;
+    bool isHighRoof = !isVertical && posWS.y > 2.35;
+    // Detect green/dark foliage & hillside trees so distant forests darken cleanly into obsidian without crimson pixel noise.
+    float greenDom = saturate((albedo.g - max(albedo.r, albedo.b)) * 4.0);
+    float farFade = 1.0 - smoothstep(42.0, 95.0, length(posWS.xz - _FbtAngraDevourOrigin.xz));
+
+    if (greenDom > 0.22)
+    {
+        half3 deadFoliage = half3(0.018h, 0.005h, 0.010h);
+        albedo = lerp(albedo, deadFoliage, (half)(dev * 0.88));
+        return;
+    }
+
+    if (isVertical || isHighRoof)
+    {
+        // Creeping obsidian Grail-mud tide climbing upward across every building facade & rooftop
+        float climbH = dev * 22.0 + (nBroad - 0.5) * 4.2 + (nFine - 0.5) * 1.8;
+        float relY = max(0.0, posWS.y);
+        float consumed = smoothstep(climbH + 1.5, climbH - 0.8, relY) * smoothstep(0.02, 0.28, dev);
+        float frontSeam = (1.0 - smoothstep(0.0, 1.05, abs(relY - climbH))) * smoothstep(0.05, 0.25, dev) * (1.0 - smoothstep(0.86, 1.0, dev) * 0.65) * farFade;
+
+        // Sculpted glowing crimson arterial vein web across engulfed masonry (matches Greater Grail aesthetic!)
+        float2 veinUV = isVertical
+            ? float2((abs(nWS.x) > abs(nWS.z) ? posWS.z : posWS.x) * 0.42, posWS.y * 0.38 - t * 0.22)
+            : posWS.xz * 0.36 - float2(t * 0.10, -t * 0.08);
+        float vWaveA = abs(sin(veinUV.x * 3.1 + sin(veinUV.y * 2.5 + nFine * 2.6) * 1.35));
+        float vWaveB = abs(sin(veinUV.y * 3.6 - cos(veinUV.x * 2.2 + nBroad * 2.4) * 1.25));
+        float vein = saturate((1.0 - smoothstep(0.010, 0.070, vWaveA)) + (1.0 - smoothstep(0.010, 0.062, vWaveB)) * 0.58);
+        float veinMask = vein * consumed * smoothstep(0.40, 0.82, nBroad + 0.12) * (0.35 + 0.65 * farFade);
+
+        // Corrupt lit apartment windows -> dead pitch-black or ominous pulsing blood-crimson
+        float emMax = max(emission.r, max(emission.g, emission.b));
+        if (emMax > 0.03)
+        {
+            float3 wCell = floor(posWS * float3(0.85, 0.72, 0.85));
+            float wHash = frac(sin(dot(wCell, float3(127.1, 311.7, 74.7))) * 43758.5453);
+            half3 deadOrBlood = wHash > 0.68
+                ? half3(1.65h, 0.024h, 0.048h) * (half)(max(emMax, 0.48) * pulse)
+                : emission * 0.02h;
+            emission = lerp(emission, deadOrBlood, (half)consumed);
+        }
+
+        // Deep glossy pitch-black obsidian Grail flesh + crisp crimson consumption edge + pulsing arterial veins
+        half3 obsidianFlesh = half3(0.014h, 0.004h, 0.009h) * (half)(0.75 + 0.50 * nFine);
+        albedo = lerp(albedo, obsidianFlesh, (half)(consumed * 0.88));
+        emission += half3(1.25h, 0.020h, 0.036h) * (half)(veinMask * pulse * 0.72);
+        emission += half3(1.95h, 0.038h, 0.058h) * (half)(frontSeam * (0.65 + 0.35 * nFine) * 0.85);
+    }
+    else
+    {
+        // Streets, plazas & walkable terrain: brooding dark obsidian wet asphalt + subtle pulsing cracks
+        // (keeps heroes, AoE telegraphs, bridges, and river silhouettes crisp!)
+        float puddle = smoothstep(0.44, 0.84, nBroad * 0.72 + nFine * 0.28) * dev;
+        half3 darkTar = half3(0.018h, 0.006h, 0.012h);
+        albedo = lerp(albedo, darkTar, (half)(puddle * 0.60 + dev * 0.22));
+
+        float gWave = abs(sin(posWS.x * 0.50 + sin(posWS.z * 0.38 + t * 0.24) * 1.55));
+        float gCrack = (1.0 - smoothstep(0.006, 0.038, gWave)) * smoothstep(0.60, 0.90, nBroad) * dev * farFade;
+        emission += half3(0.95h, 0.015h, 0.028h) * (half)(gCrack * pulse * 0.24);
+    }
+}
+
 float FbtWorldDeathLines(float3 posWS, float3 nWS, float strength)
 {
     if (strength <= 0.005) return 0.0;
@@ -284,6 +402,8 @@ void FbtApplyWorldMadness(float3 posWS, float3 nWS, inout half3 albedo, inout ha
     float eclipse = _FbtMadnessParams.z;
     float linesPulse = _FbtMadnessParams.w;
     float blackout = _FbtMadnessHeroPos.w;
+    if (_FbtAngraDevourParams.x > 0.001)
+        FbtApplyWorldAngraDevour(posWS, nWS, albedo, emission);
     if (dereal <= 0.001 && glassesOff <= 0.001 && eclipse <= 0.001 && linesPulse <= 0.001 && blackout <= 0.001)
         return;
 

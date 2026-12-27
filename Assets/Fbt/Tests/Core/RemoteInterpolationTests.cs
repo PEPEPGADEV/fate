@@ -526,5 +526,45 @@ namespace Fbt.Core.Tests
             Assert.GreaterOrEqual(interp.PooledProjectileListCount, 1,
                 "Expired projectile histories must be pruned on odd-parity 30 Hz snapshot streams");
         }
+
+        [Test]
+        public void Advance_CorruptBufferedSnapshot_DropsEntryOnceAndRecoversOnNextValidSnapshot()
+        {
+            var server = new Simulation();
+            var hero = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            var mirror = new Simulation(isAuthority: false);
+            var interp = new RemoteInterpolation();
+
+            // Tick 1: valid baseline snapshot.
+            server.Step();
+            var snap1 = Snapshot(server);
+            using (var r = new BinaryReader(new MemoryStream(snap1))) mirror.ReadState(r);
+            interp.Record(mirror, ownUnitId: hero.Id, now: 0.0, rawState: snap1);
+            interp.Advance(1.0);
+            Assert.AreEqual(server.Tick, interp.World.Tick);
+
+            // Tick 3: corrupt payload stored under valid tick header -> must fail once and be dropped.
+            server.Step();
+            server.Step();
+            var snap3Good = Snapshot(server);
+            using (var r = new BinaryReader(new MemoryStream(snap3Good))) mirror.ReadState(r);
+            var snap3Bad = new byte[12];
+            System.Buffer.BlockCopy(snap3Good, 0, snap3Bad, 0, 8); // keep valid tick header, truncate body
+            interp.Record(mirror, ownUnitId: hero.Id, now: 2.0 * Simulation.TickDt, rawState: snap3Bad);
+
+            Assert.Throws<InvalidDataException>(() => interp.Advance(2.0),
+                "First Advance hitting a corrupt buffered snapshot must report InvalidDataException");
+            Assert.DoesNotThrow(() => interp.Advance(2.0 + Simulation.TickDt),
+                "Corrupt buffered snapshot must be evicted so subsequent frames do not spam exceptions forever");
+
+            // Tick 5: next valid snapshot must recover World cleanly.
+            server.Step();
+            server.Step();
+            var snap5 = Snapshot(server);
+            using (var r = new BinaryReader(new MemoryStream(snap5))) mirror.ReadState(r);
+            interp.Record(mirror, ownUnitId: hero.Id, now: 4.0 * Simulation.TickDt, rawState: snap5);
+            Assert.DoesNotThrow(() => interp.Advance(3.0));
+            Assert.AreEqual(server.Tick, interp.World.Tick, "RemoteInterpolation must recover on the next valid snapshot");
+        }
     }
 }

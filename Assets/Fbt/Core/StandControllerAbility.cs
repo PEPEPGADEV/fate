@@ -180,6 +180,8 @@ namespace Fbt.Core
                 stand.Dash = null;
                 stand.Knockback = null;
                 stand.AttackSwingRemaining = 0f;
+                stand.ClearBufferedOrders();
+                stand.ClearPendingCast();
                 stand.modifiers.Clear();
                 ResetStandCoreOnDismiss(stand);
                 if (emitCue) EmitStandCue(sim, owner, StandDismissCue, pos);

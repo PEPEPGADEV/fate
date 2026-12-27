@@ -452,6 +452,7 @@ namespace Fbt.Core
         internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount) => false;
         internal virtual bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = float.PositiveInfinity) => false;
         internal virtual bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source, float remainingDamage) => false;
+        internal virtual bool TryPreventOwnerLethalDamage(Simulation sim, Unit carrier, Unit ownerHero, Unit source, float remainingDamage) => false;
         internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => false;
         internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
             BlocksSameTickCounterHit(sim, owner);

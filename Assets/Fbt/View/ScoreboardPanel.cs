@@ -377,7 +377,9 @@ namespace Fbt.View
                 if (!string.IsNullOrEmpty(msg))
                 {
                     roundEndTitle.text = msg;
-                    Color accent = rounds.LastRoundWinner == 0 ? HudTheme.Mana : rounds.LastRoundWinner == 1 ? HudTheme.Crimson : HudTheme.Gold;
+                    Color accent = rounds.LastEndReason == RoundEndReason.AngraGrailWin
+                        ? HudTheme.Crimson
+                        : rounds.LastRoundWinner == 0 ? HudTheme.Mana : rounds.LastRoundWinner == 1 ? HudTheme.Crimson : HudTheme.Gold;
                     roundEndFrame?.SetColors(accent, HudTheme.Lighten(accent, 0.35f));
                     roundEndTimer = RoundEndBannerDuration;
                 }
@@ -520,6 +522,7 @@ namespace Fbt.View
                 RoundEndReason.MutualWipeDraw => "НИЧЬЯ · ОБОЮДНОЕ ПОРАЖЕНИЕ",
                 RoundEndReason.MansionSurvived => "ПОМЕСТЬЕ ТОНО · ПРОБУЖДЕНИЕ САЦУДЗИНКИ",
                 RoundEndReason.MansionDefeat => "ПОМЕСТЬЕ ТОНО · ПЕРЕХОД В ЧИСТОГО НАНАЮ",
+                RoundEndReason.AngraGrailWin => "ПОБЕДА АНГРА МАЙНЬЮ · +1 ОСКОЛОК ПОГЛОЩЁННЫМ",
                 _ => null,
             };
         }

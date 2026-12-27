@@ -696,6 +696,7 @@ namespace Fbt.View
                     VfxPlayer.Precache("war3mapimported/hero_shadowfiend_n4s_x_boom.mdx", 2);
                     VfxPlayer.Precache("war3mapimported/hero_shadowfiend_n4s_r_missile_1.mdx", 4);
                     AngraIntroTheaterView.PrewarmAssets();
+                    AngraFuyukiDevourView.Prewarm();
                     break;
 
                 case Loadouts.Kira:

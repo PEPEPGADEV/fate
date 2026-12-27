@@ -1577,6 +1577,14 @@ namespace Fbt.Core
                             if (hpUnit.abilities[i].TryPreventLethalDamage(this, hpUnit, source, remaining)) { preventDeath = true; break; }
                     }
                 }
+                if (!preventDeath && hpUnit.Kind == UnitKind.Hero && GetMaster(hpUnit) is Unit ownerMaster)
+                {
+                    for (int i = 0; i < ownerMaster.abilities.Count; i++)
+                    {
+                        using (BeginAbilityDamageScope(ownerMaster, i))
+                            if (ownerMaster.abilities[i].TryPreventOwnerLethalDamage(this, ownerMaster, hpUnit, source, remaining)) { preventDeath = true; break; }
+                    }
+                }
             }
             if (preventDeath)
             {
@@ -1615,6 +1623,14 @@ namespace Fbt.Core
                         {
                             using (BeginAbilityDamageScope(hpTarget, i))
                                 if (hpTarget.abilities[i].TryPreventLethalDamage(this, hpTarget, attacker, overflow)) { preventDeath = true; break; }
+                        }
+                    }
+                    if (!preventDeath && hpTarget.Kind == UnitKind.Hero && GetMaster(hpTarget) is Unit ownerMaster)
+                    {
+                        for (int i = 0; i < ownerMaster.abilities.Count; i++)
+                        {
+                            using (BeginAbilityDamageScope(ownerMaster, i))
+                                if (ownerMaster.abilities[i].TryPreventOwnerLethalDamage(this, ownerMaster, hpTarget, attacker, overflow)) { preventDeath = true; break; }
                         }
                     }
                 }

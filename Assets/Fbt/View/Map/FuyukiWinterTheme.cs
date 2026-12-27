@@ -81,6 +81,8 @@ namespace Fbt.View
         static bool hasSnowFocus;
         static bool lastCloseCameraMode;
         static float winterTime;
+        static bool devourSwapRequired;
+        static bool arenaMaterialsSwapped;
 
 #if UNITY_EDITOR
         static bool reloadHooked;
@@ -92,13 +94,13 @@ namespace Fbt.View
         {
             if (dynamicPropsRoot == root) return;
             dynamicPropsRoot = root;
-            if (winterApplied && root != null)
+            if (arenaMaterialsSwapped && root != null)
                 ApplyMaterialSwapsUnder(root);
         }
 
         internal static void RefreshDynamicRenderer(Renderer r)
         {
-            if (!winterApplied || r == null) return;
+            if (!arenaMaterialsSwapped || r == null) return;
             TrySwapRenderer(r);
         }
 
@@ -112,18 +114,13 @@ namespace Fbt.View
 
             if (map != boundMap)
             {
-                if (winterApplied) RestoreAllMaterialSwaps();
+                if (arenaMaterialsSwapped) RestoreAllMaterialSwaps();
+                arenaMaterialsSwapped = false;
                 boundMap = map;
             }
 
-            if (shouldBeWinter != winterApplied)
-            {
-                winterApplied = shouldBeWinter;
-                if (shouldBeWinter)
-                    ApplyArenaWinterMaterials(map);
-                else
-                    RestoreAllMaterialSwaps();
-            }
+            winterApplied = shouldBeWinter;
+            SyncArenaMaterialSwaps(map, inArenaZone);
 
             if (sky != null)
                 sky.SetWinterMode(shouldBeWinter, Application.isPlaying ? 0.55f : 0f);
@@ -141,6 +138,29 @@ namespace Fbt.View
                 UpdateSnowfall(map, shouldBeWinter && snowVisualsAllowed, paused);
             else if (snowRoot != null && snowRoot.activeSelf)
                 snowRoot.SetActive(false);
+        }
+
+        internal static void SetDevourMaterialSwapRequired(MapWorld map, bool required)
+        {
+            EnsureEditorReloadHook();
+            if (map != null && boundMap == null) boundMap = map;
+            var targetMap = map != null ? map : boundMap;
+            devourSwapRequired = required && targetMap != null;
+            bool inArenaZone = targetMap == null
+                || string.IsNullOrEmpty(targetMap.ShownZone)
+                || string.Equals(targetMap.ShownZone, MapWorld.ArenaZone, StringComparison.Ordinal);
+            SyncArenaMaterialSwaps(targetMap, inArenaZone);
+        }
+
+        static void SyncArenaMaterialSwaps(MapWorld map, bool inArenaZone)
+        {
+            bool needSwap = (winterApplied || devourSwapRequired) && map != null && inArenaZone && !map.IsBackdropHidden;
+            if (needSwap == arenaMaterialsSwapped) return;
+            arenaMaterialsSwapped = needSwap;
+            if (needSwap)
+                ApplyArenaWinterMaterials(map);
+            else
+                RestoreAllMaterialSwaps();
         }
 
         public static void ApplyEditModePreview(MapWorld map, MapSky sky, bool winterEnabled)
@@ -180,6 +200,8 @@ namespace Fbt.View
         public static void Dispose()
         {
             FuyukiWinterFestiveProps.Dispose();
+            devourSwapRequired = false;
+            arenaMaterialsSwapped = false;
             RestoreAllMaterialSwaps();
             Shader.SetGlobalFloat(IdWinterAmount, 0f);
             Shader.SetGlobalVector(IdWinterParams, Vector4.zero);

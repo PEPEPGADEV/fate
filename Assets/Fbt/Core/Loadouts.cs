@@ -804,7 +804,9 @@ namespace Fbt.Core
                         _ => LenDream.FromData(),
                     };
                     if (masterF != null) unit.AddAbility(masterF);
-                    var provision = unit.AddAbility(new MasterProvisionPassive(unit.Loadout));
+                    var provision = unit.AddAbility(unit.Loadout == DarkSakura
+                        ? (MasterProvisionPassive)DarkSakuraProvisionPassive.FromData()
+                        : new MasterProvisionPassive(unit.Loadout));
                     unit.AddAbility(ManaRestoreAbility.FromData(unit.Loadout));
                     unit.AddAbility(new MasterCoreAbility());
                     if (unit.Loadout == Ilyasviel)

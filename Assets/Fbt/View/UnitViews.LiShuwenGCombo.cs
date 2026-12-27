@@ -14,6 +14,7 @@ namespace Fbt.View
 
         sealed class LiShuwenGComboViewState
         {
+            public GameObject AudioHost;
             public AudioSource GlobalAudio;
             public AudioSource VoiceAudio;
             public AudioSource ExtraAudio;
@@ -63,9 +64,11 @@ namespace Fbt.View
             public void Cleanup()
             {
                 Reset(destroyFx: true);
-                if (GlobalAudio != null) DestroyRuntimeObject(ref GlobalAudio);
-                if (VoiceAudio != null) DestroyRuntimeObject(ref VoiceAudio);
-                if (ExtraAudio != null) DestroyRuntimeObject(ref ExtraAudio);
+                if (GlobalAudio != null) GlobalAudio.Stop();
+                if (VoiceAudio != null) VoiceAudio.Stop();
+                if (ExtraAudio != null) ExtraAudio.Stop();
+                GlobalAudio = VoiceAudio = ExtraAudio = null;
+                if (AudioHost != null) DestroyRuntimeObject(ref AudioHost);
                 ExtraPlaying = ExtraHitConfirmed = false; ExtraElapsed = 0f;
                 RightHandBone = null;
                 HandBoneSearched = false;
@@ -101,20 +104,30 @@ namespace Fbt.View
         static readonly Color LiShuwenGStrikeGoldBackTint = new Color(1.0f, 0.52f, 0.08f, 1.0f);
         static readonly Color LiShuwenGStrikeRingWhiteTint = new Color(1.0f, 0.99f, 0.96f, 1.0f);
 
+        // Pre-creates G-combo sources on an inactive child GO so Unity 6 never warns when unit root carries AudioLowPassFilter.
+        static void EnsureLiShuwenGAudioHost(Entry e, LiShuwenGComboViewState gs)
+        {
+            if (gs.AudioHost != null || e?.Transform == null) return;
+            var go = new GameObject("LiShuwenGAudio");
+            go.SetActive(false);
+            go.transform.SetParent(e.Transform, false);
+            gs.GlobalAudio = AddAudioSource(go, spatial: false);
+            gs.VoiceAudio = AddAudioSource(go, spatial: true);
+            gs.VoiceAudio.spatialBlend = 0f;
+            gs.ExtraAudio = AddAudioSource(go, spatial: true);
+            go.SetActive(true);
+            gs.AudioHost = go;
+        }
+
         static AudioSource EnsureLiShuwenGGlobalAudio(Entry e, LiShuwenGComboViewState gs)
         {
-            if (gs.GlobalAudio != null) return gs.GlobalAudio;
-            if (e?.Transform == null) return null;
-            gs.GlobalAudio = AddAudioSource(e.Transform.gameObject, spatial: false);
+            if (gs.GlobalAudio == null) EnsureLiShuwenGAudioHost(e, gs);
             return gs.GlobalAudio;
         }
 
         static AudioSource EnsureLiShuwenGVoiceAudio(Entry e, LiShuwenGComboViewState gs)
         {
-            if (gs.VoiceAudio != null) return gs.VoiceAudio;
-            if (e?.Transform == null) return null;
-            gs.VoiceAudio = AddAudioSource(e.Transform.gameObject, spatial: true);
-            gs.VoiceAudio.spatialBlend = 0f;
+            if (gs.VoiceAudio == null) EnsureLiShuwenGAudioHost(e, gs);
             return gs.VoiceAudio;
         }
 
@@ -122,7 +135,7 @@ namespace Fbt.View
         {
             gs.ExtraPlaying = false; gs.ExtraHitConfirmed = false; gs.ExtraElapsed = 0f;
             if (e?.Transform == null || (localOnly && hidden)) return;
-            if (gs.ExtraAudio == null) gs.ExtraAudio = AddAudioSource(e.Transform.gameObject, spatial: true);
+            if (gs.ExtraAudio == null) EnsureLiShuwenGAudioHost(e, gs);
             if (gs.ExtraAudio == null || !gs.ExtraAudio.isActiveAndEnabled) return;
             var clip = LoadClip(LiShuwenGExtraSound, defaultIkkiFolder: false);
             if (clip == null) return;

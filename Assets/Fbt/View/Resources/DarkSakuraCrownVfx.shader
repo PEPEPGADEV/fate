@@ -120,11 +120,13 @@ Shader "Fbt/DarkSakuraCrownVfx"
                 half fluidStreak = (half)pow(saturate(streakRidge), 14.0) * (half)smoothstep(0.10, 0.72, v) * 0.26h;
 
                 half3 obsidian = _PrimaryColor.rgb * (0.35h + 0.35h * (half)nFlow) * lerp(0.75h, 1.0h, isFront);
-                half3 darkWineSheen = half3(0.11h, 0.008h, 0.014h) * fluidStreak * lerp(0.55h, 1.0h, isFront);
-                half3 rimColor = lerp(_AccentColor.rgb, half3(2.25h, 0.18h, 0.11h), 0.32h * earlyHeat * crestHairline);
+                half accentPeak = max(_AccentColor.r, max(_AccentColor.g, _AccentColor.b));
+                half3 fluidSheen = _AccentColor.rgb * (0.055h * fluidStreak * lerp(0.55h, 1.0h, isFront));
+                half3 hotRim = _AccentColor.rgb * 1.22h + accentPeak * half3(0.09h, 0.09h, 0.09h);
+                half3 rimColor = lerp(_AccentColor.rgb, hotRim, 0.32h * earlyHeat * crestHairline);
                 half rimStrength = lerp(0.58h, 1.05h, isFront);
 
-                half3 rgbOut = lerp(obsidian + darkWineSheen, rimColor, saturate(crestRim * rimStrength));
+                half3 rgbOut = lerp(obsidian + fluidSheen, rimColor, saturate(crestRim * rimStrength));
                 half alphaOut = body * baseFade * _PrimaryColor.a * _Alpha * input.color.a;
                 clip(alphaOut - 0.01h);
 

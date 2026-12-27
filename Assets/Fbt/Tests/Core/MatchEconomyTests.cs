@@ -91,10 +91,30 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, sim.Rounds.Team1Score);
             Assert.IsTrue(zen.IsAlive);
             Assert.AreEqual(zen.MaxHealth, zen.Health, 0.01f);
-            Assert.AreEqual(3125 * 2, ikki.Gold);
-            Assert.AreEqual(RoundState.RoundGold * 2, zen.Gold);
+            Assert.AreEqual(
+                sim.ComputeGoldGain(ikki, RoundState.RoundGold) * 2 + sim.ComputeGoldGain(ikki, RoundState.RoundWinGold),
+                ikki.Gold,
+                "Winning team earns RoundWinGold (+25% with Kiritsugu) in addition to round gold");
+            Assert.AreEqual(RoundState.RoundGold * 2, zen.Gold, "Losing team receives only base round gold");
             Assert.IsFalse(ikkiF.Used);
             Assert.IsFalse(ikkiF.IsExhausted(sim, ikki));
+
+            // Draw awards no win bonus to either team; Team 1 win awards RoundWinGold to Team 1 (even if dead on round end).
+            int ikkiBeforeDraw = ikki.Gold;
+            int zenBeforeDraw = zen.Gold;
+            sim.EndRound(-1, RoundEndReason.TimeoutDraw);
+            sim.Step();
+            Assert.AreEqual(ikkiBeforeDraw + sim.ComputeGoldGain(ikki, RoundState.RoundGold), ikki.Gold, "Draw must not grant win bonus");
+            Assert.AreEqual(zenBeforeDraw + RoundState.RoundGold, zen.Gold, "Draw must not grant win bonus");
+
+            int ikkiBeforeLoss = ikki.Gold;
+            int zenBeforeWin = zen.Gold;
+            sim.ApplyDamage(ikki, zen, 9999f);
+            Assert.IsFalse(zen.IsAlive);
+            sim.EndRound(1, RoundEndReason.ZoneCapture);
+            sim.Step();
+            Assert.AreEqual(ikkiBeforeLoss + sim.ComputeGoldGain(ikki, RoundState.RoundGold), ikki.Gold, "Loser gets no win bonus");
+            Assert.AreEqual(zenBeforeWin + RoundState.RoundWinGold + RoundState.RoundGold, zen.Gold, "Winning team hero gets RoundWinGold even if dead when round ended");
         }
 
         [Test]

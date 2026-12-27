@@ -22,6 +22,8 @@ namespace Fbt.Core
         public const int BossDefeated = 13;
         public const int SakuraPullStart = 14;
         public const int SakuraAbsorbed = 15;
+        public const int GrailVictory = 16;
+        public const int Phase3Awaken = 17;
     }
 
     public struct AngraGiantStrike
@@ -127,6 +129,7 @@ namespace Fbt.Core
     public sealed class AngraGrailBossModifier : Modifier
     {
         public bool Phase2 { get; internal set; }
+        public bool Phase3 { get; internal set; }
         public float IntroProgress { get; internal set; }
         public float ShockwaveProgress { get; internal set; }
         public byte AbsorbedSakuraCount { get; internal set; }
@@ -144,7 +147,10 @@ namespace Fbt.Core
 
         internal override void Write(BinaryWriter w)
         {
-            w.Write(Phase2);
+            byte phaseFlags = 0;
+            if (Phase2) phaseFlags |= 1 << 0;
+            if (Phase3) phaseFlags |= 1 << 1;
+            w.Write(phaseFlags);
             w.Write(IntroProgress);
             w.Write(ShockwaveProgress);
             w.Write(AbsorbedSakuraCount);
@@ -152,15 +158,17 @@ namespace Fbt.Core
 
         internal override void Read(BinaryReader r)
         {
-            bool p2 = r.ReadBoolean();
+            byte phaseFlags = r.ReadByte();
             float intro = r.ReadSingle();
             float sw = r.ReadSingle();
             byte absorbed = r.ReadByte();
-            if (!float.IsFinite(intro) || intro < 0f || intro > 1.1f
+            if ((phaseFlags & ~0x03) != 0
+                || !float.IsFinite(intro) || intro < 0f || intro > 1.1f
                 || !float.IsFinite(sw) || sw < 0f || sw > 1.1f
                 || absorbed > 32)
                 throw new InvalidDataException("Bad AngraGrailBossModifier.");
-            Phase2 = p2;
+            Phase2 = (phaseFlags & (1 << 0)) != 0;
+            Phase3 = (phaseFlags & (1 << 1)) != 0;
             IntroProgress = intro;
             ShockwaveProgress = sw;
             AbsorbedSakuraCount = absorbed;
@@ -206,7 +214,8 @@ namespace Fbt.Core
                 return true;
             }
 
-            TargetPos = ev.ArenaCenter;
+            var boss = ev.BossUnitId >= 0 && ev.BossUnitId < sim.Units.Count ? sim.Units[ev.BossUnitId] : null;
+            TargetPos = boss != null && boss.IsAlive ? boss.Position : ev.ArenaCenter;
             Elapsed += dt;
             float t = Progress;
             float eased = t * t * (0.35f + 0.65f * t);
@@ -279,13 +288,17 @@ namespace Fbt.Core
     {
         /// <summary>Reference number of Dark Sakura Masters for <see cref="StageThresholds"/> (1 Sakura = 1× baseline).</summary>
         public const int ReferenceSakuraCount = 1;
-        /// <summary>Baseline shared damage thresholds per Dark Sakura Master in the match (multiplied by Sakura count).</summary>
-        public static readonly float[] StageThresholds = { 5_000f, 15_000f, 25_000f, 40_000f, 65_000f };
+        public const int InitialStage = 1;
+        /// <summary>Baseline shared damage thresholds for 1-based stages 1..5 per Dark Sakura Master in the match (multiplied by Sakura count).</summary>
+        public static readonly float[] StageThresholds = { 0f, 5_000f, 15_000f, 25_000f, 65_000f };
         public const int MaxStage = 5;
         public const int ShadowGiantUnlockStage = 2;
         public const int SakuraModelUnlockStage = 3;
         public const int GrailCorruptionUnlockStage = 3;
         public const int GrailCorruptionCooldownReductionStage = 4;
+        public const int CrestWormUnlockStage = 4;
+        /// <summary>Starting stage for Dark Sakura in Polygon / Sandbox mode (<see cref="RoundState.UniversalShop"/>).</summary>
+        public const int SandboxInitialStage = 4;
         /// <summary>When false, Stage 5 does not auto-trigger the Angra Mainyu event in regular matches; launch manually via F10 in Polygon.</summary>
         public const bool AutoSpawnInMatchesEnabled = false;
 
@@ -301,7 +314,19 @@ namespace Fbt.Core
         public const int KillRewardGrailShards = 1;
 
         public const float IntroDuration = 8.0f;
+        public const int Phase2RequiredDevouredBodies = 25;
+        public const int Phase3RequiredDevouredBodies = 50;
         public const float Phase2TimeTrigger = 45.0f;
+        public const float Phase3TimeTrigger = 75.0f;
+        public const float Phase3HpFraction = 0.25f;
+        public const float Phase2MoveSpeed = 195f;
+        public const float Phase3MoveSpeed = 230f;
+        public const float AbsorbMoveSpeedBonus = 20f;
+        public const float Phase2MaxMoveSpeed = 275f;
+        public const float Phase3MaxMoveSpeed = 305f;
+        public const float Phase2StopDistance = 165f;
+        public const float Phase2TurnRateRad = 2.6f;
+        public const float GrailWinConfirmDuration = 3.0f;
         public const float BossBaseHp = 4000f;
         public const float BossHpPerHero = 2000f;
         public const float BossHullRadius = 185f;
@@ -318,6 +343,7 @@ namespace Fbt.Core
         public const float GiantKnockupDuration = 0.70f;
         public const float GiantCooldownP1 = 7.5f;
         public const float GiantCooldownP2 = 5.2f;
+        public const float GiantCooldownP3 = 4.0f;
 
         public const float MudTelegraphDuration = 1.05f;
         public const float MudActiveDuration = 9.0f;
@@ -327,6 +353,7 @@ namespace Fbt.Core
         public const float MudSlowPercent = 30f;
         public const float MudCooldownP1 = 5.5f;
         public const float MudCooldownP2 = 3.8f;
+        public const float MudCooldownP3 = 2.8f;
 
         public const int OrbCombatLevel = 1;
         public const float OrbSpeed = 520f;
@@ -335,6 +362,7 @@ namespace Fbt.Core
         public const float OrbDamage = 180f;
         public const float OrbCooldownP1 = 6.5f;
         public const float OrbCooldownP2 = 4.6f;
+        public const float OrbCooldownP3 = 3.6f;
 
         public const int ShockwaveCombatLevel = 2;
         public const float ShockwaveTelegraphDuration = 1.50f;
@@ -343,6 +371,7 @@ namespace Fbt.Core
         public const float ShockwaveKnockbackDistance = 360f;
         public const float ShockwaveKnockbackDuration = 0.55f;
         public const float ShockwaveCooldownP2 = 10.5f;
+        public const float ShockwaveCooldownP3 = 8.2f;
 
         public const int MaxGiantStrikes = 4;
         public const int MaxMudPools = 8;
@@ -350,7 +379,8 @@ namespace Fbt.Core
 
         // --- Persistent across rounds (reset on match start / rematch) ---
         public float SharedSakuraDamage { get; internal set; }
-        public byte SakuraStage { get; internal set; }
+        public ushort SharedDevouredCorpses { get; internal set; }
+        public byte SakuraStage { get; internal set; } = InitialStage;
         /// <summary>Cached count of <see cref="Loadouts.DarkSakura"/> Masters in the match (derived from <see cref="Simulation.Units"/>, not serialized separately).</summary>
         public byte SakuraCount { get; internal set; }
         public bool EventPending { get; internal set; }
@@ -361,13 +391,17 @@ namespace Fbt.Core
         public bool BossAlive { get; internal set; }
         public bool BossDefeated { get; internal set; }
         public bool Phase2 { get; internal set; }
+        public bool Phase3 { get; internal set; }
         public int BossUnitId { get; internal set; } = -1;
         public Vector2 ArenaCenter { get; internal set; }
+        public Vector2 Phase3Origin { get; internal set; }
         public float Elapsed { get; internal set; }
+        public float Phase3Elapsed { get; internal set; }
         public float IntroRemaining { get; internal set; }
         public bool ShockwaveActive { get; internal set; }
         public float ShockwaveElapsed { get; internal set; }
         public byte AbsorbedSakuraCount { get; internal set; }
+        public ulong AbsorbedHeroMask { get; internal set; }
         public float BaseBossMaxHp { get; internal set; }
         public sbyte KillerTeam { get; internal set; } = -1;
         public int KillerUnitId { get; internal set; } = -1;
@@ -386,14 +420,36 @@ namespace Fbt.Core
         public bool IsDarkSakuraModelUnlocked => SakuraStage >= SakuraModelUnlockStage;
         public bool IsGrailCorruptionUnlocked => SakuraStage >= GrailCorruptionUnlockStage;
         public bool IsGrailCorruptionCooldownReduced => SakuraStage >= GrailCorruptionCooldownReductionStage;
+        public bool IsCrestWormUnlocked => SakuraStage >= CrestWormUnlockStage;
+        public bool IsPhase2Unlocked => SharedDevouredCorpses >= Phase2RequiredDevouredBodies;
+        public bool IsPhase3Unlocked => SharedDevouredCorpses >= Phase3RequiredDevouredBodies;
         public float DamageMultiplier => 1f + AbsorbedSakuraCount * AbsorbDamageBonusPct;
         public float CooldownMultiplier => MathF.Max(AbsorbMinCooldownScale, 1f - AbsorbedSakuraCount * AbsorbCooldownStep);
-        public int EffectiveOrbCount => Math.Min(MaxCurseOrbs, (Phase2 ? 8 : 6) + AbsorbedSakuraCount * AbsorbBonusOrbsPerStack);
+        public int EffectiveOrbCount => Math.Min(MaxCurseOrbs, (Phase3 ? 10 : Phase2 ? 8 : 6) + AbsorbedSakuraCount * AbsorbBonusOrbsPerStack);
+        public float EffectivePhase2MoveSpeed => Phase3
+            ? MathF.Min(Phase3MaxMoveSpeed, Phase3MoveSpeed + AbsorbedSakuraCount * AbsorbMoveSpeedBonus)
+            : MathF.Min(Phase2MaxMoveSpeed, Phase2MoveSpeed + AbsorbedSakuraCount * AbsorbMoveSpeedBonus);
+        public bool IsHeroAbsorbed(int unitId) => (uint)unitId < 64u && (AbsorbedHeroMask & (1UL << unitId)) != 0UL;
 
         public int EffectiveSakuraCount => Math.Max(1, (int)SakuraCount);
 
         public static float ThresholdScaleFor(int sakuraCount) =>
             Math.Max(1, sakuraCount) / (float)ReferenceSakuraCount;
+
+        /// <summary>
+        /// Permanent bonus max Command Seals granted by Dark Sakura's stage:
+        /// Stage 1 = +0 (base 5), Stage 2 = +1 (6), Stage 3 = +2 (7), Stage 4 = +3 (8), Stage 5 = +5 (+2 at Stage 5, total 10).
+        /// </summary>
+        public static int SealBonusForStage(int stage) => stage switch
+        {
+            <= InitialStage => 0,
+            2 => 1,
+            3 => 2,
+            4 => 3,
+            _ => 5,
+        };
+
+        public int CurrentSealBonus => SealBonusForStage(SakuraStage);
 
         /// <summary>Returns the damage threshold for 1-based <paramref name="stage"/> (1..5) scaled by <paramref name="sakuraCount"/>.</summary>
         public static float StageThresholdFor(int stage, int sakuraCount)
@@ -406,8 +462,8 @@ namespace Fbt.Core
 
         public static byte ComputeStage(float totalDamage, int sakuraCount = ReferenceSakuraCount)
         {
-            byte stage = 0;
-            for (int i = 0; i < StageThresholds.Length; i++)
+            byte stage = InitialStage;
+            for (int i = InitialStage; i < StageThresholds.Length; i++)
                 if (totalDamage + 1e-3f >= StageThresholdFor(i + 1, sakuraCount))
                     stage = (byte)(i + 1);
             return stage;
@@ -417,13 +473,13 @@ namespace Fbt.Core
             ComputeStage(totalDamage, EffectiveSakuraCount);
 
         public float NextStageThreshold =>
-            SakuraStage < StageThresholds.Length ? StageThreshold(SakuraStage + 1) : StageThreshold(MaxStage);
+            SakuraStage < StageThresholds.Length ? StageThreshold(Math.Max(InitialStage, (int)SakuraStage) + 1) : StageThreshold(MaxStage);
 
         public float CurrentStageFloor =>
-            SakuraStage > 0 && SakuraStage <= StageThresholds.Length ? StageThreshold(SakuraStage) : 0f;
+            SakuraStage >= InitialStage && SakuraStage <= StageThresholds.Length ? StageThreshold(SakuraStage) : 0f;
 
         internal bool HasSnapshotState =>
-            SharedSakuraDamage != 0f || SakuraStage != 0 || EventPending || EventConsumed || Active || BossDefeated;
+            SharedSakuraDamage != 0f || SharedDevouredCorpses != 0 || SakuraStage != InitialStage || EventPending || EventConsumed || Active || BossDefeated;
 
         internal uint NextRng()
         {
@@ -452,15 +508,19 @@ namespace Fbt.Core
             BossAlive = false;
             BossDefeated = false;
             Phase2 = false;
+            Phase3 = false;
             BossUnitId = -1;
             ArenaCenter = default;
+            Phase3Origin = default;
             Elapsed = 0f;
+            Phase3Elapsed = 0f;
             IntroRemaining = 0f;
             GiantCooldown = 0f;
             MudCooldown = 0f;
             OrbCooldown = 0f;
             ShockwaveCooldown = 0f;
             AbsorbedSakuraCount = 0;
+            AbsorbedHeroMask = 0UL;
             BaseBossMaxHp = 0f;
             KillerTeam = -1;
             KillerUnitId = -1;
@@ -470,7 +530,8 @@ namespace Fbt.Core
         internal void Reset()
         {
             SharedSakuraDamage = 0f;
-            SakuraStage = 0;
+            SharedDevouredCorpses = 0;
+            SakuraStage = InitialStage;
             SakuraCount = 0;
             EventPending = false;
             EventConsumed = false;
@@ -488,9 +549,11 @@ namespace Fbt.Core
             if (BossDefeated) flags |= 1 << 4;
             if (Phase2) flags |= 1 << 5;
             if (ShockwaveActive) flags |= 1 << 6;
+            if (Phase3) flags |= 1 << 7;
             w.Write(flags);
             w.Write(SakuraStage);
             w.Write(SharedSakuraDamage);
+            w.Write(SharedDevouredCorpses);
             if (!Active) return;
 
             w.Write((short)BossUnitId);
@@ -498,6 +561,12 @@ namespace Fbt.Core
             w.Write(ArenaCenter.Y);
             w.Write(Elapsed);
             w.Write(IntroRemaining);
+            if (Phase3)
+            {
+                w.Write(Phase3Elapsed);
+                w.Write(Phase3Origin.X);
+                w.Write(Phase3Origin.Y);
+            }
             if (ShockwaveActive) w.Write(ShockwaveElapsed);
             w.Write(GiantCooldown);
             w.Write(MudCooldown);
@@ -505,6 +574,7 @@ namespace Fbt.Core
             w.Write(ShockwaveCooldown);
             w.Write(RngState);
             w.Write(AbsorbedSakuraCount);
+            w.Write(AbsorbedHeroMask);
             w.Write(BaseBossMaxHp);
             w.Write(KillerTeam);
             w.Write((short)KillerUnitId);
@@ -555,10 +625,10 @@ namespace Fbt.Core
         internal void Read(BinaryReader r)
         {
             byte flags = r.ReadByte();
-            if ((flags & 0x80) != 0) throw new InvalidDataException("Bad AngraMainyu flags.");
             byte stage = r.ReadByte();
             float dmg = r.ReadSingle();
-            if (stage > MaxStage || !float.IsFinite(dmg) || dmg < 0f || dmg > 100_000_000f)
+            ushort devoured = r.ReadUInt16();
+            if (stage < InitialStage || stage > MaxStage || !float.IsFinite(dmg) || dmg < 0f || dmg > 100_000_000f)
                 throw new InvalidDataException("Bad Sakura evolution state.");
 
             ClearActive();
@@ -569,14 +639,19 @@ namespace Fbt.Core
             BossDefeated = (flags & (1 << 4)) != 0;
             Phase2 = (flags & (1 << 5)) != 0;
             ShockwaveActive = (flags & (1 << 6)) != 0;
+            Phase3 = (flags & (1 << 7)) != 0;
             SakuraStage = stage;
             SharedSakuraDamage = dmg;
+            SharedDevouredCorpses = devoured;
             if (!Active) return;
 
             int bossId = r.ReadInt16();
             float ax = r.ReadSingle(), ay = r.ReadSingle();
             float elapsed = r.ReadSingle();
             float introRem = r.ReadSingle();
+            float p3Elapsed = Phase3 ? r.ReadSingle() : 0f;
+            float p3x = Phase3 ? r.ReadSingle() : 0f;
+            float p3y = Phase3 ? r.ReadSingle() : 0f;
             float swElapsed = ShockwaveActive ? r.ReadSingle() : 0f;
             float gCd = r.ReadSingle();
             float mCd = r.ReadSingle();
@@ -584,6 +659,7 @@ namespace Fbt.Core
             float sCd = r.ReadSingle();
             uint rng = r.ReadUInt32();
             byte absorbedCount = r.ReadByte();
+            ulong absorbedMask = r.ReadUInt64();
             float baseBossHp = r.ReadSingle();
             sbyte killerTeam = r.ReadSByte();
             int killerUnitId = r.ReadInt16();
@@ -592,6 +668,8 @@ namespace Fbt.Core
                 || !float.IsFinite(ax) || !float.IsFinite(ay)
                 || !float.IsFinite(elapsed) || elapsed < 0f || elapsed > 3600f
                 || !float.IsFinite(introRem) || introRem < 0f || introRem > 30f
+                || !float.IsFinite(p3Elapsed) || p3Elapsed < 0f || p3Elapsed > 3600f
+                || !float.IsFinite(p3x) || !float.IsFinite(p3y)
                 || !float.IsFinite(swElapsed) || swElapsed < 0f || swElapsed > 30f
                 || !float.IsFinite(gCd) || gCd < 0f || gCd > 60f
                 || !float.IsFinite(mCd) || mCd < 0f || mCd > 60f
@@ -607,6 +685,8 @@ namespace Fbt.Core
             ArenaCenter = new Vector2(ax, ay);
             Elapsed = elapsed;
             IntroRemaining = introRem;
+            Phase3Elapsed = p3Elapsed;
+            Phase3Origin = new Vector2(p3x, p3y);
             ShockwaveElapsed = swElapsed;
             GiantCooldown = gCd;
             MudCooldown = mCd;
@@ -614,6 +694,7 @@ namespace Fbt.Core
             ShockwaveCooldown = sCd;
             RngState = rng;
             AbsorbedSakuraCount = absorbedCount;
+            AbsorbedHeroMask = absorbedMask;
             BaseBossMaxHp = baseBossHp;
             KillerTeam = killerTeam;
             KillerUnitId = killerUnitId;

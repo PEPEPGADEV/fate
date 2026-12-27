@@ -450,7 +450,7 @@ namespace Fbt.Core
     }
 
     /// <summary>Provision slot (passive) that also exposes the Master's Command Seal mana bar to the HUD.</summary>
-    public sealed class MasterProvisionPassive : Ability
+    public class MasterProvisionPassive : Ability
     {
         public string MasterType { get; }
         public ShiroProjection ActiveProjection { get; internal set; }
@@ -650,6 +650,9 @@ namespace Fbt.Core
             }
             if (master.Loadout == Loadouts.Shiro) ShiroEvolution.Sync(sim, master);
             else if (master.Loadout == Loadouts.Len) LenPassive.Sync(sim, master);
+            else if (master.Loadout == Loadouts.DarkSakura && sim.Rounds.UniversalShop
+                && sim.Rounds.AngraMainyu.SakuraStage < AngraMainyuEventState.SandboxInitialStage)
+                sim.SyncSakuraCount();
             if (PermanentlyDead || ExecutionLocked) return;
             if (master.MasterState == MasterState.LenLastStand)
             {
@@ -684,7 +687,7 @@ namespace Fbt.Core
                 MasterCore.SnapUnit(sim, master, HoldingPosition);
                 return;
             }
-            int extraMax = DevouredGrailShards + (master.Loadout == Loadouts.DarkSakura ? sim.Rounds.AngraMainyu.SakuraStage : 0);
+            int extraMax = DevouredGrailShards + (master.Loadout == Loadouts.DarkSakura ? sim.Rounds.AngraMainyu.CurrentSealBonus : 0);
             int targetMax = MasterCore.MaxManaForRound(master.Loadout, sim.Rounds.RoundNumber, master.MasterUpgraded, extraMax);
             if (master.Loadout == Loadouts.Shiro)
             {

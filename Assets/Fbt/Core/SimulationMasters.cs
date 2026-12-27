@@ -226,7 +226,7 @@ namespace Fbt.Core
             master.MasterState = MasterState.Parked;
             master.MasterUpgraded = MasterCore.IsUpgradedByDefault(masterLoadout);
             int roundNum = Rounds.Enabled ? Math.Max(1, Rounds.RoundNumber) : 1;
-            int sakuraStageBonus = masterLoadout == Loadouts.DarkSakura ? Rounds.AngraMainyu.SakuraStage : 0;
+            int sakuraStageBonus = masterLoadout == Loadouts.DarkSakura ? Rounds.AngraMainyu.CurrentSealBonus : 0;
             master.MasterMaxMana = MasterCore.MaxManaForRound(masterLoadout, roundNum, master.MasterUpgraded, sakuraStageBonus);
             master.MasterMana = master.MasterMaxMana;
             hero.MasterUnitId = master.Id;
@@ -284,6 +284,8 @@ namespace Fbt.Core
                 {
                     units[i].Dash = null;
                     units[i].MoveTarget = null;
+                    units[i].ClearBufferedOrders();
+                    units[i].ClearPendingCast();
                     units[i].Health = 0f;
                     ResetUnitTransientEventsAndProjectiles(units[i]);
                 }
@@ -304,7 +306,7 @@ namespace Fbt.Core
             MasterCore.SnapUnit(this, master, hold);
             int roundNum = Rounds.Enabled ? Math.Max(1, Rounds.RoundNumber) : 1;
             int bonusMax = (MasterCoreAbility.Of(master)?.DevouredGrailShards ?? 0)
-                + (masterLoadout == Loadouts.DarkSakura ? Rounds.AngraMainyu.SakuraStage : 0);
+                + (masterLoadout == Loadouts.DarkSakura ? Rounds.AngraMainyu.CurrentSealBonus : 0);
             master.MasterMaxMana = MasterCore.MaxManaForRound(masterLoadout, roundNum, master.MasterUpgraded, bonusMax);
             master.MasterMana = refill ? master.MasterMaxMana : Math.Min(master.MasterMana, master.MasterMaxMana);
             if (refill) master.Health = master.MaxHealth;
@@ -383,6 +385,8 @@ namespace Fbt.Core
                     u.Knockback = null;
                     u.MoveTarget = null;
                     u.LockRemaining = 0f;
+                    u.ClearBufferedOrders();
+                    u.ClearPendingCast();
                     ResetUnitTransientEventsAndProjectiles(u);
                     for (int a = 0; a < u.abilities.Count; a++)
                     {
@@ -531,6 +535,8 @@ namespace Fbt.Core
                 {
                     u.Dash = null;
                     u.MoveTarget = null;
+                    u.ClearBufferedOrders();
+                    u.ClearPendingCast();
                     u.Health = 0f;
                     foreach (var a in u.abilities) a.ResetSnapshotState();
                 }

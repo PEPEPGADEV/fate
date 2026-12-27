@@ -127,7 +127,7 @@ namespace Fbt.Core.Tests
 
         [TestCase(Loadouts.LeiHeng, 5, 250f, "2,2,3")]
         [TestCase(Loadouts.LeiHeng, 6, 500f, "2")]
-        [TestCase(Loadouts.LiShuwen, 3, 300f, "-1,-1,-1,-1,-1,-1")] // no LVL of its own
+        [TestCase(Loadouts.LiShuwen, 3, 300f, "2,2,2,2,2,2")]
         [TestCase(Loadouts.Ikki, 1, 0f, "1")]
         [TestCase(Loadouts.Ikki, 10, 150f, "1,1")]
         public void DelayedHits_CarryTheirAbilityLevelAndCast(string loadout, int index, float distance, string levels)

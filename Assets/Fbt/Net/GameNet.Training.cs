@@ -390,9 +390,10 @@ namespace Fbt.Net
                     {
                         var angra = server.Rounds.AngraMainyu;
                         int sakuraCount = Math.Max(1, server.CountDarkSakurasInMatch());
-                        delta = angra.SakuraStage < AngraMainyuEventState.MaxStage
-                            ? Math.Max(1f, AngraMainyuEventState.StageThresholdFor(angra.SakuraStage + 1, sakuraCount) - angra.SharedSakuraDamage)
-                            : AngraMainyuEventState.StageThresholdFor(1, sakuraCount);
+                        int curStage = Math.Max(AngraMainyuEventState.InitialStage, (int)angra.SakuraStage);
+                        delta = curStage < AngraMainyuEventState.MaxStage
+                            ? Math.Max(1f, AngraMainyuEventState.StageThresholdFor(curStage + 1, sakuraCount) - angra.SharedSakuraDamage)
+                            : AngraMainyuEventState.StageThresholdFor(2, sakuraCount);
                     }
                     server.AddSakuraStageDamage(delta);
                     return true;

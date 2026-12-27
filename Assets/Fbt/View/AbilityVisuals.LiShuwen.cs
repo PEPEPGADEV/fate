@@ -284,13 +284,18 @@ namespace Fbt.View
 
             if (u != null && LiShuwenTalents.HasFlurryOfStrikes(u))
             {
+                string flurryStrikeCtrl = w.FlurryStrikeStunDuration > 0f
+                    ? $" {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.FlurryStrikeStunDuration))}"
+                    : "";
+                string flurryFinisherCtrl = w.FlurryFinisherStunDuration > 0f
+                    ? $" {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.FlurryFinisherStunDuration))}"
+                    : "";
                 return DescriptionBlocks.Create()
-                    .Summary("Мгновенно призывает независимого клона, который наносит цели серию быстрых ударов и завершает её ударом двумя ладонями в сторону Ли Шувэня, пока сам герой свободно действует.")
-                    .Stat($"Серия ({w.FlurryStrikes} удара)", $"{DescriptionBlocks.Damage(AgiDmg(u, w.FlurryStrikeDamageMultiplier), $"{DescriptionBlocks.Num(w.FlurryStrikeDamageMultiplier, "0.##")} × ЛОВ", destruction)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.FlurryStrikeStunDuration))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(w.FlurryStrikeKnockbackDistance, "0"))}")
-                    .Stat("Финальный удар", $"{DescriptionBlocks.Damage(StrDmg(u, w.FlurryFinisherDamageMultiplier), $"{DescriptionBlocks.Num(w.FlurryFinisherDamageMultiplier, "0.##")} × СИЛ", destruction)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.FlurryFinisherStunDuration))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(w.FlurryFinisherKnockbackDistance, "0"))}")
+                    .Summary("Мгновенно призывает независимого клона, который наносит цели серию быстрых ударов без оглушения и завершает её ударом двумя ладонями в сторону Ли Шувэня, пока сам герой свободно действует.")
+                    .Stat($"Серия ({w.FlurryStrikes} удара)", $"{DescriptionBlocks.Damage(AgiDmg(u, w.FlurryStrikeDamageMultiplier), $"{DescriptionBlocks.Num(w.FlurryStrikeDamageMultiplier, "0.##")} × ЛОВ", destruction)}{flurryStrikeCtrl} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(w.FlurryStrikeKnockbackDistance, "0"))}")
+                    .Stat("Финальный удар", $"{DescriptionBlocks.Damage(StrDmg(u, w.FlurryFinisherDamageMultiplier), $"{DescriptionBlocks.Num(w.FlurryFinisherDamageMultiplier, "0.##")} × СИЛ", destruction)}{flurryFinisherCtrl} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(w.FlurryFinisherKnockbackDistance, "0"))}")
                     .Stat("Удар о стену", $"{DescriptionBlocks.Damage(StrDmg(u, wallDmg), $"{DescriptionBlocks.Num(wallDmg, "0.##")} × СИЛ", destruction)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(wallStun))}")
                     .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0")))
-                    .Note("Шквал бацзи: все удары клона без LVL.")
                     .ToString();
             }
 
@@ -299,7 +304,7 @@ namespace Fbt.View
                 .Stat("Урон", DescriptionBlocks.Damage(StrDmg(u, w.DamageMultiplier), $"{DescriptionBlocks.Num(w.DamageMultiplier, "0.##")} × СИЛ", destruction))
                 .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.StunDuration))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(w.KnockbackDistance, "0"))}")
                 .Stat("Удар о стену", $"{DescriptionBlocks.Damage(StrDmg(u, wallDmg), $"{DescriptionBlocks.Num(wallDmg, "0.##")} × СИЛ", destruction)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(wallStun))}")
-                .Stat("Дальность", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))} {DescriptionBlocks.Muted("· без LVL")}")
+                .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0")))
                 .ToString();
         }
 
@@ -374,17 +379,19 @@ namespace Fbt.View
             float castRange = r.EffectiveCastRange(u);
             float strikeMult = r.EffectiveStrikeDamageMultiplier(u);
             int totalHits = r.StrikesPerPhase * 2;
-            int effLvl = r.EffectiveCombatLevel(u);
             bool destruction = u != null && LiShuwenTalents.HasLethalShadow(u);
+
+            float strikeStun = r.EffectiveStrikeStunDuration(u);
+            string strikeControl = strikeStun > 0f
+                ? $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(r.StrikeInterval))} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(strikeStun))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(r.StrikeKnockbackDistance, "0"))}"
+                : $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(r.StrikeInterval))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(r.StrikeKnockbackDistance, "0"))} {DescriptionBlocks.Muted("(без оглушения)")}";
 
             var desc = DescriptionBlocks.Create()
                 .Summary($"После подготовки телепортируется перед целью и наносит {DescriptionBlocks.Val(r.StrikesPerPhase.ToString())} удара, затем переносится за её спину и наносит ещё {DescriptionBlocks.Val(r.StrikesPerPhase.ToString())} удара.")
                 .Stat($"Урон за удар (×{totalHits})", DescriptionBlocks.Damage(AgiDmg(u, strikeMult), $"{DescriptionBlocks.Num(strikeMult, "0.##")} × ЛОВ", destruction))
-                .Stat("Интервал ударов", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(r.StrikeInterval))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(r.StrikeKnockbackDistance, "0"))} {DescriptionBlocks.Muted("(без оглушения)")}")
+                .Stat("Интервал ударов", strikeControl)
                 .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0")))
-                .Note(effLvl == 0
-                    ? $"{DescriptionBlocks.Guard("Подготовка:")} не прерывается обычными оглушениями; удары серии без LVL."
-                    : $"{DescriptionBlocks.Guard("Подготовка:")} не прерывается обычными оглушениями.");
+                .Note("Прерывается оглушением, а также телепортацией или уходом цели за пределы дистанции.");
 
             if (destruction)
             {
@@ -399,7 +406,7 @@ namespace Fbt.View
                     "yellow",
                     "ФАНТОМНЫЙ НАТИСК",
                     $"Можно применять в точку: бросает очки (снаряд LVL {r.EffectiveGlassesCombatLevel(u)}, дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(r.GlassesRange, "0"))}, подготовка и серия быстрее на {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(r.GlassesSpeedBonusPercent, "0")}%")}) и при попадании сразу начинает серию. " +
-                    $"Во время серии в Ли Шувэня попадают только направленные в цель способности, а каждый удар снижает обзор цели на {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(r.VisionReductionPercentPerHit, "0")}%")} на {DescriptionBlocks.Sec(r.VisionReductionDuration)} (вплоть до полной слепоты).");
+                    $"Во время серии в Ли Шувэня попадают только направленные в цель способности, а каждый удар оглушает на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.StrikeStunDuration))} и снижает обзор цели на {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(r.VisionReductionPercentPerHit, "0")}%")} на {DescriptionBlocks.Sec(r.VisionReductionDuration)} (вплоть до полной слепоты).");
             }
             return desc.ToString();
         }
@@ -512,8 +519,8 @@ namespace Fbt.View
             var desc = DescriptionBlocks.Create()
                 .Summary($"Применяется в цель {DescriptionBlocks.Muted($"(до {DescriptionBlocks.Num(t.ManualSnapRadius, "0")})")} или в точку: входит в стойку, фиксирует врага перед собой и выпускает вперёд расширяющуюся волну из {DescriptionBlocks.Val(t.BurstTicks.ToString())} нарастающих ударов.")
                 .Stat($"Урон ({t.BurstTicks} удара)", DescriptionBlocks.Damage(totalDmg, $"{DescriptionBlocks.Num(dmgMult, "0.##")} × (ЛОВ + СИЛ)", destruction))
-                .Stat("Подготовка", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(t.ChargeDuration))} {DescriptionBlocks.Muted($"· 1-й удар вплотную (≤ {DescriptionBlocks.Num(t.DestructionJabRange, "0")}): оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.FirstHitStunDuration))}")
-                .Stat("Финал серии", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.FinalStunDuration))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(t.KnockbackDistance, "0"))}")
+                .Stat("Подготовка", DescriptionBlocks.Val(DescriptionBlocks.Sec(t.ChargeDuration)))
+                .Stat("Финал серии", $"отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(t.KnockbackDistance, "0"))} {DescriptionBlocks.Muted("(без оглушения)")}")
                 .Stat("Зона волны", $"длина {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ConeLength, "0"))} {DescriptionBlocks.Muted("· ширина")} {DescriptionBlocks.Val($"{DescriptionBlocks.Num(t.ConeNearWidth, "0")} → {DescriptionBlocks.Num(t.ConeFarWidth, "0")}")}")
                 .Note(harmony
                     ? $"{DescriptionBlocks.Guard("Стойка:")} невосприимчивость к обычным оглушениям и отбрасыванию; останавливает отбрасывание пойманной цели; удары без LVL."

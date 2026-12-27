@@ -135,6 +135,11 @@ namespace Fbt.View
                     HandleDarkSakuraDevourCue(owner, e, unit, dsd, in ev, own, hidden);
                     return;
                 }
+                if (unit.Abilities[ev.AbilityIndex] is DarkSakuraProvisionPassive dsp)
+                {
+                    HandleDarkSakuraPassiveCue(owner, e, unit, dsp, in ev, own, hidden);
+                    return;
+                }
                 if (unit.Abilities[ev.AbilityIndex] is LenSleepOrb)
                 {
                     HandleLenOrbCue(owner, e, unit, in ev, own, hidden);

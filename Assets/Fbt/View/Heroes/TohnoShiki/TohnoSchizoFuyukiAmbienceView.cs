@@ -529,6 +529,7 @@ namespace Fbt.View
                 for (int a = 0; a < u.Abilities.Count; a++)
                 {
                     var vis = AbilityVisual.For(u.Abilities[a]);
+                    if (vis == null) continue;
                     string sfx = !string.IsNullOrEmpty(vis.CastSound) ? vis.CastSound : vis.DashSound;
                     if (string.IsNullOrEmpty(sfx)) continue;
                     found++;

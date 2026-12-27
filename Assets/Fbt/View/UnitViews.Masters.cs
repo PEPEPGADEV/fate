@@ -88,8 +88,8 @@ namespace Fbt.View
                 bool posVisible = own || ev.Position == default || owner.IsPointVisible(ev.Position);
                 var worldPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
                 var ownUnit = owner.boundClient?.World?.GetUnit(owner.boundClient.OwnUnitId);
-                int ownTeam = ownUnit != null ? ownUnit.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
-                bool friendly = own || (ownUnit != null ? ownUnit.IsAlly(unit) : unit.Team == ownTeam);
+                HudChrome.ResolveTeamRelation(unit, ownUnit, out bool friendly, out _);
+                if (own) friendly = true;
 
                 switch (ev.SecondaryId)
                 {
@@ -234,6 +234,42 @@ namespace Fbt.View
                 }
             }
 
+            static void HandleDarkSakuraPassiveCue(
+                UnitViews owner, Entry e, Unit unit,
+                DarkSakuraProvisionPassive dsp, in SimEvent ev, bool own, bool hidden)
+            {
+                var world = owner.boundClient?.World;
+                bool posVisible = own || ev.Position == default || owner.IsPointVisible(ev.Position);
+                if (!posVisible) return;
+
+                var worldPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                var ownUnit = world?.GetUnit(owner.boundClient.OwnUnitId);
+                int ownTeam = ownUnit != null ? ownUnit.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
+                bool friendly = own || (ownUnit != null ? ownUnit.IsAlly(unit) : unit.Team == ownTeam);
+
+                switch (ev.SecondaryId)
+                {
+                    case DarkSakuraProvisionPassive.CueWormStart:
+                    {
+                        DarkSakuraWormView.SpawnTransformStart(world, ev.Position, friendly);
+                        owner.PlayPositionalSound("Masters/sakura_devour_gulp", worldPos, unit.TimeScale, unit.Id,
+                            volumeScale: own ? 1.0f : 0.85f, minDist: 26f, maxDist: 115f);
+                        bool nearViewer = own || (ownUnit != null && ev.Position != default
+                            && System.Numerics.Vector2.DistanceSquared(ownUnit.Position, ev.Position) <= 950f * 950f);
+                        if (nearViewer)
+                            FollowCamera.Shake(6.5f, 0.22f);
+                        break;
+                    }
+                    case DarkSakuraProvisionPassive.CueWormEnd:
+                    {
+                        DarkSakuraWormView.SpawnReformBurst(world, ev.Position, friendly);
+                        owner.PlayPositionalSound("Masters/sakura_r_summon", worldPos, unit.TimeScale, unit.Id,
+                            volumeScale: own ? 0.78f : 0.60f, minDist: 22f, maxDist: 95f);
+                        break;
+                    }
+                }
+            }
+
             static void HandleRinFieldCue(
                 UnitViews owner, MasterLoadoutView mv, Entry e, Unit unit,
                 RinBoundedField rf, in SimEvent ev, bool own, bool hidden)
@@ -241,8 +277,8 @@ namespace Fbt.View
                 bool posVisible = own || ev.Position == default || owner.IsPointVisible(ev.Position);
                 var worldPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
                 var ownUnit = owner.boundClient?.World?.GetUnit(owner.boundClient.OwnUnitId);
-                int ownTeam = ownUnit != null ? ownUnit.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
-                bool friendly = own || (ownUnit != null ? ownUnit.IsAlly(unit) : unit.Team == ownTeam);
+                HudChrome.ResolveTeamRelation(unit, ownUnit, out bool friendly, out _);
+                if (own) friendly = true;
 
                 switch (ev.SecondaryId)
                 {

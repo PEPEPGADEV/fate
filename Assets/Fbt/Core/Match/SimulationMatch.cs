@@ -385,6 +385,7 @@ namespace Fbt.Core
             bool matchEnded = false;
             if (winner == 0 || winner == 1)
             {
+                GrantRoundWinGold(winner);
                 GrantLostRoundWhiteTalents(1 - winner);
                 AddRoundWin(winner);
                 matchEnded = Rounds.MatchEnded;
@@ -451,6 +452,8 @@ namespace Fbt.Core
                     u.Knockback = null;
                     u.Casting = null;
                     u.LockRemaining = 0f;
+                    u.ClearBufferedOrders();
+                    u.ClearPendingCast();
                     u.Health = 0f;
                     u.modifiers.Clear();
                     foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.ResetSnapshotState(); }
@@ -493,13 +496,24 @@ namespace Fbt.Core
             SyncTimeScales();
         }
 
+        void GrantRoundWinGold(int winningTeam)
+        {
+            if (!IsAuthority || (winningTeam != 0 && winningTeam != 1)) return;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var hero = units[i];
+                if (!IsRoundHero(hero) || hero.Team != winningTeam) continue;
+                hero.Gold = Math.Min(MaxHeroGold, hero.Gold + ComputeGoldGain(hero, RoundState.RoundWinGold));
+            }
+        }
+
         void PrepareRoundHeroes()
         {
             for (int i = 0; i < units.Count; i++)
             {
                 var hero = units[i];
                 if (!IsRoundHero(hero)) continue;
-                hero.Gold += ComputeGoldGain(hero, RoundState.RoundGold);
+                hero.Gold = Math.Min(MaxHeroGold, hero.Gold + ComputeGoldGain(hero, RoundState.RoundGold));
                 hero.RoundDamageDealt = 0f;
                 hero.LastDamageSourceHeroId = -1;
                 hero.LastDamageAbilityCode = -1;
@@ -605,6 +619,8 @@ namespace Fbt.Core
                     u.Knockback = null;
                     u.Casting = null;
                     u.LockRemaining = 0f;
+                    u.ClearBufferedOrders();
+                    u.ClearPendingCast();
                     u.Health = 0f;
                     u.modifiers.Clear();
                     foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.ResetSnapshotState(); }
@@ -721,6 +737,7 @@ namespace Fbt.Core
             else if (team == 1) Rounds.Team1HadDeath = true;
             else return;
 
+            if (Rounds.AngraMainyu.Active && Rounds.AngraMainyu.BossAlive) return;
             if (!IsTeamDefeated(team)) return;
             if (team == 0) Rounds.DefeatRemaining0 = RoundState.DefeatConfirmDuration;
             else Rounds.DefeatRemaining1 = RoundState.DefeatConfirmDuration;
@@ -840,6 +857,48 @@ namespace Fbt.Core
                 StepPepsimanRace(globalDt);
             if (Rounds.AngraMainyu.Active)
                 StepAngraMainyuEvent(globalDt);
+
+            if (Rounds.AngraMainyu.Active && Rounds.AngraMainyu.BossAlive)
+            {
+                if (IsAngraIntroActive)
+                    return;
+
+                Rounds.StepCaptureZone(this, units, globalDt, Epsilon, out _, out _, out _);
+
+                bool allDefeated = IsTeamDefeated(0) && IsTeamDefeated(1) && (Rounds.Team0HadDeath || Rounds.Team1HadDeath);
+                if (!allDefeated)
+                {
+                    Rounds.DefeatRemaining0 = -1f;
+                    Rounds.DefeatRemaining1 = -1f;
+                }
+                else
+                {
+                    Rounds.DefeatRemaining1 = -1f;
+                    if (Rounds.DefeatRemaining0 < 0f)
+                        Rounds.DefeatRemaining0 = AngraMainyuEventState.GrailWinConfirmDuration;
+                    if (!HasRoundEndBlocker() && !AnyActiveHeroPausesDefeatTimer())
+                    {
+                        Rounds.DefeatRemaining0 = Math.Max(0f, Rounds.DefeatRemaining0 - globalDt);
+                        if (Rounds.DefeatRemaining0 <= Epsilon)
+                        {
+                            ResolveAngraGrailVictory();
+                            return;
+                        }
+                    }
+                    return;
+                }
+
+                if (!Rounds.NoTimeLimit)
+                {
+                    if (Rounds.Remaining > Epsilon)
+                    {
+                        Rounds.Remaining = Math.Max(0f, Rounds.Remaining - globalDt);
+                        if (Rounds.Remaining > Epsilon) return;
+                    }
+                    ResolveAngraGrailVictory();
+                }
+                return;
+            }
 
             // Defeat confirmation windows (7 simulated seconds per team).
             if (Rounds.DefeatRemaining0 >= 0f && !IsTeamDefeated(0))
@@ -998,6 +1057,18 @@ namespace Fbt.Core
                 EndRound(-1, RoundEndReason.TimeoutDraw);
         }
 
+        bool AnyActiveHeroPausesDefeatTimer()
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (Rounds.Duel.IsFighting && !Rounds.Duel.IsDuelist(u)) continue;
+                if ((u.IsAlive || u.RoundRevivePending) && u.PausesDefeatTimer)
+                    return true;
+            }
+            return false;
+        }
+
         bool StepTeamDefeatTimer(int team, float globalDt)
         {
             float rem = team == 0 ? Rounds.DefeatRemaining0 : Rounds.DefeatRemaining1;
@@ -1008,13 +1079,8 @@ namespace Fbt.Core
                 else Rounds.DefeatRemaining1 = -1f;
                 return false;
             }
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                if (Rounds.Duel.IsFighting && !Rounds.Duel.IsDuelist(u)) continue;
-                if ((u.IsAlive || u.RoundRevivePending) && u.PausesDefeatTimer)
-                    return false;
-            }
+            if (AnyActiveHeroPausesDefeatTimer())
+                return false;
             rem = Math.Max(0f, rem - globalDt);
             if (team == 0) Rounds.DefeatRemaining0 = rem;
             else Rounds.DefeatRemaining1 = rem;
@@ -1893,7 +1959,7 @@ namespace Fbt.Core
             int gained = core.DevouredGrailShards - prev;
             if (gained <= 0) return;
             int roundNum = Rounds.Enabled ? Math.Max(1, Rounds.RoundNumber) : 1;
-            int stageBonus = master.Loadout == Loadouts.DarkSakura ? Rounds.AngraMainyu.SakuraStage : 0;
+            int stageBonus = master.Loadout == Loadouts.DarkSakura ? Rounds.AngraMainyu.CurrentSealBonus : 0;
             master.MasterMaxMana = MasterCore.MaxManaForRound(master.Loadout, roundNum, master.MasterUpgraded, core.DevouredGrailShards + stageBonus);
             if (!MasterCore.IsPermanentlyDead(master))
                 master.MasterMana = Math.Min(master.MasterMaxMana, master.MasterMana + gained);

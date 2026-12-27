@@ -559,6 +559,28 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case DarkSakuraCrestWormModifier crestWorm:
+                    {
+                        var icon = HudAssets.LoadTexture("Hud/dark_sakura_passive");
+                        bool invuln = crestWorm.IsInvulnerable;
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "sakura-crest-worm",
+                            Kind = HudBuffKind.Buff,
+                            Icon = icon,
+                            Glyph = icon == null ? "ЧЕРВЬ" : null,
+                            Badge = invuln ? "ИНВУЛ" : $"{Mathf.RoundToInt(crestWorm.WormMoveSpeed)}",
+                            Remaining = crestWorm.Remaining,
+                            Fraction = crestWorm.TotalDuration > 0f ? Mathf.Clamp01(crestWorm.Remaining / crestWorm.TotalDuration) : -1f,
+                            Title = "Червь печати",
+                            Description = includeTooltipText
+                                ? (invuln
+                                    ? $"Смертельный удар превратил героя в червя с 1 здоровьем. Неуязвимость ещё {crestWorm.InvulnRemaining:0.#} с, скорость передвижения {crestWorm.WormMoveSpeed:0}. Применение способностей, атаки, предметы, Командные Печати и лечение заблокированы."
+                                    : $"Форма червя с 1 здоровьем и скоростью передвижения {crestWorm.WormMoveSpeed:0}. Применение способностей, атаки, предметы, Командные Печати и лечение заблокированы до возврата в облик героя.")
+                                : null,
+                        });
+                        break;
+                    }
                     case AngraMudSlowModifier mudSlow:
                     {
                         var icon = HudAssets.LoadTexture("Hud/dark_sakura_passive");

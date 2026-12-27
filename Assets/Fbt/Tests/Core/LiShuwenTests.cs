@@ -165,6 +165,8 @@ namespace Fbt.Core.Tests
             var nearEnemy = sim.Spawn(1, new Vector2(nearX, 0f), 2000f, 300f, Loadouts.Proto);
 
             Assert.IsTrue(w.RequiresUnitTarget);
+            Assert.AreEqual(1, w.CombatLevel);
+            Assert.AreEqual(1, w.EffectiveCombatLevel(li));
             Assert.AreEqual(0.2f, w.CastTime, 1e-4f);
 
             // Out-of-range target queues chase-to-cast instead of rejecting immediately.
@@ -355,8 +357,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, Loadouts.Slots(Loadouts.LiShuwen)[5]);
             Assert.IsTrue(r.RequiresUnitTarget);
             Assert.AreEqual(0.42f, r.CastTime, 1e-4f);
-            Assert.AreEqual(0, r.CombatLevel);
-            Assert.AreEqual(0, r.EffectiveCombatLevel(li));
+            Assert.AreEqual(2, r.CombatLevel);
+            Assert.AreEqual(2, r.EffectiveCombatLevel(li));
             Assert.AreEqual(1, r.GlassesCombatLevel);
             Assert.AreEqual(1, r.EffectiveGlassesCombatLevel(li));
 
@@ -564,19 +566,12 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(r.SavedTargetFacing.X, mR.SavedTargetFacing.X, 1e-4f);
             Assert.AreEqual(r.SavedTargetFacing.Y, mR.SavedTargetFacing.Y, 1e-4f);
 
-            // Ordinary stun mid-combo must NOT abort R; undispellable combo hold DOES abort cleanly.
+            // Ordinary stun mid-combo now aborts R cleanly while preserving StrikeSeq & CurrentAnimIndex.
             int seqBeforeStun = r.StrikeSeq;
-            int animBeforeStun = r.CurrentAnimIndex;
             server.ApplyModifier<StunModifier>(li, enemy, 0.5f);
             server.Step();
-            Assert.IsTrue(r.Active, "Ordinary stun must NOT interrupt active R combo");
-            Assert.AreEqual(enemy.Id, r.TargetId);
 
-            // Undispellable combo hold aborts R cleanly while preserving StrikeSeq & CurrentAnimIndex.
-            li.modifiers.Add(new LiShuwenComboHoldModifier { Parent = li, Caster = enemy, SourceUnitId = enemy.Id, Remaining = 1.0f });
-            server.Step();
-
-            Assert.IsFalse(r.Active, "Undispellable stun must abort R combo");
+            Assert.IsFalse(r.Active, "Ordinary stun must abort active R combo");
             Assert.AreEqual(-1, r.TargetId);
             Assert.AreEqual(0f, r.Timer, 1e-4f);
             Assert.GreaterOrEqual(r.StrikeSeq, seqBeforeStun);
@@ -585,6 +580,108 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(mR.Active);
             Assert.AreEqual(r.StrikeSeq, mR.StrikeSeq);
             Assert.AreEqual(r.CurrentAnimIndex, mR.CurrentAnimIndex);
+        }
+
+        [Test]
+        public void WFlurry_RRework_AndTNoStun_Invariants()
+        {
+            // 1) FlurryOfStrikes (W clone): LVL 1 and deals damage/knockback with NO stun on clone strikes or finisher.
+            {
+                var sim = new Simulation();
+                var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+                var enemy = sim.Spawn(1, new Vector2(140f, 0f), 5000f, 300f, Loadouts.Proto);
+                Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Yellow, 1));
+                Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.FlurryOfStrikes));
+                var w = LiShuwenW.Of(li);
+                Assert.AreEqual(1, w.EffectiveCombatLevel(li));
+
+                Assert.IsTrue(sim.Apply(li, Order.CastOn(1, enemy.Id, enemy.Position)));
+                Assert.IsTrue(w.Active);
+                int seenHits = 0;
+                for (int i = 0; i < TestTime.Ticks(2f) && w.Active; i++)
+                {
+                    sim.Step();
+                    if (w.HitSeq > seenHits)
+                    {
+                        seenHits = w.HitSeq;
+                        Assert.IsFalse(enemy.IsStunned, $"W clone flurry hit #{seenHits} must not stun");
+                    }
+                }
+                Assert.AreEqual(w.FlurryStrikes + 1, seenHits, "All clone strikes + finisher should land");
+                Assert.IsFalse(enemy.IsStunned, "W clone finisher must not stun in open space");
+            }
+
+            // 2) R: ordinary stun interrupts cast; W Seal dodges both cast and active strikes; PhantomAssault adds per-hit stun.
+            {
+                var sim = new Simulation();
+                var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+                var enemy = sim.Spawn(1, new Vector2(140f, 0f), 5000f, 300f, Loadouts.Proto);
+                var r = LiShuwenR.Of(li);
+
+                // Ordinary stun interrupts R cast.
+                Assert.IsTrue(sim.Apply(li, Order.CastOn(3, enemy.Id, enemy.Position)));
+                Assert.AreSame(r, li.Casting);
+                sim.ApplyModifier<StunModifier>(li, enemy, 0.25f);
+                sim.Step();
+                Assert.IsNull(li.Casting, "Ordinary stun must interrupt R cast");
+                Assert.IsFalse(r.Active);
+                SimTest.StepSeconds(sim, 0.35f);
+                r.CooldownRemaining = 0f;
+
+                // W Seal teleport during R cast disjoints R even within leash range.
+                Assert.IsTrue(sim.Apply(li, Order.CastOn(3, enemy.Id, enemy.Position)));
+                Assert.AreSame(r, li.Casting);
+                sim.Step();
+                Assert.IsTrue(MasterCore.TryTeleportHero(sim, enemy, new Vector2(280f, 0f)));
+                sim.Step();
+                Assert.IsNull(li.Casting, "W Seal teleport during R cast must disjoint R");
+                Assert.IsFalse(r.Active);
+
+                // PhantomAssault talent stuns on hit; W Seal mid-sequence dispels/teleports and cancels R without Shuwen following.
+                Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Yellow, 1));
+                Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.PhantomAssault));
+                Assert.Greater(r.EffectiveStrikeStunDuration(li), 0f);
+
+                enemy.Position = new Vector2(140f, 0f);
+                li.Position = Vector2.Zero;
+                Assert.IsTrue(sim.Apply(li, Order.CastOn(3, enemy.Id, enemy.Position)));
+                SimTest.StepSeconds(sim, r.CastTime + r.StrikeWindup + 0.04f);
+                Assert.IsTrue(r.Active);
+                Assert.GreaterOrEqual(r.HitSeq, 1);
+                Assert.IsTrue(enemy.IsStunned, "PhantomAssault R strike must stun target");
+
+                var liPosBeforeSeal = li.Position;
+                var sealDest = new Vector2(950f, 0f);
+                sim.Dispel(enemy, strong: false, buffs: false, debuffs: true);
+                Assert.IsTrue(MasterCore.TryTeleportHero(sim, enemy, sealDest));
+                Assert.IsFalse(r.Active, "W Seal teleport must immediately cancel active R");
+
+                int hitsAfterSeal = r.HitSeq;
+                SimTest.StepSeconds(sim, 0.6f);
+                Assert.AreEqual(hitsAfterSeal, r.HitSeq, "No further R strikes may land after W Seal dodge");
+                Assert.Less(Vector2.Distance(li.Position, liPosBeforeSeal), 5f, "Shuwen must not follow target after W Seal");
+            }
+
+            // 3) T: deals damage and final knockback without applying any stun on jab, ticks, or finale.
+            {
+                var sim = new Simulation();
+                var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+                var enemy = sim.Spawn(1, new Vector2(95f, 0f), 5000f, 300f, Loadouts.Proto);
+                var t = LiShuwenT.Of(li);
+                int tIdx = SimTest.AbilityIndex<LiShuwenT>(li);
+                float startHp = enemy.Health;
+
+                Assert.IsTrue(sim.Apply(li, Order.CastOn(tIdx, enemy.Id, enemy.Position)));
+                Assert.IsTrue(t.Active);
+                for (int i = 0; i < TestTime.Ticks(t.ChargeDuration + t.BurstTicks * t.BurstTickInterval + t.RecoveryDuration + 0.2f); i++)
+                {
+                    sim.Step();
+                    Assert.IsFalse(enemy.IsStunned, "Li Shuwen T must never stun target");
+                }
+                Assert.IsFalse(t.Active);
+                Assert.Less(enemy.Health, startHp, "T must still deal full burst damage");
+                Assert.Greater(enemy.Position.X, 150f, "T final hit must still knock enemy back");
+            }
         }
 
         [Test]

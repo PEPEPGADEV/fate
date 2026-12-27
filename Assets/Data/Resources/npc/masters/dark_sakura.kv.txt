@@ -90,5 +90,12 @@
 		"MaxLevel"                                  "1"
 		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_PASSIVE | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
 		"AbilityManaCost"                           "0"
+		"AbilityValues"
+		{
+			"worm_cooldown"                             "360"
+			"worm_duration"                             "2.5"
+			"worm_invuln_duration"                      "0.5"
+			"worm_move_speed"                           "800"
+		}
 	}
 }

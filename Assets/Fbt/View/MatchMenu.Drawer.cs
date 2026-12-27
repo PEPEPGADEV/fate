@@ -780,11 +780,12 @@ namespace Fbt.View
                 ? (rounds.EventBriefing.IsActive ? briefingSummary
                     : !angra.BossAlive ? "ГРААЛЬ УНИЧТОЖЕН"
                     : angra.IntroRemaining > 0f ? $"ПРОБУЖДЕНИЕ · {Mathf.CeilToInt(angra.IntroRemaining)} С"
-                    : angra.Phase2 ? "ФАЗА 2 · АПОКАЛИПСИС"
-                    : "ФАЗА 1 · ПРОРЫВ")
+                    : angra.Phase3 ? "ФАЗА 3 · ПОЖИРАНИЕ ФУЮКИ"
+                    : angra.Phase2 ? $"ФАЗА 2 · ОХОТА (ТЕЛА {angra.SharedDevouredCorpses}/50)"
+                    : $"ФАЗА 1 · ПРОРЫВ (ТЕЛА {angra.SharedDevouredCorpses}/25)")
                 : (angra.EventPending ? $"СТАДИЯ 5/5 · СЛЕД. РАУНД"
                     : angra.SakuraStage >= AngraMainyuEventState.MaxStage
-                        ? $"СТАДИЯ 5/5 · {Mathf.RoundToInt(angra.SharedSakuraDamage):N0}"
+                        ? $"СТАДИЯ 5/5 · ТЕЛА {angra.SharedDevouredCorpses}"
                         : $"СТАДИЯ {angra.SakuraStage}/5 · {Mathf.RoundToInt(angra.SharedSakuraDamage):N0} / {Mathf.RoundToInt(angra.NextStageThreshold):N0}");
             if (angraStatus != shownEventAngraStatus)
             {
@@ -792,7 +793,7 @@ namespace Fbt.View
                 if (eventAngraStatusLabel != null) eventAngraStatusLabel.text = angraStatus;
             }
             int canSkipAngra = (rounds.EventBriefing.IsActive && rounds.EventBriefing.EventId == RoundEventId.AngraMainyu)
-                || (angra.Active && angra.BossAlive && (rounds.InBuyPhase || angra.IntroRemaining > 0f || !angra.Phase2)) ? 1 : 0;
+                || (angra.Active && angra.BossAlive && (rounds.InBuyPhase || angra.IntroRemaining > 0f || !angra.Phase3)) ? 1 : 0;
             if (canSkipAngra != shownEventAngraSkipEnabled)
             {
                 shownEventAngraSkipEnabled = canSkipAngra;

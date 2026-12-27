@@ -230,7 +230,7 @@ namespace Fbt.Core
                 float interval = Math.Max(0.02f, MarkInterval);
                 while (MarkAccum >= interval - 1e-4f)
                 {
-                    MarkAccum -= interval;
+                    MarkAccum = MathF.Max(0f, MarkAccum - interval);
                     SampleMarks(sim, caster);
                 }
                 RefreshMarksInCone(sim, caster);

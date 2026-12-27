@@ -293,6 +293,13 @@ namespace Fbt.Core.Tests
                 var sakura = server.SpawnMaster(hero, Loadouts.DarkSakura);
                 var killer = server.Spawn(1, new Vector2(600f, 0f), 2000f, 300f, Loadouts.Zenitsu);
                 server.SpawnMaster(killer, Loadouts.Rin);
+                var mirror = new Simulation(isAuthority: false);
+                var initBytes = Snapshot(server);
+                Restore(mirror, initBytes);
+                CollectionAssert.AreEqual(initBytes, Snapshot(mirror), "Fresh Dark Sakura Stage 1 snapshot must round-trip byte-identically");
+                Assert.AreEqual(1, server.Rounds.AngraMainyu.SakuraStage);
+                Assert.AreEqual(1, mirror.Rounds.AngraMainyu.SakuraStage);
+                Assert.AreEqual(5, sakura.MasterMaxMana);
                 var enemy = server.Spawn(1, new Vector2(-240f, 0f), 1800f, 300f, Loadouts.Ricardo);
                 server.ApplyDamage(hero, enemy, 5000f);
                 var devour = DarkSakuraDevourCorpse.Of(sakura);
@@ -305,7 +312,6 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(enemy.Id, devour.TargetCorpseUnitId);
 
                 var pullBytes = Snapshot(server);
-                var mirror = new Simulation(isAuthority: false);
                 Restore(mirror, pullBytes);
                 CollectionAssert.AreEqual(pullBytes, Snapshot(mirror), "DarkSakuraDevourCorpse mid-pull snapshot must round-trip byte-identically");
                 var mDevour = DarkSakuraDevourCorpse.Of(mirror.GetUnit(sakura.Id));
@@ -364,6 +370,27 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(mirror.GetUnit(nearEnemy.Id).CorpseDevoured);
                 Assert.AreEqual(corr.SummonedUnitId, DarkSakuraCorruption.Of(mirror.GetUnit(sakura.Id)).SummonedUnitId);
 
+                // Stage 4 unlocks Crest Worm lethal-save morph: verify mid-worm modifier + passive cooldown round-trip byte-identically!
+                server.AddSakuraStageDamage(server.Rounds.AngraMainyu.StageThreshold(4) - server.Rounds.AngraMainyu.SharedSakuraDamage, sakura);
+                Assert.AreEqual(4, server.Rounds.AngraMainyu.SakuraStage);
+                var sakuraProv = DarkSakuraProvisionPassive.Of(sakura);
+                Assert.IsNotNull(sakuraProv);
+                server.ApplyDamage(killer, hero, hero.MaxHealth * 2f);
+                Assert.IsTrue(hero.IsAlive);
+                Assert.AreEqual(1f, hero.Health, 1e-3f);
+                Assert.IsNotNull(DarkSakuraCrestWormModifier.Of(hero));
+                for (int i = 0; i < Ticks(0.25); i++) server.Step();
+                var wormBytes = Snapshot(server);
+                Restore(mirror, wormBytes);
+                CollectionAssert.AreEqual(wormBytes, Snapshot(mirror), "Stage 4 DarkSakuraCrestWormModifier snapshot must round-trip byte-identically");
+                var mWorm = DarkSakuraCrestWormModifier.Of(mirror.GetUnit(hero.Id));
+                Assert.IsNotNull(mWorm);
+                Assert.IsTrue(mWorm.IsInvulnerable);
+                Assert.AreEqual(sakuraProv.CooldownRemaining, DarkSakuraProvisionPassive.Of(mirror.GetUnit(sakura.Id)).CooldownRemaining, 1e-3f);
+                for (int i = 0; i < Ticks(sakuraProv.WormDuration); i++) server.Step();
+                Assert.IsNull(DarkSakuraCrestWormModifier.Of(hero));
+                Assert.IsTrue(hero.IsAlive);
+
                 // Trigger Stage 5 Angra Mainyu event in bare sandbox and verify mid-absorption pull + post-absorption + kill reward snapshots!
                 server.AddSakuraStageDamage(server.Rounds.AngraMainyu.StageThreshold(5) - server.Rounds.AngraMainyu.SharedSakuraDamage, sakura);
                 server.StartAngraMainyuEventRound(showBriefing: false);
@@ -388,7 +415,20 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(mirror.Rounds.AngraMainyu.Active);
                 Assert.AreEqual(server.Rounds.AngraMainyu.BossUnitId, mirror.Rounds.AngraMainyu.BossUnitId);
                 Assert.AreEqual(1, mirror.Rounds.AngraMainyu.AbsorbedSakuraCount);
+                Assert.IsTrue(mirror.Rounds.AngraMainyu.IsHeroAbsorbed(hero.Id), "AbsorbedHeroMask must round-trip in snapshots");
                 Assert.AreEqual(5, mirror.Rounds.AngraMainyu.SakuraStage);
+
+                // Advance into Phase 3 and verify Phase3 + Phase3Elapsed + Phase3Origin + SharedDevouredCorpses round-trip byte-identically!
+                Assert.IsTrue(server.SkipAngraMainyuPhase());
+                Assert.IsTrue(server.SkipAngraMainyuPhase());
+                for (int i = 0; i < Ticks(0.35); i++) server.Step();
+                Assert.IsTrue(server.Rounds.AngraMainyu.Phase3);
+                var p3Bytes = Snapshot(server);
+                Restore(mirror, p3Bytes);
+                CollectionAssert.AreEqual(p3Bytes, Snapshot(mirror), "Phase 3 Angra Mainyu snapshot must round-trip byte-identically");
+                Assert.IsTrue(mirror.Rounds.AngraMainyu.Phase3);
+                Assert.AreEqual(server.Rounds.AngraMainyu.SharedDevouredCorpses, mirror.Rounds.AngraMainyu.SharedDevouredCorpses);
+                Assert.AreEqual(server.Rounds.AngraMainyu.Phase3Elapsed, mirror.Rounds.AngraMainyu.Phase3Elapsed, 1e-4f);
 
                 // Kill Grail via Team 1 hero and verify Grail Shard reward + KillerTeam snapshot round-trip!
                 var boss = server.GetUnit(server.Rounds.AngraMainyu.BossUnitId);
@@ -451,6 +491,46 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(frames[i].Order.ForCompanion, parsed[i].Order.ForCompanion);
                 Assert.AreEqual(frames[i].Order.AbilityIndex, parsed[i].Order.AbilityIndex);
             }
+        }
+
+        [Test]
+        public void CorruptedHero_DecayDeathWithBufferedOrder_ClearsBufferAndRoundTripsSnapshot()
+        {
+            var server = new Simulation();
+            var hero = server.Spawn(0, new Vector2(-400f, 0f), 2000f, 300f, Loadouts.Ikki);
+            var sakura = server.SpawnMaster(hero, Loadouts.DarkSakura);
+            var enemy = server.Spawn(1, new Vector2(-120f, 0f), 1800f, 300f, Loadouts.Valencina);
+            server.ApplyDamage(hero, enemy, 5000f);
+
+            server.AddSakuraStageDamage(server.Rounds.AngraMainyu.StageThreshold(3), sakura);
+            var corr = DarkSakuraCorruption.Of(sakura);
+            Assert.IsNotNull(corr);
+            Assert.IsTrue(server.Apply(hero, Order.Cast(8, enemy.Position).WithMaster()));
+            for (int i = 0; i < Ticks(corr.CastTime + 0.1); i++) server.Step();
+
+            var summon = corr.GetActiveSummon(server);
+            Assert.IsNotNull(summon);
+            Assert.IsTrue(summon.IsAlive);
+
+            // Buffer a move order on the Corrupted Hero while busy, then let decay cross 0 HP.
+            summon.LockRemaining = 1f;
+            Assert.IsTrue(server.Apply(hero, Order.Move(new Vector2(200f, 0f)).WithCompanion()));
+            Assert.AreEqual(1, summon.BufferedOrderCount, "Corrupted Hero must buffer companion move while locked");
+
+            summon.Health = 0.5f;
+            server.Step();
+
+            Assert.IsFalse(summon.IsAlive, "Decay must kill Corrupted Hero cleanly via ForceKill");
+            Assert.AreEqual(0, summon.BufferedOrderCount, "Dead Corrupted Hero must never retain buffered orders");
+            Assert.IsNull(CorruptedHeroModifier.Of(summon), "ForceKill must clean up CorruptedHeroModifier");
+            Assert.AreEqual(0f, summon.LockRemaining, 1e-4f, "ForceKill must clear transient locks on death");
+
+            var bytes = Snapshot(server, includeHistory: false);
+            var mirror = new Simulation(isAuthority: false);
+            Assert.DoesNotThrow(() => Restore(mirror, bytes),
+                "Snapshot after Corrupted Hero decay death must not throw Bad buffered order count");
+            Assert.IsFalse(mirror.GetUnit(summon.Id).IsAlive);
+            Assert.AreEqual(0, mirror.GetUnit(summon.Id).BufferedOrderCount);
         }
     }
 }

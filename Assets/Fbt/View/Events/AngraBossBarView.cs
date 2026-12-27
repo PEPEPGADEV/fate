@@ -278,22 +278,22 @@ namespace Fbt.View
                 lastHpFraction = hpFrac;
             }
 
-            int phaseState = angra.IntroRemaining > 0.05f ? 0 : (angra.Phase2 ? 2 : 1);
-            bool shockActive = phaseState == 2 && angra.ShockwaveActive;
+            int phaseState = angra.IntroRemaining > 0.05f ? 0 : (angra.Phase3 ? 3 : angra.Phase2 ? 2 : 1);
+            bool shockActive = phaseState >= 2 && angra.ShockwaveActive;
             float shockPct = shockActive
                 ? Mathf.Clamp01(angra.ShockwaveElapsed / Mathf.Max(0.05f, AngraMainyuEventState.ShockwaveTelegraphDuration))
                 : 0f;
 
-            float pulse = phaseState == 2 ? (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * (shockActive ? 11f : 4.2f))) : 0f;
+            float pulse = phaseState >= 2 ? (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * (shockActive ? 11f : phaseState == 3 ? 6.2f : 4.2f))) : 0f;
             hpBlade.SetState(hpFrac, trailFraction, boss.MaxHealth, phaseState, shockActive ? 1f : pulse);
 
             if (shownPhaseState != phaseState)
             {
                 shownPhaseState = phaseState;
-                bool isP2 = phaseState == 2;
-                root.style.backgroundColor = isP2 ? FrameBgP2 : FrameBgP1;
-                frame?.SetColors(isP2 ? BorderP2 : BorderP1, isP2 ? AccentP2 : AccentP1);
-                HudChrome.BorderColor(iconSocket, isP2 ? BorderP2 : BorderP1);
+                bool isEnraged = phaseState >= 2;
+                root.style.backgroundColor = isEnraged ? FrameBgP2 : FrameBgP1;
+                frame?.SetColors(isEnraged ? BorderP2 : BorderP1, isEnraged ? AccentP2 : AccentP1);
+                HudChrome.BorderColor(iconSocket, isEnraged ? BorderP2 : BorderP1);
 
                 if (phaseState == 0)
                 {
@@ -309,12 +309,19 @@ namespace Fbt.View
                     phasePill.style.color = new Color(1.0f, 0.62f, 0.66f, 1f);
                     HudChrome.BorderColor(phasePill, new Color(0.84f, 0.18f, 0.28f, 0.80f));
                 }
-                else
+                else if (phaseState == 2)
                 {
-                    phasePill.text = "ФАЗА II · ЯРОСТЬ";
+                    phasePill.text = "ФАЗА II · ОХОТА";
                     phasePill.style.backgroundColor = Phase2PillBg;
                     phasePill.style.color = new Color(1.0f, 0.90f, 0.86f, 1f);
                     HudChrome.BorderColor(phasePill, new Color(1.0f, 0.34f, 0.30f, 0.96f));
+                }
+                else
+                {
+                    phasePill.text = "ФАЗА III · ПОЖИРАНИЕ ФУЮКИ";
+                    phasePill.style.backgroundColor = new Color(0.32f, 0.02f, 0.05f, 0.98f);
+                    phasePill.style.color = new Color(1.0f, 0.86f, 0.62f, 1f);
+                    HudChrome.BorderColor(phasePill, new Color(1.0f, 0.24f, 0.22f, 1f));
                 }
             }
 
@@ -350,10 +357,14 @@ namespace Fbt.View
             int hpInt = Mathf.CeilToInt(boss.Health);
             int maxInt = Mathf.Max(1, Mathf.CeilToInt(boss.MaxHealth));
             int pctInt = Mathf.Clamp(Mathf.RoundToInt(hpFrac * 100f), 0, 100);
+            int bodies = angra.SharedDevouredCorpses;
             int p2RemSec = phaseState == 1
                 ? Mathf.Max(0, Mathf.CeilToInt(AngraMainyuEventState.Phase2TimeTrigger - angra.Elapsed))
                 : 0;
-            int sig = hpInt * 31 + maxInt * 7 + phaseState * 3 + (shockActive ? 1 : 0) * 13 + p2RemSec * 19 + absorbed * 37;
+            int p3RemSec = phaseState == 2
+                ? Mathf.Max(0, Mathf.CeilToInt(AngraMainyuEventState.Phase3TimeTrigger - angra.Elapsed))
+                : 0;
+            int sig = hpInt * 31 + maxInt * 7 + phaseState * 3 + (shockActive ? 1 : 0) * 13 + p2RemSec * 19 + p3RemSec * 23 + absorbed * 37 + bodies * 53;
             if (sig != shownSig)
             {
                 shownSig = sig;
@@ -367,9 +378,11 @@ namespace Fbt.View
                 }
                 else if (phaseState == 1)
                 {
-                    metaStatusLabel.text = p2RemSec > 0
-                        ? $"ФАЗА II: ≤50% ИЛИ {p2RemSec} С · +1 ОСКОЛОК"
-                        : "ФАЗА II ПРИБЛИЖАЕТСЯ · +1 ОСКОЛОК";
+                    metaStatusLabel.text = !angra.IsPhase2Unlocked
+                        ? $"ФАЗА II: НУЖНО {AngraMainyuEventState.Phase2RequiredDevouredBodies} ТЕЛ ({bodies}/{AngraMainyuEventState.Phase2RequiredDevouredBodies})"
+                        : p2RemSec > 0
+                            ? $"ФАЗА II: ≤50% ИЛИ {p2RemSec} С · +1 ОСКОЛОК"
+                            : "ФАЗА II ПРИБЛИЖАЕТСЯ · +1 ОСКОЛОК";
                     metaStatusLabel.style.color = TextMutedRose;
                 }
                 else if (shockActive)
@@ -377,10 +390,19 @@ namespace Fbt.View
                     metaStatusLabel.text = "⚡ УДАРНАЯ ВОЛНА ГРААЛЯ";
                     metaStatusLabel.style.color = new Color(1.0f, 0.62f, 0.34f, 1f);
                 }
+                else if (phaseState == 2)
+                {
+                    metaStatusLabel.text = !angra.IsPhase3Unlocked
+                        ? $"ГРААЛЬ ОХОТИТСЯ · ФАЗА III: {bodies}/{AngraMainyuEventState.Phase3RequiredDevouredBodies} ТЕЛ"
+                        : p3RemSec > 0
+                            ? $"ГРААЛЬ ОХОТИТСЯ · ФАЗА III: ≤25% ИЛИ {p3RemSec} С"
+                            : "ГРААЛЬ ОХОТИТСЯ · ФАЗА III ПРИБЛИЖАЕТСЯ";
+                    metaStatusLabel.style.color = new Color(0.96f, 0.46f, 0.48f, 0.94f);
+                }
                 else
                 {
-                    metaStatusLabel.text = $"2× ГИГАНТЫ И ГРЯЗЬ · {angra.EffectiveOrbCount} СФЕР · ВОЛНА";
-                    metaStatusLabel.style.color = new Color(0.96f, 0.46f, 0.48f, 0.94f);
+                    metaStatusLabel.text = $"ЩУПАЛЬЦА ПОЖИРАЮТ ФУЮКИ · {angra.EffectiveOrbCount} СФЕР";
+                    metaStatusLabel.style.color = new Color(1.0f, 0.72f, 0.42f, 0.98f);
                 }
             }
         }
@@ -469,13 +491,13 @@ namespace Fbt.View
                         br = new Color(0.46f, 0.16f, 0.14f, 1f);
                         bl = new Color(0.20f, 0.06f, 0.09f, 1f);
                     }
-                    else if (phaseState == 2)
+                    else if (phaseState >= 2)
                     {
-                        float p = pulse * 0.16f;
-                        tl = new Color(0.54f + p, 0.05f, 0.12f, 1f);
-                        tr = new Color(1.00f, 0.22f + p * 0.9f, 0.24f, 1f);
-                        br = new Color(0.76f, 0.06f, 0.12f, 1f);
-                        bl = new Color(0.32f, 0.02f, 0.06f, 1f);
+                        float p = pulse * (phaseState == 3 ? 0.24f : 0.16f);
+                        tl = new Color(0.54f + p, phaseState == 3 ? 0.03f : 0.05f, 0.10f, 1f);
+                        tr = new Color(1.00f, (phaseState == 3 ? 0.30f : 0.22f) + p * 0.9f, phaseState == 3 ? 0.14f : 0.24f, 1f);
+                        br = new Color(0.76f, 0.06f, 0.10f, 1f);
+                        bl = new Color(0.32f, 0.02f, 0.05f, 1f);
                     }
                     else
                     {
@@ -495,7 +517,7 @@ namespace Fbt.View
                     if (fill < 0.992f)
                     {
                         mb.AddRectFilled(fx1 - 2.2f, yMin, fx1 + 0.4f, yMax,
-                            phaseState == 2 ? new Color(1f, 0.86f, 0.68f, 0.92f) : new Color(1f, 0.72f, 0.74f, 0.82f));
+                            phaseState >= 2 ? new Color(1f, 0.86f, 0.68f, 0.92f) : new Color(1f, 0.72f, 0.74f, 0.82f));
                     }
                 }
 

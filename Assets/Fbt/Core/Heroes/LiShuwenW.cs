@@ -18,7 +18,7 @@ namespace Fbt.Core
         // Matches R Phase 1 strike animation cadence: attack_1 -> zp2 -> attack_3.
         static readonly int[] FlurryAnimOrder = { 0, 4, 2 };
 
-        public int CombatLevel { get; set; } = 0;
+        public int CombatLevel { get; set; } = 1;
         public float CastRange { get; private set; }
         public float LeashRange { get; private set; }
         public float DamageMultiplier { get; private set; }
@@ -34,12 +34,12 @@ namespace Fbt.Core
         public float FlurryStrikeDamageMultiplier { get; private set; } = 0.85f;
         public float FlurryStrikeKnockbackDistance { get; private set; } = 60f;
         public float FlurryStrikeKnockbackDuration { get; private set; } = 0.08f;
-        public float FlurryStrikeStunDuration { get; private set; } = 0.28f;
+        public float FlurryStrikeStunDuration { get; private set; } = 0f;
         public float FlurryFinisherWindup { get; private set; } = 0.20f;
         public float FlurryFinisherDamageMultiplier { get; private set; } = 2.2f;
         public float FlurryFinisherKnockbackDistance { get; private set; } = 550f;
         public float FlurryFinisherKnockbackDuration { get; private set; } = 0.28f;
-        public float FlurryFinisherStunDuration { get; private set; } = 0.65f;
+        public float FlurryFinisherStunDuration { get; private set; } = 0f;
         public float FlurryLeashRange { get; private set; } = 450f;
 
         public bool Active { get; private set; }
@@ -82,7 +82,7 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new LiShuwenW
             {
-                CombatLevel = Math.Max(0, (int)Kv1.Float(kv, "CombatLevel", 0f)),
+                CombatLevel = Math.Max(0, (int)Kv1.Float(kv, "CombatLevel", 1f)),
                 CastTime = Kv1.Float(values, "custom_cast_time"),
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 CastRange = Kv1.Float(values, "cast_range"),
@@ -99,12 +99,12 @@ namespace Fbt.Core
                 FlurryStrikeDamageMultiplier = Kv1.Float(values, "flurry_strike_damage_multiplier", 0.85f),
                 FlurryStrikeKnockbackDistance = Kv1.Float(values, "flurry_strike_knockback_distance", 60f),
                 FlurryStrikeKnockbackDuration = Kv1.Float(values, "flurry_strike_knockback_duration", 0.08f),
-                FlurryStrikeStunDuration = Kv1.Float(values, "flurry_strike_stun_duration", 0.28f),
+                FlurryStrikeStunDuration = Kv1.Float(values, "flurry_strike_stun_duration", 0f),
                 FlurryFinisherWindup = Kv1.Float(values, "flurry_finisher_windup", 0.20f),
                 FlurryFinisherDamageMultiplier = Kv1.Float(values, "flurry_finisher_damage_multiplier", 2.2f),
                 FlurryFinisherKnockbackDistance = Kv1.Float(values, "flurry_finisher_knockback_distance", 550f),
                 FlurryFinisherKnockbackDuration = Kv1.Float(values, "flurry_finisher_knockback_duration", 0.28f),
-                FlurryFinisherStunDuration = Kv1.Float(values, "flurry_finisher_stun_duration", 0.65f),
+                FlurryFinisherStunDuration = Kv1.Float(values, "flurry_finisher_stun_duration", 0f),
                 FlurryLeashRange = Kv1.Float(values, "flurry_leash_range", 450f),
             };
         }

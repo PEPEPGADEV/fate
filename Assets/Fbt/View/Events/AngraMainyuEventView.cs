@@ -49,10 +49,13 @@ namespace Fbt.View
 
         static readonly Color EclipseFogP1 = new Color(0.036f, 0.006f, 0.012f, 1f);
         static readonly Color EclipseFogP2 = new Color(0.064f, 0.008f, 0.014f, 1f);
+        static readonly Color EclipseFogP3 = new Color(0.088f, 0.006f, 0.012f, 1f);
         static readonly Color EclipseAmbP1 = new Color(0.20f, 0.09f, 0.12f, 1f);
         static readonly Color EclipseAmbP2 = new Color(0.28f, 0.08f, 0.11f, 1f);
+        static readonly Color EclipseAmbP3 = new Color(0.32f, 0.055f, 0.085f, 1f);
         static readonly Color EclipseDirP1 = new Color(0.76f, 0.34f, 0.38f, 1f);
         static readonly Color EclipseDirP2 = new Color(0.88f, 0.22f, 0.28f, 1f);
+        static readonly Color EclipseDirP3 = new Color(0.98f, 0.16f, 0.20f, 1f);
         static readonly Color OrbHaloCrimson = new Color(2.45f, 0.08f, 0.10f, 1f);
         static readonly Color AshCrimson = new Color(1.95f, 0.10f, 0.12f, 1f);
         static readonly Color MdxCrimsonP1 = new Color(1.12f, 0.08f, 0.11f, 1f);
@@ -186,6 +189,7 @@ namespace Fbt.View
         static bool atmosphereApplied;
         static float eclipseBlend01;
         static float eclipsePhase201;
+        static float eclipsePhase301;
         static float eclipseIntroRamp01;
         static bool savedFogEnabled;
         static FogMode savedFogMode;
@@ -209,11 +213,11 @@ namespace Fbt.View
 
         /// <summary>Live Blood Eclipse derealization strength fed into <see cref="MapSky.SetLocalMadnessAtmosphere"/>.</summary>
         internal static float EclipseDereal01 =>
-            eclipseBlend01 <= 0.002f ? 0f : ViewRuntimeUtils.SmoothStep01(eclipseBlend01) * Mathf.Lerp(0.76f, 0.94f, eclipsePhase201) * eclipseIntroRamp01;
+            eclipseBlend01 <= 0.002f ? 0f : ViewRuntimeUtils.SmoothStep01(eclipseBlend01) * Mathf.Lerp(Mathf.Lerp(0.76f, 0.94f, eclipsePhase201), 1.00f, eclipsePhase301) * eclipseIntroRamp01;
 
         /// <summary>Live Blood Eclipse sky darkness strength fed into <see cref="MapSky.SetLocalMadnessAtmosphere"/>.</summary>
         internal static float EclipseSky01 =>
-            eclipseBlend01 <= 0.002f ? 0f : ViewRuntimeUtils.SmoothStep01(eclipseBlend01) * Mathf.Lerp(0.88f, 1.00f, eclipsePhase201) * eclipseIntroRamp01;
+            eclipseBlend01 <= 0.002f ? 0f : ViewRuntimeUtils.SmoothStep01(eclipseBlend01) * Mathf.Lerp(Mathf.Lerp(0.88f, 1.00f, eclipsePhase201), 1.00f, eclipsePhase301) * eclipseIntroRamp01;
 
         /// <summary>
         /// Queues the 8.0 s cinematic camera choreography BEFORE <c>UnitViews.CommitSideCamera()</c>:
@@ -238,7 +242,7 @@ namespace Fbt.View
             {
                 HideAll();
                 FadeOutAudio(dt, paused);
-                StepEclipseAtmosphere(active: false, phase2: false, introRamp: 0f, inTheater: false, dt);
+                StepEclipseAtmosphere(active: false, phase2: false, phase3: false, introRamp: 0f, inTheater: false, dt);
                 ResetTracking();
                 return;
             }
@@ -278,7 +282,7 @@ namespace Fbt.View
 
             // 1) Oppressive Crimson Eclipse atmosphere (dimmed cleanly during isolated Theater or other black-backdrop combos), abyssal drone, and BGM
             bool eclipseOn = bossActive && !inBuyPhase;
-            StepEclipseAtmosphere(eclipseOn, ev.Phase2, introRamp, inTheater || suppressWorldVisuals, dt);
+            StepEclipseAtmosphere(eclipseOn, ev.Phase2, ev.Phase3, introRamp, inTheater || suppressWorldVisuals, dt);
 
             bool droneOn = bossActive && !inBuyPhase && !briefingPaused;
             bool playMusic = bossActive && !inBuyPhase && !briefingPaused && (!introActive || introElapsed >= 4.25f);
@@ -298,7 +302,7 @@ namespace Fbt.View
                     activeBlasts.RemoveAt(i);
                     continue;
                 }
-                if (inTheater || suppressWorldVisuals || (!introActive && !views.IsPointVisible(b.CenterSim)))
+                if (inTheater || suppressWorldVisuals || (!introActive && !bossActive && !views.IsPointVisible(b.CenterSim)))
                 {
                     SetBlastActive(b, false);
                     continue;
@@ -346,20 +350,24 @@ namespace Fbt.View
                 return;
             }
 
-            // 4) Abyssal Grail Lake under ArenaCenter (live Fuyuki Shot 6 & combat)
-            bool centerVis = introActive || views.IsPointVisible(ev.ArenaCenter);
+            var bossUnit = ev.BossUnitId >= 0 ? world.GetUnit(ev.BossUnitId) : null;
+            Num.Vector2 bossPos = bossUnit != null && bossUnit.IsAlive ? bossUnit.Position : ev.ArenaCenter;
+
+            // 4) Abyssal Grail Lake under live Grail position (tracks boss as it hunts across Fuyuki in Phase 2)
+            //    Always visible while the Grail lives because AngraGrailBossModifier reveals it through fog.
+            bool centerVis = introActive || bossUnit != null || views.IsPointVisible(bossPos);
             if (centerVis)
             {
                 EnsureLakeObjects(auraMat);
                 if (!lakeHasGeom || lakeLastNav != world.Nav
-                    || Mathf.Abs(ev.ArenaCenter.X - lakeLastX) > GeomEps
-                    || Mathf.Abs(ev.ArenaCenter.Y - lakeLastY) > GeomEps)
+                    || Mathf.Abs(bossPos.X - lakeLastX) > GeomEps
+                    || Mathf.Abs(bossPos.Y - lakeLastY) > GeomEps)
                 {
-                    DarkSakuraCorruptionView.RebuildTerrainDiscMesh(lakeMesh, world.Nav, ev.ArenaCenter, GrailLakeRadiusSim, 64, 14, 0.056f);
+                    DarkSakuraCorruptionView.RebuildTerrainDiscMesh(lakeMesh, world.Nav, bossPos, GrailLakeRadiusSim, 64, 14, 0.056f);
                     lakeHasGeom = true;
                     lakeLastNav = world.Nav;
-                    lakeLastX = ev.ArenaCenter.X;
-                    lakeLastY = ev.ArenaCenter.Y;
+                    lakeLastX = bossPos.X;
+                    lakeLastY = bossPos.Y;
                 }
                 float lakeProg = introActive ? Mathf.Clamp01(introElapsed / 4.2f) : 1f;
                 float lakeAlpha = introActive ? Mathf.Lerp(0.35f, 0.96f, lakeProg) : (ev.Phase2 ? 0.99f : 0.93f);
@@ -377,7 +385,7 @@ namespace Fbt.View
                 float shockBoost = ev.ShockwaveActive
                     ? Mathf.Clamp01(ev.ShockwaveElapsed / AngraMainyuEventState.ShockwaveTelegraphDuration)
                     : 0f;
-                UpdateGrailMonolithPresence(world.Nav, ev.ArenaCenter, ev.Phase2, ev.AbsorbedSakuraCount, shockBoost, camPos, aerialMat);
+                UpdateGrailMonolithPresence(world.Nav, bossPos, ev.Phase2, ev.AbsorbedSakuraCount, shockBoost, camPos, aerialMat);
             }
             else
             {
@@ -386,7 +394,13 @@ namespace Fbt.View
             }
 
             // 5b) Crimson Grail Absorption Tendrils reeling Master Sakura players straight into the Greater Grail!
-            UpdateSakuraAbsorbPulls(world, views, ev.ArenaCenter, camPos, aerialMat);
+            UpdateSakuraAbsorbPulls(world, views, bossPos, camPos, aerialMat);
+
+            // 5c) Phase 3 «Пожирание Фуюки»: colossal 3D shadow tendrils wrapping & consuming every building across Fuyuki!
+            AngraFuyukiDevourView.Update(
+                world, bossPos,
+                phase3Active: ev.Phase3 && !inBuyPhase && !introActive,
+                ev.Phase3Elapsed, ev.Phase3Origin, camPos, dt, paused, suppressWorldVisuals);
 
             // 6) Drifting oppressive crimson ash & shadow embers around the battlefield
             float ashAlpha = introActive ? ViewRuntimeUtils.SmoothRange01(1.4f, 4.8f, introElapsed) * 0.90f : (ev.Phase2 ? 0.95f : 0.72f);
@@ -394,7 +408,7 @@ namespace Fbt.View
             {
                 Vector3 ashCenter = ownUnit != null && !introActive
                     ? WorldScale.ToWorld(ownUnit.Position)
-                    : WorldScale.ToWorld(ev.ArenaCenter);
+                    : WorldScale.ToWorld(bossPos);
                 UpdateAshField(ashCenter, ashAlpha, ev.Phase2, camRight, camUp, aerialMat);
             }
             else if (ashGo != null && ashGo.activeSelf)
@@ -402,20 +416,20 @@ namespace Fbt.View
                 ashGo.SetActive(false);
             }
 
-            // 7) Phase 2 Grail Shockwave Telegraph Ring
+            // 7) Phase 2 Grail Shockwave Telegraph Ring (centered on live boss position)
             if (ev.ShockwaveActive && centerVis)
             {
                 EnsureShockTeleObjects(burstMat);
                 if (!shockTeleHasGeom || shockTeleLastNav != world.Nav
-                    || Mathf.Abs(ev.ArenaCenter.X - shockTeleLastX) > GeomEps
-                    || Mathf.Abs(ev.ArenaCenter.Y - shockTeleLastY) > GeomEps)
+                    || Mathf.Abs(bossPos.X - shockTeleLastX) > GeomEps
+                    || Mathf.Abs(bossPos.Y - shockTeleLastY) > GeomEps)
                 {
                     DarkSakuraCorruptionView.RebuildTerrainDiscMesh(
-                        shockTeleMesh, world.Nav, ev.ArenaCenter, AngraMainyuEventState.ShockwaveRadius, 72, 16, 0.082f);
+                        shockTeleMesh, world.Nav, bossPos, AngraMainyuEventState.ShockwaveRadius, 72, 16, 0.082f);
                     shockTeleHasGeom = true;
                     shockTeleLastNav = world.Nav;
-                    shockTeleLastX = ev.ArenaCenter.X;
-                    shockTeleLastY = ev.ArenaCenter.Y;
+                    shockTeleLastX = bossPos.X;
+                    shockTeleLastY = bossPos.Y;
                 }
                 float prog = Mathf.Clamp01(ev.ShockwaveElapsed / AngraMainyuEventState.ShockwaveTelegraphDuration);
                 shockTeleProps.Clear();
@@ -521,7 +535,7 @@ namespace Fbt.View
         {
             if (e?.Animation == null || world == null || unit == null || !unit.IsAlive) return false;
             var ev = world.Rounds.AngraMainyu;
-            float empowerScale = 1f + Mathf.Min(ev.AbsorbedSakuraCount, 4) * 0.10f;
+            float empowerScale = 1f + Mathf.Min(ev.AbsorbedSakuraCount, 4) * 0.10f + (ev.Phase3 ? 0.12f : 0f);
             var targetScale = Vector3.one * empowerScale;
             if ((e.Transform.localScale - targetScale).sqrMagnitude > 1e-6f)
                 e.Transform.localScale = targetScale;
@@ -538,7 +552,7 @@ namespace Fbt.View
                 e.Clip = desired;
                 e.Animation.CrossFade(desired, 0.25f);
             }
-            loopSt.speed = ((ev.Phase2 ? 1.25f : 1.0f) + ev.AbsorbedSakuraCount * 0.08f) * unit.TimeScale;
+            loopSt.speed = ((ev.Phase3 ? 1.48f : ev.Phase2 ? 1.25f : 1.0f) + ev.AbsorbedSakuraCount * 0.08f) * unit.TimeScale;
             return true;
         }
 
@@ -582,7 +596,7 @@ namespace Fbt.View
                     int stage = ev.AbilityIndex;
                     if (hasPos && (friendlyUnit || posVisible))
                         DarkSakuraDevourView.SpawnStagePulse(world, ev.Position, friendlyUnit);
-                    // Stages 1–2: Black Shadow form -> pure shadow abyssal roar ONLY (no Sakura speech!)
+                    // Stage 2: Black Shadow form -> pure shadow abyssal roar ONLY (no Sakura speech!)
                     // Stage 4: Sakura voice cue + shadow rumble
                     if (stage < AngraMainyuEventState.SakuraModelUnlockStage)
                     {
@@ -648,6 +662,18 @@ namespace Fbt.View
                     FollowCamera.Shake(15f, 0.50f);
                     break;
                 }
+                case AngraCueKind.Phase3Awaken:
+                {
+                    Play2dCue("Audio/Events/AngraMainyu/angra_roar_sfx", 1.0f);
+                    Play2dCue("Audio/Events/AngraMainyu/angra_blast_sfx", 0.95f);
+                    if (hasPos)
+                    {
+                        SpawnShockwaveBlast(world, ev.Position, AngraMainyuEventState.ShockwaveRadius * 1.18f);
+                        SpawnMdxBurst(MdxBurstPath, worldPos + Vector3.up * 0.25f, 4.2f, MdxCrimsonP2);
+                    }
+                    FollowCamera.Shake(22f, 0.72f);
+                    break;
+                }
                 case AngraCueKind.GiantSummon:
                 {
                     if (hasPos && posVisible)
@@ -691,13 +717,13 @@ namespace Fbt.View
                 }
                 case AngraCueKind.ShockwaveCharge:
                 {
-                    if (hasPos && posVisible)
+                    if (hasPos)
                         owner.PlayPositionalSound("Events/AngraMainyu/angra_roar_sfx", worldPos, 1f, -1, 0.95f, 32f, 165f);
                     break;
                 }
                 case AngraCueKind.ShockwaveBlast:
                 {
-                    if (hasPos && posVisible)
+                    if (hasPos)
                     {
                         SpawnShockwaveBlast(world, ev.Position, AngraMainyuEventState.ShockwaveRadius);
                         SpawnMdxBurst(MdxBurstPath, worldPos + Vector3.up * 0.15f, 2.95f, MdxCrimsonP2);
@@ -743,6 +769,18 @@ namespace Fbt.View
                         SpawnMdxBurst(MdxBurstPath, worldPos + Vector3.up * 0.25f, 3.05f, MdxCrimsonP2);
                     }
                     FollowCamera.Shake(14f, 0.48f);
+                    break;
+                }
+                case AngraCueKind.GrailVictory:
+                {
+                    Play2dCue("Audio/Events/AngraMainyu/angra_roar_sfx", 0.98f);
+                    Play2dCue("Audio/Events/AngraMainyu/angra_blast_sfx", 0.90f);
+                    if (hasPos)
+                    {
+                        SpawnShockwaveBlast(world, ev.Position, AngraMainyuEventState.ShockwaveRadius * 1.05f);
+                        SpawnMdxBurst(MdxBurstPath, worldPos + Vector3.up * 0.25f, 3.80f, MdxCrimsonP2);
+                    }
+                    FollowCamera.Shake(16f, 0.58f);
                     break;
                 }
             }
@@ -1255,7 +1293,7 @@ namespace Fbt.View
             else b.CrownGo.SetActive(false);
         }
 
-        static void StepEclipseAtmosphere(bool active, bool phase2, float introRamp, bool inTheater, float dt)
+        static void StepEclipseAtmosphere(bool active, bool phase2, bool phase3, float introRamp, bool inTheater, float dt)
         {
             if (TohnoMansionEventView.IsEventMusicActive) return;
 
@@ -1263,6 +1301,7 @@ namespace Fbt.View
             float speed = active ? 0.95f : 0.65f;
             eclipseBlend01 = dt > 0f ? Mathf.MoveTowards(eclipseBlend01, target, dt * speed) : target;
             eclipsePhase201 = dt > 0f ? Mathf.MoveTowards(eclipsePhase201, phase2 ? 1f : 0f, dt * 0.85f) : (phase2 ? 1f : 0f);
+            eclipsePhase301 = dt > 0f ? Mathf.MoveTowards(eclipsePhase301, phase3 ? 1f : 0f, dt * 0.75f) : (phase3 ? 1f : 0f);
             eclipseIntroRamp01 = active ? Mathf.Clamp01(introRamp) : 0f;
 
             if (eclipseBlend01 <= 0.002f && !inTheater)
@@ -1325,23 +1364,24 @@ namespace Fbt.View
             float t = ViewRuntimeUtils.SmoothStep01(eclipseBlend01) * Mathf.Clamp01(eclipseIntroRamp01);
             if (t <= 0.002f) return;
             float p2 = ViewRuntimeUtils.SmoothStep01(eclipsePhase201);
+            float p3 = ViewRuntimeUtils.SmoothStep01(eclipsePhase301);
 
-            Color targetFog = Color.Lerp(EclipseFogP1, EclipseFogP2, p2);
-            float targetDensity = Mathf.Lerp(0.0085f, 0.0125f, p2);
+            Color targetFog = Color.Lerp(Color.Lerp(EclipseFogP1, EclipseFogP2, p2), EclipseFogP3, p3);
+            float targetDensity = Mathf.Lerp(Mathf.Lerp(0.0085f, 0.0125f, p2), 0.0148f, p3);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = Color.Lerp(savedFogColor, targetFog, t);
             RenderSettings.fogDensity = Mathf.Lerp(savedFogEnabled ? savedFogDensity : 0f, targetDensity, t);
 
-            Color targetAmb = Color.Lerp(EclipseAmbP1, EclipseAmbP2, p2);
+            Color targetAmb = Color.Lerp(Color.Lerp(EclipseAmbP1, EclipseAmbP2, p2), EclipseAmbP3, p3);
             RenderSettings.ambientMode = AmbientMode.Flat;
             RenderSettings.ambientLight = Color.Lerp(savedAmbLight, targetAmb, t);
 
             if (trackedDirLight != null)
             {
-                Color targetDir = Color.Lerp(EclipseDirP1, EclipseDirP2, p2);
+                Color targetDir = Color.Lerp(Color.Lerp(EclipseDirP1, EclipseDirP2, p2), EclipseDirP3, p3);
                 trackedDirLight.color = Color.Lerp(savedDirLightColor, targetDir, t);
-                trackedDirLight.intensity = Mathf.Lerp(savedDirLightIntensity, savedDirLightIntensity * Mathf.Lerp(0.52f, 0.42f, p2), t);
+                trackedDirLight.intensity = Mathf.Lerp(savedDirLightIntensity, savedDirLightIntensity * Mathf.Lerp(Mathf.Lerp(0.52f, 0.42f, p2), 0.36f, p3), t);
             }
         }
 
@@ -1351,6 +1391,7 @@ namespace Fbt.View
             atmosphereApplied = false;
             eclipseBlend01 = 0f;
             eclipsePhase201 = 0f;
+            eclipsePhase301 = 0f;
             eclipseIntroRamp01 = 0f;
             RenderSettings.fog = savedFogEnabled;
             RenderSettings.fogMode = savedFogMode;
@@ -1856,6 +1897,7 @@ namespace Fbt.View
 
         static void HideActiveEventMeshes()
         {
+            AngraFuyukiDevourView.Hide();
             if (lakeGo != null && lakeGo.activeSelf) lakeGo.SetActive(false);
             HideGrailMonolithPresence();
             if (ashGo != null && ashGo.activeSelf) ashGo.SetActive(false);
@@ -1898,6 +1940,7 @@ namespace Fbt.View
 
         internal static void Dispose()
         {
+            AngraFuyukiDevourView.Dispose();
             AngraIntroTheaterView.Dispose();
             AngraCinematicOverlay.DisposeSharedAssets();
             RestoreAtmosphere();

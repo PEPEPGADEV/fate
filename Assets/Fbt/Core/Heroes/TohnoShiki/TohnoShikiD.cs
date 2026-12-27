@@ -205,6 +205,14 @@ namespace Fbt.Core
         public static TohnoShikiD Of(Unit caster) => caster?.FindAbility<TohnoShikiD>();
         public static bool IsVoidTrialActive(Unit caster) => Of(caster)?.VoidTrial.IsActive == true;
 
+        /// <summary>
+        /// Match-long personality stacks, Round 10 / diff auto-evolution, awakenings, QTE/Void trials,
+        /// and Schizophrenia apply strictly to real hero Tohno Shiki units — never to temporary
+        /// Dark Sakura R corrupted copies (<see cref="Unit.IsCorruptedHero"/> / <see cref="UnitKind.Decoy"/>).
+        /// </summary>
+        static bool CanTrackEvolution(Unit caster) =>
+            caster != null && caster.Kind == UnitKind.Hero && !caster.IsCorruptedHero;
+
         public static bool IsNanayaStance(Unit caster)
         {
             var d = Of(caster);
@@ -231,7 +239,7 @@ namespace Fbt.Core
 
         /// <summary>Schizophrenia route &amp; Satsujinki (whose own Master is permanently dead): in the Round 8/16 Duel the allied Duelist's own Master stays fully open as a replacement Master (seals usable once per duel).</summary>
         public bool OpensAllyDuelistMaster(Simulation sim, Unit owner) =>
-            SchizoRouteActive || Evolution == TohnoEvolution.Satsujinki;
+            CanTrackEvolution(owner) && (SchizoRouteActive || Evolution == TohnoEvolution.Satsujinki);
 
         public bool IsSchizophreniaSuppressed(Simulation sim = null) =>
             MansionEventReached || (sim != null && sim.Rounds.TohnoMansionEvent.Active);
@@ -470,7 +478,7 @@ namespace Fbt.Core
 
         // Round 8 Void Trial triggers automatically in live matches when Tohno is on the 3rd (Schizophrenic) route.
         bool IVoidTrialAbility.TryEnterRound8Event(Simulation sim, Unit caster) =>
-            SchizoRouteActive && Evolution == TohnoEvolution.None && VoidTrial.TryEnter(sim, caster, this, forceSandbox: false);
+            CanTrackEvolution(caster) && SchizoRouteActive && Evolution == TohnoEvolution.None && VoidTrial.TryEnter(sim, caster, this, forceSandbox: false);
 
         void IVoidTrialAbility.OnRound8DuelFinished(Simulation sim, Unit caster, float escapeSeconds)
         {
@@ -497,7 +505,7 @@ namespace Fbt.Core
 
         bool IVoidTrialAbility.TryGetRound10MansionEventChance(Simulation sim, Unit caster, out float chancePercent)
         {
-            if (!SchizoRouteActive || Evolution != TohnoEvolution.None || caster == null)
+            if (!CanTrackEvolution(caster) || !SchizoRouteActive || Evolution != TohnoEvolution.None)
             {
                 chancePercent = 0f;
                 return false;
@@ -519,7 +527,7 @@ namespace Fbt.Core
 
         void IVoidTrialAbility.PrepareForForcedMansionEvent(Simulation sim, Unit caster)
         {
-            if (sim == null || !sim.IsAuthority || caster == null) return;
+            if (sim == null || !sim.IsAuthority || !CanTrackEvolution(caster)) return;
             if (VoidTrial.IsActive) VoidTrial.ExitImmediate(sim, caster);
             QteTrial.Reset();
             PureNanayaAwakeningTicks = 0;
@@ -554,7 +562,7 @@ namespace Fbt.Core
 
         void IVoidTrialAbility.OnMansionEventStarted(Simulation sim, Unit caster, bool isTriggerUnit)
         {
-            if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive) return;
+            if (sim == null || !sim.IsAuthority || !CanTrackEvolution(caster) || !caster.IsAlive) return;
             PureNanayaAwakeningTicks = 0;
             SatsujinkiAwakeningTicks = 0;
             PendingSatsujinkiAwakening = false;
@@ -573,7 +581,7 @@ namespace Fbt.Core
 
         void IVoidTrialAbility.OnMansionEventEnded(Simulation sim, Unit caster, int mansionOutcome, bool isTriggerUnit, bool restarted, bool immediateAwakening)
         {
-            if (sim == null || !sim.IsAuthority || caster == null) return;
+            if (sim == null || !sim.IsAuthority || !CanTrackEvolution(caster)) return;
             TohnoShikiCombo.Of(caster)?.UnlockMysticEyesAfterMansionEvent(sim, caster);
             if ((isTriggerUnit || SchizoRouteActive) && Evolution == TohnoEvolution.None)
             {
@@ -689,7 +697,7 @@ namespace Fbt.Core
 
         internal override void OnOwnerOtherCastExecute(Simulation sim, Unit caster, Ability executed)
         {
-            if (caster == null || executed == null) return;
+            if (!CanTrackEvolution(caster) || executed == null) return;
             Schizophrenia.OnOwnerAbilityCastExecuted(sim, caster, executed, this);
             if (sim != null && sim.IsAuthority && Evolution == TohnoEvolution.None
                 && !IsSchizophreniaSuppressed(sim) && IsStackTrackedSkill(executed))
@@ -707,7 +715,7 @@ namespace Fbt.Core
 
         internal static void NotifySkillHit(Simulation sim, Unit caster, Unit target, Ability sourceAbility)
         {
-            if (sim == null || !sim.IsAuthority || caster == null || target == null || sourceAbility == null)
+            if (sim == null || !sim.IsAuthority || !CanTrackEvolution(caster) || target == null || sourceAbility == null)
                 return;
             if (target == caster || !sim.AreHostile(caster, target) || target.Kind != UnitKind.Hero)
                 return;
@@ -822,7 +830,7 @@ namespace Fbt.Core
 
         public override bool TryGetResourceBar(Unit caster, out ResourceBarState state, bool isOwnerViewer)
         {
-            if (caster == null || Evolution != TohnoEvolution.None || MansionEventReached)
+            if (!CanTrackEvolution(caster) || Evolution != TohnoEvolution.None || MansionEventReached)
             {
                 state = default;
                 return false;
@@ -863,7 +871,7 @@ namespace Fbt.Core
 
         public override bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state, bool isOwnerViewer)
         {
-            if (caster == null || Evolution != TohnoEvolution.None || MansionEventReached)
+            if (!CanTrackEvolution(caster) || Evolution != TohnoEvolution.None || MansionEventReached)
             {
                 state = default;
                 return false;
@@ -935,7 +943,7 @@ namespace Fbt.Core
 
         bool CanEnterQteTrial(Simulation sim, Unit caster)
         {
-            if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive)
+            if (sim == null || !sim.IsAuthority || !CanTrackEvolution(caster) || !caster.IsAlive)
                 return false;
             if (Evolution != TohnoEvolution.None || QteTrial.Active)
                 return false;
@@ -957,7 +965,7 @@ namespace Fbt.Core
             TohnoQteOpponent opponent = TohnoQteOpponent.EnemyNanaya,
             bool forceFromSandbox = false)
         {
-            if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive
+            if (sim == null || !sim.IsAuthority || !CanTrackEvolution(caster) || !caster.IsAlive
                 || (targetEvolution == TohnoEvolution.None && !TohnoQteTrial.IsPureMovie(opponent)))
                 return false;
             if (QteTrial.Active)
@@ -1053,7 +1061,7 @@ namespace Fbt.Core
 
         internal void CompleteEvolution(Simulation sim, Unit caster, TohnoEvolution evo, bool playAwakening = false, bool deferAwakeningToNextRound = false)
         {
-            if (sim == null || !sim.IsAuthority || caster == null || evo == TohnoEvolution.None)
+            if (sim == null || !sim.IsAuthority || !CanTrackEvolution(caster) || evo == TohnoEvolution.None)
                 return;
 
             Evolution = evo;
@@ -1337,7 +1345,7 @@ namespace Fbt.Core
 
         internal void EnterSchizoRoute(Simulation sim, Unit caster)
         {
-            if (sim == null || !sim.IsAuthority || sim.HideSecretSoloSandboxContent || caster == null || Evolution != TohnoEvolution.None)
+            if (sim == null || !sim.IsAuthority || sim.HideSecretSoloSandboxContent || !CanTrackEvolution(caster) || Evolution != TohnoEvolution.None)
                 return;
             if (SchizoRouteActive) return;
             SchizoRouteActive = true;
@@ -1364,7 +1372,7 @@ namespace Fbt.Core
 
         internal void CheckAutoEvolution(Simulation sim, Unit caster, bool allowWhileDead = false, bool deferPureNanayaAwakening = false)
         {
-            if (sim == null || !sim.IsAuthority || caster == null || (!allowWhileDead && !caster.IsAlive))
+            if (sim == null || !sim.IsAuthority || !CanTrackEvolution(caster) || (!allowWhileDead && !caster.IsAlive))
                 return;
             if (Evolution != TohnoEvolution.None || QteTrial.Active || VoidTrial.IsActive)
                 return;
@@ -1647,6 +1655,13 @@ namespace Fbt.Core
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
+            if (!CanTrackEvolution(caster))
+            {
+                if (MysticEyesStackTimer != 0f) MysticEyesStackTimer = 0f;
+                if (PassiveTohnoStackTimer != 0f) PassiveTohnoStackTimer = 0f;
+                return;
+            }
+
             if (IsSatsujinkiAwakening)
             {
                 if (caster == null || !caster.IsAlive
@@ -1868,7 +1883,7 @@ namespace Fbt.Core
         }
 
         internal bool IsSchizoPassiveTickRunning(Simulation sim, Unit caster) =>
-            sim != null && caster != null && Evolution == TohnoEvolution.None && SchizoRouteActive
+            sim != null && CanTrackEvolution(caster) && Evolution == TohnoEvolution.None && SchizoRouteActive
             && !IsSchizophreniaSuppressed(sim) && !VoidTrial.IsActive && !QteTrial.Active
             && (!sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.InBuyPhase))
             && !sim.Rounds.Duel.IsPreFight && !sim.Rounds.Duel.IsIntro;
@@ -1909,7 +1924,7 @@ namespace Fbt.Core
 
         internal override void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage)
         {
-            if (sim == null || !sim.IsAuthority || owner == null || target == null || !(damage > 0f)) return;
+            if (sim == null || !sim.IsAuthority || !CanTrackEvolution(owner) || target == null || !(damage > 0f)) return;
             if (target != owner && sim.AreAllies(owner, target) && target.Kind == UnitKind.Hero)
             {
                 Schizophrenia.OnOwnerDamagedAlly(sim, owner, target, this, damage);
@@ -1934,7 +1949,7 @@ namespace Fbt.Core
             if (sim == null || !sim.IsAuthority || owner == null || victim == null) return;
             if (killer != owner || victim == owner || !sim.AreHostile(owner, victim)) return;
 
-            if (!IsSchizophreniaSuppressed(sim))
+            if (CanTrackEvolution(owner) && !IsSchizophreniaSuppressed(sim))
             {
                 if (!SchizoRouteActive)
                 {
@@ -2013,14 +2028,14 @@ namespace Fbt.Core
             bool keepVoid = sim != null && sim.ShouldCarryVoidTrialAcrossRound(caster);
             if (!keepVoid)
                 VoidTrial.Reset(sim);
-            if (sim != null && sim.IsAuthority && caster != null && Evolution == TohnoEvolution.None)
+            if (sim != null && sim.IsAuthority && CanTrackEvolution(caster) && Evolution == TohnoEvolution.None)
             {
                 if (!keepVoid && SchizoRouteActive && !IsSchizophreniaSuppressed(sim) && NanayaStacks(caster) >= MaxStacks)
                     CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya, playAwakening: false);
                 else if (sim.Rounds.Enabled && sim.Rounds.RoundNumber >= AutoEvolutionRound)
                     CheckAutoEvolution(sim, caster, allowWhileDead: true);
             }
-            if (sim != null && sim.IsAuthority && caster != null)
+            if (sim != null && sim.IsAuthority && CanTrackEvolution(caster))
             {
                 TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
                 Schizophrenia.TryRollRoundCameraFlip(sim, caster, this);

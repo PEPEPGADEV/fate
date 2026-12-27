@@ -61,6 +61,7 @@ Shader "Fbt/Map/Tinted"
                 Varyings o;
                 float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
                 FbtApplyBuildingMadnessWarp(posWS);
+                FbtApplyBuildingAngraDevour(posWS, 1.0);
                 o.positionWS = posWS;
                 o.positionCS = TransformWorldToHClip(posWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
@@ -114,7 +115,21 @@ Shader "Fbt/Map/Tinted"
             float _FbtMapTimeActive;
             float4 _FbtMadnessParams;
             float4 _FbtMadnessHeroPos;
+            float4 _FbtAngraDevourOrigin;
+            float4 _FbtAngraDevourParams;
             float FbtMapTimeShadowTinted() { return _FbtMapTimeActive > 0.5 ? _FbtMapTime : _Time.y; }
+            void FbtApplyBuildingAngraDevourShadowTinted(inout float3 posWS)
+            {
+                if (_FbtAngraDevourParams.x <= 0.001) return;
+                float2 d = posWS.xz - _FbtAngraDevourOrigin.xz;
+                float jitter = sin(posWS.x * 0.11 + posWS.z * 0.09) * 2.4 + cos(posWS.x * 0.07 - posWS.z * 0.13) * 1.8;
+                float dev = saturate((_FbtAngraDevourOrigin.w + jitter - length(d)) / 14.0) * _FbtAngraDevourParams.x;
+                if (dev <= 0.001) return;
+                float upperMask = smoothstep(0.85, 6.2, posWS.y);
+                float sinkT = smoothstep(0.24, 1.0, dev);
+                sinkT = sinkT * sinkT * (3.0 - 2.0 * sinkT);
+                posWS.y -= sinkT * _FbtAngraDevourParams.z * upperMask;
+            }
             void FbtApplyBuildingMadnessWarpShadowTinted(inout float3 posWS)
             {
                 float mad = _FbtMadnessParams.x;
@@ -156,6 +171,7 @@ Shader "Fbt/Map/Tinted"
                 Varyings o;
                 float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
                 FbtApplyBuildingMadnessWarpShadowTinted(posWS);
+                FbtApplyBuildingAngraDevourShadowTinted(posWS);
                 float3 nrmWS = TransformObjectToWorldNormal(v.normalOS);
                 #if _CASTING_PUNCTUAL_LIGHT_SHADOW
                     float3 dir = normalize(_LightPosition - posWS);

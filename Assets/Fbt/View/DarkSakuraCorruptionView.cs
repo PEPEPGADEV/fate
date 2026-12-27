@@ -1029,6 +1029,12 @@ namespace Fbt.View
             return WorldScale.GroundY(worldX, worldZ);
         }
 
+        static Vector3[] discVerts;
+        static Vector2[] discUvs;
+        static Color[] discColors;
+        static float[] discHeights;
+        static int[] discTris;
+
         internal static void RebuildTerrainDiscMesh(
             Mesh groundMesh, MapNavGrid nav, Num.Vector2 centerSim, float radiusSim,
             int segs = 48, int rings = 10, float groundLift = 0.068f)
@@ -1042,10 +1048,19 @@ namespace Fbt.View
             int cols = segs + 1;
             int rows = rings + 1;
             int vertCount = cols * rows;
-            var verts = new Vector3[vertCount];
-            var uvs = new Vector2[vertCount];
-            var colsArr = new Color[vertCount];
-            var heights = new float[vertCount];
+            int triCount = segs * rings * 6;
+            if (discVerts == null || discVerts.Length < vertCount)
+            {
+                discVerts = new Vector3[vertCount];
+                discUvs = new Vector2[vertCount];
+                discColors = new Color[vertCount];
+                discHeights = new float[vertCount];
+            }
+            bool sameTopology = groundMesh.vertexCount == vertCount && groundMesh.GetIndexCount(0) == (uint)triCount;
+            var verts = discVerts;
+            var uvs = discUvs;
+            var colsArr = discColors;
+            var heights = discHeights;
             bool hasNav = nav != null && nav.IsLoaded;
 
             for (int r = 0; r < rows; r++)
@@ -1062,7 +1077,7 @@ namespace Fbt.View
                     int idx = r * cols + a;
                     heights[idx] = wy;
                     verts[idx] = new Vector3(wx, wy + groundLift, wz);
-                    uvs[idx] = new Vector2(rf, af);
+                    if (!sameTopology) uvs[idx] = new Vector2(rf, af);
                     colsArr[idx] = Color.white;
                 }
             }
@@ -1139,8 +1154,18 @@ namespace Fbt.View
                 }
             }
 
-            int triCount = segs * rings * 6;
-            var tris = new int[triCount];
+            if (sameTopology)
+            {
+                groundMesh.SetVertices(verts, 0, vertCount);
+                groundMesh.SetColors(colsArr, 0, vertCount);
+                groundMesh.RecalculateNormals();
+                groundMesh.RecalculateBounds();
+                return;
+            }
+
+            if (discTris == null || discTris.Length < triCount)
+                discTris = new int[triCount];
+            var tris = discTris;
             int k = 0;
             for (int r = 0; r < rings; r++)
             {
@@ -1162,10 +1187,10 @@ namespace Fbt.View
             }
 
             groundMesh.Clear();
-            groundMesh.vertices = verts;
-            groundMesh.uv = uvs;
-            groundMesh.colors = colsArr;
-            groundMesh.triangles = tris;
+            groundMesh.SetVertices(verts, 0, vertCount);
+            groundMesh.SetUVs(0, uvs, 0, vertCount);
+            groundMesh.SetColors(colsArr, 0, vertCount);
+            groundMesh.SetTriangles(tris, 0, triCount, 0);
             groundMesh.RecalculateNormals();
             groundMesh.RecalculateBounds();
         }

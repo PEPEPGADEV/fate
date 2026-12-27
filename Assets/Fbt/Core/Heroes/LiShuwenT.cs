@@ -53,9 +53,9 @@ namespace Fbt.Core
         public float ConeNearWidth { get; private set; } = 135f;
         public float ConeFarWidth { get; private set; } = 220f;
         public float DamageMultiplier { get; private set; } = 6.0f;
-        public float FirstHitStunDuration { get; private set; } = 0.3f;
-        public float TickStunDuration { get; private set; } = 0.22f;
-        public float FinalStunDuration { get; private set; } = 0.85f;
+        public float FirstHitStunDuration { get; private set; } = 0f;
+        public float TickStunDuration { get; private set; } = 0f;
+        public float FinalStunDuration { get; private set; } = 0f;
         public float KnockbackDistance { get; private set; } = 580f;
         public float KnockbackDuration { get; private set; } = 0.30f;
         public float HarmonySlowBasePercent { get; private set; } = 25f;
@@ -114,9 +114,9 @@ namespace Fbt.Core
                 ConeNearWidth = Math.Max(60f, Kv1.Float(values, "cone_near_width", 135f)),
                 ConeFarWidth = Math.Max(80f, Kv1.Float(values, "cone_far_width", 220f)),
                 DamageMultiplier = Math.Max(0f, Kv1.Float(values, "damage_multiplier", 6.0f)),
-                FirstHitStunDuration = Math.Max(0f, Kv1.Float(values, "first_hit_stun_duration", 0.3f)),
-                TickStunDuration = Math.Max(0f, Kv1.Float(values, "tick_stun_duration", 0.22f)),
-                FinalStunDuration = Math.Max(0f, Kv1.Float(values, "final_stun_duration", 0.85f)),
+                FirstHitStunDuration = Math.Max(0f, Kv1.Float(values, "first_hit_stun_duration", 0f)),
+                TickStunDuration = Math.Max(0f, Kv1.Float(values, "tick_stun_duration", 0f)),
+                FinalStunDuration = Math.Max(0f, Kv1.Float(values, "final_stun_duration", 0f)),
                 KnockbackDistance = Math.Max(0f, Kv1.Float(values, "knockback_distance", 580f)),
                 KnockbackDuration = Math.Max(0f, Kv1.Float(values, "knockback_duration", 0.30f)),
                 HarmonySlowBasePercent = Math.Clamp(Kv1.Float(values, "harmony_slow_base_percent", 25f), 0f, 100f),

@@ -147,45 +147,58 @@ Shader "Fbt/DarkSakuraCorruptionVfx"
                     // Subtle oily obsidian gloss ripples across the boiling tar.
                     half oilSheen = (half)smoothstep(0.54, 0.88, n1) * mudMask * 0.13h;
 
-                    // Authored fracture veins from _CrackTex + restrained swirling dark-crimson seams.
-                    // Keep the body predominantly glossy pitch-black Heaven's Feel Grail tar — razor-fine cracks, never solid red lava sheets!
+                    // Authored fracture veins from _CrackTex + restrained swirling accent seams.
+                    // Keep the body predominantly glossy pitch-black Heaven's Feel Grail tar — razor-fine cracks, never solid neon sheets!
                     float2 crackUv = p * 0.78 + 0.5 + float2(n1 - 0.5, n2 - 0.5) * 0.06;
                     float crackSample = SAMPLE_TEXTURE2D(_CrackTex, sampler_CrackTex, crackUv).r;
                     float crackSample2 = SAMPLE_TEXTURE2D(_CrackTex, sampler_CrackTex, float2(-p.y, p.x) * 0.96 + 0.5 - float2(n2 - 0.5, n1 - 0.5) * 0.05).r;
-                    half veinIntensity = mode == 0 ? lerp(0.18h, 0.68h, (half)prog) : (mode == 7 ? 0.34h : 0.28h);
+                    half veinIntensity = mode == 0 ? lerp(0.18h, 0.68h, (half)prog) : (mode == 7 ? 0.34h : 0.38h);
                     half crackSharp = (half)saturate(pow(saturate(crackSample), 4.2) * 1.35 + pow(saturate(crackSample2), 5.0) * 0.60);
                     half crackVeins = crackSharp * smoothstep(0.90h, 0.14h, (half)radial) * veinIntensity;
                     float ridge = 1.0 - abs(n2 * 2.0 - 1.0);
                     half subtleFlow = (half)pow(saturate(ridge), 34.0) * smoothstep(0.86h, 0.18h, (half)radial) * veinIntensity * 0.35h;
 
-                    // Razor-fine broken crimson meniscus hairline along the tar edge (never a fat glowing neon rim!).
+                    // Razor-fine broken meniscus hairline along the tar edge (never a fat glowing neon rim!).
                     float rimBreak = smoothstep(0.32, 0.80, n1 * 0.7 + n2 * 0.5);
                     half rimMult = mode == 0 ? lerp(0.34h, 0.78h, (half)prog) : 0.52h;
                     half outerHairline = (half)(exp(-pow((radial - 0.905) * 135.0, 2.0)) * (0.20 + 0.80 * rimBreak)) * rimMult;
                     half outerHalo = (half)(exp(-pow((radial - 0.90) * 42.0, 2.0)) * 0.08 * rimBreak) * rimMult;
                     half pulse = 0.86h + 0.14h * (half)sin(t * 2.6 + _Seed);
 
-                    half3 obsidian = _PrimaryColor.rgb * (0.24h + 0.34h * (half)n1) + half3(0.050h, 0.005h, 0.011h) * oilSheen;
-                    half3 crimsonDeep = _AccentColor.rgb * pulse;
-                    half crimsonMask = saturate(crackVeins + subtleFlow + outerHairline * 0.82h + outerHalo);
-                    rgbOut = lerp(obsidian, crimsonDeep, crimsonMask);
+                    half3 obsidian = _PrimaryColor.rgb * (0.24h + 0.34h * (half)n1) + (_AccentColor.rgb * 0.028h) * oilSheen;
+                    half3 accentDeep = _AccentColor.rgb * pulse;
+                    half accentMask = saturate(crackVeins + subtleFlow + outerHairline * 0.82h + outerHalo);
+                    rgbOut = lerp(obsidian, accentDeep, accentMask);
                     alphaOut = saturate(mudMask * _PrimaryColor.a + outerHairline * 0.50h + outerHalo * 0.30h);
 
                     if (mode == 6)
                     {
-                        // F Shadow Giant telegraph: razor-crisp segmented blood-crimson converging countdown ring
-                        // (zero salmon-pink doughnut wash; smoothly fades in at windup start so zero pop).
+                        // F Shadow Giant telegraph: razor-crisp team-colored outer AoE perimeter ring (ally vs enemy
+                        // readability from cast start to slam) + converging segmented countdown ring & epicenter lock.
+                        float edgeFade = smoothstep(1.0, 0.965, rRaw);
+                        float boundMod = 0.88 + 0.12 * sin(ang * 12.0 + t * 2.2);
+                        half boundBackdrop = (half)(exp(-pow((rRaw - 0.938) * 34.0, 2.0)) * edgeFade * 0.45);
+                        half boundCore = (half)(exp(-pow((rRaw - 0.938) * 108.0, 2.0)) * edgeFade * boundMod);
+                        half boundHalo = (half)(exp(-pow((rRaw - 0.938) * 38.0, 2.0)) * edgeFade * 0.22);
+
                         float ringIntro = smoothstep(0.0, 0.08, prog);
-                        float ringR = lerp(0.89, 0.08, prog);
-                        float ticks = 0.68 + 0.32 * smoothstep(-0.15, 0.35, cos(ang * 8.0 - t * 1.4));
-                        half mainRing = (half)(exp(-pow((rRaw - ringR) * 86.0, 2.0)) * ringIntro * ticks);
-                        half ringAura = (half)(exp(-pow((rRaw - ringR) * 26.0, 2.0)) * ringIntro * 0.28);
-                        // Crisp dark-crimson epicenter lock sigil (tight, never fat).
-                        half lockRing = (half)(exp(-pow((rRaw - 0.10) * 68.0, 2.0)) * ringIntro * (0.38 + 0.55 * prog));
+                        float ringR = lerp(0.90, 0.09, prog);
+                        float ticks = 0.70 + 0.30 * smoothstep(-0.15, 0.35, cos(ang * 8.0 - t * 1.4));
+                        half mainRing = (half)(exp(-pow((rRaw - ringR) * 90.0, 2.0)) * ringIntro * ticks);
+                        half ringAura = (half)(exp(-pow((rRaw - ringR) * 30.0, 2.0)) * ringIntro * 0.24);
+                        // Crisp epicenter lock sigil (tight, never fat).
+                        half lockRing = (half)(exp(-pow((rRaw - 0.105) * 70.0, 2.0)) * ringIntro * (0.40 + 0.56 * prog));
+
                         half hotLock = (half)smoothstep(0.72, 1.0, prog);
-                        half3 ringCol = lerp(_AccentColor.rgb * 1.15h, half3(2.35h, 0.24h, 0.12h), 0.36h * hotLock);
-                        rgbOut = lerp(rgbOut, ringCol, saturate(mainRing * 0.98h + ringAura + lockRing * 0.82h));
-                        alphaOut = saturate(alphaOut + mainRing * 0.90h + lockRing * 0.60h);
+                        half accentPeak = max(_AccentColor.r, max(_AccentColor.g, _AccentColor.b));
+                        half3 ringHot = _AccentColor.rgb * 1.24h + accentPeak * half3(0.11h, 0.11h, 0.11h);
+                        half3 boundCol = lerp(_AccentColor.rgb * 1.05h, ringHot, 0.22h * hotLock);
+                        half3 ringCol = lerp(_AccentColor.rgb * 1.12h, ringHot, 0.40h * hotLock);
+
+                        rgbOut = lerp(rgbOut, _PrimaryColor.rgb * 0.32h, boundBackdrop * (1.0h - mudMask));
+                        rgbOut = lerp(rgbOut, boundCol, saturate(boundCore * 0.98h + boundHalo));
+                        rgbOut = lerp(rgbOut, ringCol, saturate(mainRing * 0.98h + ringAura + lockRing * 0.84h));
+                        alphaOut = saturate(alphaOut + boundBackdrop * 0.45h + boundCore * 0.95h + boundHalo * 0.42h + mainRing * 0.90h + lockRing * 0.62h);
                     }
                     else if (mode == 7)
                     {
@@ -302,10 +315,12 @@ Shader "Fbt/DarkSakuraCorruptionVfx"
                     // Deep dark crushed pit right under the Giant's fist (gives dramatic contrast against radial fissures).
                     half fistPit = 1.0h - (half)smoothstep(0.05, 0.20, rEff);
                     half3 obsidian = _PrimaryColor.rgb * lerp(0.38h + 0.35h * (half)n1, 0.18h, fistPit);
-                    half3 fieryCrimson = lerp(_AccentColor.rgb * 1.10h, half3(2.40h, 0.20h, 0.08h), 0.45h * impactHeat);
-                    half crimsonMask = saturate(cracks + outerRim * 0.85h + shockRing * 0.98h + shockWake);
-                    rgbOut = lerp(obsidian, fieryCrimson, crimsonMask);
-                    rgbOut += half3(1.85h, 0.12h, 0.05h) * (shockRing * 0.45h);
+                    half accentPeak = max(_AccentColor.r, max(_AccentColor.g, _AccentColor.b));
+                    half3 impactHot = _AccentColor.rgb * 1.24h + accentPeak * half3(0.10h, 0.10h, 0.10h);
+                    half3 fieryAccent = lerp(_AccentColor.rgb * 1.10h, impactHot, 0.45h * impactHeat);
+                    half accentMask = saturate(cracks + outerRim * 0.85h + shockRing * 0.98h + shockWake);
+                    rgbOut = lerp(obsidian, fieryAccent, accentMask);
+                    rgbOut += _AccentColor.rgb * (shockRing * 0.45h);
 
                     alphaOut = saturate(mudMask * _PrimaryColor.a + outerRim * 0.65h + shockRing * 0.88h)
                         * _Alpha * input.color.a;

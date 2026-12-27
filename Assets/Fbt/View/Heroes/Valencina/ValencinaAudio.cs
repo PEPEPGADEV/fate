@@ -127,7 +127,6 @@ namespace Fbt.View
             dropRemaining = -1f;
             delayed.Clear();
             StopVoice();
-            if (voice != null) ViewRuntimeUtils.DestroySafe(voice);
             voice = null;
         }
 
@@ -146,8 +145,9 @@ namespace Fbt.View
             if (chance < 1f && Random.value > chance) return;
             if (voice == null)
             {
-                if (e.Audio == null) return;
-                voice = AddAudioSource(e.Audio.gameObject, spatial: true);
+                if (e.VoiceAudio == null) return;
+                // Reuse the pre-created child "Audio" voice source so AudioLowPassFilter never triggers Unity 6 AddComponent/Destroy warnings.
+                voice = ConfigureAudioSource(e.VoiceAudio, spatial: true);
             }
             if (!voice.isActiveAndEnabled) return;
             if (voice.isPlaying && (priority < voicePriority || priority == 0)) return;

@@ -45,6 +45,13 @@ namespace Fbt.View
         static readonly Color CraterMud = new Color(0.006f, 0.002f, 0.005f, 0.99f);
         static readonly Color CrownObsidian = new Color(0.008f, 0.002f, 0.006f, 0.99f);
 
+        // Clear ally vs enemy highlight on F AoE telegraph circle, countdown ring, crater & slam edges
+        // (matches Rin F / ally unit rings / spectator Blue vs Red while keeping Heaven's Feel pitch-black mud).
+        static readonly Color AllyGiantAccent = new Color(0.14f, 1.52f, 2.20f, 1f);
+        static readonly Color EnemyGiantAccent = new Color(2.10f, 0.055f, 0.035f, 1f);
+
+        static Color AccentFor(bool isFriendly) => isFriendly ? AllyGiantAccent : EnemyGiantAccent;
+
         sealed class GiantSlot
         {
             public GameObject GroundGo;
@@ -210,7 +217,6 @@ namespace Fbt.View
                 UpdateSlamBurst(b, camPos);
             }
 
-            int ownTeam = ownUnit != null ? ownUnit.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
             foreach (var kv in slots) kv.Value.SeenThisFrame = false;
 
             var units = world.Units;
@@ -230,7 +236,7 @@ namespace Fbt.View
                 }
 
                 var centerSim = active ? giant.GiantCenter : giant.AimCenter;
-                bool isFriendly = ownUnit != null ? ownUnit.IsAlly(u) : u.Team == ownTeam;
+                HudChrome.ResolveTeamRelation(u, ownUnit, out bool isFriendly, out _);
                 bool visible = isFriendly || views.IsPointVisible(centerSim);
                 if (!visible)
                 {
@@ -243,23 +249,21 @@ namespace Fbt.View
 
                 RebuildGroundIfNeeded(slot, world.Nav, centerSim, giant.AoeRadius);
 
-                // Dense pitch-black Grail swamp telegraph with built-in segmented countdown ring (_Mode = 6).
+                // Dense pitch-black Grail swamp telegraph with team-colored outer AoE ring & countdown ring (_Mode = 6).
                 // On exact slam impact (SlamDone == true), immediately hand off to CraterGo (ZERO 2-disc overlap/blink!).
                 float alphaScale = 0f;
                 float ringProg = 0f;
-                bool showCountdown = false;
                 if (!active && castingTelegraph)
                 {
                     float castTotal = Mathf.Max(0.05f, giant.CastTimeFor(u));
                     float castProg = Mathf.Clamp01(1f - u.CastRemaining / castTotal);
-                    alphaScale = 0.55f + 0.40f * castProg;
+                    alphaScale = 0.60f + 0.32f * castProg;
                 }
                 else if (active && !giant.SlamDone)
                 {
                     float windupT = giant.SlamDelay > 1e-4f ? Mathf.Clamp01(giant.GiantElapsed / giant.SlamDelay) : 1f;
                     alphaScale = 0.92f + 0.08f * windupT;
                     ringProg = Mathf.Max(0.005f, windupT);
-                    showCountdown = true;
                 }
 
                 var centerWorld = new Vector3(
@@ -269,11 +273,11 @@ namespace Fbt.View
 
                 if (alphaScale > 0.01f)
                 {
-                    var accent = isFriendly ? DarkSakuraCorruptionView.AllyCrimson : DarkSakuraCorruptionView.EnemyCrimson;
+                    var accent = AccentFor(isFriendly);
                     slot.GroundProps.Clear();
                     slot.GroundProps.SetColor(IdPrimaryColor, TelegraphMud);
                     slot.GroundProps.SetColor(IdAccentColor, accent);
-                    slot.GroundProps.SetFloat(IdMode, showCountdown ? 6f : 0f);
+                    slot.GroundProps.SetFloat(IdMode, 6f);
                     slot.GroundProps.SetFloat(IdProgress, ringProg);
                     slot.GroundProps.SetFloat(IdAlpha, alphaScale);
                     slot.GroundProps.SetFloat(IdSeed, u.Id * 2.13f + 0.7f);
@@ -320,7 +324,7 @@ namespace Fbt.View
                         float windupT = Mathf.Clamp01(st.Elapsed / AngraMainyuEventState.GiantTelegraphDuration);
                         slot.GroundProps.Clear();
                         slot.GroundProps.SetColor(IdPrimaryColor, TelegraphMud);
-                        slot.GroundProps.SetColor(IdAccentColor, DarkSakuraCorruptionView.EnemyCrimson);
+                        slot.GroundProps.SetColor(IdAccentColor, EnemyGiantAccent);
                         slot.GroundProps.SetFloat(IdMode, 6f);
                         slot.GroundProps.SetFloat(IdProgress, Mathf.Max(0.005f, windupT));
                         slot.GroundProps.SetFloat(IdAlpha, 0.92f + 0.08f * windupT);
@@ -370,7 +374,7 @@ namespace Fbt.View
             {
                 float windupT = Mathf.Clamp01(giantElapsed / 1.25f);
                 float alpha = Mathf.Lerp(0.92f, 1.0f, windupT);
-                var accent = isFriendly ? DarkSakuraCorruptionView.AllyCrimson : DarkSakuraCorruptionView.EnemyCrimson;
+                var accent = AccentFor(isFriendly);
                 slot.GroundProps.Clear();
                 slot.GroundProps.SetColor(IdPrimaryColor, TelegraphMud);
                 slot.GroundProps.SetColor(IdAccentColor, accent);
@@ -435,7 +439,7 @@ namespace Fbt.View
         {
             float p = Mathf.Clamp01(b.Elapsed / SlamTotalDuration);
             float radiusM = b.RadiusSim * WorldScale.MetersPerUnit;
-            var accent = b.IsFriendly ? DarkSakuraCorruptionView.AllyCrimson : DarkSakuraCorruptionView.EnemyCrimson;
+            var accent = AccentFor(b.IsFriendly);
 
             // 1) Fractured Grail Mud Crater + Instant Shockwave Flash (_Mode = 3, FUC jimen + numa):
             // Instant full opacity from t=0 for a zero-dip seamless snap out of the telegraph swamp!

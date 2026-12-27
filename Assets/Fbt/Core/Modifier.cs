@@ -1299,6 +1299,7 @@ namespace Fbt.Core
             Register<AngraGrailBossModifier>();
             Register<AngraMudSlowModifier>();
             Register<AngraGrailAbsorbModifier>();
+            Register<DarkSakuraCrestWormModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

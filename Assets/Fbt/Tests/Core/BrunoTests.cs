@@ -1238,28 +1238,30 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(BrunoWPhase.Riding, w.Phase, "Precondition: Bruno must be riding W track");
             }
 
-            // 1) Stun-immune cast (Li Shuwen R cast): kick must NOT apply StunModifier or RootModifier or cancel the cast.
+            // 1) Stun-immune cast (Billy R with Quickdraw): kick must NOT apply StunModifier or RootModifier or cancel the cast.
             {
                 var sim = new Simulation();
                 var bruno = SpawnBruno(sim, 0, Vector2.Zero);
-                var li = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 330f, Loadouts.LiShuwen);
+                var billy = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 330f, Loadouts.Billy);
+                Assert.IsTrue(sim.AddTalentCurrency(billy, TalentTier.Red, 1));
+                Assert.IsTrue(sim.UnlockTalent(billy, BillyTalents.Quickdraw));
                 var w = BrunoW.Of(bruno);
                 int wIdx = IndexOfAbility(bruno, w);
                 int qIdx = IndexOfAbility(bruno, BrunoQ.Of(bruno));
-                var liR = LiShuwenR.Of(li);
-                int liRIdx = IndexOfAbility(li, liR);
+                var billyR = BillyR.Of(billy);
+                int billyRIdx = IndexOfAbility(billy, billyR);
 
                 StartRidingW(sim, bruno, w, wIdx);
 
-                li.Position = new Vector2(bruno.Position.X + 120f, 0f);
-                Assert.IsTrue(sim.Apply(li, Order.CastOn(liRIdx, bruno.Id, bruno.Position)));
-                Assert.AreSame(liR, li.Casting);
+                billy.Position = new Vector2(bruno.Position.X + 120f, 0f);
+                Assert.IsTrue(sim.Apply(billy, Order.Cast(billyRIdx, bruno.Position)));
+                Assert.AreSame(billyR, billy.Casting);
 
-                Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, li.Position)));
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, billy.Position)));
                 for (int i = 0; i < TestTime.Ticks(0.10f); i++) sim.Step();
 
-                Assert.IsFalse(li.IsStunned, "W kick must NOT stun");
-                Assert.IsFalse(li.IsRooted, "W kick must NOT root a stun-immune cast");
+                Assert.IsFalse(billy.IsStunned, "W kick must NOT stun");
+                Assert.IsFalse(billy.IsRooted, "W kick must NOT root a stun-immune cast");
             }
 
             // 2) Reaction Charm stun guard: kick damages but does NOT apply StunModifier or RootModifier.

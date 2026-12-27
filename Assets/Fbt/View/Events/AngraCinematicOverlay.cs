@@ -177,16 +177,18 @@ namespace Fbt.View
             bottomBar.style.height = barH;
 
             // 2) Smooth radial crimson-obsidian cinema lens vignette
-            float heartbeat = 0.5f + 0.5f * Mathf.Sin(now * (ev.Phase2 ? 4.4f : 2.1f));
+            float heartbeat = 0.5f + 0.5f * Mathf.Sin(now * (ev.Phase3 ? 5.8f : ev.Phase2 ? 4.4f : 2.1f));
             float vigAlpha = intro
                 ? Mathf.Lerp(0.55f, 0.88f, Mathf.Clamp01(introElapsed / 5.4f)) + heartbeat * 0.06f
-                : (ev.Phase2 ? 0.58f : 0.38f) + heartbeat * (ev.Phase2 ? 0.12f : 0.06f);
-            Color vigTint = ev.Phase2 || (intro && introElapsed >= 4.15f)
-                ? new Color(0.18f, 0.010f, 0.024f, vigAlpha)
-                : new Color(0.06f, 0.005f, 0.012f, vigAlpha);
+                : (ev.Phase3 ? 0.68f : ev.Phase2 ? 0.58f : 0.38f) + heartbeat * (ev.Phase3 ? 0.14f : ev.Phase2 ? 0.12f : 0.06f);
+            Color vigTint = ev.Phase3
+                ? new Color(0.24f, 0.008f, 0.018f, vigAlpha)
+                : ev.Phase2 || (intro && introElapsed >= 4.15f)
+                    ? new Color(0.18f, 0.010f, 0.024f, vigAlpha)
+                    : new Color(0.06f, 0.005f, 0.012f, vigAlpha);
             radialVigEl.style.unityBackgroundImageTintColor = vigTint;
 
-            // 3) Crimson spasm / shockwave flash synced to the 5 hard cuts
+            // 3) Crimson spasm / shockwave flash synced to the 5 hard cuts + Phase 3 Fuyuki Devour eruption
             float flashAlpha = 0f;
             if (intro)
             {
@@ -195,6 +197,10 @@ namespace Fbt.View
                 flashAlpha = Mathf.Max(flashAlpha, SpasmPulse(introElapsed, 3.00f, 0.30f) * 0.42f);
                 flashAlpha = Mathf.Max(flashAlpha, SpasmPulse(introElapsed, 4.15f, 0.36f) * 0.46f);
                 flashAlpha = Mathf.Max(flashAlpha, SpasmPulse(introElapsed, 5.65f, 0.58f) * 0.72f);
+            }
+            else if (ev.Phase3 && ev.Phase3Elapsed < 1.2f)
+            {
+                flashAlpha = Mathf.Max(flashAlpha, SpasmPulse(ev.Phase3Elapsed, 0.04f, 0.68f) * 0.62f);
             }
             flashEl.style.backgroundColor = new Color(0.50f, 0.018f, 0.040f, flashAlpha);
 
@@ -229,6 +235,11 @@ namespace Fbt.View
                     capAlpha = FadeWindow(introElapsed, 5.70f, 7.65f, 0.24f);
                 }
             }
+            else if (ev.Phase3 && ev.Phase3Elapsed < 2.85f)
+            {
+                stage = 4;
+                capAlpha = FadeWindow(ev.Phase3Elapsed, 0.02f, 2.85f, 0.34f);
+            }
 
             if (stage != shownStage)
             {
@@ -255,6 +266,14 @@ namespace Fbt.View
                     HudChrome.SetDisplay(subTitleDetail, true);
                     titleLabel.text = "АНГРА МАЙНЬЮ";
                     subTitleDetail.text = "ВСЁ ЗЛО ЭТОГО МИРА";
+                }
+                else if (stage == 4)
+                {
+                    HudChrome.SetDisplay(subtitleLabel, false);
+                    HudChrome.SetDisplay(titleLabel, true);
+                    HudChrome.SetDisplay(subTitleDetail, true);
+                    titleLabel.text = "ПОЖИРАНИЕ ФУЮКИ";
+                    subTitleDetail.text = "ЩУПАЛЬЦА ПОГЛОЩАЮТ ВЕСЬ ГОРОД";
                 }
             }
 

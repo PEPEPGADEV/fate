@@ -279,7 +279,21 @@ namespace Fbt.Core
             }
 
             if (worldTick < 0 || worldTick == tick)
-                LoadState(entry.Tick, entry.Bytes, entry.Length);
+            {
+                try
+                {
+                    LoadState(entry.Tick, entry.Bytes, entry.Length);
+                }
+                catch (InvalidDataException)
+                {
+                    if (states.Count > 0 && states[states.Count - 1].Tick == tick)
+                    {
+                        ReleaseStateEntry(states[states.Count - 1]);
+                        states.RemoveAt(states.Count - 1);
+                    }
+                    throw;
+                }
+            }
         }
 
         /// <param name="world">The server state as received.</param>
@@ -691,7 +705,19 @@ namespace Fbt.Core
             {
                 var entry = states[i];
                 if (entry.Tick > RenderTick) continue;
-                if (entry.Tick > worldTick) LoadState(entry.Tick, entry.Bytes, entry.Length);
+                if (entry.Tick > worldTick)
+                {
+                    try
+                    {
+                        LoadState(entry.Tick, entry.Bytes, entry.Length);
+                    }
+                    catch (InvalidDataException)
+                    {
+                        ReleaseStateEntry(entry);
+                        states.RemoveAt(i);
+                        throw;
+                    }
+                }
                 return;
             }
         }

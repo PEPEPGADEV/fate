@@ -31,7 +31,7 @@ namespace Fbt.Core
         public const int FlurryOfStrikes = 8;
         /// <summary>Casting E spawns an opposite-side shadow clone that dashes back toward Li Shuwen, sandwiching enemies as an obstacle wall-slam.</summary>
         public const int TwinBarge = 9;
-        /// <summary>During R strikes, only direct unit-targeted spells can hit Li Shuwen, and each landed strike flips the victim's screen (disorienting them).</summary>
+        /// <summary>Allows point-targeted glasses throw (LVL 1), makes Li Shuwen direct-only during R strikes, and adds stun and stacking vision reduction to each landed R strike.</summary>
         public const int PhantomAssault = 10;
         /// <summary>Q dashes through buildings; Q2 mark cannot be removed by dispels and reveals the marked enemy.</summary>
         public const int GhostLunge = 11;

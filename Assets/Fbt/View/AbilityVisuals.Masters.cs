@@ -196,7 +196,7 @@ namespace Fbt.View
             var b = DescriptionBlocks.Create()
                 .Summary("Усиливает экономику героя и приносит дополнительный осколок Святого Грааля в середине матча.")
                 .Stat("Печати", $"{DescriptionBlocks.Val($"{MasterCore.DefaultMaxMana(Loadouts.Kiritsugu)}")} макс. {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.Kiritsugu), "0")}")}")
-                .Stat("Золото", $"{DescriptionBlocks.Guard("+25%")} ко всему получаемому золоту {DescriptionBlocks.Muted("(3 125 вместо 2 500 за раунд)")}")
+                .Stat("Золото", $"{DescriptionBlocks.Guard("+25%")} ко всему получаемому золоту {DescriptionBlocks.Muted("(3 125 вместо 2 500 за раунд · +1 250 вместо +1 000 за победу)")}")
                 .Stat("Святой Грааль", $"{DescriptionBlocks.Accent("2 осколка")} в 6-м раунде {DescriptionBlocks.Muted("(вместо 1)")}");
             if (u?.MasterUpgraded == true)
             {
@@ -267,36 +267,36 @@ namespace Fbt.View
             var angra = sim?.Rounds.AngraMainyu;
             bool inMatch = sim != null;
             int sakuraCount = inMatch ? Math.Max(1, sim.CountDarkSakurasInMatch()) : 1;
-            int stage = angra?.SakuraStage ?? 0;
+            int stage = angra?.SakuraStage ?? AngraMainyuEventState.InitialStage;
+            int stageBonus = AngraMainyuEventState.SealBonusForStage(stage);
             float dmg = angra?.SharedSakuraDamage ?? 0f;
-            float t1 = AngraMainyuEventState.StageThresholdFor(1, sakuraCount);
             float t2 = AngraMainyuEventState.StageThresholdFor(2, sakuraCount);
             float t3 = AngraMainyuEventState.StageThresholdFor(3, sakuraCount);
             float t4 = AngraMainyuEventState.StageThresholdFor(4, sakuraCount);
             float t5 = AngraMainyuEventState.StageThresholdFor(5, sakuraCount);
-            float nextThr = angra != null ? angra.NextStageThreshold : t1;
+            float nextThr = angra != null ? angra.NextStageThreshold : t2;
             int liveMax = u != null && u.MasterMaxMana > 0 ? u.MasterMaxMana : baseMax;
-            string bonusParts = (devoured > 0 && stage > 0)
-                ? $"база {baseMax} + {devoured} Грааль + {stage} стадии"
+            string bonusParts = (devoured > 0 && stageBonus > 0)
+                ? $"база {baseMax} + {devoured} Грааль + {stageBonus} стадии"
                 : devoured > 0 ? $"база {baseMax} + {devoured} от Грааля"
-                : stage > 0 ? $"база {baseMax} + {stage} от стадий"
+                : stageBonus > 0 ? $"база {baseMax} + {stageBonus} от стадий"
                 : null;
             string sealsText = !string.IsNullOrEmpty(bonusParts)
                 ? $"{DescriptionBlocks.Guard($"{liveMax}")} макс. {DescriptionBlocks.Muted($"({bonusParts})")} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.DarkSakura), "0")}")}"
                 : $"{DescriptionBlocks.Val($"{liveMax}")} макс. {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.DarkSakura), "0")}")}";
 
             string stageLine = !inMatch
-                ? $"{DescriptionBlocks.Val("0 / 5")} {DescriptionBlocks.Muted("(пороги зависят от числа Сакур в матче)")}"
+                ? $"{DescriptionBlocks.Val("1 / 5")} {DescriptionBlocks.Muted("(пороги зависят от числа Сакур в матче)")}"
                 : stage >= AngraMainyuEventState.MaxStage
                     ? $"{DescriptionBlocks.Guard("5 / 5")} {DescriptionBlocks.Muted(AngraMainyuEventState.AutoSpawnInMatchesEnabled ? $"({dmg:N0} урона · при {SakuraCountPhrase(sakuraCount)} · Ангра Майнью пробуждён)" : $"({dmg:N0} урона · при {SakuraCountPhrase(sakuraCount)} · макс. стадия)")}"
                     : $"{DescriptionBlocks.Val($"{stage} / 5")} {DescriptionBlocks.Muted($"({dmg:N0} / {nextThr:N0} урона · при {SakuraCountPhrase(sakuraCount)})")}";
 
             string basePerSakura = $"{AngraMainyuEventState.StageThresholdFor(1, 1):N0} / {AngraMainyuEventState.StageThresholdFor(2, 1):N0} / {AngraMainyuEventState.StageThresholdFor(3, 1):N0} / {AngraMainyuEventState.StageThresholdFor(4, 1):N0} / {AngraMainyuEventState.StageThresholdFor(5, 1):N0}";
             string thresholdsLine = !inMatch
-                ? $"Базовые пороги за 1 Сакуру: {DescriptionBlocks.Val($"{AngraMainyuEventState.StageThresholdFor(1, 1):N0}")} / {DescriptionBlocks.Val($"{AngraMainyuEventState.StageThresholdFor(2, 1):N0}")} / {DescriptionBlocks.Val($"{AngraMainyuEventState.StageThresholdFor(3, 1):N0}")} / {DescriptionBlocks.Val($"{AngraMainyuEventState.StageThresholdFor(4, 1):N0}")} / {DescriptionBlocks.Val($"{AngraMainyuEventState.StageThresholdFor(5, 1):N0}")} урона (умножаются на число Сакур в матче). Учитываются урон игроков на Сакуре и максимальное здоровье поглощённых тел."
+                ? $"Старт с 1-й стадии (0). Базовые пороги 1–5 стадий за 1 Сакуру: {DescriptionBlocks.Val("0")} / {DescriptionBlocks.Val($"{AngraMainyuEventState.StageThresholdFor(2, 1):N0}")} / {DescriptionBlocks.Val($"{AngraMainyuEventState.StageThresholdFor(3, 1):N0}")} / {DescriptionBlocks.Val($"{AngraMainyuEventState.StageThresholdFor(4, 1):N0}")} / {DescriptionBlocks.Val($"{AngraMainyuEventState.StageThresholdFor(5, 1):N0}")} урона (умножаются на число Сакур в матче). Учитываются урон игроков на Сакуре и максимальное здоровье поглощённых тел."
                 : sakuraCount > 1
-                    ? $"Пороги сейчас (при {SakuraCountPhrase(sakuraCount)}): {DescriptionBlocks.Val($"{t1:N0}")} / {DescriptionBlocks.Val($"{t2:N0}")} / {DescriptionBlocks.Val($"{t3:N0}")} / {DescriptionBlocks.Val($"{t4:N0}")} / {DescriptionBlocks.Val($"{t5:N0}")} урона (база за 1 Сакуру: {basePerSakura}). Учитываются урон игроков на Сакуре и максимальное здоровье поглощённых тел."
-                    : $"Пороги сейчас (при 1 Сакуре): {DescriptionBlocks.Val($"{t1:N0}")} / {DescriptionBlocks.Val($"{t2:N0}")} / {DescriptionBlocks.Val($"{t3:N0}")} / {DescriptionBlocks.Val($"{t4:N0}")} / {DescriptionBlocks.Val($"{t5:N0}")} урона (умножаются на число Сакур в матче). Учитываются урон игроков на Сакуре и максимальное здоровье поглощённых тел.";
+                    ? $"Пороги 1–5 стадий сейчас (при {SakuraCountPhrase(sakuraCount)}): {DescriptionBlocks.Val("0")} / {DescriptionBlocks.Val($"{t2:N0}")} / {DescriptionBlocks.Val($"{t3:N0}")} / {DescriptionBlocks.Val($"{t4:N0}")} / {DescriptionBlocks.Val($"{t5:N0}")} урона (база за 1 Сакуру: {basePerSakura}). Учитываются урон игроков на Сакуре и максимальное здоровье поглощённых тел."
+                    : $"Пороги 1–5 стадий сейчас (при 1 Сакуре): {DescriptionBlocks.Val("0")} / {DescriptionBlocks.Val($"{t2:N0}")} / {DescriptionBlocks.Val($"{t3:N0}")} / {DescriptionBlocks.Val($"{t4:N0}")} / {DescriptionBlocks.Val($"{t5:N0}")} урона (умножаются на число Сакур в матче). Учитываются урон игроков на Сакуре и максимальное здоровье поглощённых тел.";
 
             string stage2Tag = inMatch ? $"2-й стадии ({t2:N0})" : "2-й стадии";
             string stage3Tag = inMatch ? $"3-й стадии ({t3:N0})" : "3-й стадии";
@@ -305,24 +305,31 @@ namespace Fbt.View
             var corrAb = DarkSakuraCorruption.Of(u);
             float s4EnemyCd = corrAb != null ? corrAb.Stage4Cooldown : 30f;
             float s4AllyCd = corrAb != null ? corrAb.Stage4AllyRaiseCooldown : 75f;
+            var provAb = a as DarkSakuraProvisionPassive ?? DarkSakuraProvisionPassive.Of(u);
+            float wormCd = provAb != null ? provAb.Cooldown : DarkSakuraProvisionPassive.DefaultWormCooldown;
+            float wormDur = provAb != null ? provAb.WormDuration : DarkSakuraProvisionPassive.DefaultWormDuration;
+            float wormInvuln = provAb != null ? provAb.WormInvulnDuration : DarkSakuraProvisionPassive.DefaultWormInvulnDuration;
+            float wormMs = provAb != null ? provAb.WormMoveSpeed : DarkSakuraProvisionPassive.DefaultWormMoveSpeed;
 
             string stage5Line = AngraMainyuEventState.AutoSpawnInMatchesEnabled
-                ? $"На {DescriptionBlocks.Ctrl(stage5Tag)} в следующем подходящем раунде запускается особый ивент «Призыв Ангра Майнью»."
-                : $"На {DescriptionBlocks.Guard(stage5Tag)} выдаётся последняя (+5) постоянная печать; особый ивент «Призыв Ангра Майнью» отключён в обычных матчах и доступен в Полигоне через F10.";
+                ? $"На {DescriptionBlocks.Ctrl(stage5Tag)} выдаётся {DescriptionBlocks.Guard("+2")} к максимальным печатям (всего +5), а в следующем подходящем раунде запускается особый ивент «Призыв Ангра Майнью»."
+                : $"На {DescriptionBlocks.Guard(stage5Tag)} выдаётся {DescriptionBlocks.Guard("+2")} к максимальным печатям (всего +5); особый ивент «Призыв Ангра Майнью» отключён в обычных матчах и доступен в Полигоне через F10.";
 
+            int bodies = angra?.SharedDevouredCorpses ?? 0;
             var b = DescriptionBlocks.Create()
                 .Summary("Тёмная Сакура — сосуд Чёрного Грааля: поглощает осколки Грааля своего игрока и накапливает общие для всех Сакур в матче 5 стадий пробуждения от урона и поглощения тел павших Слуг.")
                 .Stat("Печати", sealsText)
                 .Stat("Общая стадия", stageLine)
+                .Stat("Поглощено тел", $"{DescriptionBlocks.Val($"{bodies}")} {DescriptionBlocks.Muted($"({AngraMainyuEventState.Phase2RequiredDevouredBodies} — Фаза II, {AngraMainyuEventState.Phase3RequiredDevouredBodies} — Фаза III Ангра Майнью)")}")
                 .Stat("Поглощено осколков", devoured > 0
                     ? $"{DescriptionBlocks.Guard($"{devoured}")} {DescriptionBlocks.Muted($"(+{devoured} к макс. печатям)")}"
                     : $"{DescriptionBlocks.Muted("0")} {DescriptionBlocks.Muted("(+1 макс. печать и +1 печать сразу за осколок)")}")
                 .TalentPoints("yellow", "5 СТАДИЙ ЧЁРНОГО ГРААЛЯ (ОБЩИЕ В МАТЧЕ)", "Hud/angra_mainyu_icon",
                     thresholdsLine,
-                    $"Каждая стадия навсегда даёт {DescriptionBlocks.Guard("+1")} к максимальному запасу Командных Печатей (до +5).",
+                    $"На 1-й стадии запас печатей равен {DescriptionBlocks.Val($"{baseMax}")}; стадии 2–4 навсегда дают по {DescriptionBlocks.Guard("+1")} к максимуму Командных Печатей, а 5-я стадия — {DescriptionBlocks.Guard("+2")} (до +5, всего {baseMax + 5}).",
                     $"На {DescriptionBlocks.Guard(stage2Tag)} Чёрная Тень открывает способность F — «Теневой Гигант».",
                     $"На {DescriptionBlocks.Guard(stage3Tag)} пробуждается истинный облик Тёмной Сакуры, а слот R сменяется с «Пожирания трупа» на «Осквернение Грааля» (поднятие павшего Слуги одновременно засчитывается как его поглощение).",
-                    $"На {DescriptionBlocks.Guard(stage4Tag)} перезарядка «Осквернения Грааля» (R) снижается до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(s4EnemyCd, "0"))} по трупу врага и до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(s4AllyCd, "0"))} по трупу союзника.",
+                    $"На {DescriptionBlocks.Guard(stage4Tag)} перезарядка «Осквернения Грааля» (R) снижается до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(s4EnemyCd, "0"))} по трупу врага и до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(s4AllyCd, "0"))} по трупу союзника; кроме того, смертельный урон по герою Сакуры не убивает его, а превращает в червя с {DescriptionBlocks.Val("1")} здоровьем на {DescriptionBlocks.Val(DescriptionBlocks.Sec(wormDur, "0.#"))} ({DescriptionBlocks.Guard($"неуязвимость {DescriptionBlocks.Sec(wormInvuln, "0.#")}")}, скорость передвижения {DescriptionBlocks.Val(DescriptionBlocks.Num(wormMs, "0"))}, перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(wormCd, "0"))}). В форме червя заблокированы применение способностей, атаки, предметы, Командные Печати и лечение; пережив длительность, герой возвращается в свой облик с {DescriptionBlocks.Val("1")} здоровьем.",
                     stage5Line,
                     "Каждый полученный игроком осколок Грааля пожирается Сакурой (+1 макс. печать и +1 печать сразу); жёлтый талант 6-го раунда герою сохраняется.");
             return b.ToString();

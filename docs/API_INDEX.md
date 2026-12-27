@@ -234,6 +234,7 @@ internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source
 protected internal virtual bool TryInterceptOrder(Simulation sim, Unit caster, Order order)
 internal virtual bool TryModifyVision(Unit owner, float baseRadius, out VisionProfile profile)
 internal virtual bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source, float remainingDamage)
+internal virtual bool TryPreventOwnerLethalDamage(Simulation sim, Unit carrier, Unit ownerHero, Unit source, float remainingDamage)
 internal virtual bool TryResolveDelegatedAttackAbility(Simulation sim, Unit unit, out Unit ownerHero, out Ability heroAbility)
 virtual float UnitCastRangeFor(Unit caster)
 virtual float UnitCastRangeFor(Simulation sim, Unit caster, Unit target)
@@ -1095,6 +1096,7 @@ const float RoundDuration = 120f
 const int RoundGold = 2500
 const float RoundStartMoveSpeedBonus = 300f
 const float RoundStartMoveSpeedDuration = 15f
+const int RoundWinGold = 1000
 const int RoundWinTarget = 12
 const float SellGraceDuration = 10f
 const float ZoneCaptureTime = 20f
@@ -1541,6 +1543,7 @@ internal void RecordCastExecute(Unit unit, int abilityIndex)
 internal void RecordCastStart(Unit unit, int abilityIndex)
 internal void RecordDashEnd(Unit unit, int abilityIndex, DashEnd reason)
 internal void RecordParry(Unit unit)
+void RecordSakuraDevouredBody(int count = 1)
 internal int ReflectProjectilesInArc(Unit parrier, Vector2 direction, float radius, float angle, int maxLevel)
 bool RefreshMasterSeals(Unit hero)
 internal void RegisterDustTrueSightZone(Vector2 center, float radius, int team, float duration, int ownerId = -1)
@@ -1559,6 +1562,7 @@ internal void ResetMapProps()
 void ResetOncePerRound(Unit hero)
 bool ResetTalents(Unit hero, bool refundCurrency = true)
 internal void ResetUnitTransientEventsAndProjectiles(Unit u)
+internal void ResolveAngraGrailVictory()
 void ResolveBlackMarketAuction()
 DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false)
 internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false, bool ignoreMatchupLevelBonus = false, bool allowDegradedZero = true)
@@ -1605,7 +1609,7 @@ internal Unit SpawnOrReuseCompanion(Unit ownerMaster, UnitKind kind, string load
 internal Unit SpawnOrReuseCorruptedHero(Unit ownerMaster, string heroLoadout, float maxHealth, float moveSpeed, float strength, float agility, float intelligence, Unit controllerUnit = null)
 DynamicMapProp SpawnRestingProp(MapPropKind kind, Vector2 position, float yawRad, DynamicPropFlags flags = DynamicPropFlags.None)
 bool SpendHolyGrailShard(Unit hero, int boon)
-void StartAngraMainyuEventRound(bool showBriefing = true)
+void StartAngraMainyuEventRound(bool showBriefing = true, int minDevouredBodies = 50)
 void StartBlackMarketAuction()
 internal void StartDash(Unit unit, Ability source, Vector2[] waypoints, float speed, DashParams p)
 void StartDash(Unit unit, Ability source, Vector2 destination, float speed, DashParams p, bool slowImmune = false)
@@ -1633,7 +1637,7 @@ internal void SummonStrashilkaSquash(Unit ownerHero, Unit mine, Unit victim)
 internal bool SurvivedHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
 bool SwapItemSlots(Unit hero, int fromSlot, int toSlot)
 internal void SyncAbilityDefense(Unit target, Ability source, int level, float angle)
-internal void SyncAllDarkSakuraMaxMana()
+internal void SyncAllDarkSakuraMaxMana(bool refillOnIncrease = false)
 internal void SyncDynamicPropNav()
 bool SyncEventBriefingRequiredMask(ulong connectedHumanMask)
 internal void SyncHistoryFrom(RemoteInterpolation remote, int ownUnitId)

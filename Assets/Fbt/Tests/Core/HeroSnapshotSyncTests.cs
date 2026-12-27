@@ -51,5 +51,59 @@ namespace Fbt.Core.Tests
                 SimTest.RoundTrip(sim);
             }
         }
+
+        [Test]
+        public void TrueTohnoCombo_EveryTickAcrossStageTransitions_RoundTripsSnapshotCleanly()
+        {
+            var sim = new Simulation();
+            var shiki = sim.Spawn(0, Vector2.Zero, 2000f, 340f, Loadouts.TohnoShiki);
+            var victim = sim.Spawn(1, new Vector2(150f, 0f), 20000f, 300f, Loadouts.Proto);
+            var d = TohnoShikiD.Of(shiki);
+            var ttg = TrueTohnoCombo.Of(shiki);
+            Assert.IsNotNull(d);
+            Assert.IsNotNull(ttg);
+
+            d.CompleteEvolution(sim, shiki, TohnoEvolution.TrueTohno);
+            int gIdx = SimTest.AbilityIndex<TrueTohnoCombo>(shiki);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastOn(gIdx, victim.Id, victim.Position)));
+
+            var mirror = new Simulation(isAuthority: false);
+            int totalTicks = TestTime.Ticks(ttg.CastTimeFor(shiki) + ttg.TotalDuration + 0.25);
+            bool sawPlunge = false;
+            for (int t = 0; t < totalTicks; t++)
+            {
+                sim.Step();
+                if (ttg.Stage == TrueTohnoComboStage.PlungeAndKill) sawPlunge = true;
+                Assert.GreaterOrEqual(ttg.StageElapsed, 0f, $"StageElapsed underflowed at tick {t}");
+                var bytes = SimTest.Snapshot(sim);
+                Assert.DoesNotThrow(() => SimTest.Restore(mirror, bytes),
+                    $"TrueTohnoCombo snapshot failed at tick {t} (stage={ttg.Stage}, elapsed={ttg.StageElapsed})");
+            }
+            Assert.IsTrue(sawPlunge, "TrueTohnoCombo must traverse all stage transitions through PlungeAndKill");
+        }
+
+        [Test]
+        public void BillyR_ChannelMarkIntervals_RoundTripsSnapshotEveryTick()
+        {
+            var sim = new Simulation();
+            var billy = sim.Spawn(0, Vector2.Zero, 2000f, 320f, Loadouts.Billy);
+            sim.Spawn(1, new Vector2(400f, 0f), 5000f, 300f, Loadouts.Proto);
+            var r = BillyR.Of(billy);
+            Assert.IsNotNull(r);
+
+            int rIdx = SimTest.AbilityIndex<BillyR>(billy);
+            Assert.IsTrue(sim.Apply(billy, Order.Cast(rIdx, new Vector2(500f, 0f))));
+
+            var mirror = new Simulation(isAuthority: false);
+            int ticks = TestTime.Ticks(r.CastTimeFor(billy) + r.ChannelDuration + 0.1);
+            for (int t = 0; t < ticks; t++)
+            {
+                sim.Step();
+                Assert.GreaterOrEqual(r.MarkAccum, 0f, $"MarkAccum underflowed at tick {t}");
+                var bytes = SimTest.Snapshot(sim);
+                Assert.DoesNotThrow(() => SimTest.Restore(mirror, bytes),
+                    $"BillyR snapshot failed at tick {t} (markAccum={r.MarkAccum})");
+            }
+        }
     }
 }

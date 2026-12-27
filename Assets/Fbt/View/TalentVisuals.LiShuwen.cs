@@ -525,10 +525,10 @@ namespace Fbt.View
                     .ToString(),
                 LiShuwenTalents.FlurryOfStrikes => DescriptionBlocks.Create()
                     .AbilityIcon("W", "Hud/li_shuwen_w_flurry", "Удар плечом")
-                    .Summary("«Удар плечом» (W) применяется мгновенно и призывает независимого клона, который проводит серию ударов по цели, пока сам Ли Шувэнь свободно действует.")
-                    .Stat("Серия (3 удара)", $"{DescriptionBlocks.Accent("0.47 × ЛОВ")} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl("0.22\u00A0с")} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val("40")}")
-                    .Stat("Финальный удар", $"{DescriptionBlocks.Accent("1.21 × СИЛ")} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl("0.5\u00A0с")} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val("360")}")
-                    .Note("Все удары клона без LVL; финальный удар двумя ладонями толкает врага к Ли Шувэню и может вбить в стену.")
+                    .Summary("«Удар плечом» (W) применяется мгновенно и призывает независимого клона, который проводит серию ударов без оглушения, пока сам Ли Шувэнь свободно действует.")
+                    .Stat("Серия (3 удара)", $"{DescriptionBlocks.Accent("0.47 × ЛОВ")} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val("40")}")
+                    .Stat("Финальный удар", $"{DescriptionBlocks.Accent("1.21 × СИЛ")} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val("360")}")
+                    .Note("Финальный удар двумя ладонями толкает врага к Ли Шувэню и может вбить в стену (с оглушением от удара о стену).")
                     .ToString(),
                 LiShuwenTalents.TwinBarge => DescriptionBlocks.Create()
                     .AbilityIcon("E", "Hud/li_shuwen_e", "Сокрушающее плечо")
@@ -539,9 +539,9 @@ namespace Fbt.View
                     .ToString(),
                 LiShuwenTalents.PhantomAssault => DescriptionBlocks.Create()
                     .AbilityIcon("R", "Hud/li_shuwen_r", "Удар без второго шанса")
-                    .Summary("«Удар без второго шанса» (R) можно применять в точку: Ли Шувэнь бросает очки и при попадании сразу начинает серию из 6 ударов.")
+                    .Summary("«Удар без второго шанса» (R) можно применять в точку: Ли Шувэнь бросает очки и при попадании сразу начинает серию из 6 ударов, каждый из которых оглушает и ослепляет цель.")
                     .Stat("Бросок очков", $"снаряд {DescriptionBlocks.Val("LVL 1")} · дальность {DescriptionBlocks.Val("1100")} · быстрее на {DescriptionBlocks.Guard("+35%")}")
-                    .Stat("Ослепление", $"{DescriptionBlocks.Ctrl("−30%")} обзора за удар на {DescriptionBlocks.Val("2\u00A0с")} {DescriptionBlocks.Muted("(вплоть до полной слепоты)")}")
+                    .Stat("Контроль за удар", $"оглушение {DescriptionBlocks.Ctrl("0.23\u00A0с")} {DescriptionBlocks.Muted("· обзор")} {DescriptionBlocks.Ctrl("−30%")} {DescriptionBlocks.Muted("на 2\u00A0с (вплоть до полной слепоты)")}")
                     .Note("Во время серии ударов в Ли Шувэня попадают только направленные в цель способности.")
                     .ToString(),
                 LiShuwenTalents.GhostLunge => DescriptionBlocks.Create()

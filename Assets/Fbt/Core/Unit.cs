@@ -421,6 +421,7 @@ namespace Fbt.Core
             {
                 health = value;
                 if (value > 0f) corpseDevoured = false;
+                else if (bufferedOrders.Count > 0) ClearBufferedOrders();
             }
         }
         /// <summary>True after this dead hero's corpse has been devoured (e.g. Dark Sakura R); clears automatically on revive.</summary>
@@ -839,6 +840,7 @@ namespace Fbt.Core
 
         internal void BufferOrder(Order order, double viewTick = -1.0)
         {
+            if (!IsAlive) return;
             while (bufferedViewTicks.Count < bufferedOrders.Count) bufferedViewTicks.Add(-1.0);
             if (order.IsDirectionalMove)
             {

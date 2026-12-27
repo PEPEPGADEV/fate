@@ -508,7 +508,7 @@ namespace Fbt.Core
                     if (StageElapsed >= OpenerDuration - 1e-5f)
                     {
                         Stage = TrueTohnoComboStage.RushAndSlash1;
-                        StageElapsed -= OpenerDuration;
+                        StageElapsed = MathF.Max(0f, StageElapsed - OpenerDuration);
                         EmitCue(sim, caster, CueRushStart, CasterAnchorPos);
                     }
                     break;
@@ -526,7 +526,7 @@ namespace Fbt.Core
                     if (StageElapsed >= RushAndSlash1Duration - 1e-5f)
                     {
                         Stage = TrueTohnoComboStage.Slash2AndKnockdown;
-                        StageElapsed -= RushAndSlash1Duration;
+                        StageElapsed = MathF.Max(0f, StageElapsed - RushAndSlash1Duration);
                         EmitCue(sim, caster, CueSlash2, VictimPos);
                     }
                     break;
@@ -535,7 +535,7 @@ namespace Fbt.Core
                     if (StageElapsed >= Slash2Duration - 1e-5f)
                     {
                         Stage = TrueTohnoComboStage.CloseupRaise;
-                        StageElapsed -= Slash2Duration;
+                        StageElapsed = MathF.Max(0f, StageElapsed - Slash2Duration);
                         EmitCue(sim, caster, CueCloseup, CasterAnchorPos);
                     }
                     break;
@@ -554,7 +554,7 @@ namespace Fbt.Core
                     if (StageElapsed >= CloseupRaiseDuration - 1e-5f)
                     {
                         Stage = TrueTohnoComboStage.PlungeAndKill;
-                        StageElapsed -= CloseupRaiseDuration;
+                        StageElapsed = MathF.Max(0f, StageElapsed - CloseupRaiseDuration);
                         if (IsExecuteThresholdMet(caster, victim, ExecuteHpPercent))
                             PhaseFlags |= FlagPlungeExecute;
                         EmitCue(sim, caster, CuePlunge, VictimPos);

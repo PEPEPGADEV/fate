@@ -344,13 +344,13 @@ namespace Fbt.Core
                 float drain = unit.MaxHealth * (DecayPctPerSec * 0.01f) * dt;
                 if (drain > 0f)
                 {
-                    unit.Health = MathF.Max(0f, unit.Health - drain);
-                    sim.SyncSharedCompanionHealth(unit);
-                    if (unit.Health <= Simulation.Epsilon)
+                    if (unit.Health - drain <= Simulation.Epsilon)
                     {
                         sim.ForceKill(unit, preventRevive: true);
                         return true;
                     }
+                    unit.Health -= drain;
+                    sim.SyncSharedCompanionHealth(unit);
                 }
             }
             Remaining = MathF.Max(0.05f, RemainingDecaySeconds(unit));
@@ -819,7 +819,7 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Dark Sakura R (Stages 0–2): Corpse Devour (player_support_dark_sakura_devour) — manifests Black Shadow
+    /// Dark Sakura R (Stages 1–2): Corpse Devour (player_support_dark_sakura_devour) — manifests Black Shadow
     /// near her hero and lashes shadow tendrils out to drag a fallen hero's corpse (ally OR enemy) smoothly across
     /// the arena into her abyssal shadow vortex. Completing the devour consumes the corpse for the round, gradually
     /// heals Sakura's owner hero for 50% max HP over 5 s, restores +1 of Dark Sakura's Command Seal mana, and
@@ -952,6 +952,7 @@ namespace Fbt.Core
 
             // Feed the devoured Servant's max HP FIRST so if devour triggers a stage-up (+1 max mana),
             // the +1 mana restore can fill into the new cap even if Sakura was already full!
+            sim.RecordSakuraDevouredBody();
             sim.AddSakuraStageDamage(StageDamageForCorpse(corpse), caster);
 
             // Restore +1 Master Command Seal mana (clamped to current max)
@@ -1129,6 +1130,238 @@ namespace Fbt.Core
             TargetCorpseUnitId = -1;
             CorpseStartPos = Vector2.Zero;
             PullOriginPos = Vector2.Zero;
+        }
+    }
+
+    /// <summary>
+    /// Stage 4+ Dark Sakura lethal-save morph: transforms her owner hero into a Matou Crest Worm at 1 HP
+    /// for <see cref="TotalDuration"/> s (default 2.5 s) with <see cref="InvulnDuration"/> s (default 0.5 s)
+    /// of invulnerability and player-controlled movement at <see cref="WormMoveSpeed"/> (default 800).
+    /// Abilities, attacks, items, Master seals/skills, and healing are blocked for the full worm duration;
+    /// surviving all 2.5 s restores hero form at 1 HP. Registered append-only in <see cref="ModifierTypes"/>.
+    /// </summary>
+    public sealed class DarkSakuraCrestWormModifier : Modifier
+    {
+        public float Elapsed { get; internal set; }
+        public float TotalDuration { get; internal set; } = DarkSakuraProvisionPassive.DefaultWormDuration;
+        public float InvulnDuration { get; internal set; } = DarkSakuraProvisionPassive.DefaultWormInvulnDuration;
+        public float WormMoveSpeed { get; internal set; } = DarkSakuraProvisionPassive.DefaultWormMoveSpeed;
+
+        public bool IsInvulnerable => Elapsed < InvulnDuration - Simulation.Epsilon;
+        public float InvulnRemaining => MathF.Max(0f, InvulnDuration - Elapsed);
+
+        public override bool GrantsProtection => IsInvulnerable;
+        public override bool PreventsLethalDamage => IsInvulnerable;
+        public override bool Silences => true;
+        public override bool Disarms => true;
+        public override bool DisablesHealing => true;
+        public override bool RevokesMasterAbilities => true;
+        public override float MoveSpeedAbsolute => WormMoveSpeed;
+        public override float MoveSpeedCap => WormMoveSpeed;
+        public override bool IgnoresMoveSpeedSlows => true;
+        public override bool SurvivesDeath => false;
+        public override bool SurvivesRoundReset => false;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public override bool BlocksAbilityCast(Simulation sim, Unit parent, Ability ability, CastTarget target) => true;
+        public override string CastBlockReason(Simulation sim, Unit parent, Ability ability, CastTarget target) => "ФОРМА ЧЕРВЯ";
+
+        internal override bool BlocksParentOrder(Unit parent, Order order) =>
+            order.Kind != OrderKind.None
+            && order.Kind != OrderKind.Move
+            && order.Kind != OrderKind.Stop
+            && order.Kind != OrderKind.Aim;
+
+        public static DarkSakuraCrestWormModifier Of(Unit u) => u?.FindModifier<DarkSakuraCrestWormModifier>();
+
+        public override bool TryGetSource(out ModifierSourceKind kind, out short index)
+        {
+            if (Caster != null && Caster.Kind == UnitKind.Master
+                && DarkSakuraProvisionPassive.Of(Caster) is DarkSakuraProvisionPassive prov)
+            {
+                int idx = Caster.abilities.IndexOf(prov);
+                if (idx >= 0)
+                {
+                    kind = ModifierSourceKind.MasterAbility;
+                    index = (short)idx;
+                    return true;
+                }
+            }
+            kind = ModifierSourceKind.None;
+            index = -1;
+            return false;
+        }
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            if (unit == null || !unit.IsAlive) return true;
+            Elapsed += dt;
+            Remaining = MathF.Max(0f, TotalDuration - Elapsed);
+
+            if (sim.IsAuthority && unit.Health > 1f)
+            {
+                unit.Health = 1f;
+                sim.SyncSharedCompanionHealth(unit);
+            }
+
+            if (Elapsed >= TotalDuration - Simulation.Epsilon)
+            {
+                if (sim.IsAuthority && Caster != null && Caster.Kind == UnitKind.Master
+                    && DarkSakuraProvisionPassive.Of(Caster) is DarkSakuraProvisionPassive prov)
+                {
+                    int idx = Caster.abilities.IndexOf(prov);
+                    if (idx >= 0)
+                        sim.EmitEvent(Caster.Id, SimEventKind.AbilityCue, idx, position: unit.Position, secondaryId: DarkSakuraProvisionPassive.CueWormEnd);
+                }
+                return true;
+            }
+            return false;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(Elapsed);
+            w.Write(TotalDuration);
+            w.Write(InvulnDuration);
+            w.Write(WormMoveSpeed);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            float el = r.ReadSingle();
+            float dur = r.ReadSingle();
+            float inv = r.ReadSingle();
+            float ms = r.ReadSingle();
+            if (!float.IsFinite(el) || el < 0f || el > 30f
+                || !float.IsFinite(dur) || dur <= 0f || dur > 30f
+                || !float.IsFinite(inv) || inv < 0f || inv > 30f
+                || !float.IsFinite(ms) || ms < 0f || ms > 3000f)
+                throw new InvalidDataException("Bad DarkSakuraCrestWormModifier.");
+            Elapsed = el;
+            TotalDuration = dur;
+            InvulnDuration = inv;
+            WormMoveSpeed = ms;
+        }
+    }
+
+    /// <summary>
+    /// Dark Sakura's T-slot passive (<see cref="MasterProvisionPassive"/> subclass):
+    /// from Stage 4 onward, lethal damage to Dark Sakura's paired hero does not kill them; instead they
+    /// survive at 1 HP and morph into a Crest Worm (<see cref="DarkSakuraCrestWormModifier"/>) for 2.5 s
+    /// with 0.5 s invulnerability and 800 move speed (360 s cooldown, persisting across rounds).
+    /// </summary>
+    public sealed class DarkSakuraProvisionPassive : MasterProvisionPassive
+    {
+        public const string Name = "player_support_dark_sakura_passive";
+        public const float DefaultWormCooldown = 360f;
+        public const float DefaultWormDuration = 2.5f;
+        public const float DefaultWormInvulnDuration = 0.5f;
+        public const float DefaultWormMoveSpeed = 800f;
+
+        public const int CueWormStart = 1;
+        public const int CueWormEnd = 2;
+
+        public float WormDuration { get; set; } = DefaultWormDuration;
+        public float WormInvulnDuration { get; set; } = DefaultWormInvulnDuration;
+        public float WormMoveSpeed { get; set; } = DefaultWormMoveSpeed;
+
+        public DarkSakuraProvisionPassive() : base(Loadouts.DarkSakura)
+        {
+            Cooldown = DefaultWormCooldown;
+        }
+
+        public static DarkSakuraProvisionPassive FromData()
+        {
+            float Val(string key, float fallback) =>
+                HeroData.HasAbility(Name)
+                    ? Kv1.Float(Kv1.Block(HeroData.Ability(Name), "AbilityValues"), key, fallback)
+                    : fallback;
+
+            return new DarkSakuraProvisionPassive
+            {
+                Cooldown = MathF.Max(0f, Val("worm_cooldown", DefaultWormCooldown)),
+                WormDuration = MathF.Max(0.1f, Val("worm_duration", DefaultWormDuration)),
+                WormInvulnDuration = MathF.Max(0f, Val("worm_invuln_duration", DefaultWormInvulnDuration)),
+                WormMoveSpeed = MathF.Max(100f, Val("worm_move_speed", DefaultWormMoveSpeed)),
+            };
+        }
+
+        public static new DarkSakuraProvisionPassive Of(Unit master)
+        {
+            if (master != null)
+                for (int i = 0; i < master.Abilities.Count; i++)
+                    if (master.Abilities[i] is DarkSakuraProvisionPassive p) return p;
+            return null;
+        }
+
+        public override float EffectiveCooldown(Unit caster)
+        {
+            if (Cooldown <= 0f) return 0f;
+            if (CooldownRemaining > Simulation.Epsilon) return Cooldown;
+            return caster?.ownerSim?.Rounds.AngraMainyu.IsCrestWormUnlocked == true ? Cooldown : 0f;
+        }
+
+        public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+        {
+            var hero = sim?.GetHero(caster);
+            if (hero != null && hero.IsAlive && DarkSakuraCrestWormModifier.Of(hero) is DarkSakuraCrestWormModifier worm
+                && worm.TotalDuration > 1e-4f)
+            {
+                remainingSeconds = worm.Remaining;
+                return Math.Clamp(worm.Remaining / worm.TotalDuration, 0f, 1f);
+            }
+            remainingSeconds = 0f;
+            return -1f;
+        }
+
+        internal override bool TryPreventOwnerLethalDamage(Simulation sim, Unit carrier, Unit ownerHero, Unit source, float remainingDamage)
+        {
+            if (!sim.IsAuthority || carrier == null || ownerHero == null || !ownerHero.IsAlive) return false;
+            if (ownerHero.Kind != UnitKind.Hero || ownerHero.IsCorruptedHero) return false;
+            if (MasterCore.IsPermanentlyDead(carrier)) return false;
+            if (!sim.Rounds.AngraMainyu.IsCrestWormUnlocked) return false;
+            if (!sim.Wtf && CooldownRemaining > Simulation.Epsilon) return false;
+            if (DarkSakuraCrestWormModifier.Of(ownerHero) != null) return false;
+            if (sim.IsMasterBlockedInMansionEvent(carrier) || sim.Rounds.PepsimanRace.IsActive || sim.IsInVoidTrial(ownerHero))
+                return false;
+
+            if (!sim.Wtf)
+                CooldownRemaining = Cooldown;
+
+            // Abort only the dying hero's own active actions and strong-dispel debuffs (without calling ForceEndHeroCombos
+            // or breaking non-dispellable enemy combo holds).
+            if (ownerHero.Casting != null) sim.CancelCast(ownerHero, startCooldown: true);
+            if (ownerHero.Dash != null) sim.EndDash(ownerHero, DashEnd.Interrupted);
+            ownerHero.AttackWardId = -1;
+            ownerHero.AttackSwingRemaining = 0f;
+            ownerHero.LockRemaining = 0f;
+            if (ownerHero.Knockback is KnockbackState kb && kb.PassThroughTerrain && sim.Nav != null && sim.Nav.IsLoaded)
+                ownerHero.Position = sim.SettleOnNav(ownerHero.Position, kb.StartZone, kb.StartComponent);
+            ownerHero.Knockback = null;
+            ownerHero.MoveTarget = null;
+            ownerHero.ClearPendingItem();
+            ownerHero.ClearPendingCast();
+            ownerHero.ClearBufferedOrders();
+
+            sim.Dispel(ownerHero, strong: true, buffs: false, debuffs: true);
+
+            ownerHero.modifiers.Add(new DarkSakuraCrestWormModifier
+            {
+                Parent = ownerHero,
+                Caster = carrier,
+                Remaining = WormDuration,
+                Elapsed = 0f,
+                TotalDuration = WormDuration,
+                InvulnDuration = WormInvulnDuration,
+                WormMoveSpeed = WormMoveSpeed,
+            });
+            ownerHero.RebuildModifierCaches();
+
+            int idx = carrier.abilities.IndexOf(this);
+            if (idx >= 0)
+                sim.EmitEvent(carrier.Id, SimEventKind.AbilityCue, idx, position: ownerHero.Position, secondaryId: CueWormStart);
+
+            return true;
         }
     }
 }

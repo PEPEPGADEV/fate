@@ -998,13 +998,16 @@ namespace Fbt.Core.Tests
             AdvanceToFight(src, t0[0], t1[0]);
             Assert.IsFalse(src.PlaceDuelBet(t0[1], targetTeam: 0, amount: 500), "Betting must close after Selection.");
 
-            // Blue (Team 0) wins -> t0[0] receives 2× (6000 gold -> 7000 + 6000 + round gold); t1[0] gets 0 payout!
+            // Blue (Team 0) wins -> t0[0] receives 2× bet payout + round win bonus; t1[0] gets 0 payout!
             int gold0BeforeEnd = t0[0].Gold;
             int gold1BeforeEnd = t1[0].Gold;
             src.EndRound(0, RoundEndReason.Elimination);
-            // Note: EndRound does not add round gold until StartRound; verify exact 2× payout!
-            Assert.AreEqual(gold0BeforeEnd + 3000 * DuelState.BetPayoutMultiplier, t0[0].Gold, "Winning bettor must receive 2× payout.");
-            Assert.AreEqual(gold1BeforeEnd, t1[0].Gold, "Losing bettor must not get stake refunded.");
+            // Note: EndRound grants RoundWinGold to the winning team immediately, while base RoundGold arrives on StartRound.
+            Assert.AreEqual(
+                gold0BeforeEnd + 3000 * DuelState.BetPayoutMultiplier + src.ComputeGoldGain(t0[0], RoundState.RoundWinGold),
+                t0[0].Gold,
+                "Winning bettor must receive 2× payout plus RoundWinGold.");
+            Assert.AreEqual(gold1BeforeEnd, t1[0].Gold, "Losing bettor must not get stake refunded or win gold.");
             Assert.AreEqual(0, src.Rounds.Duel.Bets.Count, "Bets must clear after round end.");
 
             // Draw scenario: refund 1× original stake!

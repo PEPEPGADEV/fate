@@ -64,6 +64,7 @@ Shader "Fbt/Map/FuyukiShopfront"
                 Varyings o;
                 float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
                 FbtApplyBuildingMadnessWarp(posWS);
+                FbtApplyBuildingAngraDevour(posWS, 1.0);
                 o.positionWS = posWS;
                 o.positionCS = TransformWorldToHClip(posWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);

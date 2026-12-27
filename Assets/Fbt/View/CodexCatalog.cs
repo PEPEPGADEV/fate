@@ -247,8 +247,14 @@ namespace Fbt.View
                     }
                     else if (masterLoadout == Loadouts.DarkSakura)
                     {
+                        var dsp = ab as DarkSakuraProvisionPassive;
+                        float wormCd = dsp?.Cooldown ?? DarkSakuraProvisionPassive.DefaultWormCooldown;
+                        float wormDur = dsp?.WormDuration ?? DarkSakuraProvisionPassive.DefaultWormDuration;
+                        float wormInv = dsp?.WormInvulnDuration ?? DarkSakuraProvisionPassive.DefaultWormInvulnDuration;
+                        float wormMs = dsp?.WormMoveSpeed ?? DarkSakuraProvisionPassive.DefaultWormMoveSpeed;
                         pNode.Tags.Add(new CodexTag("5 общих стадий · пороги × число Сакур в матче", CodexTagKind.Synergy));
                         pNode.Tags.Add(new CodexTag($"За 1 Сакуру: {AngraMainyuEventState.StageThresholdFor(1, 1):N0} / {AngraMainyuEventState.StageThresholdFor(2, 1):N0} / {AngraMainyuEventState.StageThresholdFor(3, 1):N0} / {AngraMainyuEventState.StageThresholdFor(4, 1):N0} / {AngraMainyuEventState.StageThresholdFor(5, 1):N0}", CodexTagKind.Passive));
+                        pNode.Tags.Add(new CodexTag($"4-я стадия: червь с 1 здоровьем при смертельном уроне ({wormDur:0.#} с · неуязвимость {wormInv:0.#} с · скорость {wormMs:0} · {wormCd:0} с)", CodexTagKind.Synergy));
                         pNode.Tags.Add(new CodexTag("Поглощает осколки Грааля (+1 макс. печать и +1 сразу)", CodexTagKind.Upgrade));
                     }
                     kit.PrimaryAbilities.Add(pNode);
@@ -295,7 +301,7 @@ namespace Fbt.View
                 }
                 else if (upgradeAb is DarkSakuraDevourCorpse devourAb)
                 {
-                    var devourNode = CreateNode(devourAb, master, masterUpgradeSlot, null, "СТАДИИ 0–2", CodexLinkKind.MasterUpgrade);
+                    var devourNode = CreateNode(devourAb, master, masterUpgradeSlot, null, "СТАДИИ 1–2", CodexLinkKind.MasterUpgrade);
                     devourNode.Tags.Add(new CodexTag($"Труп союзника или врага · лечение {devourAb.HealPercent:0}% здоровья за {devourAb.HealDuration:0.#} с", CodexTagKind.Synergy));
                     devourNode.Tags.Add(new CodexTag($"+{devourAb.ManaRestore} мана Мастера · +макс. здоровье тела в стадии", CodexTagKind.Upgrade));
                     if (devourAb.Corruption != null)
@@ -533,8 +539,8 @@ namespace Fbt.View
                     }
                     break;
                 case LiShuwenT lt:
-                    node.Tags.Add(new CodexTag("1-й удар: оглуш. 0.3 с · ускорен на 25%", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag($"{lt.BurstTicks} тика · Гармония: антистан · Разрушение: таргет", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"{lt.BurstTicks} удара без оглушения · ускорен на 25%", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Гармония: защита от оглушения · Разрушение: фиксация цели", CodexTagKind.Synergy));
                     break;
                 case LiShuwenCombo:
                     node.RequiresRelic = true;

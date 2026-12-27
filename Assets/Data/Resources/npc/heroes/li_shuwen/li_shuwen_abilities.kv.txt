@@ -104,7 +104,7 @@
 
 	"li_shuwen_w"
 	{
-		"CombatLevel"				"0"
+		"CombatLevel"				"1"
 		"AbilityValues"
 		{
 			"custom_cast_time"		"0.2"
@@ -123,12 +123,12 @@
 			"flurry_strike_damage_multiplier" "0.465"
 			"flurry_strike_knockback_distance" "40"
 			"flurry_strike_knockback_duration" "0.08"
-			"flurry_strike_stun_duration" "0.22"
+			"flurry_strike_stun_duration" "0.0"
 			"flurry_finisher_windup" "0.16"
 			"flurry_finisher_damage_multiplier" "1.21"
 			"flurry_finisher_knockback_distance" "360"
 			"flurry_finisher_knockback_duration" "0.28"
-			"flurry_finisher_stun_duration" "0.50"
+			"flurry_finisher_stun_duration" "0.0"
 			"flurry_leash_range"	"450"
 		}
 	}
@@ -155,7 +155,7 @@
 
 	"li_shuwen_r"
 	{
-		"CombatLevel"				"0"
+		"CombatLevel"				"2"
 		"AbilityValues"
 		{
 			"custom_cast_time"		"0.42"
@@ -169,7 +169,7 @@
 			"strike_damage_multiplier" "0.635"
 			"strike_knockback_distance" "40"
 			"strike_knockback_duration" "0.08"
-			"strike_stun_duration"	"0.0"
+			"strike_stun_duration"	"0.23"
 			"vision_reduction_percent_per_hit" "30"
 			"vision_reduction_duration" "2.0"
 			"disorient_duration"	"0.7"
@@ -267,9 +267,9 @@
 			"cone_near_width"		"135"
 			"cone_far_width"		"220"
 			"damage_multiplier"		"2.155"
-			"first_hit_stun_duration" "0.3"
-			"tick_stun_duration"	"0.18"
-			"final_stun_duration"	"0.65"
+			"first_hit_stun_duration" "0.0"
+			"tick_stun_duration"	"0.0"
+			"final_stun_duration"	"0.0"
 			"knockback_distance"	"375"
 			"knockback_duration"	"0.30"
 			"harmony_slow_base_percent" "25"

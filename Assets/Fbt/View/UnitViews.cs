@@ -476,16 +476,20 @@ namespace Fbt.View
                 && SquashAbility.Of(e.CurrentUnit)?.IsBigBob == true;
             bool isStrashilkaMine = e.CurrentUnit != null && e.CurrentUnit.Loadout == Loadouts.StrashilkaMine;
             bool isBigPepsiCan = e.CurrentUnit != null && e.CurrentUnit.Loadout == Loadouts.BigPepsiCanVehicle;
+            bool isCrestWorm = e.CurrentUnit != null && e.CurrentUnit.IsAlive && DarkSakuraCrestWormModifier.Of(e.CurrentUnit) != null;
             if (isBigBob)
                 anchorH = 2.75f;
             else if (isBigPepsiCan)
                 anchorH = BigPepsiCanVehicleModifier.Of(e.CurrentUnit)?.IsSmall == true ? 1.45f : 2.45f;
             else if (isStrashilkaMine)
                 anchorH = 1.45f;
+            else if (isCrestWorm)
+                anchorH = 0.95f;
             if (ActiveFirstPersonCamera.Active && e.CurrentUnit != null)
             {
                 anchorH = e.CurrentUnit.Kind == UnitKind.Ward
                     ? 0.95f
+                    : isCrestWorm ? 0.95f
                     : isStrashilkaMine ? 1.45f
                     : e.CurrentUnit.Loadout == Loadouts.Squash ? (isBigBob ? 2.75f : 1.55f)
                     : Mathf.Clamp(Loadouts.HeadHeight(e.CurrentUnit.Loadout) * WorldScale.MetersPerUnit + 0.36f, 1.65f, 2.45f);
@@ -983,6 +987,7 @@ namespace Fbt.View
             DarkSakuraShadowGiantView.Dispose();
             DarkSakuraCorruptionView.Dispose();
             DarkSakuraDevourView.Dispose();
+            DarkSakuraWormView.Dispose();
             AngraMainyuEventView.Dispose();
             LenSnowArenaView.Dispose();
             FuyukiWinterTheme.Dispose();
@@ -1102,6 +1107,7 @@ namespace Fbt.View
             DarkSakuraShadowGiantView.HideAll();
                 DarkSakuraCorruptionView.HideAll();
                 DarkSakuraDevourView.HideAll();
+                DarkSakuraWormView.HideAll();
                 AngraMainyuEventView.HideAll();
                 LenSnowArenaView.HideAll();
                 RyougiBoundaryArenaView.HideAll();
@@ -1530,7 +1536,8 @@ namespace Fbt.View
                     && drawnWorld.GetControlledCompanion(unit) is Unit raisedBody && raisedBody.IsAlive && raisedBody.IsCorruptedHero
                     && raisedBody.CompanionControllerHeroId == unit.Id;
                 bool devouredCorpseHidden = isDead && unit.Kind == UnitKind.Hero && unit.CorpseDevoured;
-                bool meshHidden = hidden || firstPersonOwnHidden || heraclesHidden || kiritsuguDashHidden || raisedDeadBodyHidden || devouredCorpseHidden || IsUnitBisected(unit.Id) || IsUnitZipperShattered(unit.Id)
+                bool crestWormHidden = !isDead && unit.Kind == UnitKind.Hero && DarkSakuraCrestWormModifier.Of(unit) != null;
+                bool meshHidden = hidden || firstPersonOwnHidden || heraclesHidden || kiritsuguDashHidden || raisedDeadBodyHidden || devouredCorpseHidden || crestWormHidden || IsUnitBisected(unit.Id) || IsUnitZipperShattered(unit.Id)
                     || fullZenitsuDash
                     || (!isDead && unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
                     || (!isDead && e.HiddenInSky)
@@ -1711,6 +1718,7 @@ namespace Fbt.View
                 DarkSakuraShadowGiantView.HideAll();
                 DarkSakuraCorruptionView.HideAll();
                 DarkSakuraDevourView.HideAll();
+                DarkSakuraWormView.HideAll();
                 LenSnowArenaView.HideAll();
                 RyougiBoundaryArenaView.HideAll();
                 TohnoMansionEventView.HideAll();
@@ -1727,6 +1735,7 @@ namespace Fbt.View
                 DarkSakuraShadowGiantView.Update(world, ownUnit, this, shadowGiantModel, inMatchWorld, frameDt);
                 DarkSakuraCorruptionView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 DarkSakuraDevourView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+                DarkSakuraWormView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 LenSnowArenaView.Update(world, ownUnit, inMatchWorld, frameDt);
                 TohnoMansionEventView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 TohnoMansionIllusionView.Update(world, ownUnit, this, inMatchWorld, frameDt);

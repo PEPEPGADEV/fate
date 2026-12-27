@@ -18,6 +18,7 @@ namespace Fbt.Core
         PepsimanDraw = 8,
         MansionSurvived = 9,
         MansionDefeat = 10,
+        AngraGrailWin = 11,
     }
 
     public struct PendingContract
@@ -38,6 +39,7 @@ namespace Fbt.Core
         public const float RoundStartMoveSpeedBonus = 300f;
         public const float RoundStartMoveSpeedDuration = 15f;
         public const int RoundGold = 2500;
+        public const int RoundWinGold = 1000;
         public const int RoundWinTarget = 12;
         public const float DefeatConfirmDuration = 7f;
         public const float DefaultZoneRadius = 1400f;
@@ -483,15 +485,16 @@ namespace Fbt.Core
             team0InZone = 0;
             team1InZone = 0;
             if (!HasCaptureZone) return false;
+            bool angraBlocksZone = AngraMainyu.Active && AngraMainyu.BossAlive;
             if (ZoneActivationRemaining > 0f)
             {
                 ZoneActivationRemaining = ZoneActivationRemaining - globalDt <= epsilon
                     ? 0f : ZoneActivationRemaining - globalDt;
                 ZoneContested = false;
-                ZoneCaptureSuspended = ZoneActivationRemaining <= 0f && LenSnowstorm.IsCaptureZoneSuspended(sim);
+                ZoneCaptureSuspended = ZoneActivationRemaining <= 0f && (angraBlocksZone || LenSnowstorm.IsCaptureZoneSuspended(sim));
                 return false;
             }
-            if (LenSnowstorm.IsCaptureZoneSuspended(sim))
+            if (angraBlocksZone || LenSnowstorm.IsCaptureZoneSuspended(sim))
             {
                 ZoneContested = false;
                 ZoneCaptureSuspended = true;
@@ -849,7 +852,7 @@ namespace Fbt.Core
             if (!(Remaining >= 0f && Remaining <= RoundDuration + 1f) || float.IsNaN(Remaining)
                 || !(BuyTimeDuration >= 0f && BuyTimeDuration <= 60f) || float.IsNaN(BuyTimeDuration)
                 || !(BuyTimeRemaining >= 0f && BuyTimeRemaining <= 60f) || float.IsNaN(BuyTimeRemaining)
-                || endReasonByte > (byte)RoundEndReason.MansionDefeat
+                || endReasonByte > (byte)RoundEndReason.AngraGrailWin
                 || lastWinner < -1 || lastWinner > 1
                 || MatchWinner < -1 || MatchWinner > 1
                 || !Simulation.IsFinite(Team0Spawn) || !Simulation.IsFinite(Team1Spawn)
