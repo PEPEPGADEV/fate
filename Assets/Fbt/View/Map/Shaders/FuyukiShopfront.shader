@@ -65,6 +65,7 @@ Shader "Fbt/Map/FuyukiShopfront"
                 float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
                 FbtApplyBuildingMadnessWarp(posWS);
                 FbtApplyBuildingAngraDevour(posWS, 1.0);
+                FbtApplyDelusionBuildingWarp(posWS, 1.0);
                 o.positionWS = posWS;
                 o.positionCS = TransformWorldToHClip(posWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
@@ -144,7 +145,7 @@ Shader "Fbt/Map/FuyukiShopfront"
                     half3 frameEm = half3(0.0h, 0.0h, 0.0h);
                     half frameSmooth = 0.6h;
                     FbtApplyWorldWinter(i.positionWS, n, 0.85, c, frameSmooth, frameEm);
-                    return FbtLitPBR(i.positionCS, i.positionWS, n, c, 0.5h, frameSmooth, frameEm, 1.0h, i.fogFactor);
+                    return FbtLitPBR(i.positionCS, i.positionWS, n, c, 0.5h, frameSmooth, frameEm, 1.0h, i.fogFactor, 1.0);
                 }
                 else
                 {
@@ -362,7 +363,7 @@ Shader "Fbt/Map/FuyukiShopfront"
                             emission += half3(0.55h, 0.08h, 0.09h) * (half)(bowDot * winter * 0.45);
                         }
                     }
-                    return FbtLitPBR(i.positionCS, i.positionWS, n, albedo, 0.0h, 0.7h, emission, 1.0h, i.fogFactor);
+                    return FbtLitPBR(i.positionCS, i.positionWS, n, albedo, 0.0h, 0.7h, emission, 1.0h, i.fogFactor, 1.0);
                 }
             }
             ENDHLSL

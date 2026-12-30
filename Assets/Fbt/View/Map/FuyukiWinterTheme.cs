@@ -64,6 +64,8 @@ namespace Fbt.View
         static readonly Dictionary<MaterialSwapKey, Material> winterMaterialCache = new Dictionary<MaterialSwapKey, Material>(256);
         static readonly List<(Renderer Renderer, Material[] Originals)> swappedArenaRenderers = new List<(Renderer, Material[])>(512);
         static readonly HashSet<Renderer> swappedRendererSet = new HashSet<Renderer>();
+        static readonly List<(Renderer Renderer, Material[] Originals, Material[] Swapped)> cachedStaticArenaSwaps = new List<(Renderer, Material[], Material[])>(512);
+        static MapWorld cachedStaticArenaMap;
 
         static MapWorld boundMap;
         static Transform dynamicPropsRoot;
@@ -82,6 +84,7 @@ namespace Fbt.View
         static bool lastCloseCameraMode;
         static float winterTime;
         static bool devourSwapRequired;
+        static bool delusionSwapRequired;
         static bool arenaMaterialsSwapped;
 
 #if UNITY_EDITOR
@@ -152,9 +155,21 @@ namespace Fbt.View
             SyncArenaMaterialSwaps(targetMap, inArenaZone);
         }
 
+        internal static void SetDelusionMaterialSwapRequired(MapWorld map, bool required)
+        {
+            EnsureEditorReloadHook();
+            if (map != null && boundMap == null) boundMap = map;
+            var targetMap = map != null ? map : boundMap;
+            delusionSwapRequired = required && targetMap != null;
+            bool inArenaZone = targetMap == null
+                || string.IsNullOrEmpty(targetMap.ShownZone)
+                || string.Equals(targetMap.ShownZone, MapWorld.ArenaZone, StringComparison.Ordinal);
+            SyncArenaMaterialSwaps(targetMap, inArenaZone);
+        }
+
         static void SyncArenaMaterialSwaps(MapWorld map, bool inArenaZone)
         {
-            bool needSwap = (winterApplied || devourSwapRequired) && map != null && inArenaZone && !map.IsBackdropHidden;
+            bool needSwap = (winterApplied || devourSwapRequired || delusionSwapRequired) && map != null && inArenaZone && !map.IsBackdropHidden;
             if (needSwap == arenaMaterialsSwapped) return;
             arenaMaterialsSwapped = needSwap;
             if (needSwap)
@@ -201,6 +216,7 @@ namespace Fbt.View
         {
             FuyukiWinterFestiveProps.Dispose();
             devourSwapRequired = false;
+            delusionSwapRequired = false;
             arenaMaterialsSwapped = false;
             RestoreAllMaterialSwaps();
             Shader.SetGlobalFloat(IdWinterAmount, 0f);
@@ -227,6 +243,8 @@ namespace Fbt.View
             wideSnowPs = null;
             nearSnowPs = null;
             boundMap = null;
+            cachedStaticArenaMap = null;
+            cachedStaticArenaSwaps.Clear();
             dynamicPropsRoot = null;
             winterApplied = false;
             hasSnowFocus = false;
@@ -244,19 +262,73 @@ namespace Fbt.View
 #endif
         }
 
+        internal static void PrewarmArenaMaterialSwapCache(MapWorld map)
+        {
+            EnsureEditorReloadHook();
+            var targetMap = map != null ? map : boundMap;
+            if (targetMap == null || cachedStaticArenaMap == targetMap) return;
+            if (fuyukiBuildingShader == null)
+                fuyukiBuildingShader = Shader.Find("Fbt/Map/FuyukiBuilding");
+            if (fuyukiBuildingShader == null) return;
+
+            cachedStaticArenaSwaps.Clear();
+            cachedStaticArenaMap = targetMap;
+            CacheStaticSwapsUnder(targetMap.ArenaBase);
+            CacheStaticSwapsUnder(targetMap.Relief);
+            CacheStaticSwapsUnder(targetMap.River);
+            CacheStaticSwapsUnder(targetMap.CityDress);
+            CacheStaticSwapsUnder(targetMap.Trees);
+            CacheStaticSwapsUnder(targetMap.OutskirtsPort);
+        }
+
+        static void CacheStaticSwapsUnder(Transform root)
+        {
+            if (root == null) return;
+            var renderers = root.GetComponentsInChildren<Renderer>(includeInactive: true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null) continue;
+                var shared = r.sharedMaterials;
+                if (shared == null || shared.Length == 0) continue;
+
+                bool needsSwap = false;
+                for (int m = 0; m < shared.Length; m++)
+                {
+                    if (IsConvertibleUrpLit(shared[m]))
+                    {
+                        needsSwap = true;
+                        break;
+                    }
+                }
+                if (!needsSwap) continue;
+
+                string objName = r.gameObject.name;
+                var replaced = new Material[shared.Length];
+                for (int m = 0; m < shared.Length; m++)
+                {
+                    var orig = shared[m];
+                    replaced[m] = IsConvertibleUrpLit(orig) ? GetOrCreateWinterCopy(orig, objName) : orig;
+                }
+                cachedStaticArenaSwaps.Add((r, shared, replaced));
+            }
+        }
+
         static void ApplyArenaWinterMaterials(MapWorld map)
         {
             if (map == null) return;
             map.ResetOccluderMaterialCache();
-            fuyukiBuildingShader = Shader.Find("Fbt/Map/FuyukiBuilding");
+            PrewarmArenaMaterialSwapCache(map);
             if (fuyukiBuildingShader == null) return;
 
-            ApplyMaterialSwapsUnder(map.ArenaBase);
-            ApplyMaterialSwapsUnder(map.Relief);
-            ApplyMaterialSwapsUnder(map.River);
-            ApplyMaterialSwapsUnder(map.CityDress);
-            ApplyMaterialSwapsUnder(map.Trees);
-            ApplyMaterialSwapsUnder(map.OutskirtsPort);
+            for (int i = 0; i < cachedStaticArenaSwaps.Count; i++)
+            {
+                var (r, originals, swapped) = cachedStaticArenaSwaps[i];
+                if (r == null || !r.enabled || swappedRendererSet.Contains(r)) continue;
+                swappedArenaRenderers.Add((r, originals));
+                swappedRendererSet.Add(r);
+                r.sharedMaterials = swapped;
+            }
             if (dynamicPropsRoot != null)
                 ApplyMaterialSwapsUnder(dynamicPropsRoot);
         }

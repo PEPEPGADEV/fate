@@ -1,0 +1,23 @@
+"DOTAHeroes"
+{
+	//=================================================================================================================
+	// HERO: Hassan of the Cursed Arm (True Assassin — Old Man of the Mountain)
+	// Q = Throwing Dirk, W = Flying with the Wind, E = Self-Modification: Cursed Transplant,
+	// D = Presence Concealment, F = Knife Trap, T = Shaytan's Grasp, R = Zabaniya: Delusional Heartbeat, G = Shadow of Alamut
+	//=================================================================================================================
+	"npc_dota_hero_hassan_template"
+	{
+		"AttributeBaseStrength"		"46"
+		"AttributeBaseAgility"		"70"
+		"AttributeBaseIntelligence"	"48"
+		"StatusHealth"				"1650"
+		"MagicalResistance"			"25"
+		"VisionNighttimeRange"		"1150"
+		"MovementSpeed"				"350"
+		"MovementTurnRate"			"0.9"
+		"HullRadius"				"34"
+		"AttackRange"				"210"
+		"AttackRate"				"1.35"
+		"AttackAnimationPoint"		"0.24"
+	}
+}

@@ -347,6 +347,7 @@ namespace Fbt.Net
                 try { Client.Remote.Advance(NetNowSeconds); }
                 catch (InvalidDataException ex) { Debug.LogWarning($"Dropped invalid buffered snapshot: {ex.Message}"); }
                 finally { PerfSpikeTracker.EndScope(PerfScope.NetRead, perfTok); }
+                Client.SyncDelusionIllusion();
                 PerfSpikeTracker.SetNetStarving(Client.Remote.IsStarving);
                 TryApplyPendingDeathRecap();
             }
@@ -566,6 +567,36 @@ namespace Fbt.Net
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
         {
+            if (Client != null && Client.IsDelusionIllusionActive)
+            {
+                // Victim trapped in a local delusion illusion applies harmless combat UI toggles locally
+                // without ever mutating real server economy, shop, talents, or hero state.
+                var illWorld = Client.World;
+                var illOwn = Client.OwnUnit;
+                if (illWorld != null && illOwn != null && !illWorld.IsSimulationPaused)
+                {
+                    switch (kind)
+                    {
+                        case MatchActionKind.ToggleAbilityMode:
+                            illWorld.ToggleAbilityMode(arg1 != 0 ? (illOwn.Kind == UnitKind.Master ? illOwn : illWorld.GetMaster(illOwn)) : illOwn, arg0);
+                            break;
+                        case MatchActionKind.SelectBountyTarget:
+                            illWorld.SelectBountyTarget(illOwn, arg0);
+                            break;
+                        case MatchActionKind.SelectRoundRule:
+                            illWorld.SelectRoundRule(illOwn, arg0, arg1);
+                            break;
+                        case MatchActionKind.SelectMasterRoute:
+                            illWorld.SelectMasterRoute(illOwn, arg0);
+                            break;
+                        case MatchActionKind.PrepareCommandBook:
+                            if (arg1 == 10) illWorld.SelectCommandBookSlot(illOwn, arg0);
+                            else illWorld.PrepareCommandBook(illOwn, (arg0 & 0xF) - 1, ((arg0 >> 4) & 0xF) - 1, ((arg0 >> 8) & 0xF) - 1, arg1);
+                            break;
+                    }
+                }
+                return;
+            }
             if (soloSandboxSession)
             {
                 if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch) return;
@@ -735,6 +766,9 @@ namespace Fbt.Net
                 return;
             }
             var actionUnit = isLocalClient && CanRunSoloTest() ? ResolveSoloActionUnit(player) : player.Unit;
+            // Possessed victims' real server actions are ignored while their mind is trapped in a delusion illusion.
+            if (actionUnit != null && actionUnit.PossessedByHeroId >= 0)
+                return;
             bool changed = kind switch
             {
                 MatchActionKind.BuyRelic => server.BuyHeroRelic(actionUnit),
@@ -1354,7 +1388,14 @@ namespace Fbt.Net
             }
             var local = FindLocalHostPlayer();
             if (local == null) return;
-            var frame = Client.CreateLocalHostFrame(queuedOrders.DequeueTick());
+            var localOrder = queuedOrders.DequeueTick();
+            if (Client.IsDelusionIllusionActive)
+            {
+                Client.StepDelusionIllusionTick(localOrder);
+                local.Inputs.Enqueue(Client.CreateLocalHostFrame(Order.None));
+                return;
+            }
+            var frame = Client.CreateLocalHostFrame(localOrder);
             local.Inputs.Enqueue(frame);
         }
 
@@ -1760,6 +1801,7 @@ namespace Fbt.Net
                 queuedOrders.Clear();
                 return;
             }
+            if (Client.IsDelusionIllusionActive) return;
             if (queuedOrders.PendingDiscreteCount == 0) return;
             double now = NetNowSeconds;
             bool enqueued = false;
@@ -1794,6 +1836,16 @@ namespace Fbt.Net
             if (Client.OwnUnitId < 0 || Client.World.IsSimulationPaused || Client.IsServerSimulationPaused) { queuedOrders.Clear(); return; }
             double now = NetNowSeconds;
             var order = queuedOrders.DequeueTick();
+            if (Client.IsDelusionIllusionActive)
+            {
+                Client.StepDelusionIllusionTick(order);
+                // Keep RTT heartbeat ticking and flush any pre-delusion unacked frames while sending zero new victim orders.
+                Client.Tick(Order.None, now);
+                if (Client.Pending.Count > 0 && Client.ShouldSendInputPacket(now))
+                    SendPendingInputBroadcast();
+                ClientTicked?.Invoke();
+                return;
+            }
             var frame = Client.Tick(order, now);
             bool isContinuousOrEmpty = order.Kind == OrderKind.None
                 || order.Kind == OrderKind.Aim

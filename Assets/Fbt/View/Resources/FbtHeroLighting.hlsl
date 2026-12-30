@@ -7,6 +7,10 @@
 // Driven globally by MapSky (0 = day, 0.3 = dawn, 0.5 = sunset, 1.0 = night).
 float _MapNightShare;
 
+// Strictly local-only Delusion Illusion 3D collapse uniforms (zero when inactive -> zero cost).
+float4 _FbtDelusionWorldParams; // x = decay01 (0..1), y = phase (sec), z = shatter01
+float4 _FbtDelusionWorldOrigin; // xyz = local victim world position (m)
+
 // Surface profiles baked by VmdlModelImporter (auto-detected or set in .fbtmodel.json):
 //   0 = Default / Cloth   (strictly matte painted cloth — zero plastic specular, crisp shadow planes)
 //   1 = Skin / Face       (matte anime skin — warm peach-rose shadow tint, subtle terminator warmth)
@@ -198,6 +202,66 @@ float FbtCorruptNoise3(float3 p)
     float nxy0 = lerp(nx00, nx10, f.y);
     float nxy1 = lerp(nx01, nx11, f.y);
     return lerp(nxy0, nxy1, f.z);
+}
+
+// Cohesively sinks hallucinated 3D units down into the dark liquid pools near the end of the 1.5 s collapse,
+// while keeping the victim's own hero standing cleanly above the mirror surface at center.
+void FbtApplyHeroDelusionVertex(inout float3 posWS)
+{
+    float decay = saturate(_FbtDelusionWorldParams.x);
+    if (decay <= 0.001) return;
+
+    float t = _FbtDelusionWorldParams.y;
+    float distXZ = length(posWS.xz - _FbtDelusionWorldOrigin.xz);
+    float otherUnit = smoothstep(0.95, 2.35, distXZ);
+    if (otherUnit <= 0.001) return;
+
+    float sinkLin = smoothstep(0.28, 1.0, decay);
+    float sinkT = (sinkLin > 1e-4 ? pow(sinkLin, 1.85) : 0.0) * otherUnit;
+    if (sinkT <= 0.001) return;
+
+    float sway = sin(t * 22.0 + posWS.x * 2.5 - posWS.z * 2.5) * 0.020 * sinkT;
+    posWS.x += sway;
+    posWS.z -= sway;
+    posWS.y -= sinkT * 1.35;
+}
+
+// Wet climbing dark liquid collar, glistening waterline meniscus, and moody twilight shift on 3D hero models!
+void FbtApplyHeroDelusionFragment(float3 positionWS, float3 normalWS, float3 viewDirWS, inout half3 finalRgb)
+{
+    float decay = saturate(_FbtDelusionWorldParams.x);
+    if (decay <= 0.001) return;
+
+    float t = _FbtDelusionWorldParams.y;
+    float distXZ = length(positionWS.xz - _FbtDelusionWorldOrigin.xz);
+    float otherUnit = smoothstep(0.95, 2.35, distXZ);
+    float local = lerp(smoothstep(0.24, 1.0, decay) * 0.68, saturate(decay * 1.08), otherUnit);
+    if (local <= 0.001) return;
+
+    float nA = FbtCorruptNoise3(positionWS * 3.0 + float3(0.0, t * 0.75, 0.0));
+    float nB = FbtCorruptNoise3(positionWS * 6.2 + float3(nA * 1.6, -t * 0.55, nA * 1.4));
+    float aboveFloor = positionWS.y - _FbtDelusionWorldOrigin.y;
+    float lapWave = sin(positionWS.x * 4.5 + positionWS.z * 4.5 - t * 4.2) * 0.07 + (nA - 0.5) * 0.18;
+
+    // Subtle warm-shadow grade (zero grey washout!) while crimson-black liquid veins creep up boots & hallucinated units!
+    half luma = dot(max(finalRgb, half3(0.0h, 0.0h, 0.0h)), half3(0.299h, 0.587h, 0.114h));
+    finalRgb = lerp(finalRgb, half3(luma * 0.92h, luma * 0.78h, luma * 0.82h), (half)(local * 0.38));
+    finalRgb *= (half)lerp(1.0, lerp(0.82, 0.56, otherUnit), local);
+
+    float cPhase = frac(nB * 3.4 - t * 0.16);
+    float vein = 1.0 - smoothstep(0.03, 0.20, abs(cPhase - 0.5) * 2.0);
+    float wetRise = lerp(lerp(0.04, 0.36, smoothstep(0.32, 1.0, decay)), lerp(0.12, 1.15, smoothstep(0.18, 0.98, decay)), otherUnit) + lapWave;
+    float submergeWet = (1.0 - smoothstep(wetRise - 0.16, wetRise + 0.10, aboveFloor)) * smoothstep(-0.30, -0.02, aboveFloor) * smoothstep(0.12, 0.45, local);
+    float meniscus = exp(-abs(aboveFloor - wetRise) / 0.065) * smoothstep(-0.20, 0.0, aboveFloor) * smoothstep(0.16, 0.50, local);
+
+    half fres = pow(max(1.0h - saturate(dot((half3)normalWS, (half3)viewDirWS)), 1e-4h), 2.8h);
+    half3 wetCoat = half3(0.012h, 0.002h, 0.006h)
+                  + half3(1.05h, 0.05h, 0.08h) * (half)(vein * 0.82)
+                  + half3(0.32h, 0.03h, 0.05h) * (fres * 0.70h);
+    finalRgb = lerp(finalRgb, wetCoat, (half)(submergeWet * 0.94));
+    finalRgb += half3(1.05h, 0.06h, 0.09h) * (half)(meniscus * (0.62 + 0.35 * fres));
+    if (otherUnit < 0.5)
+        finalRgb += half3(0.85h, 0.05h, 0.08h) * (fres * (half)(0.38 * smoothstep(0.35, 1.0, decay)));
 }
 
 half3 FbtEvaluateHeroLighting(
@@ -539,6 +603,7 @@ half3 FbtEvaluateHeroLighting(
         }
     }
 
+    FbtApplyHeroDelusionFragment(positionWS, normalWS, viewDirWS, finalRgb);
     return finalRgb;
 }
 

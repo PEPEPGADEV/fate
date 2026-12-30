@@ -403,7 +403,7 @@ namespace Fbt.Core
             proj.SourceId = source.Id;
             proj.AbilityIndex = ability == null ? -1 : source.abilities.IndexOf(ability);
             proj.SourceItem = sourceItem;
-            proj.Team = source.Team;
+            proj.Team = source.EffectiveAttackTeam;
             proj.Params = p;
             proj.Position = start;
             proj.From = start;
@@ -808,11 +808,12 @@ namespace Fbt.Core
         {
             if (p == null || target == null) return false;
             var attacker = EffectiveProjectileAttacker(p, GetUnit(p.SourceId));
+            int targetTeam = target.EffectiveAttackTeam;
             if (IsFreeForAll)
-                return attacker != null ? SkillOpponent(attacker, target) : p.Team != target.Team;
-            if (p.Team != target.Team) return true;
+                return attacker != null ? SkillOpponent(attacker, target) : p.Team != targetTeam;
+            if (p.Team != targetTeam) return true;
             return !p.Parried && (p.AbilityIndex >= 0 || p.SourceItem != ItemId.None)
-                && attacker != null && attacker.Team == p.Team && SkillOpponent(attacker, target);
+                && attacker != null && attacker.EffectiveAttackTeam == p.Team && SkillOpponent(attacker, target);
         }
 
         /// <summary>Reflects active enemy unit-hitting projectiles up to <paramref name="maxLevel"/> inside a forward arc.</summary>
@@ -883,7 +884,7 @@ namespace Fbt.Core
                 if (skipProjectileIds != null && skipProjectileIds.Contains(p.Id)) continue;
                 var projAttacker = EffectiveProjectileAttacker(p, GetUnit(p.SourceId));
                 bool isOwn = projAttacker != null ? projAttacker.SharesOwner(batter) : (p.Team == batter.Team && p.SourceId == batter.Id);
-                bool isEnemy = !isOwn && (IsFreeForAll || p.Team != batter.Team);
+                bool isEnemy = !isOwn && (IsFreeForAll || p.Team != batter.EffectiveAttackTeam);
                 bool isAlly = !isOwn && !isEnemy;
                 if (isEnemy && !includeEnemy) continue;
                 if (isEnemy && skipUnitTargetedEnemy && p.TargetUnitId >= 0) continue;
@@ -1001,6 +1002,7 @@ namespace Fbt.Core
             {
                 var target = GetUnit(p.TargetUnitId);
                 bool canTarget = target != null && target.IsAlive && !target.IsComboProtected
+                    && !(!p.Parried && source != null && target.SharesOwner(source))
                     && (IsFreeForAll
                         ? (attacker != null ? SkillOpponent(attacker, target) : target.Team != p.Team)
                         : (target.Team != p.Team || (canHitAllies && SkillOpponent(attacker, target))))
@@ -1024,15 +1026,16 @@ namespace Fbt.Core
                 {
                     var other = units[i];
                     if (!other.IsAlive) continue;
+                    if (!p.Parried && (other.Id == p.SourceId || (source != null && other.SharesOwner(source)))) continue;
+                    int otherEffTeam = other.EffectiveAttackTeam;
                     if (IsFreeForAll)
                     {
-                        if (attacker != null ? !SkillOpponent(attacker, other) : other.Team == p.Team) continue;
+                        if (attacker != null ? !SkillOpponent(attacker, other) : otherEffTeam == p.Team) continue;
                     }
-                    else if (other.Team == p.Team && !(canHitAllies && SkillOpponent(attacker, other)))
+                    else if (otherEffTeam == p.Team && !(canHitAllies && SkillOpponent(attacker, other)))
                     {
                         continue;
                     }
-                    if (!p.Parried && other.Id == p.SourceId) continue;
                     if (IsHarmPrevented(attacker, other)) continue;
                     if (IsBenchedInDuel(other)) continue;
                     var at = !p.Parried && source != null ? SeenPosition(source, other) : other.Position;

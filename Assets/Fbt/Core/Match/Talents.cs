@@ -485,6 +485,34 @@ namespace Fbt.Core
         };
 
         /// <summary>
+        /// Hassan of the Cursed Arm custom 14-node KFC bucket &amp; feast raster emblem tree:
+        /// 8 KFC drumsticks (White 0..7), 4 unrestricted golden nuggets (Yellow 8..11),
+        /// and 2 mutually exclusive Reds (12 Watermelon / 13 Coca-Cola cup).
+        /// </summary>
+        public static readonly TalentNodeDef[] HassanTree =
+        {
+            // 8 KFC drumsticks fanning out of the bucket (White 0..7)
+            new TalentNodeDef(HassanTalents.DesertVeil, "hassan_white_desert_veil", TalentTier.White, 1, Array.Empty<int>(), 0.3354f, 0.2675f, NoExclusiveGroup),
+            new TalentNodeDef(HassanTalents.VirulentBlade, "hassan_white_virulent_blade", TalentTier.White, 1, Array.Empty<int>(), 0.4327f, 0.2085f, NoExclusiveGroup),
+            new TalentNodeDef(HassanTalents.SwiftWrist, "hassan_white_swift_wrist", TalentTier.White, 1, Array.Empty<int>(), 0.5413f, 0.2006f, NoExclusiveGroup),
+            new TalentNodeDef(HassanTalents.WindAcrobat, "hassan_white_wind_acrobat", TalentTier.White, 1, Array.Empty<int>(), 0.6576f, 0.2620f, NoExclusiveGroup),
+            new TalentNodeDef(HassanTalents.SandstormShroud, "hassan_white_sandstorm_shroud", TalentTier.White, 1, Array.Empty<int>(), 0.3240f, 0.4164f, NoExclusiveGroup),
+            new TalentNodeDef(HassanTalents.StitchedFlesh, "hassan_white_stitched_flesh", TalentTier.White, 1, Array.Empty<int>(), 0.4372f, 0.3808f, NoExclusiveGroup),
+            new TalentNodeDef(HassanTalents.DesertTempest, "hassan_white_desert_tempest", TalentTier.White, 1, Array.Empty<int>(), 0.5536f, 0.3781f, NoExclusiveGroup),
+            new TalentNodeDef(HassanTalents.ArteryPulse, "hassan_white_artery_pulse", TalentTier.White, 1, Array.Empty<int>(), 0.6580f, 0.4249f, NoExclusiveGroup),
+
+            // 4 golden chicken nuggets in front of the bucket (Yellow 8..11, unrestricted)
+            new TalentNodeDef(HassanTalents.WallShadow, "hassan_yellow_wall_shadow", TalentTier.Yellow, 1, Array.Empty<int>(), 0.2605f, 0.8706f, NoExclusiveGroup),
+            new TalentNodeDef(HassanTalents.AmbushWeb, "hassan_yellow_ambush_web", TalentTier.Yellow, 1, Array.Empty<int>(), 0.4201f, 0.9058f, NoExclusiveGroup),
+            new TalentNodeDef(HassanTalents.PhantomCloak, "hassan_yellow_phantom_cloak", TalentTier.Yellow, 1, Array.Empty<int>(), 0.5832f, 0.8974f, NoExclusiveGroup),
+            new TalentNodeDef(HassanTalents.DjinnGale, "hassan_yellow_djinn_gale", TalentTier.Yellow, 1, Array.Empty<int>(), 0.7521f, 0.8547f, NoExclusiveGroup),
+
+            // Flanking Red capstones: Watermelon (12) & Coca-Cola cup (13, pick 1)
+            new TalentNodeDef(HassanTalents.ShitCoatedKnives, "hassan_red_shit_coated_knives", TalentTier.Red, 1, Array.Empty<int>(), 0.1531f, 0.6194f, RedGroup),
+            new TalentNodeDef(HassanTalents.VesselOfShaytan, "hassan_red_vessel_of_shaytan", TalentTier.Red, 1, Array.Empty<int>(), 0.8219f, 0.6550f, RedGroup),
+        };
+
+        /// <summary>
         /// Tohno Shiki / Nanaya Shiki evolution-driven talent tree (6 nodes: 4 Yellow + 2 Red, zero White):
         /// left emblem is Tohno's Mystic Eye Killer glasses (<see cref="TohnoShikiTalents.DeathFissure"/>,
         /// <see cref="TohnoShikiTalents.MysticEyesMastery"/>, <see cref="TohnoShikiTalents.TrueTohnoForm"/>),
@@ -518,6 +546,7 @@ namespace Fbt.Core
             : loadout == Loadouts.TohnoShiki ? TohnoShikiTree
             : loadout == Loadouts.Kira ? KiraTree
             : loadout == Loadouts.Okada ? OkadaTree
+            : loadout == Loadouts.Hassan ? HassanTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -740,6 +769,7 @@ namespace Fbt.Core
             RohanTalents.OnTalentsChanged(this, hero, nodeIndex);
             ValencinaTalents.OnTalentsChanged(this, hero, nodeIndex);
             OkadaTalents.OnTalentsChanged(this, hero, nodeIndex);
+            HassanTalents.OnTalentsChanged(this, hero);
             return true;
         }
 
@@ -777,6 +807,7 @@ namespace Fbt.Core
             RohanTalents.OnTalentsChanged(this, hero, -1);
             ValencinaTalents.OnTalentsChanged(this, hero, -1);
             OkadaTalents.OnTalentsChanged(this, hero, -1);
+            HassanTalents.OnTalentsChanged(this, hero);
             if (hadFreePathing && !hero.HasFreePathing) SettleAfterFreePathing(hero);
             return true;
         }

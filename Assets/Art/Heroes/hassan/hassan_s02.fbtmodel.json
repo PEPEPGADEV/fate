@@ -90,48 +90,48 @@
   "materials": [
     {
       "from": "mat_face",
-      "texture": "hassan_s02_face.png",
+      "texture": "hassan_face.png",
       "twoSided": false
     },
     {
       "from": "mat_body",
-      "texture": "hassan_s02_body.png",
+      "texture": "hassan_body.png",
       "twoSided": false
     },
     {
       "from": "mat_cloth_clip",
-      "texture": "hassan_s02_cloth.png",
+      "texture": "hassan_cloth.png",
       "twoSided": true,
       "alphaClip": true
     },
     {
       "from": "mat_houtai",
-      "texture": "hassan_s02_houtai.png",
+      "texture": "hassan_houtai.png",
       "twoSided": false
     },
     {
       "from": "mat_bandage",
-      "texture": "hassan_s02_bandage.png",
+      "texture": "hassan_bandage.png",
       "twoSided": false
     },
     {
       "from": "mat_gbelt",
-      "texture": "hassan_s02_gbelt.png",
+      "texture": "hassan_gbelt.png",
       "twoSided": false
     },
     {
       "from": "mat_graybelt",
-      "texture": "hassan_s02_graybelt.png",
+      "texture": "hassan_graybelt.png",
       "twoSided": false
     },
     {
       "from": "mat_mask",
-      "texture": "hassan_s02_mask.png",
+      "texture": "hassan_mask.png",
       "twoSided": false
     },
     {
       "from": "mat_ring_metal",
-      "texture": "hassan_s02_ring.png",
+      "texture": "hassan_ring.png",
       "twoSided": false,
       "metallic": 0.5,
       "smoothness": 0.6

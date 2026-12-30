@@ -56,6 +56,7 @@ namespace Fbt.View
 
         static int AfterimagePrewarmCountForLoadout(string loadout) => loadout switch
         {
+            Loadouts.Hassan => 6,
             Loadouts.Ikki or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.Hei or Loadouts.Valencina or Loadouts.TohnoShiki or Loadouts.Okada => 4,
             Loadouts.LeiHeng => 3,
             Loadouts.MetalBat => 2,
@@ -78,6 +79,7 @@ namespace Fbt.View
             Loadouts.Rohan or Loadouts.RohanStand => "Rohan",
             Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack => "Kira",
             Loadouts.Okada => "Okada",
+            Loadouts.Hassan => "Hassan",
             Loadouts.TohnoShiki => "TohnoShiki",
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.DarkSakura or Loadouts.HeraclesSummon => "Masters",
             _ => null,
@@ -400,6 +402,24 @@ namespace Fbt.View
                 if (sajuPrefab != null && sajuPrefab != prefab && sajuPrefab != qiyePrefab)
                     precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = sajuPrefab });
             }
+            else if (key == Loadouts.Hassan)
+            {
+                int hassanSlots = AfterimagePrewarmCountForLoadout(key);
+                var s02Prefab = ResolveHassanModel(1);
+                if (s02Prefab != null && s02Prefab != prefab)
+                {
+                    precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = s02Prefab });
+                    for (int s = 1; s <= hassanSlots; s++)
+                        precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.AfterimagePoolSlot, Prefab = s02Prefab, Count = s });
+                }
+                var s03Prefab = ResolveHassanModel(2);
+                if (s03Prefab != null && s03Prefab != prefab && s03Prefab != s02Prefab)
+                {
+                    precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = s03Prefab });
+                    for (int s = 1; s <= hassanSlots; s++)
+                        precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.AfterimagePoolSlot, Prefab = s03Prefab, Count = s });
+                }
+            }
             else if (key == Loadouts.Billy)
             {
                 for (int stage = 0; stage < BillyFpPrewarmStageCount; stage++)
@@ -479,6 +499,7 @@ namespace Fbt.View
                     or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack
                     or Loadouts.Okada
                     or Loadouts.RyougiShiki
+                    or Loadouts.Hassan
                     or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
                 Loadouts.Valencina => valencinaModel,
                 Loadouts.Kiritsugu => kiritsuguModel,
@@ -713,6 +734,16 @@ namespace Fbt.View
                 case Loadouts.RyougiShiki:
                     RyougiShikiVfxEngine.PrewarmAssets();
                     RyougiBoundaryArenaView.PrewarmShaders();
+                    break;
+
+                case Loadouts.Hassan:
+                    HassanWorldVfx.PrewarmAssets();
+                    HassanTransplantFx.PrewarmAssets();
+                    var hassanS01 = ResolveHassanModel(0);
+                    HassanDirkFx.PrewarmAssets(hassanS01);
+                    HassanCloakFx.PrewarmAssets(hassanS01);
+                    HassanZabaniyaFx.PrewarmAssets(hassanS01);
+                    FuyukiWinterTheme.PrewarmArenaMaterialSwapCache(MapWorld.Current);
                     break;
             }
         }

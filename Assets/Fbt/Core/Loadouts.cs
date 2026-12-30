@@ -64,6 +64,10 @@ namespace Fbt.Core
         public const string Okada = "okada";
         public const string OkadaHero = "npc_dota_hero_okada_template";
 
+        /// <summary>Hassan of the Cursed Arm (True Assassin — Old Man of the Mountain): stealth dirks, wall-perch leaps, cursed transplant self-modification, knife traps, Shaytan's Grasp, and Zabaniya: Delusional Heartbeat.</summary>
+        public const string Hassan = "hassan";
+        public const string HassanHero = "npc_dota_hero_hassan_template";
+
         /// <summary>Ryougi Shiki (Kara no Kyoukai): sandbox-only knife assassin (ricochets, knife-reset dash, backhop throw, falling knife, aerial vault).</summary>
         public const string RyougiShiki = "ryougi_shiki";
         public const string RyougiShikiHero = "npc_dota_hero_ryougi_shiki_template";
@@ -88,9 +92,10 @@ namespace Fbt.Core
         public const string ColaVending = "cola_vending";
         public const string BigPepsiCanVehicle = "big_pepsi_can_vehicle";
         public const string AngraGrail = "angra_grail";
+        public const string KnifeTrap = "knife_trap";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada, RyougiShiki };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada, Hassan };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira, Okada, Hassan, RyougiShiki };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro, DarkSakura };
 
         public static bool IsSandboxOnly(string loadout) => loadout == RyougiShiki;
@@ -105,7 +110,7 @@ namespace Fbt.Core
             || loadout == WardObserver || loadout == WardSentry
             || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash || loadout == HitogamiRat
             || loadout == Pepsiman || loadout == PepsiVending || loadout == ColaVending
-            || loadout == BigPepsiCanVehicle || loadout == AngraGrail;
+            || loadout == BigPepsiCanVehicle || loadout == AngraGrail || loadout == KnifeTrap;
 
         internal const byte WireIdEmpty = 0;
         internal const byte WireIdCustomString = 255;
@@ -151,6 +156,8 @@ namespace Fbt.Core
                 DarkSakura => 34,
                 RyougiShiki => 35,
                 AngraGrail => 36,
+                Hassan => 37,
+                KnifeTrap => 38,
                 _ => WireIdCustomString,
             };
         }
@@ -194,6 +201,8 @@ namespace Fbt.Core
             34 => DarkSakura,
             35 => RyougiShiki,
             36 => AngraGrail,
+            37 => Hassan,
+            38 => KnifeTrap,
             _ => null,
         };
 
@@ -214,6 +223,7 @@ namespace Fbt.Core
             Valencina => ValencinaHero,
             Kira => KiraHero,
             Okada => OkadaHero,
+            Hassan => HassanHero,
             RyougiShiki => RyougiShikiHero,
             _ => null,
         };
@@ -239,6 +249,7 @@ namespace Fbt.Core
             KiraStand => 192f,
             SheerHeartAttack => 65f,
             Okada => 182f,
+            Hassan => 178f,
             RyougiShiki => 184f,
             Kiritsugu => 180f,
             Rin => 179f,
@@ -314,6 +325,10 @@ namespace Fbt.Core
                 case Billy:
                     forwardOffset = moving ? 3f : -2f;
                     headHeight = 161f;
+                    return;
+                case Hassan:
+                    forwardOffset = moving ? 22f : 4f;
+                    headHeight = moving ? 164f : 178f;
                     return;
                 case Kiritsugu:
                     forwardOffset = moving ? 52f : -2f;
@@ -406,6 +421,8 @@ namespace Fbt.Core
         static readonly int[] OkadaSlots = { 0, 1, 2, 3, 4, 7, 5, 6 };
         // Q(0), W(1), E(2), D(3), F(4), R(5), T(6), G(7).
         static readonly int[] RyougiShikiSlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
+        // Q(0), W(1), E(2), D(3), F(4), R(5), T(6), G(7); hidden W/E/R/D recasts at 8..11.
+        static readonly int[] HassanSlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
@@ -437,6 +454,7 @@ namespace Fbt.Core
             Rohan => RohanSlots,
             Kira => KiraSlots,
             Okada => OkadaSlots,
+            Hassan => HassanSlots,
             RyougiShiki => RyougiShikiSlots,
             TohnoShiki => TohnoShikiSlots,
             Kiritsugu or Rin => MasterSlots,
@@ -774,6 +792,28 @@ namespace Fbt.Core
                     unit.AddAbility(OkadaCombo.FromData());
                     unit.AddAbility(OkadaShimatsuken.FromData());
                     return;
+                case Hassan:
+                    unit.AddAbility(HassanQ.FromData());
+                    var hassanW = unit.AddAbility(HassanW.FromData());
+                    var hassanE = unit.AddAbility(HassanE.FromData());
+                    var hassanD = unit.AddAbility(HassanD.FromData());
+                    unit.AddAbility(HassanF.FromData());
+                    var hassanR = unit.AddAbility(HassanR.FromData());
+                    unit.AddAbility(HassanT.FromData());
+                    unit.AddAbility(HassanCombo.FromData());
+                    hassanW.Recast = unit.AddAbility(HassanWRecast.FromData());
+                    hassanW.Recast.Primary = hassanW;
+                    hassanW.Recast.CastFrom = hassanW;
+                    hassanE.Recast = unit.AddAbility(HassanERecast.FromData());
+                    hassanE.Recast.Primary = hassanE;
+                    hassanE.Recast.CastFrom = hassanE;
+                    hassanR.Recast = unit.AddAbility(HassanRRecast.FromData());
+                    hassanR.Recast.Primary = hassanR;
+                    hassanR.Recast.CastFrom = hassanR;
+                    hassanD.Recast = unit.AddAbility(HassanDRecast.FromData());
+                    hassanD.Recast.Primary = hassanD;
+                    hassanD.Recast.CastFrom = hassanD;
+                    return;
                 case RyougiShiki:
                     unit.AddAbility(RyougiShikiQ.FromData());
                     unit.AddAbility(RyougiShikiW.FromData());
@@ -867,6 +907,9 @@ namespace Fbt.Core
                     return;
                 case HitogamiRat:
                     unit.AddAbility(new HitogamiRatAbility());
+                    return;
+                case KnifeTrap:
+                    unit.AddAbility(new HassanKnifeTrapAbility());
                     return;
                 case Pepsiman:
                 case AngraGrail:

@@ -153,7 +153,7 @@ namespace Fbt.View
                     : res.Style == ResourceBarStyle.ShinActive ? HudTheme.ShinActiveFill
                     : res.Style == ResourceBarStyle.ComboFlight ? HudTheme.ComboFill
                     : res.Style == ResourceBarStyle.Seals ? HudTheme.SealsFill
-                    : res.Style == ResourceBarStyle.Harmony ? HudTheme.HarmonyFill
+                    : res.Style == ResourceBarStyle.Harmony || res.Style == ResourceBarStyle.TimedWindow ? HudTheme.HarmonyFill
                     : res.Style == ResourceBarStyle.Destruction ? HudTheme.DestructionFill
                     : res.Style == ResourceBarStyle.FightingSpirit ? HudTheme.FightingSpiritFill
                     : res.Style == ResourceBarStyle.Vengeance ? HudTheme.VengeanceFill
@@ -167,7 +167,7 @@ namespace Fbt.View
                     ? new Color(0.85f, 0.24f, 0.29f, 0.35f)
                     : res.Style == ResourceBarStyle.Shin || res.Style == ResourceBarStyle.ShinActive
                         ? new Color(1f, 0.72f, 0.18f, 0.35f)
-                        : res.Style == ResourceBarStyle.Harmony
+                        : res.Style == ResourceBarStyle.Harmony || res.Style == ResourceBarStyle.TimedWindow
                             ? new Color(0.22f, 0.76f, 0.64f, 0.35f)
                             : res.Style == ResourceBarStyle.FightingSpirit
                                 ? new Color(0.78f, 0.85f, 0.94f, 0.38f)
@@ -249,6 +249,10 @@ namespace Fbt.View
                 else if (res.Style == ResourceBarStyle.Nanaya)
                 {
                     label.text = $"НАНАЯ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                }
+                else if (res.Style == ResourceBarStyle.TimedWindow)
+                {
+                    label.text = $"ЗАЦЕП   {valTenths / 10f:0.0} / {maxTenths / 10f:0.#} с";
                 }
                 else
                 {

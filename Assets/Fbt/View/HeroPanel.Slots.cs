@@ -83,10 +83,11 @@ namespace Fbt.View
             bool spent = !hideAbilityCooldowns && !lockedByRelic && ability.IsExhausted(world, unit);
             float sealedRem = hideEnemyDetails ? 0f : unit.GetAbilityDisabledRemaining(slot.AbilityIndex, ability);
             bool sealedSlot = sealedRem > 0f;
+            bool disabledByModifier = !hideEnemyDetails && unit.IsAbilityDisabled(slot.AbilityIndex, ability);
             bool silencedSlot = !inspectedSkillsFogged && !passive && unit.IsSilenced;
             bool cooldownsSpoofed = !hideAbilityCooldowns && Perception.Find(ownHero, PerceptionEffect.Cooldowns) != null;
             int queued = hideEnemyDetails ? 0 : world.QueuedCountForSlot(unit, slot.AbilityIndex);
-            bool usable = !sealedSlot && !silencedSlot && (passive || casting || queued > 0 || (!lockedByRelic && (hideEnemyDetails || cooldownsSpoofed || ability.CanUseInCurrentState(world, unit))));
+            bool usable = !sealedSlot && !disabledByModifier && !silencedSlot && (passive || casting || queued > 0 || (!lockedByRelic && (hideEnemyDetails || cooldownsSpoofed || ability.CanUseInCurrentState(world, unit))));
 
             var icon = illusionDisguiseIcon != null ? illusionDisguiseIcon : look?.IconTexture;
             if (icon != slot.ShownIcon)

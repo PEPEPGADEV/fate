@@ -62,6 +62,7 @@ Shader "Fbt/Map/Tinted"
                 float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
                 FbtApplyBuildingMadnessWarp(posWS);
                 FbtApplyBuildingAngraDevour(posWS, 1.0);
+                FbtApplyDelusionBuildingWarp(posWS, 1.0);
                 o.positionWS = posWS;
                 o.positionCS = TransformWorldToHClip(posWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
@@ -92,7 +93,7 @@ Shader "Fbt/Map/Tinted"
                     winterBush = lerp(winterBush, half3(0.62h, 0.71h, 0.83h), (half)(snowCap * 0.92));
                     albedo = lerp(albedo, winterBush, (half)winter);
                 }
-                return FbtLitMatte(i.positionWS, i.normalWS, i.positionCS, albedo, half3(0.0h, 0.0h, 0.0h), i.fogFactor);
+                return FbtLitMatte(i.positionWS, i.normalWS, i.positionCS, albedo, half3(0.0h, 0.0h, 0.0h), i.fogFactor, 1.0);
             }
             ENDHLSL
         }
@@ -117,7 +118,53 @@ Shader "Fbt/Map/Tinted"
             float4 _FbtMadnessHeroPos;
             float4 _FbtAngraDevourOrigin;
             float4 _FbtAngraDevourParams;
+            float4 _FbtDelusionWorldParams;
+            float4 _FbtDelusionWorldOrigin;
             float FbtMapTimeShadowTinted() { return _FbtMapTimeActive > 0.5 ? _FbtMapTime : _Time.y; }
+            float FbtDelusionHash21Tinted(float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+            float FbtDelusionNoise2DTinted(float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                f = f * f * (3.0 - 2.0 * f);
+                return lerp(
+                    lerp(FbtDelusionHash21Tinted(i), FbtDelusionHash21Tinted(i + float2(1.0, 0.0)), f.x),
+                    lerp(FbtDelusionHash21Tinted(i + float2(0.0, 1.0)), FbtDelusionHash21Tinted(i + float2(1.0, 1.0)), f.x),
+                    f.y);
+            }
+            void FbtApplyDelusionBuildingWarpShadowTinted(inout float3 posWS)
+            {
+                float decay = saturate(_FbtDelusionWorldParams.x);
+                if (decay <= 0.001) return;
+                float dSmooth = decay * decay * (3.0 - 2.0 * decay);
+                float distXZ = length(posWS.xz - _FbtDelusionWorldOrigin.xz);
+                float jitter = (FbtDelusionNoise2DTinted(posWS.xz * 0.095) - 0.5) * 4.4;
+                float safeRadius = lerp(16.5, -3.5, dSmooth);
+                float wave = smoothstep(safeRadius - 5.0, safeRadius + 6.5, distXZ + jitter);
+                float local = saturate(max(wave * dSmooth, dSmooth * dSmooth * 0.95));
+                if (local <= 0.001) return;
+                float t = _FbtDelusionWorldParams.y;
+                float blockTiming = FbtDelusionNoise2DTinted(posWS.xz * 0.055 + float2(2.3, 5.7));
+                float blockDepth  = FbtDelusionNoise2DTinted(posWS.xz * 0.050 + float2(11.4, 3.1));
+                float sinkStart   = lerp(0.16, 0.34, blockTiming);
+                float sinkLin     = saturate((local - sinkStart) / max(1.0 - sinkStart, 0.05));
+                float sinkT       = sinkLin > 1e-4 ? pow(sinkLin, 1.75) : 0.0;
+                if (sinkT <= 0.0005) return;
+                float tiltAngle = blockTiming * 6.28318 + blockDepth * 3.14159;
+                float2 tiltDir  = float2(cos(tiltAngle), sin(tiltAngle));
+                float aboveBase = clamp(posWS.y - _FbtDelusionWorldOrigin.y, 0.0, 14.0);
+                float tiltAmt   = aboveBase * sinkT * lerp(0.045, 0.095, blockDepth);
+                float activeShudder = smoothstep(0.02, 0.25, sinkT) * (1.0 - smoothstep(0.75, 1.0, sinkT) * 0.6);
+                float shudder = sin(t * 26.0 + blockTiming * 35.0) * 0.028 * activeShudder;
+                posWS.x += tiltDir.x * tiltAmt + shudder;
+                posWS.z += tiltDir.y * tiltAmt - shudder;
+                posWS.y -= sinkT * lerp(5.0, 8.8, blockDepth);
+            }
             void FbtApplyBuildingAngraDevourShadowTinted(inout float3 posWS)
             {
                 if (_FbtAngraDevourParams.x <= 0.001) return;
@@ -172,6 +219,7 @@ Shader "Fbt/Map/Tinted"
                 float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
                 FbtApplyBuildingMadnessWarpShadowTinted(posWS);
                 FbtApplyBuildingAngraDevourShadowTinted(posWS);
+                FbtApplyDelusionBuildingWarpShadowTinted(posWS);
                 float3 nrmWS = TransformObjectToWorldNormal(v.normalOS);
                 #if _CASTING_PUNCTUAL_LIGHT_SHADOW
                     float3 dir = normalize(_LightPosition - posWS);

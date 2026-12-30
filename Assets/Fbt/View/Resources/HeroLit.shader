@@ -137,8 +137,10 @@ Shader "Fbt/HeroLit"
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
                 VertexPositionInputs pos = GetVertexPositionInputs(input.positionOS.xyz);
-                output.positionCS = pos.positionCS;
-                output.positionWS = pos.positionWS;
+                float3 posWS = pos.positionWS;
+                FbtApplyHeroDelusionVertex(posWS);
+                output.positionWS = posWS;
+                output.positionCS = TransformWorldToHClip(posWS);
                 output.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 #ifdef _NORMALMAP
                     float sign = input.tangentOS.w * GetOddNegativeScale();
@@ -146,7 +148,7 @@ Shader "Fbt/HeroLit"
                 #endif
                 output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 output.uv2 = input.uv2;
-                output.fogFactor = ComputeFogFactor(pos.positionCS.z);
+                output.fogFactor = ComputeFogFactor(output.positionCS.z);
                 return output;
             }
 

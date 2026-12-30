@@ -51,6 +51,14 @@ namespace Fbt.View
                 bodyHeight = 1.15f;
                 radius = 0.42f;
             }
+            else if (unit != null && unit.Loadout == Loadouts.KnifeTrap)
+            {
+                var trapBase = e.Transform.position;
+                radius = 0.54f;
+                bottom = trapBase + Vector3.up * 0.65f;
+                top = trapBase + Vector3.up * 1.65f;
+                return true;
+            }
             else if (unit != null && unit.Loadout == Loadouts.StrashilkaMine)
             {
                 bodyHeight = 0.85f;
@@ -1228,10 +1236,14 @@ namespace Fbt.View
                     bool projIsEnemy = ownUnit != null
                         ? visionWorld != null && visionWorld.IsProjectileHostileTo(p, ownUnit)
                         : (ownTeam >= 0 && p.Team != ownTeam);
-                    bool spawnHidden = projIsEnemy && visionWorld != null
+                    bool spawnConcealedByAbility = projIsEnemy && visionWorld != null && source != null
+                        && p.SourceItem == ItemId.None
+                        && (uint)p.AbilityIndex < (uint)source.Abilities.Count
+                        && source.Abilities[p.AbilityIndex].IsProjectileHiddenFromEnemies(visionWorld, source, p, p.Position);
+                    bool spawnHidden = spawnConcealedByAbility || (projIsEnemy && visionWorld != null
                         && !(FogOfWarView.TrySampleSimPointVisible(p.Position, out bool spawnVis, ownTeam)
                             ? spawnVis
-                            : (ownUnit != null ? visionWorld.HasSightFor(ownUnit, p.Position) : visionWorld.HasTeamSight(p.Position, ownTeam)));
+                            : (ownUnit != null ? visionWorld.HasSightFor(ownUnit, p.Position) : visionWorld.HasTeamSight(p.Position, ownTeam))));
                     if (isBillyBullet)
                     {
                         ApplyBillyBulletControlPoints(fx, spawnPos, billyInitVel, billyInitLife, syncParticle: false);
@@ -1279,10 +1291,14 @@ namespace Fbt.View
                 bool projIsEnemyCur = ownUnit != null
                     ? visionWorld != null && visionWorld.IsProjectileHostileTo(p, ownUnit)
                     : (ownTeam >= 0 && p.Team != ownTeam);
-                bool projHidden = projIsEnemyCur && visionWorld != null
+                bool projConcealedByAbility = projIsEnemyCur && visionWorld != null && source != null
+                    && p.SourceItem == ItemId.None
+                    && (uint)p.AbilityIndex < (uint)source.Abilities.Count
+                    && source.Abilities[p.AbilityIndex].IsProjectileHiddenFromEnemies(visionWorld, source, p, simPos);
+                bool projHidden = projConcealedByAbility || (projIsEnemyCur && visionWorld != null
                     && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis, ownTeam)
                         ? projVis
-                        : (ownUnit != null ? visionWorld.HasSightFor(ownUnit, simPos) : visionWorld.HasTeamSight(simPos, ownTeam)));
+                        : (ownUnit != null ? visionWorld.HasSightFor(ownUnit, simPos) : visionWorld.HasTeamSight(simPos, ownTeam))));
                 if (fxAlive)
                 {
                     view.Effect.ClockMultiplier = clockMult;

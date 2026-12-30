@@ -92,6 +92,8 @@ namespace Fbt.Core
         public virtual bool IgnoresTrueSight => false;
         /// <summary>True while this modifier optically blends the unit into the environment (chameleon camouflage).</summary>
         public virtual bool GrantsCamouflage => false;
+        /// <summary>True when this camouflage modifier also evades non-direct AoE/skillshots (<see cref="Simulation.IsDirectOnlyFrom"/>). Defaults to <see cref="GrantsCamouflage"/>.</summary>
+        public virtual bool GrantsCamouflageDirectOnly => GrantsCamouflage;
         /// <summary>True while this modifier disguises a living unit as dead to enemies (top bar, fake corpse).</summary>
         public virtual bool FakesDeathToEnemies => false;
         /// <summary>True while this modifier banishes/hides the unit from the map (untargetable, e.g. dragged into a zipper).</summary>
@@ -176,6 +178,12 @@ namespace Fbt.Core
         internal virtual float BarrierAmountFor(Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel) => BarrierAmount;
         /// <summary>Stored deferred-damage wounds currently pending detonation on <see cref="Parent"/> (rendered as a grey HP-bar segment).</summary>
         public virtual float DeferredDamageAmount => 0f;
+        /// <summary>Poisoned health currently tainting <see cref="Parent"/>'s remaining HP (rendered as a purple HP-bar segment and cleansed first by incoming heals).</summary>
+        public virtual float PoisonedHealthAmount => 0f;
+        /// <summary>Absorbs up to <paramref name="amount"/> of incoming healing before missing health is restored (e.g. cleansing poisoned health 1:1).</summary>
+        internal virtual float AbsorbIncomingHeal(Simulation sim, Unit target, float amount) => 0f;
+        /// <summary>Positive distance cap (in game units) beyond which hostile unit-targeted abilities and items must walk closer before locking <see cref="Parent"/>; negative means uncapped.</summary>
+        public virtual float MaxHostileUnitTargetRange => -1f;
         internal virtual float AbsorbBarrier(float amount) => 0f;
         internal virtual float AbsorbBarrier(Simulation sim, float amount, Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel) =>
             AbsorbBarrier(amount);
@@ -191,6 +199,20 @@ namespace Fbt.Core
         public virtual int HardCombatLevelCap => 6;
         /// <summary>True when this modifier forbids casting combo (G) abilities on <see cref="Parent"/>.</summary>
         public virtual bool BlocksComboAbilities => false;
+        /// <summary>True when this modifier forbids using active item <paramref name="id"/> on <see cref="Parent"/>.</summary>
+        public virtual bool BlocksItemUse(ItemId id) => false;
+        /// <summary>Hero unit id currently possessing and controlling <see cref="Parent"/>, or -1 if unpossessed.</summary>
+        public virtual int PossessorHeroId => -1;
+        /// <summary>When &gt;= 0, overrides <see cref="Parent"/>'s outgoing combat hostility team (attacking opposing teams of this team instead of <see cref="Unit.Team"/>).</summary>
+        public virtual int OutgoingHostileTeam => -1;
+        /// <summary>True when <see cref="Parent"/>'s local player should remain inside a forked local delusion illusion simulation while possessed.</summary>
+        public virtual bool GrantsLocalDelusionIllusion => false;
+        /// <summary>Monotonic session id for <see cref="GrantsLocalDelusionIllusion"/> so consecutive possessions fork cleanly.</summary>
+        public virtual byte DelusionSessionId => 0;
+        /// <summary>Remaining seconds until the local delusion illusion shatters (positive infinity when not collapsing).</summary>
+        public virtual float DelusionDecayRemaining => float.PositiveInfinity;
+        /// <summary>Lead time in seconds before shatter during which the victim's world visibly darkens and fractures.</summary>
+        public virtual float DelusionDecayLeadTime => 0f;
         /// <summary>True when this modifier marks a controllable corrupted hero copy (Heaven's Feel corruption).</summary>
         public virtual bool IsCorruptedHero => false;
         /// <summary>Hero unit id directly controlling this companion unit (e.g. a dead ally controlling their raised corrupted body), or -1 to default to the owner's hero.</summary>
@@ -1300,6 +1322,20 @@ namespace Fbt.Core
             Register<AngraMudSlowModifier>();
             Register<AngraGrailAbsorbModifier>();
             Register<DarkSakuraCrestWormModifier>();
+            Register<HassanPoisonModifier>();
+            Register<HassanWallPerchModifier>();
+            RegisterRetired("HassanVortexBlindModifier");
+            Register<HassanWindCloakModifier>();
+            Register<HassanZabaniyaLinkModifier>();
+            RegisterRetired("HassanAlamutShroudModifier");
+            Register<HassanComboHoldModifier>();
+            RegisterRetired("HassanMasterSenseModifier");
+            Register<HassanCloakHideModifier>();
+            Register<HassanCloakInvulnModifier>();
+            Register<HassanZabaniyaCurseModifier>();
+            Register<HassanSandCloudDebuffModifier>();
+            Register<HassanDelusionStalkModifier>();
+            Register<HassanDelusionPossessionModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

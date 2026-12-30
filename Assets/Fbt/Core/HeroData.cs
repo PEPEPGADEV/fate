@@ -39,5 +39,8 @@ namespace Fbt.Core
 
         /// <summary>A number from the ability's AbilityValues block.</summary>
         public static float Value(string ability, string key) => Kv1.Float(Kv1.Block(Ability(ability), "AbilityValues"), key);
+
+        /// <summary>A number from the ability's AbilityValues block, or <paramref name="def"/> when omitted.</summary>
+        public static float Value(string ability, string key, float def) => Kv1.Float(Kv1.Block(Ability(ability), "AbilityValues"), key, def);
     }
 }

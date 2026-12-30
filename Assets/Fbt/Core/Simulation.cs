@@ -1728,7 +1728,7 @@ namespace Fbt.Core
                 u.ClearPendingItem();
                 u.ClearPendingCast();
                 u.LastDamagedTick = -1;
-                if (u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy || u.Kind == UnitKind.Ward)
+                if (u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy || u.Kind == UnitKind.Ward || u.Kind == UnitKind.Objective)
                 {
                     u.Health = 0f;
                     foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.ResetSnapshotState(); }

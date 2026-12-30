@@ -48,7 +48,7 @@ namespace Fbt.Core
                 if (d != null && (d.Params.Level > 0 || d.Params.ClashesAtZeroLevel) && d.PendingEnd == null
                     && u.IsAlive && !IsEffectivelyStunned(u) && !u.IsHiddenFromMap
                     && (!u.IsComboProtected || AllowsComboDash(u, d)))
-                    clashAttacks.Add(new MovingAttack(false, i, null, d.Clock.Id, u.Team, d.Params.Level, d.Params.CollisionRadius));
+                    clashAttacks.Add(new MovingAttack(false, i, null, d.Clock.Id, u.EffectiveAttackTeam, d.Params.Level, d.Params.CollisionRadius));
             }
             for (int i = 0; i < projectiles.Count; i++)
             {
@@ -180,7 +180,7 @@ namespace Fbt.Core
                 return p.PendingEnd == null && p.IsActiveInList;
             }
             var u = units[m.Index];
-            team = u.Team;
+            team = u.EffectiveAttackTeam;
             level = u.Dash?.Params.Level ?? 0;
             return u.IsAlive && !IsEffectivelyStunned(u) && u.Dash != null && u.Dash.PendingEnd == null
                 && !deflectedDashUnitIds.Contains(u.Id);
@@ -251,7 +251,7 @@ namespace Fbt.Core
                 && defender.abilities[own.AbilityIndex] is IParryRedirectAbility redirector)
                 redirector.TryChooseParryRedirectTarget(this, defender, EffectiveProjectileAttacker(proj, GetUnit(proj.SourceId)), projAt, out redirectTarget);
             proj.Position = projAt;
-            if (ParryProjectile(proj, defender.Team, normal, defender, redirectTarget))
+            if (ParryProjectile(proj, defender.EffectiveAttackTeam, normal, defender, redirectTarget))
             {
                 EmitEvent(defender.Id, SimEventKind.DefenseParried);
                 QueueClashOutcome(defender, own.AbilityIndex, own.Cast, ClashOutcome.Won, projAttacker, projAbility, projCast, viaDefense: true, defLevel);

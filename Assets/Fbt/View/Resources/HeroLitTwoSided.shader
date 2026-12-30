@@ -38,8 +38,7 @@ Shader "Fbt/HeroLitTwoSided"
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #pragma shader_feature_local_fragment _ALPHATEST_ON
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "FbtHeroLighting.hlsl"
 
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
@@ -81,11 +80,13 @@ Shader "Fbt/HeroLitTwoSided"
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
                 VertexPositionInputs pos = GetVertexPositionInputs(input.positionOS.xyz);
-                output.positionCS = pos.positionCS;
-                output.positionWS = pos.positionWS;
+                float3 posWS = pos.positionWS;
+                FbtApplyHeroDelusionVertex(posWS);
+                output.positionWS = posWS;
+                output.positionCS = TransformWorldToHClip(posWS);
                 output.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
-                output.fogFactor = ComputeFogFactor(pos.positionCS.z);
+                output.fogFactor = ComputeFogFactor(output.positionCS.z);
                 return output;
             }
 
@@ -126,6 +127,7 @@ Shader "Fbt/HeroLitTwoSided"
                 inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
 
                 half4 col = UniversalFragmentPBR(inputData, surfaceData);
+                FbtApplyHeroDelusionFragment(input.positionWS, inputData.normalWS, inputData.viewDirectionWS, col.rgb);
                 col.rgb = MixFog(col.rgb, inputData.fogCoord);
                 col.a = 1.0h;
                 return col;

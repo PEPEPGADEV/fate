@@ -50,6 +50,9 @@ namespace Fbt.Core
         public bool ToggleAbilityMode(Unit unit, int abilityIndex)
         {
             if (!IsAuthority || unit == null) return false;
+            if (unit.PossessedByHeroId >= 0) return false;
+            if (unit.Kind == UnitKind.Hero && GetPossessedUnit(unit) is Unit possessedForToggle)
+                unit = possessedForToggle;
             if (Rounds.Duel.IsTriadArena)
             {
                 if (!Rounds.Duel.IsTriadFighting) return false;
@@ -80,7 +83,8 @@ namespace Fbt.Core
 
         public bool SelectBountyTarget(Unit unit, int targetUnitId)
         {
-            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero) return false;
+            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || unit.PossessedByHeroId >= 0) return false;
+            if (GetPossessedUnit(unit) is Unit possessedForBounty) unit = possessedForBounty;
             if (Rounds.Duel.IsTriadArena)
             {
                 if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(unit) != TriadRole.Head) return false;
@@ -97,7 +101,8 @@ namespace Fbt.Core
 
         public bool SelectRoundRule(Unit unit, int ruleId, int activationSeconds)
         {
-            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || IsInVoidTrial(unit)) return false;
+            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || unit.PossessedByHeroId >= 0 || IsInVoidTrial(unit)) return false;
+            if (GetPossessedUnit(unit) is Unit possessedForRule) unit = possessedForRule;
             if (Rounds.Duel.IsTriadArena)
             {
                 if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(unit) != TriadRole.Head) return false;
@@ -112,7 +117,8 @@ namespace Fbt.Core
 
         public bool PrepareCommandBook(Unit unit, int condSlot, int effSlot, int powSlot, int slotIndex = -1)
         {
-            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || IsInVoidTrial(unit)) return false;
+            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || unit.PossessedByHeroId >= 0 || IsInVoidTrial(unit)) return false;
+            if (GetPossessedUnit(unit) is Unit possessedForBook) unit = possessedForBook;
             if (Rounds.Duel.IsTriadArena)
             {
                 if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(unit) != TriadRole.Head) return false;
@@ -127,7 +133,8 @@ namespace Fbt.Core
 
         public bool SelectCommandBookSlot(Unit unit, int slotIndex)
         {
-            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || IsInVoidTrial(unit)) return false;
+            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero || unit.PossessedByHeroId >= 0 || IsInVoidTrial(unit)) return false;
+            if (GetPossessedUnit(unit) is Unit possessedForBookSlot) unit = possessedForBookSlot;
             if (Rounds.Duel.IsTriadArena)
             {
                 if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(unit) != TriadRole.Head) return false;
@@ -144,6 +151,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || unit == null) return false;
             var hero = unit.Kind == UnitKind.Hero ? unit : GetHero(unit);
+            if (hero != null && (hero.PossessedByHeroId >= 0 || GetPossessedUnit(hero) != null)) return false;
             if (IsInVoidTrial(hero) || IsMasterBlockedInMansionEvent(hero)) return false;
             Unit master;
             if (Rounds.Duel.IsTriadArena)
@@ -204,6 +212,16 @@ namespace Fbt.Core
         public bool Apply(Unit unit, Order order)
         {
             if (IsSimulationPaused || IsMansionFinaleActive || IsAngraIntroActive || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
+            // Possessed victim's own real player inputs do nothing while their mind is trapped in a delusion illusion.
+            if (unit.PossessedByHeroId >= 0) return false;
+            // Possessor's orders transparently pilot the possessed victim hero (Master & companion switches blocked).
+            if (unit.Kind == UnitKind.Hero && GetPossessedUnit(unit) is Unit possessed)
+            {
+                if (order.ForMaster || order.ForCompanion) return false;
+                possessed.ViewLag = unit.ViewLag;
+                possessed.PressLag = unit.PressLag;
+                return ApplyInternal(possessed, order);
+            }
             if (Rounds.Duel.IsTriadArena && unit.Kind == UnitKind.Hero && (unit.Team == 0 || unit.Team == 1))
                 return ApplyTriadOrder(unit, order);
             return ApplyInternal(unit, order);
@@ -1399,6 +1417,8 @@ namespace Fbt.Core
                 if (unit.HasModifierActionBlocker || !unit.IsAlive || unit.IsStunned || !ability.IsReadyFor(this, unit) || !ability.CanCast(this, unit))
                     return false;
                 float bypassRange = ability.UnitCastRangeFor(this, unit, target.Unit);
+                if (target.Unit != null && unit.IsSkillOpponent(target.Unit) && target.Unit.MaxHostileUnitTargetRange > 0f)
+                    bypassRange = bypassRange > 0f ? Math.Min(bypassRange, target.Unit.MaxHostileUnitTargetRange) : target.Unit.MaxHostileUnitTargetRange;
                 if ((ability.RequiresUnitTargetFor(unit) || ability.AllowsOptionalUnitTarget(unit)) && target.Unit != null && bypassRange > 0f)
                 {
                     var bypassOrigin = ability.CenterRangeOnOwnerHero
@@ -1473,6 +1493,8 @@ namespace Fbt.Core
             if (!ability.IsReadyFor(this, unit) || !ability.CanCast(this, unit)) return false;
 
             float castRange = ability.UnitCastRangeFor(this, unit, target.Unit);
+            if (!topBarBookCast && target.Unit != null && unit.IsSkillOpponent(target.Unit) && target.Unit.MaxHostileUnitTargetRange > 0f)
+                castRange = castRange > 0f ? Math.Min(castRange, target.Unit.MaxHostileUnitTargetRange) : target.Unit.MaxHostileUnitTargetRange;
             Vector2 rangeOrigin = ability.CenterRangeOnOwnerHero
                 && (unit.Kind == UnitKind.Master ? GetMasterTargetHero(unit) : GetHero(unit)) is Unit ownerHero
                 ? ownerHero.Position
@@ -1810,6 +1832,8 @@ namespace Fbt.Core
         {
             if (unit == null || ability == null || !(target.Unit is Unit targetUnit)) return;
             float range = ability.UnitCastRangeFor(this, unit, targetUnit);
+            if (unit.IsSkillOpponent(targetUnit) && targetUnit.MaxHostileUnitTargetRange > 0f)
+                range = range > 0f ? Math.Min(range, targetUnit.MaxHostileUnitTargetRange) : targetUnit.MaxHostileUnitTargetRange;
             if (!(ability.RequiresUnitTargetFor(unit) || ability.AllowsOptionalUnitTarget(unit)) || range <= 0f) return;
             if (Rounds.InBuyPhase || !CanAct(unit) || unit.IsSilenced) return;
             if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked || IsMasterWithDeadHero(unit)))

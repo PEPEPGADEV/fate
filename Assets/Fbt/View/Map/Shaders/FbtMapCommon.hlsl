@@ -30,6 +30,12 @@ float4 _FbtMadnessLampPos;
 float4 _FbtAngraDevourOrigin;
 float4 _FbtAngraDevourParams;
 
+// Strictly local-only Delusion Illusion world-collapse uniforms (all zero when inactive -> zero cost).
+// _FbtDelusionWorldParams: x = decay01 (0..1 over final 1.5 s), y = phase (sec), z = shatter01, w = unused
+// _FbtDelusionWorldOrigin: xyz = local victim world pos (m), w = unused
+float4 _FbtDelusionWorldParams;
+float4 _FbtDelusionWorldOrigin;
+
 TEXTURE2D(_FbtFowTex);
 SAMPLER(sampler_FbtFowTex);
 float4 _FbtFowBounds;
@@ -224,6 +230,228 @@ void FbtApplyWorldWinter(float3 posWS, float3 nWS, float snowScale, inout half3 
     }
 }
 
+float FbtDelusionHash31(float3 p)
+{
+    p = frac(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return frac((p.x + p.y) * p.z);
+}
+
+// Fast O(1) domain-warped ridged fracture (zero 3x3 Voronoi loops -> 8x faster on D3D12 & keeps 100% Early-Z!):
+// Returns x = sharp fracture distance [0..1] (0 = crack center), y = cell/slab id [0..1].
+float2 FbtDelusionFracture2D(float2 p, float t)
+{
+    float w1 = FbtWinterValueNoise(p * 0.55 + float2(1.7, 3.1 + t * 0.04));
+    float w2 = FbtWinterValueNoise(p * 0.55 + float2(7.4 - t * 0.03, 5.2));
+    float2 wp = p + (float2(w1, w2) - 0.5) * 1.45;
+    float rA = abs(FbtWinterValueNoise(wp) * 2.0 - 1.0);
+    float rB = abs(FbtWinterValueNoise(wp * 1.65 + float2(4.3, 9.1)) * 2.0 - 1.0);
+    float crackDist = min(rA, rB * 1.15);
+    float slabId = FbtWinterHash21(floor(wp * 0.65) + float2(2.1, 5.7));
+    return float2(crackDist, slabId);
+}
+
+float FbtIsDelusionSinkable(float snowScale)
+{
+    // Bucket 0 (< 0.05: glowing shop signs/lanterns) and Bucket 2 (0.72..1.45: buildings, cars, lampposts, props) sink.
+    // Bucket 1 (~0.50: walkable sidewalks, curbs, stairs, bridge decks) and Bucket 3 (>= 1.45: lawns/turf) stay solid ground for pools.
+    return ((snowScale >= 0.72 && snowScale < 1.45) || snowScale < 0.05) ? 1.0 : 0.0;
+}
+
+// Gradual S-curved inward-sweeping 3D world-collapse factor: eases in gently without an abrupt snap,
+// then pulls distant blocks & pools inward across the victim's plaza over the final 1.5 s.
+float FbtDelusionLocalFactor(float3 posWS)
+{
+    float decay = saturate(_FbtDelusionWorldParams.x);
+    if (decay <= 0.001) return 0.0;
+    float dSmooth = decay * decay * (3.0 - 2.0 * decay);
+    float distXZ = length(posWS.xz - _FbtDelusionWorldOrigin.xz);
+    float jitter = (FbtWinterValueNoise(posWS.xz * 0.095) - 0.5) * 4.4;
+    float safeRadius = lerp(16.5, -3.5, dSmooth);
+    float wave = smoothstep(safeRadius - 5.0, safeRadius + 6.5, distXZ + jitter);
+    return saturate(max(wave * dSmooth, dSmooth * dSmooth * 0.95));
+}
+
+// Cohesively tilts and sinks 3D buildings, convenience stores, cars, lampposts, and trees straight down
+// through the ground into glossy liquid pools. Uses strictly low-frequency continuous fields (zero floor() grid cuts)
+// so cars, facades, shopfronts, signs, and roofs move together as unbroken solid structures.
+void FbtApplyDelusionBuildingWarp(inout float3 posWS, float snowScale)
+{
+    float decay = saturate(_FbtDelusionWorldParams.x);
+    if (decay <= 0.001) return;
+    if (FbtIsDelusionSinkable(snowScale) < 0.5) return;
+
+    float local = FbtDelusionLocalFactor(posWS);
+    if (local <= 0.001) return;
+
+    float t = _FbtDelusionWorldParams.y;
+    float blockTiming = FbtWinterValueNoise(posWS.xz * 0.055 + float2(2.3, 5.7));
+    float blockDepth  = FbtWinterValueNoise(posWS.xz * 0.050 + float2(11.4, 3.1));
+    float sinkStart   = lerp(0.16, 0.34, blockTiming);
+    float sinkLin     = saturate((local - sinkStart) / max(1.0 - sinkStart, 0.05));
+    float sinkT       = sinkLin > 1e-4 ? pow(sinkLin, 1.75) : 0.0;
+    if (sinkT <= 0.0005) return;
+
+    float maxSinkM = lerp(5.0, 8.8, blockDepth);
+    float sinkM    = sinkT * maxSinkM;
+
+    // Gentle listing lean as the foundation dissolves beneath one corner.
+    float tiltAngle = blockTiming * 6.28318 + blockDepth * 3.14159;
+    float2 tiltDir  = float2(cos(tiltAngle), sin(tiltAngle));
+    float aboveBase = clamp(posWS.y - _FbtDelusionWorldOrigin.y, 0.0, 14.0);
+    float tiltAmt   = aboveBase * sinkT * lerp(0.045, 0.095, blockDepth);
+
+    // Subtle seismic shudder while actively sliding under the surface.
+    float activeShudder = smoothstep(0.02, 0.25, sinkT) * (1.0 - smoothstep(0.75, 1.0, sinkT) * 0.6);
+    float shudder = sin(t * 26.0 + blockTiming * 35.0) * 0.028 * activeShudder;
+
+    posWS.x += tiltDir.x * tiltAmt + shudder;
+    posWS.z += tiltDir.y * tiltAmt - shudder;
+    posWS.y -= sinkM;
+}
+
+void FbtApplyDelusionBuildingWarp(inout float3 posWS)
+{
+    FbtApplyDelusionBuildingWarp(posWS, 1.0);
+}
+
+// Keep walkable streets, plazas, and sidewalks flat & unbroken so sinking houses, cars, and trees
+// pass cleanly through the liquid pool surface via hardware Z-test without jagged floor tearing.
+void FbtApplyDelusionGroundWarp(inout float3 posWS)
+{
+    // Intentionally flat — rippling liquid pools & shoreline depth are shaded in fragment space.
+}
+
+// Zero-clip, Early-Z-safe, GPU-fast black-and-crimson marbled liquid pools on streets/plazas/sidewalks +
+// matching glossy obsidian-crimson liquid coating & swirling veins climbing sinking buildings, cars, and trees!
+void FbtApplyDelusionMapPostLight(float3 posWS, float3 nWS, inout half3 rgb, float sinkable01)
+{
+    float decay = saturate(_FbtDelusionWorldParams.x);
+    if (decay <= 0.001) return;
+
+    float local = FbtDelusionLocalFactor(posWS);
+    if (local <= 0.001) return;
+
+    float t = _FbtDelusionWorldParams.y;
+    float ramp = pow(max(local, 1e-4), 1.02);
+    float3 viewDir = GetWorldSpaceNormalizeViewDir(posWS);
+    float pulse = 0.84 + 0.16 * sin(t * 4.2 + posWS.x * 0.25 - posWS.z * 0.22);
+
+    // Preserve original daylight architecture & stone readability (ZERO grey washout!) while gently shifting
+    // surviving dry surfaces toward brooding dusk so the black-and-crimson liquid pools pop dramatically!
+    half luma = dot(max(rgb, half3(0.0h, 0.0h, 0.0h)), half3(0.299h, 0.587h, 0.114h));
+    half3 warmShadow = half3(luma * 0.92h, luma * 0.78h, luma * 0.82h);
+    rgb = lerp(rgb, warmShadow, (half)(ramp * 0.36));
+    rgb *= (half)lerp(1.0, sinkable01 > 0.5 ? 0.76 : 0.84, ramp);
+
+    // Domain-warped organic silk-marble liquid field (O(1), loop-free, zero tiled grids!).
+    // Produces flowing obsidian-black oil currents laced with silky blood-crimson topographic contour veins!
+    bool isGroundPool = (sinkable01 < 0.5) && (abs(nWS.y) >= 0.48);
+    float2 mUv = isGroundPool
+        ? posWS.xz * 0.26
+        : float2((abs(nWS.x) > abs(nWS.z) ? posWS.z : posWS.x) * 0.30, posWS.y * 0.26 + t * 0.16);
+
+    float2 w1 = float2(
+        FbtWinterValueNoise(mUv * 0.75 + float2(1.7, 3.1 + t * 0.12)) - 0.5,
+        FbtWinterValueNoise(mUv * 0.75 + float2(7.4 - t * 0.10, 5.2)) - 0.5) * 2.35;
+    float2 wp = mUv + w1;
+    float2 w2 = float2(
+        FbtWinterValueNoise(wp * 1.15 + float2(4.3 - t * 0.15, 9.1)) - 0.5,
+        FbtWinterValueNoise(wp * 1.15 + float2(11.2, 2.7 + t * 0.13)) - 0.5) * 1.35;
+    float swirlField = FbtWinterValueNoise((wp + w2) * 0.82);
+
+    // Silky glowing blood-crimson contour ribbons flowing through deep pitch-obsidian liquid!
+    float cPhase   = frac(swirlField * 4.2 - t * 0.11);
+    float bandDist = abs(cPhase - 0.5) * 2.0;
+    float silkVein = 1.0 - smoothstep(0.025, 0.19, bandDist);
+    float rubyGlow = 1.0 - smoothstep(0.08, 0.50, bandDist);
+    float veinCore = 1.0 - smoothstep(0.008, 0.065, bandDist);
+
+    half3 obsidianBase = half3(0.012h, 0.002h, 0.006h);
+    half3 crimsonSilk  = half3(0.62h, 0.022h, 0.044h) * (half)(rubyGlow * 0.65)
+                       + half3(1.12h, 0.055h, 0.085h) * (half)(silkVein * 0.88 * pulse)
+                       + half3(1.45h, 0.18h, 0.16h) * (half)(veinCore * 0.35 * pulse);
+
+    if (isGroundPool)
+    {
+        // Stage 1 (early decay): translucent crimson-black silk ripples seep across sunlit plaza tiles & asphalt.
+        // Stage 2-3 (mid -> peak decay): deep jet-black obsidian pools with bright silky crimson currents flood & swallow the ground!
+        float basinA = FbtWinterValueNoise((posWS.xz + w1 * 1.6) * 0.125);
+        float basinB = FbtWinterValueNoise((posWS.xz - w2 * 1.2) * 0.25 + float2(5.4, 9.2));
+        float poolField = basinA * 0.66 + basinB * 0.34;
+
+        // Translucent early seepage tint BEFORE full opaque obsidian pools close over the tiles (top-right look!).
+        float seepAmt = smoothstep(0.03, 0.34, local) * (1.0 - smoothstep(0.45, 0.85, local) * 0.35);
+        half3 seepTint = lerp(half3(0.08h, 0.01h, 0.02h), half3(0.88h, 0.045h, 0.075h), (half)saturate(silkVein * 0.9 + rubyGlow * 0.4));
+        rgb = lerp(rgb, seepTint, (half)(seepAmt * saturate(0.14 + silkVein * 0.42 + rubyGlow * 0.18)));
+
+        // Expanding opaque glossy black-and-crimson liquid pools!
+        float poolThresh = lerp(0.86, 0.18, pow(max(ramp, 1e-4), 0.86));
+        float poolEdgeDist = poolField - poolThresh;
+        float puddleMask = smoothstep(-0.022, 0.024, poolEdgeDist) * smoothstep(0.08, 0.32, local);
+        float wetShore   = smoothstep(-0.10, 0.010, poolEdgeDist) * (1.0 - puddleMask) * smoothstep(0.06, 0.30, local);
+        rgb *= (half)lerp(1.0, 0.45, wetShore * 0.85);
+
+        if (puddleMask > 0.001)
+        {
+            // Glossy curved liquid wave sheen + deep obsidian-crimson marbled pool!
+            float2 p = posWS.xz;
+            float phA = p.x * 1.35 + p.y * 0.95 - t * 2.2 + swirlField * 3.8;
+            float phB = p.x * 1.05 - p.y * 1.55 + t * 1.8 - swirlField * 2.6;
+            float3 nLiq = normalize(float3(cos(phA) * 0.14 - sin(phB) * 0.11, 1.0, cos(phA) * 0.10 + sin(phB) * 0.14));
+
+            float ndv = saturate(dot(nLiq, viewDir));
+            float fres = 0.12 + 0.88 * pow(max(1.0 - ndv, 1e-4), 2.5);
+            float3 keyDir = normalize(float3(0.32, 0.78, -0.54));
+            float3 hKey   = normalize(keyDir + viewDir);
+            float specPin = pow(max(saturate(dot(nLiq, hKey)), 1e-4), 48.0);
+
+            // Rich crimson-black pool rim right along the organic liquid border (matches the silky red pool edge!).
+            float poolLip = exp(-abs(poolEdgeDist) / 0.026) * smoothstep(0.10, 0.38, local);
+
+            half3 liquidCol = obsidianBase + crimsonSilk * (half)(0.78 + 0.34 * ramp);
+            liquidCol += half3(0.24h, 0.025h, 0.045h) * (half)(fres * 0.52);
+            liquidCol += half3(0.85h, 0.24h, 0.28h) * (half)(specPin * 0.65);
+            liquidCol += half3(0.95h, 0.055h, 0.085h) * (half)(poolLip * 0.58 * pulse);
+
+            float depthAlpha = saturate(puddleMask * lerp(0.84, 0.97, smoothstep(0.0, 0.09, poolEdgeDist)));
+            rgb = lerp(rgb, liquidCol, (half)depthAlpha);
+        }
+    }
+    else if (sinkable01 >= 0.5)
+    {
+        // Strictly on SINKING objects (buildings, apartments, FamilyMart, cars, lampposts, trees — NEVER static bridge rails!):
+        // Same obsidian-black & glowing crimson marbled liquid climbs the submerged base and stains/drips down facades!
+        float aboveFloor = posWS.y - _FbtDelusionWorldOrigin.y;
+        float tierGuard  = smoothstep(-0.50, -0.02, aboveFloor);
+        float wallU      = abs(nWS.x) > abs(nWS.z) ? posWS.z : posWS.x;
+        float lapWave    = sin(wallU * 1.9 - t * 3.0) * 0.14 + (swirlField - 0.5) * 0.45;
+        float wetHeight  = lerp(0.16, 1.85, ramp) + lapWave;
+
+        float submergeWet = (1.0 - smoothstep(wetHeight - 0.32, wetHeight + 0.18, aboveFloor)) * tierGuard * smoothstep(0.08, 0.34, local);
+        float meniscus    = exp(-abs(aboveFloor - wetHeight) / 0.085) * tierGuard * smoothstep(0.12, 0.42, local);
+
+        // Creeping marbled obsidian-crimson stains washing across sinking walls, balconies, car roofs & trees!
+        float wallStainField = swirlField * 0.68 + FbtWinterValueNoise(float2(wallU * 0.85, posWS.y * 0.22 + t * 0.40)) * 0.32;
+        float wallCover = smoothstep(lerp(0.92, 0.28, ramp), lerp(1.02, 0.48, ramp), wallStainField) * smoothstep(0.14, 0.62, local);
+
+        float ndvObj = saturate(dot(normalize(nWS), viewDir));
+        float objFres = pow(max(1.0 - ndvObj, 1e-4), 2.6);
+
+        half3 liquidCoat = obsidianBase + crimsonSilk * (half)(0.82 + 0.32 * ramp)
+                         + half3(0.32h, 0.03h, 0.05h) * (half)(objFres * 0.65);
+
+        float totalCover = saturate(max(submergeWet * 0.94, wallCover * 0.86));
+        rgb = lerp(rgb, liquidCoat, (half)totalCover);
+        rgb += half3(0.98h, 0.06h, 0.09h) * (half)(meniscus * (0.58 + 0.35 * objFres) * pulse);
+    }
+}
+
+void FbtApplyDelusionMapPostLight(float3 posWS, float3 nWS, inout half3 rgb)
+{
+    FbtApplyDelusionMapPostLight(posWS, nWS, rgb, 0.0);
+}
+
 void FbtApplyBuildingMadnessWarp(inout float3 posWS)
 {
     float mad = _FbtMadnessParams.x;
@@ -404,6 +632,19 @@ void FbtApplyWorldMadness(float3 posWS, float3 nWS, inout half3 albedo, inout ha
     float blackout = _FbtMadnessHeroPos.w;
     if (_FbtAngraDevourParams.x > 0.001)
         FbtApplyWorldAngraDevour(posWS, nWS, albedo, emission);
+    if (_FbtDelusionWorldParams.x > 0.001)
+    {
+        // Snuff lit windows & glowing signs as the illusion collapses into darkness.
+        float dLoc = FbtDelusionLocalFactor(posWS);
+        float emMaxD = max(emission.r, max(emission.g, emission.b));
+        if (emMaxD > 0.02 && dLoc > 0.05)
+        {
+            float3 wCell = floor(posWS * float3(0.85, 0.72, 0.85));
+            float wH = FbtDelusionHash31(wCell);
+            half3 snuff = wH > 0.78 ? half3(0.85h, 0.02h, 0.03h) * (half)emMaxD : emission * 0.02h;
+            emission = lerp(emission, snuff, (half)smoothstep(0.05, 0.65, dLoc));
+        }
+    }
     if (dereal <= 0.001 && glassesOff <= 0.001 && eclipse <= 0.001 && linesPulse <= 0.001 && blackout <= 0.001)
         return;
 
@@ -538,7 +779,8 @@ half4 FbtLitPBR(
     half smoothness,
     half3 emission,
     half alpha,
-    float fogFactor)
+    float fogFactor,
+    float delusionSinkable)
 {
     float fowVis = FbtFogVisibility(positionWS);
     half3 nWS = NormalizeNormalPerPixel(normalWS);
@@ -605,7 +847,22 @@ half4 FbtLitPBR(
         col.rgb = FbtApplyFogOfWarVis(col.rgb, fowVis);
 #endif
     }
+    FbtApplyDelusionMapPostLight(positionWS, (float3)nWS, col.rgb, delusionSinkable);
     return col;
+}
+
+half4 FbtLitPBR(
+    float4 positionCS,
+    float3 positionWS,
+    float3 normalWS,
+    half3 albedo,
+    half metallic,
+    half smoothness,
+    half3 emission,
+    half alpha,
+    float fogFactor)
+{
+    return FbtLitPBR(positionCS, positionWS, normalWS, albedo, metallic, smoothness, emission, alpha, fogFactor, 0.0);
 }
 
 half4 FbtLitMatte(
@@ -614,7 +871,8 @@ half4 FbtLitMatte(
     float4 posCS,
     half3 albedo,
     half3 emission,
-    float fogFactor)
+    float fogFactor,
+    float delusionSinkable)
 {
     half3 nWS = (half3)NormalizeNormalPerPixel(normalWS);
     FbtApplyWorldMadness(posWS, (float3)nWS, albedo, emission);
@@ -677,7 +935,19 @@ half4 FbtLitMatte(
 #if defined(_SURFACE_TYPE_TRANSPARENT)
     rgb = FbtApplyFogOfWarVis(rgb, fowVis);
 #endif
+    FbtApplyDelusionMapPostLight(posWS, (float3)nWS, rgb, delusionSinkable);
     return half4(rgb, 1.0h);
+}
+
+half4 FbtLitMatte(
+    float3 posWS,
+    float3 normalWS,
+    float4 posCS,
+    half3 albedo,
+    half3 emission,
+    float fogFactor)
+{
+    return FbtLitMatte(posWS, normalWS, posCS, albedo, emission, fogFactor, 0.0);
 }
 
 #endif

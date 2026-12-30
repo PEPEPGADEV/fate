@@ -36,6 +36,7 @@ namespace Fbt.Core
         const double RttAlpha = 0.125;
 
         readonly Simulation localWorld = new Simulation(isAuthority: false);
+        readonly DelusionIllusionWorld delusionIllusion = new DelusionIllusionWorld();
         Simulation localWorldAlias;
         readonly List<InputFrame> pending = new List<InputFrame>();
         readonly ByteArrayReadStream readStream = new ByteArrayReadStream();
@@ -59,8 +60,20 @@ namespace Fbt.Core
 
         Simulation ActiveLocalWorld => localWorldAlias ?? localWorld;
 
-        /// <summary>Unified display simulation: authoritative local mirror on host, interpolated server world on remote clients.</summary>
-        public Simulation World => IsLocalHost ? ActiveLocalWorld : Remote.World;
+        /// <summary>Authoritative display simulation (real server state on host or interpolated remote world on remote clients).</summary>
+        public Simulation AuthoritativeWorld => IsLocalHost ? ActiveLocalWorld : Remote.World;
+        /// <summary>Active display simulation: local delusion illusion sandbox when trapped in one, otherwise <see cref="AuthoritativeWorld"/>.</summary>
+        public Simulation World => delusionIllusion.Active ? delusionIllusion.World : AuthoritativeWorld;
+        /// <summary>True while the local player is trapped inside a forked delusion illusion simulation.</summary>
+        public bool IsDelusionIllusionActive => delusionIllusion.Active;
+        /// <summary>True when <see cref="World"/> steps locally on a 60 Hz timeline (local host or active local delusion illusion).</summary>
+        public bool UsesLocalTimeline => IsLocalHost || delusionIllusion.Active;
+        /// <summary>Monotonic counter incremented whenever the local player enters or shatters out of a delusion illusion.</summary>
+        public uint DelusionTransitionVersion => delusionIllusion.TransitionVersion;
+        /// <summary>True when the most recent delusion transition entered an illusion; false when it shattered back to reality.</summary>
+        public bool LastDelusionTransitionEntered => delusionIllusion.LastTransitionEntered;
+        /// <summary>0..1 collapse progression during the final lead window before the local delusion illusion shatters.</summary>
+        public float DelusionCollapseProgress => delusionIllusion.CollapseProgress;
         public RemoteInterpolation Remote { get; } = new RemoteInterpolation();
         /// <summary>True when fed directly from the local server on the same 60 Hz tick (no loopback or interpolation buffer).</summary>
         public bool IsLocalHost { get; private set; }
@@ -73,7 +86,7 @@ namespace Fbt.Core
         /// once the latest authoritative snapshot unpauses (preventing briefing-end deadlocks even under UDP loss).
         /// </summary>
         public bool ShouldAdvanceRemote =>
-            !IsLocalHost && !World.Paused && (!IsServerSimulationPaused || Remote.World.Tick < Remote.LatestTick);
+            !IsLocalHost && !AuthoritativeWorld.Paused && (!IsServerSimulationPaused || Remote.World.Tick < Remote.LatestTick);
         /// <summary>Alias for <see cref="World"/>: all units share one authoritative server timeline.</summary>
         public Simulation RemoteWorld => World;
         public MapNavGrid Nav
@@ -89,6 +102,7 @@ namespace Fbt.Core
                 localWorld.Nav = value;
                 if (localWorldAlias != null) localWorldAlias.Nav = value;
                 Remote.World.Nav = value;
+                delusionIllusion.Nav = value;
             }
         }
 
@@ -109,7 +123,17 @@ namespace Fbt.Core
         {
             localWorld.ReleaseDynamicOverlay();
             Remote.World.ReleaseDynamicOverlay();
+            delusionIllusion.ReleaseDynamicOverlay();
         }
+
+        /// <summary>Synchronizes the local delusion illusion sandbox against <see cref="AuthoritativeWorld"/>.</summary>
+        public bool SyncDelusionIllusion() => delusionIllusion.Sync(AuthoritativeWorld, OwnUnitId);
+
+        /// <summary>Advances the local delusion illusion simulation by one 60 Hz tick with the local player's order.</summary>
+        public void StepDelusionIllusionTick(Order localOrder) => delusionIllusion.StepTick(AuthoritativeWorld, localOrder);
+
+        /// <summary>Immediately clears any active local delusion illusion sandbox.</summary>
+        public void ClearDelusionIllusion() => delusionIllusion.Clear();
         internal int LocalReadCount { get; private set; }
         public int OwnUnitId { get; private set; } = -1;
         public Unit OwnUnit => World.GetUnit(OwnUnitId);
@@ -224,6 +248,7 @@ namespace Fbt.Core
             latestServerBriefingPaused = authoritativeWorld.IsEventBriefingPaused;
             SmoothedRttMs = 0.0;
             HasMeasuredRtt = true;
+            delusionIllusion.Sync(authoritativeWorld, ownUnitId);
         }
 
         /// <summary>
@@ -246,6 +271,7 @@ namespace Fbt.Core
             latestServerBriefingPaused = localWorld.IsEventBriefingPaused;
             SmoothedRttMs = 0.0;
             HasMeasuredRtt = true;
+            delusionIllusion.Sync(localWorld, ownUnitId);
         }
 
         /// <summary>Frames the server has not acked yet, oldest first: each input packet resends the newest of them.</summary>
@@ -255,6 +281,7 @@ namespace Fbt.Core
         public uint ResetControl(Simulation authoritativeWorld, int ownUnitId)
         {
             if (authoritativeWorld == null) throw new ArgumentNullException(nameof(authoritativeWorld));
+            delusionIllusion.Clear();
             uint discardThrough = nextSeq - 1;
             SyncLocalHost(authoritativeWorld, ownUnitId);
             return discardThrough;
@@ -267,6 +294,7 @@ namespace Fbt.Core
         public uint ResetControl(ArraySegment<byte> state, int ownUnitId, double now)
         {
             if (state.Array == null || state.Count < 8) throw new InvalidDataException("Snapshot too short.");
+            delusionIllusion.Clear();
             uint discardThrough = nextSeq - 1;
             pending.Clear();
             lastHeartbeatTransmitSec = double.NaN;
@@ -409,6 +437,7 @@ namespace Fbt.Core
                 if (drop > 0) pending.RemoveRange(0, drop);
                 if (pending.Count == 0) lastHeartbeatTransmitSec = double.NaN;
             }
+            delusionIllusion.Sync(AuthoritativeWorld, OwnUnitId);
             return true;
         }
 
@@ -467,6 +496,7 @@ namespace Fbt.Core
                 lastHeartbeatTransmitSec = double.NaN;
                 Array.Clear(sentSeqs, 0, sentSeqs.Length);
             }
+            delusionIllusion.Sync(AuthoritativeWorld, OwnUnitId);
             return true;
         }
 

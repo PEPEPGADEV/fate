@@ -1482,6 +1482,8 @@ namespace Fbt.View
             Unit actorHero = CanCommandInspected && CommandHeroId >= 0 && world.GetUnit(CommandHeroId) is Unit cmdHero
                 ? cmdHero
                 : net.Client.OwnUnit;
+            if (actorHero != null && world.GetPossessedUnit(actorHero) is Unit possessedHero && possessedHero.IsAlive)
+                return possessedHero;
             if (world.Rounds.Duel.IsTriadArena && actorHero != null && (actorHero.Team == 0 || actorHero.Team == 1))
                 return world.GetTriadControlledHero(actorHero) ?? actorHero;
             return actorHero;
@@ -1575,7 +1577,9 @@ namespace Fbt.View
             if (world.IsCombatFrozenByRoundEvent) { NotifyRejected(-1, "ФИНАЛ РАУНДА"); return; }
             if (world.IsItemLockedInDuel(commandHero, item))
             {
-                NotifyRejected(-1, world.Rounds.TohnoMansionEvent.Active ? "МАСТЕРА ЗАБЛОКИРОВАНЫ" : "ОТКЛЮЧЁН В ДУЭЛИ");
+                NotifyRejected(-1, commandHero.BlocksItemUse(item.Id)
+                    ? "ЗАБЛОКИРОВАНО ИЛЛЮЗИЕЙ"
+                    : (world.Rounds.TohnoMansionEvent.Active ? "МАСТЕРА ЗАБЛОКИРОВАНЫ" : "ОТКЛЮЧЁН В ДУЭЛИ"));
                 return;
             }
             if (item.Id == ItemId.DuelTagIn)

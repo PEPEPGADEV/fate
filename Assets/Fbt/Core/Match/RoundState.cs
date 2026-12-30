@@ -479,22 +479,76 @@ namespace Fbt.Core
             return false;
         }
 
+        static bool IsUnitIsolatedFromZoneByAnyAbility(Simulation sim, List<Unit> units, int unitId)
+        {
+            if (unitId < 0) return false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var owner = units[i];
+                if (!owner.IsAlive) continue;
+                for (int a = 0; a < owner.abilities.Count; a++)
+                {
+                    if (owner.abilities[a] is ICaptureZoneIsolationAbility iso
+                        && iso.TryGetCaptureZoneIsolatedUnits(sim, owner, out var first, out var second)
+                        && ((first != null && first.Id == unitId) || (second != null && second.Id == unitId)))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        bool IsCaptureZoneSuspendedByAbilities(Simulation sim, List<Unit> units)
+        {
+            if (sim == null) return false;
+            int isolatedVictimTeamMask = 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var owner = units[i];
+                if (!owner.IsAlive) continue;
+                for (int a = 0; a < owner.abilities.Count; a++)
+                {
+                    if (owner.abilities[a] is not ICaptureZoneIsolationAbility iso
+                        || !iso.TryGetCaptureZoneIsolatedUnits(sim, owner, out _, out var victim))
+                        continue;
+                    if (victim != null && Simulation.IsRoundHero(victim) && (victim.IsAlive || victim.RoundRevivePending)
+                        && (!Duel.IsFighting || Duel.IsDuelist(victim)))
+                        isolatedVictimTeamMask |= 1 << victim.Team;
+                }
+            }
+            if (isolatedVictimTeamMask == 0) return false;
+
+            int outsideAliveMask = 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!Simulation.IsRoundHero(u) || !u.IsAlive) continue;
+                if (Duel.IsFighting && !Duel.IsDuelist(u)) continue;
+                if ((isolatedVictimTeamMask & (1 << u.Team)) == 0) continue;
+                if (u.PossessedByHeroId >= 0 || sim.IsInVoidTrial(u) || IsUnitIsolatedFromZoneByAnyAbility(sim, units, u.Id))
+                    continue;
+                outsideAliveMask |= 1 << u.Team;
+            }
+            return (isolatedVictimTeamMask & ~outsideAliveMask) != 0;
+        }
+
         internal bool StepCaptureZone(Simulation sim, List<Unit> units, float globalDt, float epsilon, out int winner, out int team0InZone, out int team1InZone)
         {
             winner = -1;
             team0InZone = 0;
             team1InZone = 0;
             if (!HasCaptureZone) return false;
-            bool angraBlocksZone = AngraMainyu.Active && AngraMainyu.BossAlive;
+            bool zoneSuspendedNow = (AngraMainyu.Active && AngraMainyu.BossAlive)
+                || LenSnowstorm.IsCaptureZoneSuspended(sim)
+                || IsCaptureZoneSuspendedByAbilities(sim, units);
             if (ZoneActivationRemaining > 0f)
             {
                 ZoneActivationRemaining = ZoneActivationRemaining - globalDt <= epsilon
                     ? 0f : ZoneActivationRemaining - globalDt;
                 ZoneContested = false;
-                ZoneCaptureSuspended = ZoneActivationRemaining <= 0f && (angraBlocksZone || LenSnowstorm.IsCaptureZoneSuspended(sim));
+                ZoneCaptureSuspended = ZoneActivationRemaining <= 0f && zoneSuspendedNow;
                 return false;
             }
-            if (angraBlocksZone || LenSnowstorm.IsCaptureZoneSuspended(sim))
+            if (zoneSuspendedNow)
             {
                 ZoneContested = false;
                 ZoneCaptureSuspended = true;
@@ -510,8 +564,10 @@ namespace Fbt.Core
                     || !(Vector2.DistanceSquared(u.Position, ZoneCenter) <= r2)
                     || (Duel.IsFighting && !Duel.IsDuelist(u))
                     || u.IsHiddenFromMap
+                    || u.PossessedByHeroId >= 0
                     || (u.IsComboProtected && sim.UnitHeight(u) > ZoneMaxHeight)
-                    || IsExcludedByAbility(u))
+                    || IsExcludedByAbility(u)
+                    || IsUnitIsolatedFromZoneByAnyAbility(sim, units, u.Id))
                     continue;
                 u.ZoneContestSeconds += globalDt;
                 if (u.Team == 0) c0++;

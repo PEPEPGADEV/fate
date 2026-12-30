@@ -1367,8 +1367,10 @@ namespace Fbt.View
                 }
             }
 
-            var drivenVehicle = own != null ? world?.GetDrivenVehicle(own) : null;
-            var controlled = drivenVehicle != null ? drivenVehicle
+            var possessedUnit = own != null ? world?.GetPossessedUnit(own) : null;
+            var drivenVehicle = possessedUnit == null && own != null ? world?.GetDrivenVehicle(own) : null;
+            var controlled = possessedUnit != null ? possessedUnit
+                : drivenVehicle != null ? drivenVehicle
                 : !minimalHud && playerInput != null && playerInput.ControllingCompanion && own != null ? world.GetControlledCompanion(own) ?? own
                 : !minimalHud && playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
             Unit inspected = null;

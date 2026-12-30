@@ -541,7 +541,10 @@ namespace Fbt.Core
             {
                 var other = units[i];
                 if (other == unit || !other.IsAlive || other.Id == dash.IgnoreId) continue;
-                if (!dash.Parried && (IsFreeForAll ? !SkillOpponent(unit, other) : (other.Team == unit.Team && (dash.AbilityIndex < 0 || !SkillOpponent(unit, other))))) continue;
+                bool possessedInvolved = unit.PossessedAttackTeam >= 0 || other.PossessedAttackTeam >= 0;
+                if (!dash.Parried && (IsFreeForAll || possessedInvolved
+                    ? !SkillOpponent(unit, other)
+                    : (other.Team == unit.Team && (dash.AbilityIndex < 0 || !SkillOpponent(unit, other))))) continue;
                 if (!dash.Parried && IsHarmPrevented(unit, other)) continue;
                 if (IsBenchedInDuel(other)) continue;
                 // Targets where the dasher's player saw them (lag compensation).
@@ -550,7 +553,7 @@ namespace Fbt.Core
                 if (!other.IsTargetable || other.IsProtected || other.IsComboProtected) continue;
                 if ((IsFreeForAll
                         ? IsDirectOnlyFrom(other, dash.Parried ? null : unit)
-                        : IsDirectOnlyFrom(other, dash.Parried ? (other.Team == 0 ? 1 : 0) : unit.Team))
+                        : IsDirectOnlyFrom(other, dash.Parried ? (other.Team == 0 ? 1 : 0) : unit.EffectiveAttackTeam))
                     && !(dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex].IsDirectDashHitFor(dash, other.Id)))
                     continue;
                 hitCandidates.Add((other, seen));

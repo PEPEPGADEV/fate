@@ -163,8 +163,8 @@ namespace Fbt.Core
 
     /// <summary>
     /// Applied to every round hero for the duration of the Round 12 Pepsiman Containment Breach:
-    /// tracks incoming damage over a 3 s sliding window so crossing 200 damage knocks a random
-    /// Pepsi/Cola can out of the hero's inventory (with no passive move-speed bonus).
+    /// tracks incoming hostile damage (excluding Pepsiman himself) over a 3 s sliding window so
+    /// crossing 200 damage knocks a random Pepsi/Cola can out of the hero's inventory (with no passive move-speed bonus).
     /// </summary>
     public sealed class PepsimanEventHeroModifier : Modifier
     {

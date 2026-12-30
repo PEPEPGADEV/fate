@@ -804,10 +804,17 @@ namespace Fbt.View
                     return;
                 }
                 if (IsReadOnlyInspect) return;
+                bool possessingEconHero = economyHero != null && ownHero != null && economyHero != ownHero && economyHero.PossessedByHeroId == ownHero.Id;
                 if (e.button == 0)
                 {
                     e.StopPropagation();
                     CloseItemContextMenu();
+                    if (possessingEconHero)
+                    {
+                        if (!isStash && playerInput != null)
+                            playerInput.ClickItemSlot(slotIndex);
+                        return;
+                    }
                     if (economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty && !IsItemConcealed(economyHero, slotIndex))
                     {
                         if (!isStash && economyHero == ownHero && ownHeroIllusionSkillForbid && playerInput != null)
@@ -832,6 +839,7 @@ namespace Fbt.View
                 else if (e.button == 1)
                 {
                     e.StopPropagation();
+                    if (possessingEconHero) return;
                     CancelItemDrag(slotRoot, e.pointerId);
                     if (economyHero != null && IsItemConcealed(economyHero, slotIndex))
                     {
@@ -1174,7 +1182,7 @@ namespace Fbt.View
         bool IsItemConcealed(Unit hero, int slot) =>
             slot >= 0 && slot < ItemCatalog.MainSlotCount && HudPerception.InventoryEffect(ownHero, hero) != null;
 
-        void UpdateEconomy(Simulation world, Unit hero, bool readOnly = false)
+        void UpdateEconomy(Simulation world, Unit hero, bool readOnly = false, bool showItemKeycaps = false)
         {
             economyHero = hero;
             if (economyCard == null) return;
@@ -1341,7 +1349,7 @@ namespace Fbt.View
                 }
 
                 if (i < ItemCatalog.MainSlotCount)
-                    HudChrome.SetDisplay(view.Keycap, !readOnly);
+                    HudChrome.SetDisplay(view.Keycap, (!readOnly || showItemKeycaps) && !duelItemLocked);
 
                 bool mutedItem = !concealedSlot && !inspectedHeroFogged && !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount && hero.IsSilenced;
                 HudChrome.SetClass(view.Root, "filled", !item.IsEmpty);

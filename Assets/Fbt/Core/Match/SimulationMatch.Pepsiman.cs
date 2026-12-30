@@ -652,6 +652,13 @@ namespace Fbt.Core
             if (!IsAuthority || !Rounds.PepsimanRace.IsActive) return;
             if (hero == null || !IsRoundHero(hero) || !(dealt > 0f)) return;
             if (source != null && source.Team == hero.Team) return;
+            if (source != null && (source.Id == Rounds.PepsimanRace.AnomalyUnitId
+                || source.Loadout == Loadouts.Pepsiman
+                || PepsimanRunnerModifier.Of(source) != null))
+            {
+                if (!hero.IsAlive) PepsimanEventHeroModifier.Of(hero)?.ClearDamageWindow();
+                return;
+            }
 
             var mod = PepsimanEventHeroModifier.Of(hero);
             if (mod == null)

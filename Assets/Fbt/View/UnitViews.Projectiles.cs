@@ -156,7 +156,7 @@ namespace Fbt.View
                 actualStep = hasTrack ? tr.CurPos - tr.PrevPos : p.Position - p.From;
                 pushed = System.Numerics.Vector2.DistanceSquared(actualStep, nominalStep) > 4f;
             }
-            if (boundClient != null && !boundClient.IsLocalHost
+            if (boundClient != null && !boundClient.UsesLocalTimeline
                 && boundClient.Remote.TryGetProjectilePosition(p.Id, out var interpPos))
                 return interpPos;
             float clampedT = Mathf.Clamp01(t);

@@ -86,6 +86,12 @@ namespace Fbt.View
             HoverOutlineRenderFeature.ClearRendSpace();
             HoverOutlineRenderFeature.ClearNoirAim();
             HoverOutlineRenderFeature.ClearChromaticSever();
+            HoverOutlineRenderFeature.ClearDelusionDecay();
+            MapSky.Current?.SetLocalDelusionDecay(0f);
+            FuyukiWinterTheme.SetDelusionMaterialSwapRequired(MapWorld.Current, false);
+            delusionWorldAudio.Clear();
+            wasDelusionDecayRendered = false;
+            delusionShatterRemaining = 0f;
             ActiveFirstPersonCamera = default;
             FirstPersonHiddenUnitId = -1;
             FirstPersonHitmarkerAlpha = 0f;
@@ -121,7 +127,12 @@ namespace Fbt.View
                 StepVespaShinAuras();
                 StepBillyBulletTrails(wasWorldPaused);
                 for (int i = 0; i < entries.Count; i++)
-                    entries[i].LoadoutView?.OnLateUpdate(this, entries[i], i);
+                {
+                    var lv = entries[i].LoadoutView;
+                    if (lv == null) continue;
+                    try { lv.OnLateUpdate(this, entries[i], i); }
+                    catch (System.Exception ex) { Debug.LogException(ex, this); }
+                }
                 // Sample after all cross-unit pose adjustments, including holds and cinematic moves.
                 foreach (var e in entries)
                     e.Double?.CopyPose(e);
@@ -323,6 +334,8 @@ namespace Fbt.View
             Loadouts.SheerHeartAttack => new KiraLoadoutView(KiraViewRole.SheerHeartAttack),
             Loadouts.Okada => new OkadaLoadoutView(),
             Loadouts.RyougiShiki => new RyougiShikiLoadoutView(),
+            Loadouts.Hassan => new HassanLoadoutView(),
+            Loadouts.KnifeTrap => new HassanTrapView(),
             Loadouts.TohnoShiki => new TohnoShikiLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.DarkSakura or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             Loadouts.Pepsiman => new PepsimanUnitView(),
@@ -361,6 +374,8 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.SheerHeartAttack) return new KiraLoadoutView(KiraViewRole.SheerHeartAttack);
             if (unit.Loadout == Loadouts.Okada || OkadaD.Of(unit) != null) return new OkadaLoadoutView();
             if (unit.Loadout == Loadouts.RyougiShiki || RyougiShikiD.Of(unit) != null) return new RyougiShikiLoadoutView();
+            if (unit.Loadout == Loadouts.Hassan || HassanD.Of(unit) != null) return new HassanLoadoutView();
+            if (unit.Loadout == Loadouts.KnifeTrap) return new HassanTrapView();
             if (unit.Loadout == Loadouts.TohnoShiki) return new TohnoShikiLoadoutView();
             if (unit.Loadout == Loadouts.Valencina || ValencinaD.Of(unit) != null) return new ValencinaLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
@@ -375,7 +390,7 @@ namespace Fbt.View
 
         internal GameObject GetPreviewPrefab(string loadout) => loadout switch
         {
-            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.Rohan or Loadouts.TohnoShiki or Loadouts.Valencina or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack or Loadouts.Okada or Loadouts.RyougiShiki => ResolveHeroPrefab(loadout),
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.Rohan or Loadouts.TohnoShiki or Loadouts.Valencina or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack or Loadouts.Okada or Loadouts.RyougiShiki or Loadouts.Hassan => ResolveHeroPrefab(loadout),
             Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
             Loadouts.Rin => rinModel != null ? rinModel : unitModel,
             Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,

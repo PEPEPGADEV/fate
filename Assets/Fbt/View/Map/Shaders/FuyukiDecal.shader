@@ -140,6 +140,7 @@ Shader "Fbt/Map/FuyukiDecal"
                 float fogCoord = InitializeInputDataFog(float4(i.positionWS, 1.0), i.fogFactor);
                 col = MixFog(col, fogCoord);
                 col = FbtApplyFogOfWarVis(col, fowVis);
+                FbtApplyDelusionMapPostLight(i.positionWS, (float3)nWS, col);
                 return half4(col, decalAlpha);
             }
             ENDHLSL

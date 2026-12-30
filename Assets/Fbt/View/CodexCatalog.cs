@@ -1027,6 +1027,59 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
                     node.Tags.Add(new CodexTag($"Рывок LVL 3 ({oc.DashRange:0}) → дуэль на реакцию с блефами ({oc.FlashMinDelay:0.##}–{oc.FlashMaxDelay:0.##} с) → полная чистая серия FGO, клэш ({oc.ClashDamagePercent:0}%) или отбив с кражей приёма в R", CodexTagKind.Combo));
                     break;
+                case HassanD hd:
+                    node.Tags.Add(new CodexTag($"Простой у стены (не пропов) {hd.StandStealthDelay:0.#} с → оптический камуфляж (не спадает при ходьбе вдоль домов; запас {hd.StealthLingerDuration:0.#} с тратится только вдали от стен, −{hd.StealthCastCost:0.##} с за применение) · >{hd.StealthDisruptDamage:0} прямого урона сбивает на {hd.StealthDisruptDuration:0.#} с", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag($"Сброс плаща + рывок ({hd.DashDistance:0}) + неуязвимость {hd.InvulnerabilityDuration:0.#} с + оптический камуфляж {hd.CloakDuration:0.#} с · без плаща сопротивление магии = 0", CodexTagKind.Synergy));
+                    if (hd.Recast != null)
+                    {
+                        var recNode = CreateNode(hd.Recast, unit, -1, "D → D", $"ПОВТОРНОЕ ПРИМЕНЕНИЕ · укрытие в плаще ({hd.RecastWindow:0.#} с)", CodexLinkKind.Recast);
+                        recNode.Tags.Add(new CodexTag($"Истинная невидимость в плаще + клон в камуфляже ({hd.CloneHealth:0} здоровья) · Q — веер кинжалов, W +{hd.CloakEmpowerWRangeBonus:0}", CodexTagKind.Combo));
+                        node.Children.Add(recNode);
+                    }
+                    break;
+                case HassanQ hq:
+                    node.Tags.Add(new CodexTag($"{hq.DirkCount} кинжал сквозь стены (до {hq.BaseMaxCharges} зарядов) · со стены W — веер из {hq.WallFanDirkCount} кинжалов · из плаща D — круговой веер из {hq.FanDirkCount} кинжалов (до {hq.FanMaxHitsPerTarget} по цели) · +{hq.FlankBonusPoisonPct:0}% яда в спину", CodexTagKind.Synergy));
+                    break;
+                case HassanW hw:
+                    node.Tags.Add(new CodexTag($"{hw.BaseMaxCharges} заряда ({hw.BetweenChargeCooldown:0.#} с между зарядами, восстановление {hw.ChargeRestoreTime:0.#} с) · перепрыгивает малые объекты, всегда останавливается на зданиях · прыжок в плащ D бесплатно вызывает веер Q", CodexTagKind.Synergy));
+                    if (hw.Recast != null)
+                    {
+                        var recNode = CreateNode(hw.Recast, unit, -1, "W → W", $"ПОВТОРНОЕ ПРИМЕНЕНИЕ · зацеп на стене ({hw.WallPerchDuration:0.#} с)", CodexLinkKind.Recast);
+                        recNode.Tags.Add(new CodexTag($"Векторный отскок на {hw.WallReboundDistance:0} ({hw.ReboundAgiMult:0.##} × ЛОВ, пролёт мимо врага поражает кинжалом и накладывает стак яда как от Q) · на стене доступны только 1 веер Q, W2, предметы и Мастер · оглушение сбивает со стены", CodexTagKind.Combo));
+                        node.Children.Add(recNode);
+                    }
+                    break;
+                case HassanE he:
+                    node.Tags.Add(new CodexTag($"Срыв бинтов ({he.UnsealRadius:0}, отбрасывание {he.UnsealPushDistance:0}) + плащ на земле как от D → стойка Шайтана на {he.BaseStanceDuration:0.#} с (+{he.MoveSpeedPct:0}% скорости, удары {he.TransplantAttackRange:0} с темпом ×{he.TransplantAttackRateMult:0.##} вспарывают {he.ClawCarvePoisonPct:0}% яда в чистый урон и исцеление)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"В стойке Q выпускает ближний веер LVL 2 из {he.ShotgunDirkCount} кинжалов на дальность {he.ShotgunRange:0} (до {he.ShotgunMaxHitsPerTarget} попаданий по одной цели)", CodexTagKind.Combo));
+                    if (he.Recast != null)
+                    {
+                        var recNode = CreateNode(he.Recast, unit, -1, "E → E", $"ПОВТОРНОЕ ПРИМЕНЕНИЕ · завершающий удар в стойке ({he.BaseStanceDuration:0.#} с)", CodexLinkKind.Recast);
+                        recNode.Tags.Add(new CodexTag($"Рубящий удар ({he.FinisherRange:0}, {he.FinisherAgiMult:0.##} × ЛОВ + вспарывание {he.FinisherCarvePoisonPct:0}% яда в чистый урон и исцеление) + зашивание плоти ({he.FinisherBaseHealAgiMult:0.##} × ЛОВ) и +1 заряд Q по герою/Мастеру → отскок назад на {he.BackhopDistance:0}", CodexTagKind.Combo));
+                        node.Children.Add(recNode);
+                    }
+                    break;
+                case HassanF hf:
+                    node.Tags.Add(new CodexTag($"Ловушка на домах, деревьях и стенах (до {hf.MaxTraps}, перезарядка слота {hf.SlotCooldown:0.#} с после срабатывания/поломки, дистанция {hf.MinTrapSpacing:0}) · видна {hf.VisibleDuration:0.#} с → невидимость · авто-выстрел Q в радиусе {hf.TriggerRadius:0}", CodexTagKind.Synergy));
+                    break;
+                case HassanT ht:
+                    node.Tags.Add(new CodexTag($"Песчаная туча ({ht.CastRange:0}, радиус {ht.BaseCloudRadius:0}, {ht.BaseCloudDuration:0.#} с): невидимость Хассана вместо маскировки, невидимые кинжалы Q, ловушки F скрыты от истинного зрения, врагам −{ht.SlowPct:0}% бега и −{ht.VisionReduction:0} обзора", CodexTagKind.Synergy));
+                    break;
+                case HassanR hr:
+                    node.Tags.Add(new CodexTag($"Разматывание руки с доводкой ({hr.CastTime:0.#} с) → снаряд сквозь стены ({hr.BaseRange:0}, LVL {hr.BaseCombatLevel}, без урона при касании)", CodexTagKind.Combo));
+                    if (hr.Recast != null)
+                    {
+                        var recNode = CreateNode(hr.Recast, unit, -1, "R → R", $"ПОВТОРНОЕ ПРИМЕНЕНИЕ · через {hr.ArmDelay:0.#} с · сжатие {hr.CrushWindup:0.##} с · вся карта", CodexLinkKind.Recast);
+                        recNode.Tags.Add(new CodexTag($"Чистый урон ({hr.CrushAgiMult:0.##} × ЛОВ + {hr.CrushMaxHpPct:0.#}% макс. здоровья + {hr.PoisonDetonatePct:0}% яда) + «Разрыв сердца» ({hr.CurseDuration:0.#} с: −{hr.CurseSlowPct:0}% скорости, −{Mathf.Abs(hr.CurseOutgoingDmgPct):0}% урона, +{hr.CurseIncomingAmpPct:0}% входящего, −{hr.CurseHealReductionPct:0}% исцеления)", CodexTagKind.Combo));
+                        node.Children.Add(recNode);
+                    }
+                    break;
+                case HassanCombo hg:
+                    node.RequiresRelic = true;
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag($"Истинная невидимость ({hg.StalkDuration:0.#} с, +{hg.StalkMoveSpeedBonus:0} скорости, беззвучно) → контроль врага ({hg.PossessDuration:0.#} с, без G, только Свиные кирпичи, бой на стороне команды Хассана; в 1 на 1 захват зоны отключён и овертайм продлевается) → удар в сердце из-за спины ({hg.PierceAgiMult:0.##} × ЛОВ чистым, {hg.SoloPierceAgiMult:0.##} × ЛОВ в 1 на 1 + {hg.PoisonDetonatePct:0}% яда)", CodexTagKind.Combo));
+                    break;
                 case TohnoShikiQ tq:
                     node.Tags.Add(new CodexTag($"С глазами: LVL {tq.CombatLevel + 1}", CodexTagKind.Synergy));
                     if (NanayaQ.Of(unit) is NanayaQ nq)

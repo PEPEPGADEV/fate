@@ -839,6 +839,42 @@ namespace Fbt.Core
             SquashAbility.Of(squash)?.ArmFromChest(this, squash, victim);
         }
 
+        internal Unit SpawnOrReuseObjective(Unit ownerHero, string loadout, Vector2 pos, float maxHp)
+        {
+            if (!IsAuthority || ownerHero == null) return null;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == UnitKind.Objective && !u.IsAlive && u.Team == ownerHero.Team && u.Loadout == loadout)
+                {
+                    u.OwnerUnitId = ownerHero.Id;
+                    u.BaseMaxHealth = maxHp;
+                    u.MaxHealth = maxHp;
+                    u.Health = maxHp;
+                    u.MoveSpeed = 0f;
+                    u.BaseTimeScale = 1f;
+                    u.modifiers.Clear();
+                    u.Dash = null;
+                    u.Knockback = null;
+                    u.MoveTarget = null;
+                    ResetUnitTransientEventsAndProjectiles(u);
+                    u.SnapPosition(pos, Tick);
+                    for (int a = 0; a < u.abilities.Count; a++)
+                    {
+                        u.abilities[a].CooldownRemaining = 0f;
+                        u.abilities[a].ResetSnapshotState();
+                    }
+                    SyncTimeScales();
+                    return u;
+                }
+            }
+            var spawned = Spawn(ownerHero.Team, pos, maxHp, 0f, loadout);
+            spawned.Kind = UnitKind.Objective;
+            spawned.OwnerUnitId = ownerHero.Id;
+            spawned.LastTeleportTick = Tick;
+            return spawned;
+        }
+
         Unit SpawnOrReuseStrashilkaUnit(Unit ownerHero, string loadout, Vector2 pos)
         {
             for (int i = 0; i < units.Count; i++)
@@ -884,6 +920,8 @@ namespace Fbt.Core
                     if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
                         return false;
                     float range = ItemCatalog.CastRange(id);
+                    if (target.MaxHostileUnitTargetRange > 0f)
+                        range = range > 0f ? Math.Min(range, target.MaxHostileUnitTargetRange) : target.MaxHostileUnitTargetRange;
                     var seen = SeenPosition(hero, target);
                     if (range > 0f && Vector2.DistanceSquared(origin, seen) > range * range)
                     {
@@ -900,6 +938,8 @@ namespace Fbt.Core
                     if (!IsValidPepsimanCanTarget(hero, id, target))
                         return false;
                     float range = ItemCatalog.CastRange(id);
+                    if (AreHostile(hero, target) && target.MaxHostileUnitTargetRange > 0f)
+                        range = range > 0f ? Math.Min(range, target.MaxHostileUnitTargetRange) : target.MaxHostileUnitTargetRange;
                     if (range > 0f && Vector2.DistanceSquared(origin, target.Position) > range * range)
                     {
                         outOfRange = true;
@@ -1626,16 +1666,20 @@ namespace Fbt.Core
             target != null && target.IsCamouflaged && target.Team != viewerTeam && (viewerTeam < 0 || !HasTrueSight(target, viewerTeam));
 
         /// <summary>True when <paramref name="target"/> is optically camouflaged and not exposed by True Sight for <paramref name="viewer"/>.</summary>
-        public bool IsCamouflagedFrom(Unit target, Unit viewer) =>
-            target != null && target.IsCamouflaged && (viewer == null || (AreHostile(target, viewer) && !HasTrueSightFor(target, viewer)));
+        public bool IsCamouflagedFrom(Unit target, Unit viewer)
+        {
+            if (viewer != null && viewer.PossessedByHeroId >= 0 && GetUnit(viewer.PossessedByHeroId) is Unit possessor && possessor.IsAlive)
+                viewer = possessor;
+            return target != null && target.IsCamouflaged && (viewer == null || (AreHostile(target, viewer) && !HasTrueSightFor(target, viewer)));
+        }
 
         /// <summary>True when <paramref name="target"/> ignores non-direct AoE hits from <paramref name="attackerTeam"/>.</summary>
         public bool IsDirectOnlyFrom(Unit target, int attackerTeam) =>
-            target != null && (target.IsDirectOnly || IsCamouflagedFrom(target, attackerTeam));
+            target != null && (target.IsDirectOnly || (target.IsCamouflageDirectOnly && IsCamouflagedFrom(target, attackerTeam)));
 
         /// <summary>True when <paramref name="target"/> ignores non-direct AoE hits from <paramref name="attacker"/>.</summary>
         public bool IsDirectOnlyFrom(Unit target, Unit attacker) =>
-            target != null && (target.IsDirectOnly || IsCamouflagedFrom(target, attacker));
+            target != null && (target.IsDirectOnly || (target.IsCamouflageDirectOnly && IsCamouflagedFrom(target, attacker)));
 
         public bool HasTeamEnemyFogVision(int viewerTeam)
         {
@@ -1762,6 +1806,9 @@ namespace Fbt.Core
                 return HasSightFor(viewer, target.Position);
             }
             if (viewer == null) return true;
+            if (viewer.PossessedByHeroId >= 0 && target != viewer && !target.SharesOwner(viewer)
+                && GetUnit(viewer.PossessedByHeroId) is Unit possessor && possessor.IsAlive)
+                return IsVisibleTo(target, possessor);
             if (AreAllies(target, viewer))
             {
                 if (target == viewer || target.SharesOwner(viewer)) return true;

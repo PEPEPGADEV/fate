@@ -332,7 +332,7 @@ namespace Fbt.View
                         {
                             if (projs[i].Id == q.ProjectileId)
                             {
-                                if (!client.IsLocalHost && client.Remote.TryGetProjectilePosition(projs[i].Id, out var rp))
+                                if (!client.UsesLocalTimeline && client.Remote.TryGetProjectilePosition(projs[i].Id, out var rp))
                                     tipSim = rp;
                                 else
                                     tipSim = owner.SampleTrackedProjectileSimPos(projs[i], client.World, owner.frameInterpT, own: true, out _, out _);

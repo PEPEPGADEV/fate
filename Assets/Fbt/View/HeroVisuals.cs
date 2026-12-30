@@ -788,6 +788,46 @@ namespace Fbt.View
                 RyougiShikiFx.MdxFlashLine,
             },
         };
+        static readonly HeroVisual Hassan = new HeroVisual
+        {
+            Name = "ХАССАН ПРОКЛЯТОЙ РУКИ",
+            ShortName = "ХАССАН",
+            RoleSubtitle = "Старец Горы · Сокрытие присутствия, отравленные кинжалы и Забания",
+            AccentColor = new Color(0.84f, 0.18f, 0.34f, 1f),
+            Portrait = "Hud/hassan_portrait",
+            TopBanner = "Hud/hassan_top",
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+                HassanLoadoutView.MdxHitBlood,
+                HassanLoadoutView.MdxPoisonSplash,
+                HassanLoadoutView.MdxZabaniyaUnseal,
+                HassanLoadoutView.MdxCloakAirBreak,
+                HassanLoadoutView.MdxHeartCrushBurst,
+                HassanLoadoutView.MdxSandVortex,
+                HassanLeapFx.MdxAirBreak,
+                HassanLeapFx.MdxGroundWind,
+                HassanLeapFx.MdxPressureRing,
+                HassanLeapFx.MdxFlightSheath,
+                HassanLeapFx.MdxSwirlWind,
+                HassanLoadoutView.VpcfWindVortex,
+                HassanLoadoutView.VpcfCrimsonCharge,
+                HassanLoadoutView.VpcfCrushBlood,
+                HassanLoadoutView.VpcfCrushBloodMist,
+                HassanDelusionFx.VpcfPierceThrust,
+                HassanDelusionFx.VpcfArterialCrit,
+                HassanDelusionFx.MdxBloodSpray,
+            },
+        };
+        static readonly HeroVisual KnifeTrap = new HeroVisual
+        {
+            Name = "ЛОВУШКА С НОЖАМИ",
+            ShortName = "ЛОВУШКА",
+            RoleSubtitle = "Скрытая ловушка Хассана · 1 ед. здоровья, бросок кинжала по отравленному врагу",
+            AccentColor = new Color(0.84f, 0.18f, 0.34f, 1f),
+            Portrait = "Hud/hassan_f",
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(Unit unit, bool isOwnerViewer = true) =>
@@ -836,6 +876,8 @@ namespace Fbt.View
             Loadouts.SheerHeartAttack => SheerHeartAttack,
             Loadouts.Okada => Okada,
             Loadouts.RyougiShiki => RyougiShiki,
+            Loadouts.Hassan => Hassan,
+            Loadouts.KnifeTrap => KnifeTrap,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

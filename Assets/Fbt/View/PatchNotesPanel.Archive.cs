@@ -7,6 +7,86 @@ namespace Fbt.View
         static PatchVersion[] BuildArchivedVersions() => new[]
         {
             new PatchVersion(
+                "0.6.27",
+                "2026-12-27",
+                "Ли Шувэнь: правки уровней и контроля W/R/T; Тёмная Сакура: старт с 1-й стадии и спасение червяком; +1 000 золота за победу в раунде",
+                new[]
+                {
+                    new PatchGroup(
+                        "Ли Шувэнь",
+                        "ГЕРОЙ",
+                        "cat-hero",
+                        "Hud/li_shuwen_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "W (Удар плечом): уровень повышен до LVL 1 (вместо без LVL). С таланта «Шквал бацзи» (серия ударов клона и финальный толчок) убрано оглушение — оглушает по-прежнему только удар о стену.",
+                                "Hud/li_shuwen_w_flurry",
+                                loadoutTag: Loadouts.LiShuwen),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "R (Удар без второго шанса): удары серии повышены до LVL 2 (бросок очков остаётся LVL 1). Убрана невосприимчивость к оглушению во время подготовки и серии, а также следование за целью — серия прерывается при телепортации (включая Командную Печать W), скачке, потере обзора или выходе цели за пределы дистанции. Талант «Фантомный натиск» теперь добавляет оглушение 0.23 с на каждый удар серии.",
+                                "Hud/li_shuwen_r",
+                                loadoutTag: Loadouts.LiShuwen),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "T (Цунь Цзинь): убрано оглушение с первого удара вплотную, промежуточных ударов и финальной волны (отбрасывание сохранено).",
+                                "Hud/li_shuwen_t",
+                                loadoutTag: Loadouts.LiShuwen),
+                        },
+                        affectedLoadouts: new[] { Loadouts.LiShuwen }),
+                    new PatchGroup(
+                        "Тёмная Сакура",
+                        "МАСТЕР",
+                        "cat-master",
+                        "Hud/dark_sakura_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.New,
+                                "4-я стадия — спасение «Червь печати»: смертельный урон по герою Тёмной Сакуры больше не убивает его, а оставляет с 1 здоровьем и превращает в управляемого червя на 2.5 с (0.5 с неуязвимости, скорость передвижения 800, перезарядка 360 с). В форме червя заблокированы применение способностей, атаки, предметы, Командные Печати и лечение; пережив 2.5 с, герой возвращается в свой облик с 1 здоровьем.",
+                                "Hud/dark_sakura_passive",
+                                loadoutTag: Loadouts.DarkSakura),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Исправлен старт эволюции: теперь матч начинается с 1-й стадии (а не с 0-й). Базовые пороги 1–5 стадий за 1 Сакуру обновлены до 0 / 5 000 / 15 000 / 25 000 / 65 000 урона (умножаются на число Сакур в матче). На 1-й стадии максимум Командных Печатей равен 5; стадии 2–4 навсегда дают по +1 к максимуму печатей, а 5-я стадия — +2 (всего 10 печатей без учёта осколков Грааля).",
+                                "Hud/dark_sakura_passive",
+                                loadoutTag: Loadouts.DarkSakura),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "R (Осквернение Грааля): осквернённая копия Тоно Сики больше не эволюционирует мгновенно в Чистого Нанаю и не запускает пробуждение на 10-м раунде и позже — остаётся в базовой форме со сменой стоек по D.",
+                                "Hud/dark_sakura_r",
+                                loadoutTag: Loadouts.DarkSakura),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "F (Теневой Гигант): добавлена чёткая командная подсветка зоны удара — союзный круг и кольцо таймера подсвечены сапфирово-голубым, вражеский и удары Ангра-Майнью — алым.",
+                                "Hud/dark_sakura_f",
+                                loadoutTag: Loadouts.DarkSakura),
+                            new PatchChange(
+                                PatchChangeKind.New,
+                                "Ивент «Призыв Ангра Майнью»: во 2-й фазе (требует минимум 25 поглощённых тел за матч) Великий Грааль движется по Фуюки в сторону ближайших врагов; добавлена 3-я фаза «Пожирание Фуюки» (требует минимум 50 поглощённых тел, открывается на ≤25% здоровья или 75 с), в которой колоссальные щупальца и чёрная грязь оплетают и пожирают здания по всему городу, усиливая натиск босса. Пока Грааль жив, захват центра отключён и гибель одной команды не завершает раунд; при победе Грааля каждый поглощённый им игрок получает +1 осколок Святого Грааля.",
+                                "Hud/angra_mainyu_icon",
+                                loadoutTag: Loadouts.DarkSakura),
+                        },
+                        affectedLoadouts: new[] { Loadouts.DarkSakura }),
+                    new PatchGroup(
+                        "Раунды и экономика",
+                        "СИСТЕМА",
+                        "cat-system",
+                        "Hud/cmd_seal_1",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.New,
+                                "Награда за победу в раунде: каждый герой победившей команды теперь получает +1 000 золота (+1 250 с Мастером Кирицугу) сверх базовых 2 500 золота за начало раунда. Ничья дополнительного золота не даёт.",
+                                "Hud/cmd_seal_1"),
+                        }),
+                }),
+            new PatchVersion(
                 "0.6.26",
                 "2026-12-26",
                 "Тёмная Сакура: 5 стадий, Пожирание трупа (R), облик Чёрной Тени и ивент «Призыв Ангра Майнью»; правки Триумвирата и баланс Окады Идзо",
@@ -2176,220 +2256,6 @@ namespace Fbt.View
                                 "Hud/item_strashilka",
                                 affectedItems: new[] { ItemId.Strashilka, ItemId.MegaStrashilkaSquash }),
                         }),
-                }),
-            new PatchVersion(
-                "0.6.10",
-                "2026-12-16",
-                "Арена дуэли, фикс Биты, Рикардо (F), порталы Бруно и исправления ввода и способностей Мастеров",
-                new[]
-                {
-                    new PatchGroup(
-                        "Ивент «Дуэль» (8 и 16 раунд)",
-                        "ИВЕНТ",
-                        "cat-system",
-                        "Hud/duel_squash_rain",
-                        isPortrait: false,
-                        new[]
-                        {
-                            new PatchChange(
-                                PatchChangeKind.New,
-                                "Новый авто-бафф в лавке Свина — «Большой Боб» (10 000 з., 1 на команду): срабатывает на старте боя и призывает гигантского кабачка, который не исчезает после удара и всю битву преследует прыжками даже невидимого врага (без урона союзникам).",
-                                "Hud/duel_big_bob",
-                                affectedItems: new[] { ItemId.DuelBigBob }),
-                            new PatchChange(
-                                PatchChangeKind.Adjust,
-                                "Кабачковый дождь: цена повышена с 10 000 до 15 000 з.; падающих кабачков стало в 2 раза больше (интервал 0.24 с → 0.12 с), и они больше не наслаиваются друг на друга.",
-                                "Hud/duel_squash_rain",
-                                affectedItems: new[] { ItemId.DuelSquashRain }),
-                            new PatchChange(
-                                PatchChangeKind.Adjust,
-                                "Кабачок (и все его варианты в дуэли и синтезе): убран боевой уровень (LVL) — удары кабачков игнорируют защиту по LVL.",
-                                "Hud/item_squash",
-                                affectedItems: new[] { ItemId.Squash, ItemId.MegaStrashilkaSquash }),
-                            new PatchChange(
-                                PatchChangeKind.New,
-                                "На арену дуэли добавлены 4 небольшие каменные колонны (для укрытия и полётов, например на W Хея) и интерактивные объекты: 4 деревянные скамьи, 4 кованых фонаря и ящики/урны рядом с колоннами."),
-                            new PatchChange(
-                                PatchChangeKind.Adjust,
-                                "Специально обученный ассасин: перекуп и аукцион убраны — каждая команда может купить ассасина один раз за 5 000 з.; замедление ослаблено с −100 до −50 скорости.",
-                                "Hud/duel_assassin_icon"),
-                            new PatchChange(
-                                PatchChangeKind.Adjust,
-                                "Исправлена ошибка, из-за которой Стальная Бита (W/R) не мог создавать и видеть объекты на арене дуэли (пропы уносило в основную зону и скрывал рендер вне Фуюки).",
-                                "Hud/metal_bat_w"),
-                        },
-                        affectedLoadouts: new[] { Loadouts.MetalBat, Loadouts.Hei }),
-                    new PatchGroup(
-                        "Хэй",
-                        "СЛУГА",
-                        "cat-hero",
-                        "Hud/hei_portrait",
-                        isPortrait: true,
-                        new[]
-                        {
-                            new PatchChange(
-                                PatchChangeKind.Buff,
-                                "Рывок троса (Q2): во время подтяжки и раскрутки врага теперь накладывается полноценное оглушение (с соблюдением защиты от стана и комбо).",
-                                "Hud/hei_q2"),
-                            new PatchChange(
-                                PatchChangeKind.Adjust,
-                                "Шквал Чёрного Жнеца (R) с талантом «Приговор Контрактора»: способность теперь строго направлена в цель (клик в пустую землю не срабатывает); применение R на себя запускает прежний шквал по площади вокруг Хэя.",
-                                "Hud/hei_r"),
-                        },
-                        affectedLoadouts: new[] { Loadouts.Hei }),
-                    new PatchGroup(
-                        "Икки Куроганэ",
-                        "СЛУГА",
-                        "cat-hero",
-                        "Hud/ikki_portrait",
-                        isPortrait: true,
-                        new[]
-                        {
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Шура (F): базовая скорость передвижения снижена на −50 (650 → 600).",
-                                "Hud/ikki_f"),
-                            new PatchChange(
-                                PatchChangeKind.Buff,
-                                "Удар (Q): длительность оглушения увеличена на +0,1 с (0,625 → 0,725 с).",
-                                "Hud/ikki_q"),
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Рывок (W) и Прыжок (E2): убрано оглушение при попадании (0,5 с и 1,3 с → 0 с).",
-                                "Hud/ikki_w"),
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Книга · Рывок к цели (R → E): дальность применения и рывка снижена с 800 до 600 (макс. преследование 750; с белым талантом 6 — 700 / 875).",
-                                "Hud/ikki_re"),
-                        },
-                        affectedLoadouts: new[] { Loadouts.Ikki }),
-                    new PatchGroup(
-                        "Рикардо",
-                        "СЛУГА",
-                        "cat-hero",
-                        "Hud/ricardo_portrait",
-                        isPortrait: true,
-                        new[]
-                        {
-                            new PatchChange(
-                                PatchChangeKind.Adjust,
-                                "Небесное взыскание (R): убрано сокращение перезарядки при промахе (8 с), базовая перезарядка снижена с 30 до 25 с.",
-                                "Hud/ricardo_r"),
-                            new PatchChange(
-                                PatchChangeKind.Buff,
-                                "Талант Brush it Off: постоянное восстановление здоровья усилено с 0,5% до 0,75% макс. HP/с.",
-                                "Hud/ricardo_e"),
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Стойка Среднего (F): длительность стойки снижена с 1,5 до 1 с.",
-                                "Hud/ricardo_g"),
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Увеличено время подготовки способностей: W — с 0,08 до 0,10 с, E — с 0,06 до 0,10 с, R — с 0,08 до 0,20 с, G — с 0,10 до 0,20 с.",
-                                "Hud/ricardo_r"),
-                        },
-                        affectedLoadouts: new[] { Loadouts.Ricardo }),
-                    new PatchGroup(
-                        "Бруно Буччеллати",
-                        "СЛУГА",
-                        "cat-hero",
-                        "Hud/bruno_portrait",
-                        isPortrait: true,
-                        new[]
-                        {
-                            new PatchChange(
-                                PatchChangeKind.Adjust,
-                                "Open Zipper (F): исправлено визуальное проваливание наземных и пристенных порталов на набережных, заправке, бордюрах, склонах и возле узких препятствий Фуюки.",
-                                "Hud/bruno_d"),
-                            new PatchChange(
-                                PatchChangeKind.Buff,
-                                "Sticky Fingers (D): оглушённый Стенд при разрыве дистанции свыше 500 удерживается на месте не дольше 1,5 с, после чего отзывается и призывается перед Бруно.",
-                                "Hud/bruno_barrier"),
-                            new PatchChange(
-                                PatchChangeKind.Buff,
-                                "Независимость Бруно от Стенда: во время подготовки и действия Q, F и R Бруно сохраняет движение, взаимодействие со своими молниями/порталами на земле и применение E (не во время T); без Стенда доступны только E, Q/W во время скольжения по молнии W и обычный выход Q из портала F (после отзыва Стенда внутри портала снова доступны выходы W и E).",
-                                "Hud/bruno_r"),
-                            new PatchChange(
-                                PatchChangeKind.Adjust,
-                                "Zipper Glide (W): после завершения поездки по молнии применение обычной Q блокируется на 0,2 с, чтобы исключить случайное нажатие Q вместо пинка WQ.",
-                                "Hud/bruno_w"),
-                        },
-                        affectedLoadouts: new[] { Loadouts.Bruno }),
-                    new PatchGroup(
-                        "Веспа",
-                        "СЛУГА",
-                        "cat-hero",
-                        "Hud/vespa_portrait",
-                        isPortrait: true,
-                        new[]
-                        {
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Полоса Shin (心): порог зарядки повышен с 1000 до 1500.",
-                                "Hud/vespa_shin"),
-                        },
-                        affectedLoadouts: new[] { Loadouts.Vespa }),
-                    new PatchGroup(
-                        "Билли Кид",
-                        "СЛУГА",
-                        "cat-hero",
-                        "Hud/billy_portrait",
-                        isPortrait: true,
-                        new[]
-                        {
-                            new PatchChange(
-                                PatchChangeKind.Buff,
-                                "Шесть выстрелов (G): скорость пули повышена в 1,5 раза (с 16 000 до 24 000).",
-                                "Hud/billy_g"),
-                        },
-                        affectedLoadouts: new[] { Loadouts.Billy }),
-                    new PatchGroup(
-                        "Зеницу Агацума",
-                        "СЛУГА",
-                        "cat-hero",
-                        "Hud/zenitsu_portrait",
-                        isPortrait: true,
-                        new[]
-                        {
-                            new PatchChange(
-                                PatchChangeKind.Buff,
-                                "Скорость рывков Q, W, E, R и T повышена с 700–2100 до 1000–3000 (пороговые скорости R и финального рывка T — с 1400–2100 до 2000–3000).",
-                                "Hud/zenitsu_q"),
-                            new PatchChange(
-                                PatchChangeKind.Buff,
-                                "Громовое комбо (G): перезарядка снижена с 1000 до 500 с; если за 1 с ни одна молния арены не попала в героя, следующая молния гарантированно бьёт в случайного доступного героя в зоне.",
-                                "Hud/zenitsu_g"),
-                        },
-                        affectedLoadouts: new[] { Loadouts.Zenitsu }),
-                    new PatchGroup(
-                        "Мастера и Командные Печати",
-                        "МАСТЕРА",
-                        "cat-master",
-                        "Hud/cmd_seal_1",
-                        isPortrait: false,
-                        new[]
-                        {
-                            new PatchChange(
-                                PatchChangeKind.Adjust,
-                                "Исправлен ввод Мастеров: зажатые Shift/Ctrl/Alt больше не глушат переключение и клавиши способностей (если нет отдельной привязки с модификатором), быстрое переключение обратно на героя в том же кадре или при применении по отпусканию не срывает печать, а клик по мини-иконкам на карточке Мастера сразу применяет или наводит способность."),
-                            new PatchChange(
-                                PatchChangeKind.Adjust,
-                                "Исправлены отказы в бою: завершение Снежной бури Лен больше не блокирует подготовку Мастера до конца раунда, общие печати работают во время рывка кошки Лен, благословение Иллии (F) в очереди после Геракла (R) больше не теряется, дружеские баффы и Защита печати (D) накладываются на скрытого героя, а Отложенный возврат (Q) не тратит печать по оглушённому герою.",
-                                "Hud/cmd_seal_2"),
-                            new PatchChange(
-                                PatchChangeKind.Buff,
-                                "Иллия — Натиск Геракла (R): Геракл теперь проходит сквозь стены и здания во время рывка и протаскивания захваченной цели (останавливаясь только у внешней границы арены).",
-                                "Hud/iliya_q"),
-                            new PatchChange(
-                                PatchChangeKind.New,
-                                "Лен — Снежная буря (R → R): теперь несколько Мастеров Лен в одном матче могут запускать бури одновременно — каждая пара переносится в отдельный изолированный слот снежной арены (до 6 параллельных бурь); забрать героя, уже находящегося в чужой буре, нельзя.",
-                                "Hud/len_r2"),
-                            new PatchChange(
-                                PatchChangeKind.Adjust,
-                                "Широ (F/R) и Лен (F/R): при потере опциональной цели залп Широ переключается на бросок в точку, Проекция (R) поддерживает прямое переключение предмета, отмену по ПКМ и реликвию дуэлянта в дуэли; Подмена Лен проверяет запрет переноса, выбор цели для Снежной бури игнорирует непомеченных врагов перед целью, а в режиме от первого лица Мастера заработали Снежная буря, Шар сна и печати в кошке.",
-                                "Hud/len_r2"),
-                        },
-                        affectedLoadouts: new[] { Loadouts.Kiritsugu, Loadouts.Rin, Loadouts.Ilyasviel, Loadouts.Len, Loadouts.Shiro }),
                 }),
         };
     }

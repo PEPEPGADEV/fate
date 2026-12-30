@@ -77,6 +77,10 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   remote clients (single `Simulation.ReadState` via compact interpolation trailer, trimmed P95−P5
   jitter buffer over `1.5` s, `RemoteInterpolation.TryGetProjectilePosition`, zero position rollback,
   `Unit.ViewLag = 0`; `InputFrame.ViewTick` only feeds `Unit.PressLag`), measuring real RTT via `ClientPrediction.SmoothedRttMs` (`GameNet.PingMs`).
+  During mind-possession illusions (`Modifier.GrantsLocalDelusionIllusion`), `ClientPrediction` forks a
+  local authoritative `DelusionIllusionWorld` sandbox (via `Simulation.WriteState`/`Simulation.ReadState`)
+  so the victim's client keeps playing seamlessly at 60 Hz (`ClientPrediction.UsesLocalTimeline`) while
+  sending heartbeat `Order.None` to the server, and snaps back to `ClientPrediction.AuthoritativeWorld` when possession ends.
 - **FishNet glue (`GameNet`)**: drives the 60 Hz server tick (`GameNet.BeforeNetworkTick` samples
   input before each tick, remote clients flush fresh discrete orders immediately, catch-up server ticks
   coalesce remote snapshot broadcasts, `LateUpdate` flushes late UI broadcasts via dirty-frame Tugboat

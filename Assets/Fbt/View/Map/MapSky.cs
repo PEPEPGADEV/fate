@@ -86,6 +86,7 @@ namespace Fbt.View
         float localMadnessEclipse;
         float localMadnessLinesPulse;
         float localMadnessBlackout;
+        float localDelusionDecay;
         Vector3 localMadnessHeroPos;
         Vector3 localMadnessLampPos;
         float localMadnessLampRadius;
@@ -160,6 +161,8 @@ namespace Fbt.View
             Shader.SetGlobalVector(MadnessParamsId, Vector4.zero);
             Shader.SetGlobalVector(MadnessHeroPosId, Vector4.zero);
             Shader.SetGlobalVector(MadnessLampPosId, Vector4.zero);
+            localDelusionDecay = 0f;
+            HoverOutlineRenderFeature.ClearDelusionDecay();
         }
 
         void OnDestroy()
@@ -312,6 +315,15 @@ namespace Fbt.View
         /// windows, Blood Eclipse nightfall, and cascading StreetBlackout with one safe lamp pool) without mutating base sky
         /// presets or affecting other players.
         /// </summary>
+        internal void SetLocalDelusionDecay(float decay01)
+        {
+            float clamped = Mathf.Clamp01(decay01);
+            if (Mathf.Abs(localDelusionDecay - clamped) <= 0.001f)
+                return;
+            localDelusionDecay = clamped;
+            PushValues();
+        }
+
         internal void SetLocalMadnessAtmosphere(
             float derealization01,
             float eclipse01,
@@ -735,6 +747,14 @@ namespace Fbt.View
                 effSunInt *= 1f - madBlackout * 0.72f;
                 effAmbCol = Color.Lerp(effAmbCol, new Color(0.042f, 0.048f, 0.080f, 1f), madBlackout * 0.86f);
             }
+            if (localDelusionDecay > 0.001f)
+            {
+                float d = localDelusionDecay;
+                float dRamp = d * d * (3f - 2f * d);
+                effSunCol = Color.Lerp(effSunCol, new Color(0.74f, 0.48f, 0.52f, 1f), dRamp * 0.62f);
+                effSunInt *= Mathf.Lerp(1f, 0.62f, dRamp);
+                effAmbCol = Color.Lerp(effAmbCol, new Color(0.19f, 0.10f, 0.13f, 1f), dRamp * 0.65f);
+            }
 
             bool suppressLighting = Application.isPlaying && SuppressMapSkyLighting;
             if (!suppressLighting)
@@ -864,6 +884,13 @@ namespace Fbt.View
                 effFogCol = Color.Lerp(effFogCol, new Color(0.035f, 0.042f, 0.068f, 1f), localMadnessBlackout * 0.92f);
                 effFogDen += localMadnessBlackout * 0.0026f;
                 effBg = Color.Lerp(effBg, new Color(0.018f, 0.022f, 0.036f, 1f), localMadnessBlackout * 0.92f);
+            }
+            if (localDelusionDecay > 0.001f)
+            {
+                float d = localDelusionDecay * localDelusionDecay * (3f - 2f * localDelusionDecay);
+                effFogCol = Color.Lerp(effFogCol, new Color(0.065f, 0.015f, 0.025f, 1f), d * 0.80f);
+                effFogDen = Mathf.Max(effFogDen, Mathf.Lerp(0.0012f, 0.0028f, d));
+                effBg = Color.Lerp(effBg, new Color(0.028f, 0.006f, 0.012f, 1f), d * 0.86f);
             }
 
             RenderSettings.fog = effFogDen > 0.00001f;

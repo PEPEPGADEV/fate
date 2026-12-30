@@ -16,6 +16,7 @@ namespace Fbt.View
             public PersonalMarkBadge PersonalMark;
             public TargetBlinkBadge TargetBlink;
             public TeamHostBadge TeamHost;
+            public OverheadTimerBadge OverheadTimer;
             public Label CounterPill;
             public VisualElement LightningPill;
             public VisualElement LightningIconLeft, LightningIconRight;
@@ -273,6 +274,113 @@ namespace Fbt.View
             if (hasRule || hasMark || hasBlink || hasTeamHost)
                 HudChrome.SetClass(bar.SideMarks, "side-left",
                     bar.AmmoRoot != null && bar.AmmoRoot.style.display == DisplayStyle.Flex);
+        }
+
+        sealed class OverheadTimerBadge
+        {
+            readonly VisualElement root = new VisualElement { pickingMode = PickingMode.Ignore };
+            readonly Label text = new Label { pickingMode = PickingMode.Ignore };
+            readonly VisualElement track = new VisualElement { pickingMode = PickingMode.Ignore };
+            readonly VisualElement fill = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
+            string shownLabel;
+            int shownTenths = -1;
+            float shownFrac = -1f;
+
+            public OverheadTimerBadge(VisualElement row)
+            {
+                root.style.flexDirection = FlexDirection.Column;
+                root.style.alignItems = Align.Center;
+                root.style.paddingLeft = 5f;
+                root.style.paddingRight = 5f;
+                root.style.paddingTop = 1f;
+                root.style.paddingBottom = 2f;
+                root.style.marginLeft = 2f;
+                root.style.marginRight = 2f;
+                root.style.backgroundColor = new Color(0.05f, 0.11f, 0.12f, 0.90f);
+                HudChrome.Border(root, 1f, new Color(0.28f, 0.84f, 0.72f, 0.90f), 4f);
+                root.style.display = DisplayStyle.None;
+
+                text.style.color = new Color(0.84f, 1.00f, 0.92f, 1f);
+                text.style.fontSize = 10f;
+                text.style.unityFontStyleAndWeight = FontStyle.Bold;
+                text.style.marginLeft = 0f;
+                text.style.marginRight = 0f;
+                text.style.marginTop = 0f;
+                text.style.marginBottom = 1f;
+                text.style.paddingLeft = 0f;
+                text.style.paddingRight = 0f;
+                text.style.paddingTop = 0f;
+                text.style.paddingBottom = 0f;
+                text.style.unityTextAlign = TextAnchor.MiddleCenter;
+
+                track.style.width = Length.Percent(100f);
+                track.style.minWidth = 46f;
+                track.style.height = 3f;
+                track.style.backgroundColor = new Color(0.08f, 0.18f, 0.19f, 0.95f);
+                track.style.overflow = Overflow.Hidden;
+                track.style.borderBottomLeftRadius = 2f;
+                track.style.borderBottomRightRadius = 2f;
+                track.style.borderTopLeftRadius = 2f;
+                track.style.borderTopRightRadius = 2f;
+
+                fill.style.width = Length.Percent(100f);
+                fill.style.height = Length.Percent(100f);
+                fill.style.backgroundColor = new Color(0.32f, 0.94f, 0.76f, 1f);
+                fill.style.transformOrigin = new TransformOrigin(0f, Length.Percent(50f));
+                track.Add(fill);
+
+                root.Add(text);
+                root.Add(track);
+                row.Add(root);
+            }
+
+            public void Hide()
+            {
+                shownLabel = null;
+                shownTenths = -1;
+                shownFrac = -1f;
+                SetDisplay(root, DisplayStyle.None);
+            }
+
+            public void Sync(string label, float remaining, float duration)
+            {
+                int tenths = Mathf.Max(1, Mathf.CeilToInt(remaining * 10f));
+                if (shownLabel != label || shownTenths != tenths)
+                {
+                    shownLabel = label;
+                    shownTenths = tenths;
+                    text.text = string.IsNullOrEmpty(label)
+                        ? $"{tenths / 10}.{tenths % 10} с"
+                        : $"{label} {tenths / 10}.{tenths % 10} с";
+                }
+                float frac = duration > 1e-4f ? Mathf.Clamp01(remaining / duration) : 0f;
+                if (Mathf.Abs(frac - shownFrac) > 0.004f)
+                {
+                    shownFrac = frac;
+                    fill.style.scale = new Scale(new Vector2(frac, 1f));
+                }
+                SetDisplay(root, DisplayStyle.Flex);
+            }
+        }
+
+        static bool UpdateOverheadTimerBadge(Bar bar, Unit unit, Unit own)
+        {
+            if (unit != null && unit.IsAlive)
+            {
+                var abilities = unit.Abilities;
+                for (int i = 0; i < abilities.Count; i++)
+                {
+                    if (abilities[i].TryGetOverheadTimer(unit, out string label, out float rem, out float dur, out bool ownerOnly)
+                        && rem > 0f && (!ownerOnly || (own != null && own.Id == unit.Id)))
+                    {
+                        bar.OverheadTimer ??= new OverheadTimerBadge(bar.BadgesRow);
+                        bar.OverheadTimer.Sync(label, rem, dur);
+                        return true;
+                    }
+                }
+            }
+            bar.OverheadTimer?.Hide();
+            return false;
         }
 
         static void InitCounterBadge(Bar bar)

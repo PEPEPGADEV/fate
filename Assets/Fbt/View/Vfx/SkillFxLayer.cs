@@ -182,6 +182,7 @@ namespace Fbt.View
         public bool IsIdle => elems.Count == 0 && spriteCount == 0 && lightLife <= 0f
             && (spriteRenderer == null || !spriteRenderer.enabled)
             && (light == null || !light.enabled);
+        public bool IsValid => root != null && spriteRenderer != null;
         public Transform Root => root;
 
         public static Texture2D Texture(string path)
@@ -295,6 +296,7 @@ namespace Fbt.View
         /// <param name="visible">False while the caster is hidden by fog: nothing is drawn, time still runs.</param>
         public void Step(float dt, Vector3 heroPosition, Quaternion heroRotation, Camera camera, bool visible)
         {
+            if (!IsValid) return;
             if (fadeSpeed > 0f)
             {
                 fade -= dt * fadeSpeed;
@@ -327,8 +329,8 @@ namespace Fbt.View
             spriteCount = 0;
             lightLife = fadeSpeed = 0f;
             fade = 1f;
-            spriteMesh.Clear();
-            spriteRenderer.enabled = false;
+            if (spriteMesh != null) spriteMesh.Clear();
+            if (spriteRenderer != null) spriteRenderer.enabled = false;
             if (light != null) light.enabled = false;
         }
 
@@ -406,9 +408,9 @@ namespace Fbt.View
         {
             var e = elems[index];
             elems.RemoveAt(index);
-            e.Renderer.enabled = false;
+            if (e.Renderer != null) e.Renderer.enabled = false;
             e.Sweep = null;
-            pool.Push(e);
+            if (e.Renderer != null) pool.Push(e);
         }
 
         void StepElems(float dt, Vector3 heroPosition, Quaternion heroRotation, Camera camera, bool visible)
@@ -416,6 +418,7 @@ namespace Fbt.View
             for (int i = elems.Count - 1; i >= 0; i--)
             {
                 var e = elems[i];
+                if (e.Renderer == null) { elems.RemoveAt(i); continue; }
                 e.Age += dt;
                 if (e.Age >= e.Life + e.Hold) { Return(i); continue; }
                 if (e.Posed) e.PosedAt = Mathf.Max(e.PosedAt, PoseClock);

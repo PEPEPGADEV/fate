@@ -21,6 +21,7 @@ namespace Fbt.View
         float reserveFraction;
         float barrierFraction;
         float deferredFraction;
+        float poisonedFraction;
         float maxValue;
         float stepTick;
         float t1, t2, t3;
@@ -60,24 +61,27 @@ namespace Fbt.View
 
         internal Color EffectiveFillColor => ResolveStyledFill(in HudStyleEngine.Current);
 
-        public void SetFill(float fraction, float trail = 0f, float reserve = 0f, float barrier = 0f, float deferred = 0f)
+        public void SetFill(float fraction, float trail = 0f, float reserve = 0f, float barrier = 0f, float deferred = 0f, float poisoned = 0f)
         {
             fraction = Mathf.Clamp01(fraction);
             trail = Mathf.Clamp01(trail);
             reserve = Mathf.Clamp01(reserve);
             barrier = Mathf.Clamp01(barrier);
             deferred = Mathf.Clamp01(deferred);
+            poisoned = Mathf.Clamp01(poisoned);
             if (Mathf.Abs(fillFraction - fraction) < 0.001f
                 && Mathf.Abs(trailFraction - trail) < 0.001f
                 && Mathf.Abs(reserveFraction - reserve) < 0.001f
                 && Mathf.Abs(barrierFraction - barrier) < 0.001f
-                && Mathf.Abs(deferredFraction - deferred) < 0.001f)
+                && Mathf.Abs(deferredFraction - deferred) < 0.001f
+                && Mathf.Abs(poisonedFraction - poisoned) < 0.001f)
                 return;
             fillFraction = fraction;
             trailFraction = trail;
             reserveFraction = reserve;
             barrierFraction = barrier;
             deferredFraction = deferred;
+            poisonedFraction = poisoned;
             MarkDirtyRepaint();
         }
 
@@ -204,9 +208,10 @@ namespace Fbt.View
             }
 
             // 4b. Deferred Damage Segment (grey overlay on the right end of current HP)
+            float shownDef = 0f;
             if (deferredFraction > 0.001f && fillFraction > 0.001f)
             {
-                float shownDef = Mathf.Min(fillFraction, deferredFraction);
+                shownDef = Mathf.Min(fillFraction, deferredFraction);
                 float defEnd = xMin + usableW * fillFraction;
                 float defStart = xMin + usableW * (fillFraction - shownDef);
                 if (defEnd - defStart >= 1f)
@@ -220,6 +225,28 @@ namespace Fbt.View
                         new Color(1f, 1f, 1f, 0.02f), new Color(1f, 1f, 1f, 0.02f));
                     if (shownDef < fillFraction - 0.002f)
                         mb.AddLine(new Vector2(defStart + skew * 0.5f, yMin), new Vector2(defStart - skew * 0.5f, yMax), 1.4f, new Color(0.08f, 0.09f, 0.12f, 0.88f));
+                }
+            }
+
+            // 4c. Poisoned Health Segment (violet overlay on remaining live HP)
+            float availForPoison = Mathf.Max(0f, fillFraction - shownDef);
+            if (poisonedFraction > 0.001f && availForPoison > 0.001f)
+            {
+                float shownPois = Mathf.Min(availForPoison, poisonedFraction);
+                float poisEndFrac = fillFraction - shownDef;
+                float poisEnd = xMin + usableW * poisEndFrac;
+                float poisStart = xMin + usableW * (poisEndFrac - shownPois);
+                if (poisEnd - poisStart >= 1f)
+                {
+                    var pTop = new Color(0.62f, 0.22f, 0.90f, 0.96f);
+                    var pBot = new Color(0.32f, 0.08f, 0.54f, 0.96f);
+                    float poisPoint = poisEndFrac > 0.98f ? point : 0f;
+                    AddBarSpan(mb, poisStart, poisEnd, yMin, yMax, skew, poisPoint, pTop, pTop, pBot, pBot);
+                    AddBarSpan(mb, poisStart, poisEnd, yMin, yMin + h * 0.38f, skew * 0.38f, poisPoint * 0.4f,
+                        new Color(0.92f, 0.72f, 1f, 0.18f), new Color(0.92f, 0.72f, 1f, 0.18f),
+                        new Color(0.92f, 0.72f, 1f, 0.02f), new Color(0.92f, 0.72f, 1f, 0.02f));
+                    if (shownPois < availForPoison - 0.002f)
+                        mb.AddLine(new Vector2(poisStart + skew * 0.5f, yMin), new Vector2(poisStart - skew * 0.5f, yMax), 1.4f, new Color(0.14f, 0.03f, 0.24f, 0.92f));
                 }
             }
 

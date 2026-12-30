@@ -354,7 +354,7 @@ namespace Fbt.View
                 };
                 markers.Add(marker);
 
-                if (doubles != null && u.Kind != UnitKind.Ward)
+                if (doubles != null && u.Kind != UnitKind.Ward && u.Kind != UnitKind.Objective)
                 {
                     Vector3 doubleOffset = default;
                     bool hasDoubleOffset = views != null && views.TryGetDoubleOffset(u.Id, out doubleOffset);

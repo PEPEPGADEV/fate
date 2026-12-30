@@ -182,12 +182,14 @@ Shader "Fbt/HeroTranslucent"
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
                 VertexPositionInputs pos = GetVertexPositionInputs(input.positionOS.xyz);
-                output.positionCS = pos.positionCS;
-                output.positionWS = pos.positionWS;
+                float3 posWS = pos.positionWS;
+                FbtApplyHeroDelusionVertex(posWS);
+                output.positionWS = posWS;
+                output.positionCS = TransformWorldToHClip(posWS);
                 output.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 output.uv2 = input.uv2;
-                output.fogFactor = ComputeFogFactor(pos.positionCS.z);
+                output.fogFactor = ComputeFogFactor(output.positionCS.z);
                 return output;
             }
 
@@ -276,17 +278,17 @@ Shader "Fbt/HeroTranslucent"
                     float2 bgScale = _FbtChameleonBgScale.x > 0.001 ? _FbtChameleonBgScale.xy : float2(1.0, 1.0);
                     float wave = 0.90 + 0.10 * sin(input.positionWS.y * 8.5 - _Time.y * 1.9 + input.positionWS.x * 2.0);
 
-                    // Enemy view: micro-refraction (~1.5-3 px at 1080p), zero chromatic aberration, zero additive rim
-                    // so Li Shuwen melts seamlessly into dark shadows, sunlit tiles, and water alike.
-                    float refractScale = lerp(0.0009, 0.0034, ownerHint);
-                    float refractEdge = lerp(0.0015, 0.0044, ownerHint);
+                    // Enemy view: pure glass-like optical refraction + delicate bright Fresnel rim (~3.5-5.5 px at 1080p)
+                    // with zero dark-albedo darkening so dark heroes never leave a gray shadow silhouette on sunlit tiles.
+                    float refractScale = lerp(0.0034, 0.0044, ownerHint);
+                    float refractEdge = lerp(0.0052, 0.0058, ownerHint);
                     float edgeFactor = lerp(sqrt(fresnel), 1.0, ownerHint * 0.65);
                     float2 refractOff = normalVS.xy * (refractScale + refractEdge * fresnel) * edgeFactor * wave;
 
                     float2 uvMax = max(float2(0.004, 0.004), bgScale - 0.002);
                     float2 baseUV = clamp(screenUV * bgScale, 0.002, uvMax);
                     float2 offUV = refractOff * bgScale;
-                    float disp = lerp(0.0, 0.055, ownerHint);
+                    float disp = lerp(0.028, 0.058, ownerHint);
 
                     half3 refractedBg;
                     if (disp > 0.001)
@@ -307,24 +309,34 @@ Shader "Fbt/HeroTranslucent"
 
                     half3 envPigment = (half3)SAMPLE_TEXTURE2D_X_LOD(_FbtChameleonBgTex, sampler_FbtChameleonBgTex, baseUV, 0).rgb;
                     half heroLuma = dot(baseLitRgb, half3(0.299h, 0.587h, 0.114h));
+                    half envLuma = dot(envPigment, half3(0.299h, 0.587h, 0.114h));
+                    // Bright daylight scenes reveal slightly more optical shimmer than dark night shadows
+                    // so stealth is naturally stronger at night, never glowing in the dark.
+                    half dayFactor = saturate(envLuma * 2.2h);
 
-                    // Purely multiplicative ambient relief (enemy: ±2%, zero dark blob or bright outline in shadows).
-                    half shadeLo = lerp(0.978h, 0.86h, ownerHint);
-                    half shadeHi = lerp(1.018h, 1.10h, ownerHint);
-                    half formShade = lerp(shadeLo, shadeHi, saturate(heroLuma * 1.4h + ndv * 0.30h));
+                    // Neutral normal-based relief centered around 1.0 (no gray shadow blob over bright day tiles).
+                    half enemyShadeLo = lerp(0.985h, 0.945h, dayFactor);
+                    half enemyShadeHi = lerp(1.020h, 1.085h, dayFactor);
+                    half shadeLo = lerp(enemyShadeLo, 0.88h, ownerHint);
+                    half shadeHi = lerp(enemyShadeHi, 1.13h, ownerHint);
+                    half formShade = lerp(shadeLo, shadeHi, saturate(ndv * 0.72h + heroLuma * 0.35h));
                     half3 adaptedSkin = envPigment * formShade;
 
-                    half skinMix = lerp(0.14h, 0.26h, ownerHint) + lerp(0.08h, 0.16h, ownerHint) * rimSoft;
+                    half skinMix = lerp(0.14h, 0.24h, ownerHint) + lerp(0.08h, 0.14h, ownerHint) * rimSoft;
                     half3 cloakRgb = lerp(refractedBg, adaptedSkin, skinMix);
 
-                    // Owner gets a very faint cloth fold hint + delicate pearl rim; enemies see pure environment color only.
-                    half3 ownerCloth = lerp(heroLuma.xxx * envPigment * 1.30h, baseLitRgb, 0.16h);
-                    cloakRgb = lerp(cloakRgb, ownerCloth, 0.06h * ownerHint);
+                    // Owner gets a faint cloth hint; enemies see pure refracted environment + ambient-scaled Fresnel shimmer only.
+                    half3 ownerCloth = lerp(heroLuma.xxx * envPigment * 1.25h, baseLitRgb, 0.22h);
+                    cloakRgb = lerp(cloakRgb, ownerCloth, 0.08h * ownerHint);
 
-                    half3 envEdge = envPigment * 1.05h;
-                    half3 ownerEdge = lerp(envPigment * 1.28h + half3(0.08h, 0.13h, 0.12h), half3(0.76h, 0.94h, 0.90h), 0.38h);
+                    // Enemy edge glint scales strictly with scene luminance (virtually zero additive glow in night shadows,
+                    // crisp glass-like edge glint under daylight).
+                    half3 envEdge = envPigment * 1.35h + half3(0.006h, 0.008h, 0.010h) + half3(0.15h, 0.16h, 0.17h) * dayFactor;
+                    half3 ownerEdge = lerp(envPigment * 1.32h + half3(0.10h, 0.16h, 0.15h), half3(0.76h, 0.94h, 0.90h), 0.42h);
                     half3 edgeGlint = lerp(envEdge, ownerEdge, ownerHint);
-                    half edgeStrength = lerp(0.035h, 0.22h, ownerHint) * rimSharp + lerp(0.0h, 0.035h, ownerHint) * rimSoft;
+                    half enemyEdgeSharp = lerp(0.07h, 0.24h, dayFactor);
+                    half enemyEdgeSoft = lerp(0.006h, 0.028h, dayFactor);
+                    half edgeStrength = lerp(enemyEdgeSharp, 0.28h, ownerHint) * rimSharp + lerp(enemyEdgeSoft, 0.045h, ownerHint) * rimSoft;
                     cloakRgb += edgeGlint * (edgeStrength * (half)wave);
 
                     if (pureEnemyChameleon)

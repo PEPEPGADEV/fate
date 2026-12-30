@@ -1,0 +1,204 @@
+"DOTAAbilities"
+{
+	"hassan_d_passive"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.0"
+			"custom_cooldown"				"18.0"
+			"stand_stealth_delay"			"1.5"
+			"stealth_linger_duration"		"2.0"
+			"stealth_cast_cost"				"0.5"
+			"stealth_cast_regen_delay"		"0.35"
+			"stealth_disrupt_damage"		"50"
+			"stealth_disrupt_duration"		"3.0"
+			"dash_distance"					"320"
+			"dash_duration"					"0.22"
+			"invulnerability_duration"		"1.0"
+			"cloak_duration"				"6.0"
+			"recast_window"					"1.0"
+			"cloak_empower_radius"			"180"
+			"cloak_empower_w_range_bonus"	"500"
+			"clone_health"					"300"
+			"clone_move_distance"			"2400"
+			"wall_search_radius"			"160"
+			"stealth_ms_pct"				"15"
+			"shadow_bonus_poison_pct"		"30"
+			"poison_decay_delay"			"4.5"
+			"poison_decay_per_sec"			"110"
+			"poison_tick_dps"				"5"
+			"heartbeat_sense_radius"		"1600"
+		}
+	}
+
+	"hassan_q"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.08"
+			"custom_cooldown"			"0.5"
+			"charge_restore_time"		"8.0"
+			"max_charges"				"5"
+			"dirk_count"				"1"
+			"wall_fan_dirk_count"		"6"
+			"fan_dirk_count"			"12"
+			"fan_max_hits_per_target"	"3"
+			"range"						"1250"
+			"speed"						"2700"
+			"radius"					"50"
+			"direct_agi_mult"			"0.65"
+			"poison_agi_mult"			"0.90"
+			"flank_bonus_poison_pct"	"30"
+		}
+	}
+
+	"hassan_w"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.05"
+			"max_charges"				"2"
+			"between_charge_cooldown"	"1.0"
+			"charge_restore_time"		"15.0"
+			"distance"					"1000"
+			"speed"						"2850"
+			"hit_radius"				"125"
+			"agi_mult"					"1.15"
+			"poison_agi_mult"			"1.05"
+			"wall_cling_radius"			"72"
+			"wall_perch_duration"		"3.0"
+			"wall_perch_height"			"240"
+			"recast_window"				"3.0"
+			"wall_rebound_distance"		"1000"
+			"rebound_speed"				"2950"
+			"rebound_agi_mult"			"1.35"
+		}
+	}
+
+	"hassan_e"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.0"
+			"custom_cooldown"				"13.5"
+			"stance_duration"				"5.0"
+			"recast_lockout"				"0.22"
+			"unseal_radius"					"265"
+			"unseal_agi_mult"				"0.85"
+			"unseal_poison_agi_mult"		"0.95"
+			"unseal_push_distance"			"150"
+			"move_speed_pct"				"18"
+			"attack_range"					"285"
+			"attack_rate_mult"				"1.35"
+			"claw_carve_poison_pct"			"20"
+			"shotgun_dirk_count"			"3"
+			"shotgun_range"					"620"
+			"shotgun_spread_deg"			"13"
+			"shotgun_speed_mult"			"1.15"
+			"shotgun_max_hits_per_target"	"2"
+			"finisher_cast_time"			"0.15"
+			"finisher_range"				"300"
+			"finisher_radius"				"175"
+			"finisher_agi_mult"				"1.55"
+			"finisher_carve_poison_pct"		"38"
+			"finisher_base_heal_agi_mult"	"0.65"
+			"backhop_distance"				"250"
+			"backhop_duration"				"0.20"
+		}
+	}
+
+	"hassan_f"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.08"
+			"custom_cooldown"			"3.0"
+			"slot_cooldown"				"15.0"
+			"range"						"500"
+			"trigger_radius"			"500"
+			"max_traps"					"5"
+			"min_trap_spacing"			"350"
+			"visible_duration"			"5.0"
+			"surface_snap_radius"		"96"
+		}
+	}
+
+	"hassan_t"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.15"
+			"custom_cooldown"			"24.0"
+			"range"						"750"
+			"radius"					"650"
+			"duration"					"9.0"
+			"slow_pct"					"20"
+			"vision_reduction"			"300"
+		}
+	}
+
+	"hassan_r"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.50"
+			"custom_cooldown"			"26.0"
+			"range"						"950"
+			"projectile_speed"			"2200"
+			"projectile_radius"			"85"
+			"arm_delay"					"1.0"
+			"recast_window"				"6.0"
+			"crush_windup"				"1.25"
+			"crush_agi_mult"			"2.40"
+			"crush_max_hp_pct"			"16"
+			"poison_detonate_pct"		"100"
+			"crush_stun"				"0.35"
+			"devour_heal_pct"			"10"
+			"curse_duration"			"4.0"
+			"curse_slow_pct"			"35"
+			"curse_outgoing_dmg_pct"	"-25"
+			"curse_incoming_amp_pct"	"20"
+			"curse_heal_reduction_pct"	"75"
+		}
+	}
+
+	"hassan_g"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"CombatLevel"					"4"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"350.0"
+			"stalk_duration"			"5.0"
+			"stalk_ms_bonus"			"300"
+			"touch_margin"				"42"
+			"possess_duration"			"5.0"
+			"finale_duration"			"2.48"
+			"pierce_time"				"1.40"
+			"pierce_agi_mult"			"6.80"
+			"solo_pierce_agi_mult"		"9.80"
+			"poison_detonate_pct"		"100"
+			"post_stun_duration"		"0.35"
+		}
+	}
+}

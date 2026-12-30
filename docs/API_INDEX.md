@@ -142,6 +142,7 @@ internal virtual bool IsHiddenSlot(Simulation sim, Unit caster)
 virtual bool IsLocked(Simulation sim, Unit caster)
 virtual bool IsOpen(Simulation sim, Unit caster)
 virtual bool IsPassiveFor(Unit caster)
+virtual bool IsProjectileHiddenFromEnemies(Simulation sim, Unit source, Projectile projectile, Vector2 position)
 virtual bool IsReadyFor(Unit caster)
 virtual bool IsReadyFor(Simulation sim, Unit caster)
 bool IsReadyForTarget(Simulation sim, Unit caster, CastTarget target)
@@ -224,6 +225,7 @@ internal virtual void StepWhileDead(Simulation sim, Unit caster, float dt)
 virtual bool SupportsHoldChargeRelease(Unit caster)
 internal virtual bool SuppressStartReaction(Unit caster, float castTime)
 virtual bool SuppressesDefaultCastClip(Unit caster)
+virtual bool TryGetOverheadTimer(Unit caster, out string label, out float remaining, out float duration, out bool ownerOnly)
 virtual bool TryGetRangeOrigin(Simulation sim, Unit caster, out Vector2 origin)
 virtual bool TryGetResourceBar(Unit caster, out ResourceBarState state)
 virtual bool TryGetResourceBar(Unit caster, out ResourceBarState state, bool isOwnerViewer)
@@ -391,6 +393,7 @@ static bool HasHero(string name)
 static Dictionary<string, object> Hero(string name)
 static void Load(string kvText)
 static float Value(string ability, string key)
+static float Value(string ability, string key, float def)
 ```
 
 ### ItemCatalog
@@ -414,6 +417,7 @@ const string DoomShroomKey = "item_doom_shroom"
 const string DustOfAppearanceKey = "item_dust_of_appearance"
 const string FatePigKey = "item_fate_pig"
 const string GuardCharmKey = "item_guard_charm"
+const string HassanRelicKey = "item_hassan_relic"
 const string HeiRelicKey = "item_hei_relic"
 const string HitogamiRatKey = "item_hitogami_rat"
 const string IkkiRelicKey = "item_ikki_relic"
@@ -427,7 +431,7 @@ const string KiraRelicKey = "item_kira_relic"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.Nanatsuyoru
+const ItemId MaxItemId = ItemId.HassanRelic
 const float MegaShadowGuardCooldown = 40f
 const float MegaShadowGuardDefenseDuration = 4f
 const float MegaStrashilkaSquashPopDuration = 0.3f
@@ -618,6 +622,8 @@ const string BrunoHero = "npc_dota_hero_bruno_template"
 const string BrunoStand = "bruno_stand"
 const string ColaVending = "cola_vending"
 const string DarkSakura = "dark_sakura"
+const string Hassan = "hassan"
+const string HassanHero = "npc_dota_hero_hassan_template"
 const string Hei = "hei"
 const string HeiHero = "npc_dota_hero_hei_template"
 const string HeraclesSummon = "heracles_summon"
@@ -630,6 +636,7 @@ const string Kira = "kira"
 const string KiraHero = "npc_dota_hero_kira_template"
 const string KiraStand = "kira_stand"
 const string Kiritsugu = "kiritsugu"
+const string KnifeTrap = "knife_trap"
 const string LeiHeng = "lei_heng"
 const string LeiHengHero = "npc_dota_hero_lei_heng_template"
 const string Len = "len"
@@ -842,6 +849,7 @@ bool IsDashTraversable(float x, float y)
 bool IsDashTraversablePoint(float x, float y)
 bool IsExterior(float x, float y, byte zone)
 bool IsRoadPoint(float x, float y)
+bool IsSolidWallAt(float x, float y)
 bool IsTraversable(float x, float y)
 bool IsTraversableInZone(float x, float y, byte requiredZone)
 bool IsWalkablePoint(float x, float y)
@@ -905,6 +913,9 @@ virtual float DashSpeedPercent { get; }
 virtual int DefenseLevelBonus { get; }
 virtual int DefenseLevelBonusCap { get; }
 virtual float DeferredDamageAmount { get; }
+virtual float DelusionDecayLeadTime { get; }
+virtual float DelusionDecayRemaining { get; }
+virtual byte DelusionSessionId { get; }
 virtual bool DisablesHealing { get; }
 virtual bool DisablesPassives { get; }
 virtual bool DisablesTeleport { get; }
@@ -912,8 +923,10 @@ virtual bool Disarms { get; }
 virtual int DrivenVehicleUnitId { get; }
 virtual bool FakesDeathToEnemies { get; }
 virtual bool GrantsCamouflage { get; }
+virtual bool GrantsCamouflageDirectOnly { get; }
 virtual bool GrantsComboProtection { get; }
 virtual bool GrantsFreePathing { get; }
+virtual bool GrantsLocalDelusionIllusion { get; }
 virtual bool GrantsProtection { get; }
 virtual bool GrantsUncancelableInvisibility { get; }
 virtual int HardCombatLevelCap { get; }
@@ -928,6 +941,7 @@ virtual float IntelligenceBonus { get; }
 virtual bool IsCorruptedHero { get; }
 virtual bool IsolatesOwnerVision { get; }
 virtual float MagicResistanceBonus { get; }
+virtual float MaxHostileUnitTargetRange { get; }
 virtual float MoveSpeedAbsolute { get; }
 virtual float MoveSpeedBonus { get; }
 virtual float MoveSpeedCap { get; }
@@ -936,6 +950,9 @@ virtual float MoveSpeedPercent { get; }
 virtual bool OutgoingDamageAppliesToItems { get; }
 virtual float OutgoingDamageFactor { get; }
 virtual float OutgoingDamagePercent { get; }
+virtual int OutgoingHostileTeam { get; }
+virtual float PoisonedHealthAmount { get; }
+virtual int PossessorHeroId { get; }
 virtual bool PreventsLethalDamage { get; }
 virtual bool PreventsMasterReturn { get; }
 internal virtual bool RemovedOnCasterLoadoutChange { get; }
@@ -958,8 +975,10 @@ virtual float VisionRadiusCap { get; }
 virtual float VisionRadiusPercent { get; }
 internal virtual float AbsorbBarrier(float amount)
 internal virtual float AbsorbBarrier(Simulation sim, float amount, Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel)
+internal virtual float AbsorbIncomingHeal(Simulation sim, Unit target, float amount)
 internal virtual float BarrierAmountFor(Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel)
 virtual bool BlocksAbilityCast(Simulation sim, Unit parent, Ability ability, CastTarget target)
+virtual bool BlocksItemUse(ItemId id)
 internal virtual bool BlocksParentOrder(Unit parent, Order order)
 virtual bool CanDispel(bool strong, bool buffs, bool debuffs)
 virtual bool CanSteerParentActive(Unit parent)
@@ -1264,6 +1283,7 @@ bool HideSecretSoloSandboxContent { get; }
 bool IsAngraIntroActive { get; }
 bool IsCombatFrozenByRoundEvent { get; }
 internal bool IsCurrentActionCombo { get; }
+internal bool IsCurrentDamageOverTime { get; }
 bool IsEventBriefingPaused { get; }
 bool IsFreeForAll { get; }
 internal bool IsInRedirectedDamage { get; }
@@ -1406,6 +1426,8 @@ Unit GetMaster(Unit unit)
 int GetMasterRefreshSealsCost(Unit hero)
 int GetMasterSealShopCost(Unit hero)
 Unit GetMasterTargetHero(Unit unit)
+Unit GetPossessedUnit(Unit possessor)
+Unit GetPossessorHero(Unit victim)
 int GetSellRefund(Unit hero, int slot, bool wholeStack = false)
 internal Unit GetSharedHealthPartner(Unit unit)
 int GetShopItemStock(int team, ItemId id, out int maxStock, out float restockRemaining)
@@ -1607,6 +1629,7 @@ internal Unit SpawnHallucinationSquash(Unit victim, Vector2 pos, float lifetime)
 Unit SpawnMaster(Unit hero, string masterLoadout)
 internal Unit SpawnOrReuseCompanion(Unit ownerMaster, UnitKind kind, string loadout, float maxHealth, float moveSpeed)
 internal Unit SpawnOrReuseCorruptedHero(Unit ownerMaster, string heroLoadout, float maxHealth, float moveSpeed, float strength, float agility, float intelligence, Unit controllerUnit = null)
+internal Unit SpawnOrReuseObjective(Unit ownerHero, string loadout, Vector2 pos, float maxHp)
 DynamicMapProp SpawnRestingProp(MapPropKind kind, Vector2 position, float yawRad, DynamicPropFlags flags = DynamicPropFlags.None)
 bool SpendHolyGrailShard(Unit hero, int boon)
 void StartAngraMainyuEventRound(bool showBriefing = true, int minDevouredBodies = 50)
@@ -1752,6 +1775,7 @@ static void DealScorch(Simulation sim, Unit owner, Unit target, float damagePerB
 static readonly TalentNodeDef[] BillyTree
 static readonly TalentNodeDef[] BrunoTree
 static readonly TalentNodeDef[] DefaultTree
+static readonly TalentNodeDef[] HassanTree
 static readonly TalentNodeDef[] HeiTree
 static readonly TalentNodeDef[] IkkiTree
 static readonly TalentNodeDef[] KiraTree
@@ -1872,6 +1896,7 @@ float DashSpeedMultiplier { get; }
 int DefenseLevelBonus { get; }
 float DeferredDamage { get; }
 Ability DirectOnlySourceAbility { get; }
+int EffectiveAttackTeam { get; }
 float ExtraHullRadius { get; }
 bool GrantsEnemyFogVision { get; }
 int HardCombatLevelCap { get; }
@@ -1896,6 +1921,7 @@ float Intelligence { get; }
 ReadOnlySpan<ItemSlot> Inventory { get; }
 bool IsAlive { get; }
 bool IsAnchored { get; }
+bool IsCamouflageDirectOnly { get; }
 bool IsCamouflaged { get; }
 bool IsComboAnchored { get; }
 bool IsComboProtected { get; }
@@ -1919,12 +1945,16 @@ int ItemDefenseLevelBonus { get; }
 float MagicResistance { get; set; }
 float MaxBarrier { get; }
 float MaxHealth { get; set; }
+float MaxHostileUnitTargetRange { get; }
 float MaxStunRemaining { get; }
 IReadOnlyList<Modifier> Modifiers { get; }
 Vector2? MoveTarget { get; set; }
 IReadOnlyList<Vector2> MoveWaypoints { get; }
 float OutgoingDamageMultiplier { get; }
 bool PausesDefeatTimer { get; }
+float PoisonedHealth { get; }
+int PossessedAttackTeam { get; }
+int PossessedByHeroId { get; }
 bool PreventsMasterReturn { get; }
 float ResourceGainMultiplier { get; }
 bool RevealsOwnerToEnemies { get; }
@@ -1936,6 +1966,7 @@ internal int VisualSnapCount { get; }
 internal float AbsorbBarrierDamage(float amount, Unit source = null, bool isDamageOverTime = false, Vector2? attackTravel = null, Simulation sim = null)
 T AddAbility<T>(T ability)
 internal float BarrierFor(Unit source, bool isDamageOverTime = false, Vector2? attackTravel = null)
+bool BlocksItemUse(ItemId id)
 internal void BufferOrder(Order order, double viewTick = -1)
 internal void ClearAbilities()
 void ClearAllChannelMultipliers()
@@ -1990,6 +2021,8 @@ internal void SnapPosition(Vector2 position, long teleportTick = -1)
 internal void SyncRoundRevivePending()
 float TimeScaleFor(TimeChannel channel)
 bool TryGetChromaticDrain(out int cutCount, out int hueMask, out float severFlash)
+bool TryGetLocalDelusionIllusion(out int possessorHeroId, out byte sessionId)
+bool TryGetLocalDelusionIllusion(out int possessorHeroId, out byte sessionId, out float decayRemaining, out float decayLeadTime)
 bool TryGetScreenChromaticDrain(out int cutCount, out int hueMask, out float severFlash, out float screenWeight)
 ```
 
@@ -2010,6 +2043,7 @@ public interface IBountyHunterAbility
 public interface IBuildingRiftAbility
 public interface IBuildingTargetAbility
 public interface ICaptureZoneExcludedAbility
+internal interface ICaptureZoneIsolationAbility
 internal interface ICastAndItemObserver
 public interface ICastsThroughControl
 public interface IChargeAbility

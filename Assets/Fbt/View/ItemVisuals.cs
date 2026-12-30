@@ -176,6 +176,7 @@ namespace Fbt.View
             ItemId.ValencinaRelic => LoadIcon("Hud/item_valencina_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.KiraRelic => LoadIcon("Hud/item_kira_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.OkadaRelic => LoadIcon("Hud/item_okada_relic") ?? LoadIcon("Hud/item_hero_relic"),
+            ItemId.HassanRelic => LoadIcon("Hud/item_hassan_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
@@ -231,6 +232,7 @@ namespace Fbt.View
             ItemId.ValencinaRelic => "Реликвия Валенсины",
             ItemId.KiraRelic => "Фотография отца и Стрела",
             ItemId.OkadaRelic => "Катана Хитокири",
+            ItemId.HassanRelic => "Рука Шайтана",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.PigBrick => "Свиной кирпич (цель)",
             ItemId.PigBrickPoint => "Свиной кирпич (направл.)",
@@ -302,6 +304,8 @@ namespace Fbt.View
                     return DescribeRelic("Третья бомба: Bites the Dust (G)");
                 case ItemId.OkadaRelic:
                     return DescribeRelic("Симацукэн: Приговор Хитокири (G)");
+                case ItemId.HassanRelic:
+                    return DescribeRelic("Забания: Обманчивая иллюзия (G)");
                 case ItemId.ZelretchSword:
                 {
                     var master = world?.GetMaster(hero);

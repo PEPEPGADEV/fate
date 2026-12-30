@@ -54,6 +54,7 @@ namespace Fbt.Core
         internal bool hasComboAnchoredAbility;
         internal bool hasPassiveStatsAbility;
         internal bool hasPersistentInvisAbility;
+        internal bool hasIgnoresTrueSightAbility;
         internal bool hasHidesHealthAbility;
         internal bool hasDirectOnlyAbility;
         internal bool hasBlocksActionsAbility;
@@ -1062,13 +1063,18 @@ namespace Fbt.Core
             }
         }
 
-        /// <summary>True while an active modifier shields this unit's invisibility from True Sight.</summary>
+        /// <summary>True while an active modifier or passive ability shields this unit's invisibility from True Sight.</summary>
         public bool IgnoresTrueSight
         {
             get
             {
                 for (int i = 0; i < modifiers.Count; i++)
                     if (modifiers[i].IgnoresTrueSight) return true;
+                if (hasIgnoresTrueSightAbility)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i] is IPassiveStatsAbility ps && ps.IgnoresTrueSight(this)) return true;
+                }
                 return false;
             }
         }
@@ -1099,6 +1105,22 @@ namespace Fbt.Core
                 }
                 for (int i = 0; i < modifiers.Count; i++)
                     if (modifiers[i].GrantsCamouflage) return true;
+                return false;
+            }
+        }
+
+        /// <summary>True when at least one active camouflage source also evades non-direct AoE/skillshots.</summary>
+        public bool IsCamouflageDirectOnly
+        {
+            get
+            {
+                if (hasCamoAbility)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i] is IPassiveStatsAbility ps && ps.GrantsCamouflageDirectOnly(this)) return true;
+                }
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].GrantsCamouflageDirectOnly) return true;
                 return false;
             }
         }
@@ -1319,6 +1341,41 @@ namespace Fbt.Core
             }
         }
 
+        public float PoisonedHealth
+        {
+            get
+            {
+                float total = 0f;
+                for (int i = 0; i < modifiers.Count; i++) total += modifiers[i].PoisonedHealthAmount;
+                return Math.Clamp(total, 0f, Math.Max(0f, Health));
+            }
+        }
+
+        public float MaxHostileUnitTargetRange
+        {
+            get
+            {
+                float cap = -1f;
+                for (int i = 0; i < modifiers.Count; i++)
+                {
+                    float mCap = modifiers[i].MaxHostileUnitTargetRange;
+                    if (mCap > 0f && (cap <= 0f || mCap < cap)) cap = mCap;
+                }
+                if (!ArePassivesDisabled)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                    {
+                        if (abilities[i] is IPassiveStatsAbility ps)
+                        {
+                            float aCap = ps.MaxHostileUnitTargetRange(this);
+                            if (aCap > 0f && (cap <= 0f || aCap < cap)) cap = aCap;
+                        }
+                    }
+                }
+                return cap;
+            }
+        }
+
         internal float AbsorbBarrierDamage(float amount, Unit source = null, bool isDamageOverTime = false, Vector2? attackTravel = null, Simulation sim = null)
         {
             if (!(amount > 0f)) return 0f;
@@ -1447,6 +1504,95 @@ namespace Fbt.Core
                     if (modifiers[i].BlocksComboAbilities) return true;
                 return false;
             }
+        }
+
+        /// <summary>True when a modifier forbids using item <paramref name="id"/> on this unit.</summary>
+        public bool BlocksItemUse(ItemId id)
+        {
+            for (int i = 0; i < modifiers.Count; i++)
+                if (modifiers[i].BlocksItemUse(id)) return true;
+            return false;
+        }
+
+        /// <summary>Hero unit id currently possessing and controlling this unit, or -1 if none.</summary>
+        public int PossessedByHeroId
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                {
+                    int id = modifiers[i].PossessorHeroId;
+                    if (id >= 0) return id;
+                }
+                return -1;
+            }
+        }
+
+        /// <summary>
+        /// Effective combat-team override when this unit (or its owning hero, for summons/stands) is possessed,
+        /// or -1 when using normal <see cref="Team"/> hostility. Governs both outgoing and incoming combat targeting
+        /// while preserving <see cref="Team"/> for round scoring and overhead HP bar colors.
+        /// </summary>
+        public int PossessedAttackTeam
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                {
+                    int team = modifiers[i].OutgoingHostileTeam;
+                    if (team >= 0) return team;
+                }
+                if ((Kind == UnitKind.Summon || Kind == UnitKind.Decoy) && ownerSim != null && OwnerUnitId >= 0)
+                {
+                    var owner = ownerSim.GetUnit(OwnerUnitId);
+                    if (owner != null && owner != this)
+                        return owner.PossessedAttackTeam;
+                }
+                return -1;
+            }
+        }
+
+        /// <summary>Effective combat team used for outgoing and incoming attacks, skills, dashes, and projectiles.</summary>
+        public int EffectiveAttackTeam
+        {
+            get
+            {
+                int possessedTeam = PossessedAttackTeam;
+                return possessedTeam >= 0 ? possessedTeam : Team;
+            }
+        }
+
+        /// <summary>True when this unit's local player should view a forked delusion illusion simulation.</summary>
+        public bool TryGetLocalDelusionIllusion(out int possessorHeroId, out byte sessionId) =>
+            TryGetLocalDelusionIllusion(out possessorHeroId, out sessionId, out _, out _);
+
+        /// <summary>
+        /// True when this unit's local player should view a forked delusion illusion simulation, also reporting
+        /// remaining seconds before shatter and the collapse lead window.
+        /// </summary>
+        public bool TryGetLocalDelusionIllusion(
+            out int possessorHeroId,
+            out byte sessionId,
+            out float decayRemaining,
+            out float decayLeadTime)
+        {
+            for (int i = 0; i < modifiers.Count; i++)
+            {
+                var m = modifiers[i];
+                if (m.GrantsLocalDelusionIllusion && m.Remaining > 0f)
+                {
+                    possessorHeroId = m.PossessorHeroId;
+                    sessionId = m.DelusionSessionId;
+                    decayRemaining = m.DelusionDecayRemaining;
+                    decayLeadTime = m.DelusionDecayLeadTime;
+                    return true;
+                }
+            }
+            possessorHeroId = -1;
+            sessionId = 0;
+            decayRemaining = float.PositiveInfinity;
+            decayLeadTime = 0f;
+            return false;
         }
 
         /// <summary>True when this unit is a controllable corrupted hero copy (or a Stand/summon owned by one).</summary>
@@ -1611,6 +1757,7 @@ namespace Fbt.Core
         const uint CapBlocksActions     = 1u << 28;
         const uint CapIgnoresStunActive = 1u << 29;
         const uint CapSharesOwnerHealth = 1u << 30;
+        const uint CapIgnoresTrueSight  = 1u << 31;
 
         internal const byte ModCapStepPostCooldown = 1 << 0;
         internal const byte ModCapCooldownTickRate = 1 << 1;
@@ -1681,6 +1828,7 @@ namespace Fbt.Core
                             || MatchesMethodOrIface(name, nameof(IPassiveStatsAbility.MoveSpeedCap))) mask |= CapMoveSpeed;
                         else if (MatchesMethodOrIface(name, nameof(IPassiveStatsAbility.VisionRadiusBonus))) mask |= CapVisionModifier;
                         else if (MatchesMethodOrIface(name, nameof(IPassiveStatsAbility.GrantsPersistentInvisibility))) mask |= CapPersistentInvis;
+                        else if (MatchesMethodOrIface(name, nameof(IPassiveStatsAbility.IgnoresTrueSight))) mask |= CapIgnoresTrueSight;
                         else if (MatchesMethodOrIface(name, nameof(IPassiveStatsAbility.HidesHealthFromEnemies))) mask |= CapHidesHealth;
                     }
                 }
@@ -1787,6 +1935,7 @@ namespace Fbt.Core
             hasComboAnchoredAbility = false;
             hasPassiveStatsAbility = false;
             hasPersistentInvisAbility = false;
+            hasIgnoresTrueSightAbility = false;
             hasHidesHealthAbility = false;
             hasDirectOnlyAbility = false;
             hasBlocksActionsAbility = false;
@@ -1850,6 +1999,7 @@ namespace Fbt.Core
             if ((caps & CapTicksCdWhileDead) != 0 || ability.TicksCooldownWhileDead) ticksCooldownWhileDeadMask |= bit;
             if ((caps & CapPassiveStats) != 0) hasPassiveStatsAbility = true;
             if ((caps & CapPersistentInvis) != 0) hasPersistentInvisAbility = true;
+            if ((caps & CapIgnoresTrueSight) != 0) hasIgnoresTrueSightAbility = true;
             if ((caps & CapHidesHealth) != 0) hasHidesHealthAbility = true;
             if ((caps & CapDirectOnly) != 0) hasDirectOnlyAbility = true;
             if ((caps & CapBlocksActions) != 0) hasBlocksActionsAbility = true;

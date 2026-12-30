@@ -530,6 +530,7 @@ namespace Fbt.View
             bar.PersonalMark?.Hide();
             bar.TargetBlink?.Hide();
             bar.TeamHost?.Hide();
+            bar.OverheadTimer?.Hide();
             HideConditionBar(bar);
             HideFirstPersonEffects(bar);
             bar.Eye?.Sync(null, null);
@@ -568,7 +569,7 @@ namespace Fbt.View
             }
 
             bool localOwned = own != null && world != null
-                && (unit.Id == own.Id || world.GetHero(unit)?.Id == own.Id);
+                && (unit.Id == own.Id || world.GetHero(unit)?.Id == own.Id || unit.PossessedByHeroId == own.Id);
             bool isOwnBar = own != null && (unit.Id == own.Id || (controlled != null && unit.Id == controlled.Id));
             HudChrome.ResolveTeamRelation(unit, own, out bool isAlly, out bool isTeamColorMode);
             bool isWardEnemy = own != null && !unit.IsAlly(own);
@@ -965,7 +966,8 @@ namespace Fbt.View
             hasPages = bar.PagesPill.SyncRatio(hasPages ? pageStacks : 0, pageMax, pageIcon, pageTier);
 
             bool hasCounter = UpdateCounterBadge(bar, unit);
-            SetDisplay(bar.BadgesRow, hasMark || statusKind != 0 || hasTremor || hasBleed || hasBurn || hasShred || hasPages || hasCounter
+            bool hasTimer = UpdateOverheadTimerBadge(bar, unit, own);
+            SetDisplay(bar.BadgesRow, hasMark || statusKind != 0 || hasTremor || hasBleed || hasBurn || hasShred || hasPages || hasCounter || hasTimer
                 ? DisplayStyle.Flex : DisplayStyle.None);
         }
 
@@ -1150,6 +1152,7 @@ namespace Fbt.View
             var hpPool = sim != null ? sim.HealthPoolUnit(unit) : unit;
             float barrierVal = fakeHealth ? 0f : (hpPool != null ? hpPool.Barrier : unit.Barrier);
             float deferredVal = fakeHealth ? 0f : (hpPool != null ? hpPool.DeferredDamage : unit.DeferredDamage);
+            float poisonedVal = fakeHealth ? 0f : (hpPool != null ? hpPool.PoisonedHealth : unit.PoisonedHealth);
             float maxHealth = hpPool != null ? hpPool.MaxHealth : unit.MaxHealth;
             float health = HudPerception.Health(sim, own, unit, maxHealth);
             bool hideEnemyHp = isEnemy && !isWard && !isNoHpDeployable && unit.HidesHealthFromEnemies;
@@ -1245,6 +1248,7 @@ namespace Fbt.View
             float fraction = maxHealth > 0f ? Mathf.Clamp01(health / maxHealth) : 0f;
             float barrierFraction = maxHealth > 0f ? Mathf.Clamp01(barrierVal / maxHealth) : 0f;
             float deferredFraction = maxHealth > 0f ? Mathf.Clamp01(deferredVal / maxHealth) : 0f;
+            float poisonedFraction = maxHealth > 0f ? Mathf.Clamp01(poisonedVal / maxHealth) : 0f;
             bool fakeToggled = fakeHealth != bar.ShownFakeHealth;
             bar.ShownFakeHealth = fakeHealth;
             if (fakeToggled || bar.ShownFraction < 0f || fraction >= bar.DamageTrail)
@@ -1253,7 +1257,7 @@ namespace Fbt.View
                 bar.DamageTrail = Mathf.MoveTowards(bar.DamageTrail, fraction, DamageTrailDecay * dt);
 
             bar.ShownFraction = fraction;
-            bar.HealthBar.SetFill(fraction, bar.DamageTrail, 0f, barrierFraction, deferredFraction);
+            bar.HealthBar.SetFill(fraction, bar.DamageTrail, 0f, barrierFraction, deferredFraction, poisonedFraction);
         }
 
         static void UpdateStunBar(Bar bar, Unit unit)
@@ -1321,7 +1325,7 @@ namespace Fbt.View
                     : res.Style == ResourceBarStyle.Barrier ? 7
                     : res.Style == ResourceBarStyle.Vengeance ? 6
                     : res.Style == ResourceBarStyle.FightingSpirit ? 5
-                    : res.Style == ResourceBarStyle.Charge || res.Style == ResourceBarStyle.Harmony || res.Style == ResourceBarStyle.Tohno ? 2 : 3;
+                    : res.Style == ResourceBarStyle.Charge || res.Style == ResourceBarStyle.Harmony || res.Style == ResourceBarStyle.Tohno || res.Style == ResourceBarStyle.TimedWindow ? 2 : 3;
             }
 
             if (subFrac < 0f)

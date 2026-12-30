@@ -691,11 +691,12 @@ namespace Fbt.View
 
             bool minimalHud = !isInspecting && world != null && unit != null && world.HidesHud(unit);
             ApplyMinimalHud(minimalHud);
+            bool isPossessingOther = !isInspecting && ownHero != null && unit != null && unit.PossessedByHeroId == ownHero.Id;
             var rhythmHero = isCommandingInspected
                 ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
-                : (unit != null && unit.IsCorruptedHero ? unit : ownHero);
+                : (unit != null && (unit.IsCorruptedHero || isPossessingOther) ? unit : ownHero);
             bool simPaused = world != null && world.IsSimulationPaused;
-            float rhythmSubTicks = !simPaused && net != null && net.Client != null && !net.Client.IsLocalHost
+            float rhythmSubTicks = !simPaused && net != null && net.Client != null && !net.Client.UsesLocalTimeline
                 ? net.Client.Remote.TicksPastWorld
                 : 0f;
             rhythmBar.Sync(rhythmHero, minimalHud, keyOfOwnSlot ??= KeyOfOwnSlot, paused: simPaused, subTicks: rhythmSubTicks);
@@ -704,7 +705,7 @@ namespace Fbt.View
             bool isCorrupted = unit != null && unit.IsCorruptedHero;
             var heroForStats = isInspecting
                 ? (unit.Kind == UnitKind.Master || (unit.Kind == UnitKind.Decoy && unit.Loadout == Loadouts.HeroDecoy) ? world?.GetHero(unit) : unit)
-                : (isCorrupted ? unit : ownHero);
+                : (isCorrupted || isPossessingOther ? unit : ownHero);
             bool heroStatsVisible = heroForStats != null
                 && (!isEnemyInspect || canPreview
                     || (heroForStats == unit ? inspectedVisible
@@ -734,6 +735,12 @@ namespace Fbt.View
                         var acc = Color.Lerp(HudTheme.Gold, HudTheme.Crimson, tMad * 0.85f * pulse);
                         deckFrame?.SetColors(edge, acc);
                     }
+                    else if (isPossessingOther)
+                    {
+                        deckFrame?.SetColors(
+                            new Color(0.68f, 0.14f, 0.88f, 1f),
+                            new Color(0.95f, 0.22f, 0.42f, 0.88f));
+                    }
                     else if (isCorrupted)
                     {
                         deckFrame?.SetColors(
@@ -754,7 +761,8 @@ namespace Fbt.View
                     var relicId = relicUnit != null ? ItemCatalog.RelicForHero(relicUnit.Loadout) : ItemId.None;
                     bool hasRelic = !isCorrupted && relicId != ItemId.None && relicUnit != null
                         && (restrictEnemyItems && !heroStatsVisible ? seenInspectHasRelic : relicUnit.HasItem(relicId));
-                    string badge = isCorrupted ? "ИСК"
+                    string badge = isPossessingOther ? "ИЛЛ"
+                        : isCorrupted ? "ИСК"
                         : isMaster ? "М"
                         : unit != null && unit.Kind == UnitKind.Ward ? "В"
                         : hasRelic ? "★"
@@ -790,14 +798,14 @@ namespace Fbt.View
                 }
                 var econHero = isInspecting
                     ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
-                    : ownHero;
+                    : (isPossessingOther ? unit : ownHero);
                 UpdateMasterCard(
                     world,
                     isCommandingInspected ? econHero : ownHero,
                     isCommandingInspected
                         ? unit
                         : isInspecting ? (playerInput != null && playerInput.ControllingMaster ? world?.GetMaster(ownHero) : ownHero) : unit);
-                UpdateEconomy(world, econHero, readOnly: IsReadOnlyInspect || (triadArenaActive && triadHudRole != TriadRole.Head));
+                UpdateEconomy(world, econHero, readOnly: IsReadOnlyInspect || isPossessingOther || (triadArenaActive && triadHudRole != TriadRole.Head), showItemKeycaps: isPossessingOther);
                 bool fpModeHud = hudRoot != null && hudRoot.ClassListContains("fp-mode-hud");
                 if (fpModeHud != shownFpModeHud)
                 {
@@ -1010,10 +1018,12 @@ namespace Fbt.View
                 bool infiniteHp = world != null && hpPool != null && world.Dummy.IsInfiniteHpTarget(world, hpPool);
                 float barrierVal = healthFake || hpPool == null ? 0f : hpPool.Barrier;
                 float deferredVal = healthFake || hpPool == null ? 0f : hpPool.DeferredDamage;
+                float poisonedVal = healthFake || hpPool == null ? 0f : hpPool.PoisonedHealth;
                 int barrier = Mathf.CeilToInt(barrierVal);
                 float hpFraction = maxF > 0f ? Mathf.Clamp01((float)hp / maxF) : 0f;
                 float barrierFraction = maxF > 0f ? Mathf.Clamp01(barrierVal / maxF) : 0f;
                 float deferredFraction = maxF > 0f ? Mathf.Clamp01(deferredVal / maxF) : 0f;
+                float poisonedFraction = maxF > 0f ? Mathf.Clamp01(poisonedVal / maxF) : 0f;
 
                 if (hp != shownHp || max != shownMaxHp || barrier != shownBarrier || infiniteHp != shownInfiniteHp)
                 {
@@ -1033,7 +1043,7 @@ namespace Fbt.View
                 else if (world == null || !world.IsSimulationPaused)
                     damageTrailFraction = Mathf.MoveTowards(damageTrailFraction, hpFraction, Time.unscaledDeltaTime * 0.65f);
 
-                healthBar.SetFill(hpFraction, damageTrailFraction, 0f, barrierFraction, deferredFraction);
+                healthBar.SetFill(hpFraction, damageTrailFraction, 0f, barrierFraction, deferredFraction, poisonedFraction);
             }
 
             var s = StateBadge(unit, out bool danger, out bool buffed);

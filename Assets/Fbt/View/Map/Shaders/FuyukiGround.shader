@@ -87,6 +87,7 @@ Shader "Fbt/Map/FuyukiGround"
             {
                 Varyings o;
                 o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                FbtApplyDelusionGroundWarp(o.positionWS);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.worldXZ = UnityPosToFuyukiXZ(o.positionWS);

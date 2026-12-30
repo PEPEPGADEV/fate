@@ -164,11 +164,16 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(race.HasBreached);
             Assert.AreEqual(h0.MaxHealth, h0.Health, 0.01f);
 
-            // Breach fires at 30 s -> chases h0 at 310 speed and tackles for 200 pure + stun + knockback!
+            // Breach fires at 30 s -> chases h0 at 310 speed and tackles for 200 pure + stun + knockback,
+            // without knocking h0's Pepsi can out of inventory!
             StepSeconds(sim, 2.0f);
             Assert.IsTrue(race.HasBreached);
             Assert.AreEqual(h0.MaxHealth - PepsimanRaceState.TackleDamage, h0.Health, 0.5f,
                 "Normal Pepsiman tackle must deal 200 pure damage.");
+            Assert.IsTrue(HasItem(h0, ItemId.PepsiCan), "Pepsiman tackle damage must not knock Pepsi/Cola cans out of inventory.");
+            Assert.AreEqual(0, race.GroundCans.Count, "Pepsiman tackle must not drop cans on the ground.");
+            Assert.AreEqual(0f, PepsimanEventHeroModifier.Of(h0).RecentDamage, 1e-3f,
+                "Pepsiman damage must not accumulate toward the can-drop threshold.");
             Assert.IsTrue(race.IsOnTackleCooldown(h0.Id), "Tackle must place 2.5 s per-hero cooldown.");
 
             // Another 1.0 s later (still inside 2.5 s cooldown): must NOT double-tackle h0.
@@ -328,19 +333,27 @@ namespace Fbt.Core.Tests
             sim.ApplyDamage(attacker, victim, 250f);
             Assert.AreEqual(0, race.GroundCans.Count, "Hero without cans must drop nothing.");
 
-            // 2. Give 2 Pepsi + 1 Cola. 120 dmg -> wait > 3 s -> 100 dmg: window expired, no drop!
+            // 2. Give 2 Pepsi + 1 Cola. Pepsiman's own damage (even >= threshold) must neither add to RecentDamage nor drop cans.
             Assert.IsTrue(sim.TryAddItem(victim, ItemId.PepsiCan));
             Assert.IsTrue(sim.TryAddItem(victim, ItemId.PepsiCan));
             Assert.IsTrue(sim.TryAddItem(victim, ItemId.ColaCan));
             Assert.AreEqual(3, CountEventCans(victim));
 
+            var anomaly = sim.GetUnit(race.AnomalyUnitId);
+            sim.ApplyDamage(anomaly, victim, PepsimanRaceState.EnragedTackleDamage);
+            Assert.AreEqual(0, race.GroundCans.Count, "Pepsiman anomaly damage must never knock cans out of heroes.");
+            Assert.AreEqual(3, CountEventCans(victim));
+            Assert.AreEqual(0f, PepsimanEventHeroModifier.Of(victim).RecentDamage, 1e-3f,
+                "Pepsiman anomaly damage must not count toward RecentDamage.");
+
+            // 3. 120 dmg from enemy hero -> wait > 3 s -> 100 dmg: window expired, no drop!
             sim.ApplyDamage(attacker, victim, 120f);
             Assert.AreEqual(0, race.GroundCans.Count);
             StepSeconds(sim, 3.2f);
             sim.ApplyDamage(attacker, victim, 100f);
             Assert.AreEqual(0, race.GroundCans.Count, "Damage older than 3 s must expire from the sliding window.");
 
-            // 3. Another 110 dmg 1 s later -> 210 within 3 s -> drops 1 random can on the ground!
+            // 4. Another 110 dmg 1 s later -> 210 within 3 s -> drops 1 random can on the ground!
             StepSeconds(sim, 1.0f);
             sim.ApplyDamage(attacker, victim, 110f);
             Assert.AreEqual(1, race.GroundCans.Count, "200+ damage within 3 s must drop a random can.");

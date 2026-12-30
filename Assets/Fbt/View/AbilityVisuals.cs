@@ -338,6 +338,7 @@ namespace Fbt.View
                 Core.PureNanayaCombo _ => PureNanayaCombo,
                 Core.OkadaQ _ or Core.OkadaW _ or Core.OkadaE _ or Core.OkadaD _ or Core.OkadaF _ or Core.OkadaR _ or Core.OkadaShimatsuken _ or Core.OkadaCombo _ => ResolveOkadaAbility(ability),
                 Core.RyougiShikiQ _ or Core.RyougiShikiW _ or Core.RyougiShikiE _ or Core.RyougiShikiD _ or Core.RyougiShikiF _ or Core.RyougiShikiT _ or Core.RyougiShikiR _ => ResolveRyougiShikiAbility(ability),
+                Core.HassanD _ or Core.HassanDRecast _ or Core.HassanQ _ or Core.HassanW _ or Core.HassanWRecast _ or Core.HassanE _ or Core.HassanERecast _ or Core.HassanF _ or Core.HassanT _ or Core.HassanR _ or Core.HassanRRecast _ or Core.HassanCombo _ => ResolveHassanAbility(ability),
                 IkkiBookDash b => b.Name == IkkiBookDash.Q ? IkkiRQ : b.Name == IkkiBookDash.W ? IkkiRW : IkkiRE,
                 SealDelayedTeleport _ => SealQ,
                 SealShortTeleport _ => SealW,

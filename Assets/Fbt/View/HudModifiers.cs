@@ -1428,7 +1428,8 @@ namespace Fbt.View
                     }
                     default:
                     {
-                        CollectHeroSpecificModifier(unit, mod, results, includeTooltipText, viewer);
+                        if (!TryCollectHassanModifier(world, unit, mod, results, includeTooltipText, viewer))
+                            CollectHeroSpecificModifier(unit, mod, results, includeTooltipText, viewer);
                         break;
                     }
                 }
@@ -1437,6 +1438,7 @@ namespace Fbt.View
             CollectMetalBatStatusBuffs(unit, results, includeTooltipText);
             CollectHeiStatusBuffs(world, unit, results, includeTooltipText, viewer);
             AddValencinaBuffs(world, unit, results, includeTooltipText, viewer);
+            CollectHassanAbilityBuffs(unit, results, includeTooltipText);
 
             if (!addedYellowHarpoon && VespaE.Of(unit) is VespaE vespaE && vespaE.HarpoonStacks > 0)
             {
@@ -1782,7 +1784,7 @@ namespace Fbt.View
                             : -1f,
                         Title = "Носитель банки",
                         Description = includeTooltipText
-                            ? $"При получении {PepsimanRaceState.CanDropDamageThreshold:0} урона за {PepsimanRaceState.CanDropDamageWindow:0.#} с из инвентаря на землю выпадает случайная банка Пепси или Колы ({pepsiEventMod.RecentDamage:0}/{PepsimanRaceState.CanDropDamageThreshold:0})."
+                            ? $"При получении {PepsimanRaceState.CanDropDamageThreshold:0} урона от врагов за {PepsimanRaceState.CanDropDamageWindow:0.#} с из инвентаря на землю выпадает случайная банка Пепси или Колы (урон Пепсимена не учитывается; {pepsiEventMod.RecentDamage:0}/{PepsimanRaceState.CanDropDamageThreshold:0})."
                             : null,
                     });
                 }

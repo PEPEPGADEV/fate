@@ -525,7 +525,7 @@ namespace Fbt.View
                     {
                         var r = renderers[i];
                         if (r == null || r == e.Ring) continue;
-                        r.shadowCastingMode = chameleon && e.DefaultShadowModes != null && i < e.DefaultShadowModes.Length ? e.DefaultShadowModes[i] : UnityEngine.Rendering.ShadowCastingMode.Off;
+                        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                         block.Clear();
                         block.SetColor(AfterimageTintId, tint);
                         block.SetFloat(AfterimageAlphaId, alpha);
@@ -715,12 +715,83 @@ namespace Fbt.View
             }
         }
 
+        const float DelusionShatterDuration = 0.26f;
+        uint seenDelusionTransitionVersion;
+        float delusionShatterRemaining;
+        bool wasDelusionDecayRendered;
+        readonly DelusionWorldAudio delusionWorldAudio = new DelusionWorldAudio();
+
+        void SyncDelusionWorldTransition(ClientPrediction client, Simulation world)
+        {
+            if (client == null || world == null) return;
+            uint ver = client.DelusionTransitionVersion;
+            if (ver == seenDelusionTransitionVersion) return;
+            seenDelusionTransitionVersion = ver;
+
+            if (client.LastDelusionTransitionEntered)
+            {
+                // Entering the victim's delusion illusion is completely seamless: zero visual snap, audio cut, or hitch.
+                delusionShatterRemaining = 0f;
+                smoothing.OnCorrected(world);
+                return;
+            }
+
+            // Shattering out of the delusion illusion back into the real authoritative world:
+            // trigger a crisp shattering burst over the first ~0.42 s of Phase 3 so the collapsing world
+            // visibly fractures away into the real behind-the-back scene rather than hard-cutting off.
+            var realOwn = world.GetUnit(client.OwnUnitId);
+            bool aliveReveal = realOwn != null && realOwn.IsAlive;
+            delusionShatterRemaining = aliveReveal ? DelusionShatterDuration : 0f;
+            if (aliveReveal)
+                delusionWorldAudio.PlayRealityShatter(this);
+            else
+                delusionWorldAudio.Clear();
+            smoothing.Clear();
+            if (client.UsesLocalTimeline) smoothing.OnTick(world);
+            foreach (var v in ownProjectiles.Values) { v.Effect?.Destroy(); v.RiderEffect?.Destroy(); v.BillyTrail = null; v.BoostTrailFx?.Destroy(); }
+            foreach (var v in remoteProjectiles.Values) { v.Effect?.Destroy(); v.RiderEffect?.Destroy(); v.BillyTrail = null; v.BoostTrailFx?.Destroy(); }
+            ownProjectiles.Clear();
+            remoteProjectiles.Clear();
+            ClearProjectilePoseTracks();
+
+            long replayFloorTick = world.Tick - 2;
+            var evs = world.Events;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var e = entries[i];
+                if (e == null) continue;
+                uint skipUpTo = 0;
+                for (int k = 0; k < evs.Count; k++)
+                {
+                    var ev = evs[k];
+                    if (ev.UnitId == i && ev.Tick < replayFloorTick && ev.Id > skipUpTo)
+                        skipUpTo = ev.Id;
+                }
+                e.SeenEventId = skipUpTo;
+                e.Resync = true;
+                e.MoveSpeedHoldRemaining = 0f;
+                e.HeldMoveSpeed = 0f;
+                if (i < world.Units.Count)
+                {
+                    var u = world.Units[i];
+                    e.SeenTeleportTick = u.LastTeleportTick;
+                    e.SeenTurnTeleportTick = u.LastTeleportTick;
+                    e.SeenTurnBlinkTick = u.LastBlinkTick;
+                    e.SeenAttackTick = u.LastAttackTick;
+                    e.SeenDamagedTick = u.LastDamagedTick;
+                    e.LoadoutView?.MarkSeen(world, u, e, resetActive: true);
+                }
+            }
+            FollowCamera.Shake(3.2f, 0.20f);
+        }
+
         void Bind(ClientPrediction client)
         {
             if (client == boundClient && (client?.OwnUnitId ?? -1) == boundUnitId) return;
             if (client != null && client == boundClient && boundUnitId >= 0) { SwitchControlledHero(client); return; }
             boundClient = client;
             boundUnitId = client?.OwnUnitId ?? -1;
+            seenDelusionTransitionVersion = client?.DelusionTransitionVersion ?? 0;
             ClearWorldAndOverlayFx();
             HideAllSquashKatakana();
             VfxPlayer.ClearBoundEffects();
@@ -755,7 +826,8 @@ namespace Fbt.View
 
         Entry Create(int id, string loadout, GameObject modelPrefab)
         {
-            bool emptyRoot = loadout == Loadouts.HitogamiRat;
+            var loadoutView = CreateLoadoutView(loadout);
+            bool emptyRoot = loadout == Loadouts.HitogamiRat || loadout == Loadouts.KnifeTrap || loadoutView?.UsesEmptyModelRoot == true;
             var prefab = emptyRoot ? null : (modelPrefab != null ? modelPrefab : unitModel);
             var go = emptyRoot ? new GameObject($"Unit {id}") : Instantiate(prefab, transform);
             if (emptyRoot) go.transform.SetParent(transform, false);
@@ -787,7 +859,6 @@ namespace Fbt.View
             shadowRenderer.receiveShadows = false;
             shadowRenderer.enabled = false;
 
-            var loadoutView = CreateLoadoutView(loadout);
             var entry = new Entry
             {
                 Loadout = loadout,
@@ -1003,7 +1074,7 @@ namespace Fbt.View
             string mapped = clip switch
             {
                 "stand" => anim["idle"] != null ? "idle" : (anim["lancer2_idle_true"] != null ? "lancer2_idle_true" : "lancer2_idle"),
-                "walk" => "lancer2_walk",
+                "walk" => anim["move"] != null ? "move" : "lancer2_walk",
                 "death" => anim["die"] != null ? "die" : "lancer2_death",
                 "attack_1" => anim["attack"] != null ? "attack" : "lancer2_attack_poke",
                 "attack_2" => anim["attack"] != null ? "attack" : "lancer2_attack_thrash",

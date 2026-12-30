@@ -37,6 +37,20 @@ namespace Fbt.View
             out Unit controlled)
         {
             commandHero = own;
+            var possessed = own != null && world != null ? world.GetPossessedUnit(own) : null;
+            if (possessed != null && possessed.IsAlive)
+            {
+                ControllingMaster = false;
+                ControllingCompanion = false;
+                InspectedUnitId = -1;
+                commandHero = possessed;
+                controlled = possessed;
+                CanCommandInspected = false;
+                CommandHeroId = possessed.Id;
+                IsCommandingMaster = false;
+                IsCommandingCompanion = false;
+                return;
+            }
             var companion = own != null && world != null ? world.GetControlledCompanion(own) : null;
             if (companion == null || !companion.IsAlive)
             {
@@ -85,6 +99,8 @@ namespace Fbt.View
         public Unit ResolveControlled(Simulation world, Unit commandHero)
         {
             if (world == null || commandHero == null) return null;
+            if (world.GetPossessedUnit(commandHero) is Unit possessed && possessed.IsAlive)
+                return possessed;
             if (CanCommandInspected && InspectedUnitId >= 0 && world.GetUnit(InspectedUnitId) is Unit insp)
                 return world.GetDrivenVehicle(insp) ?? insp;
             if (world.GetDrivenVehicle(commandHero) is Unit driven) return driven;
@@ -117,6 +133,8 @@ namespace Fbt.View
         public bool TryToggleControl(Simulation world, Unit own, TriadRole triadRole, out int newInspectId)
         {
             newInspectId = -2;
+            if (world != null && own != null && world.GetPossessedUnit(own) != null)
+                return false;
             if (world != null && world.Rounds.Duel.IsTriadArena)
             {
                 if (triadRole != TriadRole.Hands) return false;

@@ -5,7 +5,7 @@ namespace Fbt.Core
 {
     public enum DamageKind : byte { None, Magical, Pure, Adaptive }
 
-    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance, Barrier, PortalCharges, Tohno, Nanaya, Ink, Eye, Bloodlust }
+    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance, Barrier, PortalCharges, Tohno, Nanaya, Ink, Eye, Bloodlust, TimedWindow }
 
     public readonly struct ResourceBarState
     {
@@ -275,6 +275,9 @@ namespace Fbt.Core
 
         /// <summary>Optional speed multiplier applied to a moving projectile each tick (e.g. frontal slow aura).</summary>
         internal virtual float ModifyProjectileSpeedScale(Simulation sim, Unit owner, Projectile projectile) => 1f;
+
+        /// <summary>True when <paramref name="projectile"/> launched by this ability is concealed from opposing viewers at <paramref name="position"/>.</summary>
+        public virtual bool IsProjectileHiddenFromEnemies(Simulation sim, Unit source, Projectile projectile, Vector2 position) => false;
 
         /// <summary>Reach (game units) within which this ability bats/kicks interactive street props (&gt; 0 enables proximity prop indicators).</summary>
         public virtual float InteractivePropReach(Unit caster) => 0f;
@@ -608,6 +611,15 @@ namespace Fbt.Core
         }
         public virtual bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state, bool isOwnerViewer) =>
             TryGetSecondaryResourceBar(caster, out state);
+        /// <summary>Optional compact overhead countdown pill shown above the unit's HP bar while a timed stance/perch window is active.</summary>
+        public virtual bool TryGetOverheadTimer(Unit caster, out string label, out float remaining, out float duration, out bool ownerOnly)
+        {
+            label = null;
+            remaining = 0f;
+            duration = 0f;
+            ownerOnly = false;
+            return false;
+        }
         public virtual bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
         {
             remainingSeconds = 0f;

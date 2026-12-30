@@ -498,7 +498,7 @@ namespace Fbt.Core
                 if (IsAuthority) hero.modifiers.Remove(recast);
                 return false;
             }
-            if (!AreHostile(hero, target) || target.IsComboProtected || !hero.IsAlive || hero.IsComboProtected || hero.IsAnchored) return false;
+            if (!SkillOpponent(hero, target) || target.IsComboProtected || !hero.IsAlive || hero.IsComboProtected || hero.IsAnchored) return false;
             hero.modifiers.Remove(recast);
             BreakInvisForItem(hero);
             NotifyItemUsed(hero);

@@ -114,7 +114,8 @@ namespace Fbt.Core
         /// </summary>
         public bool IsItemLockedInDuel(Unit unit, ItemSlot item) =>
             !item.IsEmpty
-            && ((Rounds.Duel.IsActive && ((item.Id == ItemId.ZelretchSword && !item.Projected) || item.Id == ItemId.BigBob))
+            && ((unit != null && unit.BlocksItemUse(item.Id))
+                || (Rounds.Duel.IsActive && ((item.Id == ItemId.ZelretchSword && !item.Projected) || item.Id == ItemId.BigBob))
                 || (IsMasterBlockedInMansionEvent(unit) && item.Id == ItemId.ZelretchSword && !item.Projected));
 
         /// <summary>True when <paramref name="unit"/> is a non-dueling ally waiting in the Round 8 Duel lobby (not currently intruding via Tag-In).</summary>
@@ -186,9 +187,34 @@ namespace Fbt.Core
             return null;
         }
 
+        /// <summary>Returns the living unit currently possessed and controlled by <paramref name="possessor"/>, or null.</summary>
+        public Unit GetPossessedUnit(Unit possessor)
+        {
+            if (possessor == null) return null;
+            var hero = possessor.Kind == UnitKind.Hero ? possessor : GetHero(possessor);
+            if (hero == null || !hero.IsAlive) return null;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.IsAlive && u.PossessedByHeroId == hero.Id)
+                    return u;
+            }
+            return null;
+        }
+
+        /// <summary>Returns the living hero currently possessing <paramref name="victim"/>, or null.</summary>
+        public Unit GetPossessorHero(Unit victim)
+        {
+            if (victim == null) return null;
+            int id = victim.PossessedByHeroId;
+            return id >= 0 && GetUnit(id) is Unit poss && poss.IsAlive ? poss : null;
+        }
+
         public bool ToggleMasterPassive(Unit hero)
         {
-            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || IsMasterBlockedInMansionEvent(hero)) return false;
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero
+                || hero.PossessedByHeroId >= 0 || GetPossessedUnit(hero) != null
+                || IsMasterBlockedInMansionEvent(hero)) return false;
             if (Rounds.Duel.IsTriadArena)
             {
                 if (!Rounds.Duel.IsTriadFighting || Rounds.Duel.GetTriadRole(hero) != TriadRole.Hands) return false;

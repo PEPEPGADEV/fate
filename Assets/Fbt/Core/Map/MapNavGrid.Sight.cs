@@ -147,6 +147,41 @@ namespace Fbt.Core
             return idx >= 0 && (flags[idx] & (NavTree | NavSightBlocked)) != 0;
         }
 
+        /// <summary>
+        /// True when (<paramref name="x"/>, <paramref name="y"/>) lies inside a solid tall wall or building
+        /// (<see cref="NavSightBlocked"/> without <see cref="NavWalkable"/>, <see cref="NavDashPassable"/>, or <see cref="NavTree"/>,
+        /// with at least one orthogonally adjacent wall cell or building footprint) —
+        /// excluding street props, trees, poles, low obstacles, water, and open map edges.
+        /// </summary>
+        public bool IsSolidWallAt(float x, float y)
+        {
+            if (!IsLoaded) return false;
+            if (TryGetMansionSubGrid(x, y, out var mSub)) return mSub.IsSolidWallAt(x, y);
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
+            CellOf(x, y, out int col, out int row);
+            if ((uint)col >= (uint)Width || (uint)row >= (uint)Height) return false;
+            int idx = row * Width + col;
+            if ((uint)idx < (uint)buildingIdByCell.Length && buildingIdByCell[idx] >= 0)
+                return true;
+            byte fl = flags[idx];
+            if ((fl & NavSightBlocked) == 0 || (fl & (NavWalkable | NavDashPassable | NavTree)) != 0)
+                return false;
+            return IsRawSolidWallCell(col - 1, row)
+                || IsRawSolidWallCell(col + 1, row)
+                || IsRawSolidWallCell(col, row - 1)
+                || IsRawSolidWallCell(col, row + 1);
+        }
+
+        bool IsRawSolidWallCell(int col, int row)
+        {
+            if ((uint)col >= (uint)Width || (uint)row >= (uint)Height) return false;
+            int idx = row * Width + col;
+            if ((uint)idx < (uint)buildingIdByCell.Length && buildingIdByCell[idx] >= 0)
+                return true;
+            byte fl = flags[idx];
+            return (fl & NavSightBlocked) != 0 && (fl & (NavWalkable | NavDashPassable | NavTree)) == 0;
+        }
+
         /// <summary>Fast content stamp of dynamic obstacle mutations affecting sight (0 on immutable base grids).</summary>
         public int GetDynamicSightStamp()
         {

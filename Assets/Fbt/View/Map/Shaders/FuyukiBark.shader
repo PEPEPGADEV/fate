@@ -97,6 +97,7 @@ Shader "Fbt/Map/FuyukiBark"
                 o.localFuyuki = float3(v.positionOS.x, v.positionOS.y, -v.positionOS.z) * UNITY_TO_FUYUKI;
                 #endif
                 o.positionWS = TransformObjectToWorld(swayedOS);
+                FbtApplyDelusionBuildingWarp(o.positionWS);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.fogFactor = ComputeFogFactor(o.positionCS.z);
@@ -126,7 +127,7 @@ Shader "Fbt/Map/FuyukiBark"
                     float vein = smoothstep(0.76, 0.93, streak) * smoothstep(0.48, 0.94, mad);
                     barkEm = half3(0.32h, 0.010h, 0.028h) * (half)(vein * 0.55);
                 }
-                return FbtLitMatte(i.positionWS, i.normalWS, i.positionCS, albedo, barkEm, i.fogFactor);
+                return FbtLitMatte(i.positionWS, i.normalWS, i.positionCS, albedo, barkEm, i.fogFactor, 1.0);
             }
             ENDHLSL
         }
@@ -149,7 +150,53 @@ Shader "Fbt/Map/FuyukiBark"
             static const float UNITY_TO_FUYUKI = 2.54;
             float _FbtMapTime;
             float _FbtMapTimeActive;
+            float4 _FbtDelusionWorldParams;
+            float4 _FbtDelusionWorldOrigin;
             float FbtMapTime() { return _FbtMapTimeActive > 0.5 ? _FbtMapTime : _Time.y; }
+            float FbtDelusionHash21Bark(float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+            float FbtDelusionNoise2DBark(float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                f = f * f * (3.0 - 2.0 * f);
+                return lerp(
+                    lerp(FbtDelusionHash21Bark(i), FbtDelusionHash21Bark(i + float2(1.0, 0.0)), f.x),
+                    lerp(FbtDelusionHash21Bark(i + float2(0.0, 1.0)), FbtDelusionHash21Bark(i + float2(1.0, 1.0)), f.x),
+                    f.y);
+            }
+            void FbtApplyDelusionBarkShadow(inout float3 posWS)
+            {
+                float decay = saturate(_FbtDelusionWorldParams.x);
+                if (decay <= 0.001) return;
+                float dSmooth = decay * decay * (3.0 - 2.0 * decay);
+                float distXZ = length(posWS.xz - _FbtDelusionWorldOrigin.xz);
+                float jitter = (FbtDelusionNoise2DBark(posWS.xz * 0.095) - 0.5) * 4.4;
+                float safeRadius = lerp(16.5, -3.5, dSmooth);
+                float wave = smoothstep(safeRadius - 5.0, safeRadius + 6.5, distXZ + jitter);
+                float local = saturate(max(wave * dSmooth, dSmooth * dSmooth * 0.95));
+                if (local <= 0.001) return;
+                float t = _FbtDelusionWorldParams.y;
+                float blockTiming = FbtDelusionNoise2DBark(posWS.xz * 0.055 + float2(2.3, 5.7));
+                float blockDepth  = FbtDelusionNoise2DBark(posWS.xz * 0.050 + float2(11.4, 3.1));
+                float sinkStart   = lerp(0.16, 0.34, blockTiming);
+                float sinkLin     = saturate((local - sinkStart) / max(1.0 - sinkStart, 0.05));
+                float sinkT       = sinkLin > 1e-4 ? pow(sinkLin, 1.75) : 0.0;
+                if (sinkT <= 0.0005) return;
+                float tiltAngle = blockTiming * 6.28318 + blockDepth * 3.14159;
+                float2 tiltDir  = float2(cos(tiltAngle), sin(tiltAngle));
+                float aboveBase = clamp(posWS.y - _FbtDelusionWorldOrigin.y, 0.0, 14.0);
+                float tiltAmt   = aboveBase * sinkT * lerp(0.045, 0.095, blockDepth);
+                float activeShudder = smoothstep(0.02, 0.25, sinkT) * (1.0 - smoothstep(0.75, 1.0, sinkT) * 0.6);
+                float shudder = sin(t * 26.0 + blockTiming * 35.0) * 0.028 * activeShudder;
+                posWS.x += tiltDir.x * tiltAmt + shudder;
+                posWS.z += tiltDir.y * tiltAmt - shudder;
+                posWS.y -= sinkT * lerp(5.0, 8.8, blockDepth);
+            }
             CBUFFER_START(UnityPerMaterial)
                 half4 _Tint;
                 float _Sway;
@@ -190,6 +237,7 @@ Shader "Fbt/Map/FuyukiBark"
                 p.z -= (cos(phase * 0.8) * _Sway * 0.6 * lift) / UNITY_TO_FUYUKI;
                 #endif
                 float3 posWS = TransformObjectToWorld(p);
+                FbtApplyDelusionBarkShadow(posWS);
                 float3 nrmWS = TransformObjectToWorldNormal(v.normalOS);
                 #if _CASTING_PUNCTUAL_LIGHT_SHADOW
                     float3 dir = normalize(_LightPosition - posWS);

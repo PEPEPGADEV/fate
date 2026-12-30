@@ -24,6 +24,7 @@ namespace Fbt.View
             void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive);
             void Cleanup(UnitViews owner, Entry e, int entryIndex, bool dropTimed);
             GameObject ResolveModelPrefab(UnitViews owner, Simulation world, Unit unit) => null;
+            bool UsesEmptyModelRoot => false;
             bool PreserveAcrossModelSwap => false;
             void OnModelSwapped(UnitViews owner, Entry prev, Entry next) { }
             void OnPauseChanged(UnitViews owner, Entry e, bool paused) { }
@@ -149,6 +150,9 @@ namespace Fbt.View
         [SerializeField] GameObject okadaModel;
         [SerializeField] GameObject ryougiShikiModel;
         [SerializeField] GameObject voidShikiModel;
+        [SerializeField] GameObject hassanS01Model;
+        [SerializeField] GameObject hassanS02Model;
+        [SerializeField] GameObject hassanS03Model;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -196,7 +200,7 @@ namespace Fbt.View
         bool pausedFromWorld;
         internal bool wasWorldPaused;
         float pausedTickFrac;
-        float frameDt;
+        internal float frameDt;
         bool otherNonPassiveComboMusicActive;
         bool nextNonPassiveComboMusicActive;
         internal bool IsOtherComboMusicActive => otherNonPassiveComboMusicActive;
@@ -555,6 +559,7 @@ namespace Fbt.View
             ownUnitId >= 0 && unit != null
             && (unit.Id == ownUnitId || world.GetHero(unit)?.Id == ownUnitId
                 || unit.CompanionControllerHeroId == ownUnitId
+                || unit.PossessedByHeroId == ownUnitId
                 || (world.GetUnit(ownUnitId) is Unit ownHero && world.GetControlledCompanion(ownHero)?.Id == unit.Id));
 
         internal bool IsPointVisible(System.Numerics.Vector2 simPos)
@@ -733,6 +738,8 @@ namespace Fbt.View
             }
             if (loadout == Loadouts.TohnoShiki)
                 return ResolveTohnoShikiModel(0);
+            if (loadout == Loadouts.Hassan)
+                return ResolveHassanModel(0);
             return loadout switch
             {
                 Loadouts.Zenitsu => zenitsuModel != null ? zenitsuModel : unitModel,
@@ -837,14 +844,43 @@ namespace Fbt.View
             }
         }
 
+        internal GameObject ResolveHassanModel(int form)
+        {
+            switch (form)
+            {
+                case 1:
+                    if (hassanS02Model != null) return hassanS02Model;
+#if UNITY_EDITOR
+                    hassanS02Model = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/hassan/hassan_s02.fbx");
+                    if (hassanS02Model != null) return hassanS02Model;
+#endif
+                    return hassanS01Model != null ? hassanS01Model : unitModel;
+                case 2:
+                    if (hassanS03Model != null) return hassanS03Model;
+#if UNITY_EDITOR
+                    hassanS03Model = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/hassan/hassan_s03.fbx");
+                    if (hassanS03Model != null) return hassanS03Model;
+#endif
+                    return hassanS01Model != null ? hassanS01Model : unitModel;
+                default:
+                    if (hassanS01Model != null) return hassanS01Model;
+#if UNITY_EDITOR
+                    hassanS01Model = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/hassan/hassan_s01.fbx");
+                    if (hassanS01Model != null) return hassanS01Model;
+#endif
+                    return unitModel;
+            }
+        }
+
         GameObject ResolveModelPrefab(Simulation world, Unit unit, IUnitLoadoutView existingView = null)
         {
             if (unit == null) return unitModel;
+            if (existingView?.UsesEmptyModelRoot == true) return null;
             var variant = existingView?.ResolveModelPrefab(this, world, unit);
             if (variant != null) return variant;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.Valencina or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack or Loadouts.Okada or Loadouts.RyougiShiki => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.Valencina or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack or Loadouts.Okada or Loadouts.RyougiShiki or Loadouts.Hassan => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -855,18 +891,30 @@ namespace Fbt.View
                     ? blackShadowModel
                     : (darkSakuraModel != null ? darkSakuraModel : unitModel),
                 Loadouts.AngraGrail => angraGrailModel != null ? angraGrailModel : unitModel,
-                Loadouts.HeroDecoy => ResolveHeroPrefab(world?.GetMasterTargetHero(unit)?.Loadout),
+                Loadouts.HeroDecoy => ResolveHeroDecoyPrefab(world, unit),
                 Loadouts.WardObserver or Loadouts.WardSentry => FindTableModel("models/props_gameplay/default_ward.vmdl"),
                 Loadouts.StrashilkaMine => FindTableModel("models/props_gameplay/neutral_stash.vmdl"),
                 Loadouts.StrashilkaHunter => ResolveStrashilkaHunterModel(),
                 Loadouts.Squash => ResolveSquashPrefab() ?? unitModel,
                 Loadouts.HitogamiRat => null,
+                Loadouts.KnifeTrap => null,
                 Loadouts.Pepsiman => Resources.Load<GameObject>("Events/Pepsiman/pepsiman") ?? unitModel,
                 Loadouts.PepsiVending => Resources.Load<GameObject>("Events/Pepsiman/Vending/pepsi_vending") ?? unitModel,
                 Loadouts.ColaVending => Resources.Load<GameObject>("Events/Pepsiman/Vending/cola_vending") ?? unitModel,
                 Loadouts.BigPepsiCanVehicle => BigPepsiCanView.LoadPrefab() ?? unitModel,
                 _ => unitModel,
             };
+        }
+
+        GameObject ResolveHeroDecoyPrefab(Simulation world, Unit decoy)
+        {
+            var hero = world?.GetMasterTargetHero(decoy);
+            if (hero != null && (uint)hero.Id < (uint)entries.Count)
+            {
+                var variant = entries[hero.Id]?.LoadoutView?.ResolveModelPrefab(this, world, hero);
+                if (variant != null) return variant;
+            }
+            return ResolveHeroPrefab(hero?.Loadout);
         }
 
         void SyncWorldPause(bool worldPaused)
@@ -913,6 +961,7 @@ namespace Fbt.View
             for (int i = 0; i < lightningPool.Count; i++)
                 PauseSource(lightningPool[i], paused);
             PauseHeiAirDropAudio(paused);
+            delusionWorldAudio.OnPauseChanged(paused);
         }
 
         internal static void PauseSource(AudioSource src, bool paused)
@@ -991,6 +1040,7 @@ namespace Fbt.View
             AngraMainyuEventView.Dispose();
             LenSnowArenaView.Dispose();
             FuyukiWinterTheme.Dispose();
+            delusionWorldAudio.Dispose();
             TohnoMansionEventView.DisposeSharedAssets();
             TohnoMansionIllusionView.DisposeSharedAssets();
             DisposeIkkiAfterimages();
@@ -1016,6 +1066,11 @@ namespace Fbt.View
             OkadaVfxEngine.DisposeSharedAssets();
             RyougiShikiVfxEngine.DisposeSharedAssets();
             RyougiBoundaryArenaView.Dispose();
+            HassanWorldVfx.DisposeSharedAssets();
+            HassanDirkFx.DisposeSharedAssets();
+            HassanCloakFx.DisposeSharedAssets();
+            HassanZabaniyaFx.DisposeSharedAssets();
+            HassanTransplantFx.DisposeSharedAssets();
             HoverOutlineRenderFeature.DisposeMysticEyesResources();
             TohnoVoidEventView.DisposeSharedAssets();
             TohnoSchizophreniaView.DisposeSharedAssets();
@@ -1032,7 +1087,7 @@ namespace Fbt.View
         {
             if (net == null) return;
             Bind(net.Client);
-            if (net.Client != null && net.Client.IsLocalHost && !net.Client.World.IsSimulationPaused)
+            if (net.Client != null && net.Client.UsesLocalTimeline && !net.Client.World.IsSimulationPaused)
                 smoothing.OnTick(net.Client.World);
         }
 
@@ -1040,7 +1095,7 @@ namespace Fbt.View
         {
             if (net == null) return;
             Bind(net.Client);
-            if (net.Client != null && net.Client.IsLocalHost)
+            if (net.Client != null && net.Client.UsesLocalTimeline)
                 smoothing.OnCorrected(net.Client.World);
         }
 
@@ -1090,6 +1145,11 @@ namespace Fbt.View
                 HoverOutlineRenderFeature.ClearTranslucentEntries(); HoverOutlineRenderFeature.ClearSumiE();
                 HoverOutlineRenderFeature.ClearNoirAim();
                 HoverOutlineRenderFeature.ClearChromaticSever();
+                HoverOutlineRenderFeature.ClearDelusionDecay();
+                MapSky.Current?.SetLocalDelusionDecay(0f);
+                wasDelusionDecayRendered = false;
+                delusionShatterRemaining = 0f;
+                delusionWorldAudio.Clear();
                 VoidBlackBackdropActive = false;
             VoidMansionModeActive = false;
             MapWorld.Current?.SetMansionVoidMode(false);
@@ -1128,6 +1188,7 @@ namespace Fbt.View
             SyncMatchAudioLifecycle(client);
 
             var world = client.World;
+            SyncDelusionWorldTransition(client, world);
             StepPrecache(world);
             bool worldPaused = world.IsSimulationPaused;
             SyncWorldPause(worldPaused);
@@ -1137,7 +1198,7 @@ namespace Fbt.View
             bool ownComboMusicPlaying = false;
             nextNonPassiveComboMusicActive = false;
 
-            bool localHost = client.IsLocalHost;
+            bool localHost = client.UsesLocalTimeline;
             if (!worldPaused && localHost) smoothing.Decay(frameDt);
             var remote = client.Remote;
             float t = worldPaused ? pausedTickFrac
@@ -1183,6 +1244,33 @@ namespace Fbt.View
             else
             {
                 HoverOutlineRenderFeature.ClearChromaticSever();
+            }
+
+            // Full 3D world-collapse (map buildings, ground, trees, sky, hero meshes) + refined optical finish
+            // during the final ~1.5 s of a local delusion illusion, plus a crisp 0.26 s glass-break reveal on Phase 3.
+            if (delusionShatterRemaining > 0f && !worldPaused)
+                delusionShatterRemaining = Mathf.Max(0f, delusionShatterRemaining - frameDt);
+            float delusionDecay = !podiumActive && client.IsDelusionIllusionActive
+                ? client.DelusionCollapseProgress
+                : 0f;
+            float delusionShatter = !podiumActive && delusionShatterRemaining > 0f
+                ? Mathf.Clamp01(delusionShatterRemaining / DelusionShatterDuration)
+                : 0f;
+            bool delusionSwapNeeded = !podiumActive && delusionDecay > 0.001f;
+            FuyukiWinterTheme.SetDelusionMaterialSwapRequired(MapWorld.Current, delusionSwapNeeded);
+            delusionWorldAudio.Sync(this, !podiumActive && client.IsDelusionIllusionActive, delusionDecay, worldPaused);
+            if (delusionDecay > 0.001f || delusionShatter > 0.001f)
+            {
+                Vector3 victimWorld = ownUnit != null ? WorldScale.ToWorld(ownUnit.Position) : Vector3.zero;
+                HoverOutlineRenderFeature.SetDelusionDecay(delusionDecay, delusionShatter, IllusionFlickerClock, victimWorld);
+                MapSky.Current?.SetLocalDelusionDecay(delusionDecay);
+                wasDelusionDecayRendered = true;
+            }
+            else if (wasDelusionDecayRendered)
+            {
+                wasDelusionDecayRendered = false;
+                HoverOutlineRenderFeature.ClearDelusionDecay();
+                MapSky.Current?.SetLocalDelusionDecay(0f);
             }
 
             BuildUnitEventIndex(world);
@@ -1515,6 +1603,8 @@ namespace Fbt.View
                     OwnLocksCameraOnHero = true;
                     Own = e.Transform;
                 }
+                else if (localOwned && unit.PossessedByHeroId == client.OwnUnitId && !isDead && !OwnLocksCameraOnHero)
+                    Own = e.Transform;
                 else if (localOwned && unit.IsCorruptedHero && !isDead && playerInput != null && playerInput.ControllingCompanion && !OwnLocksCameraOnHero)
                     Own = e.Transform;
                 else if (localOwned && unit.Kind == UnitKind.Master && playerInput != null && playerInput.ControllingMaster
@@ -1571,16 +1661,18 @@ namespace Fbt.View
                         || squashForRing.Stage == SquashStage.PreLaunch
                         || (squashForRing.IsBigBob && squashForRing.Stage == SquashStage.Slammed));
                 bool canShowRing = !hidden && !disguise && !firstPersonOwnHidden && !e.HiddenInSky && !meshHidden && unit.IsAlive
-                    && (unit.Kind != UnitKind.Summon || isGroundedSquash) && !downedMaster && !hideCamoChrome;
+                    && (unit.Kind != UnitKind.Summon || isGroundedSquash) && !downedMaster && !hideCamoChrome
+                    && loadout != Loadouts.KnifeTrap;
                 bool steadyRing = canShowRing && (GameSettings.Current.SelectionRings || isGroundedSquash);
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
                 e.Ring.enabled = steadyRing || flashingRing;
                 if (e.ContactShadow != null)
                 {
                     bool showShadow = !hidden && !disguise && !firstPersonOwnHidden && !e.HiddenInSky && !meshHidden
-                        && unit.IsAlive && !downedMaster && !hideCamoChrome && !e.RenderedStealth
+                        && unit.IsAlive && !downedMaster && !hideCamoChrome && !e.RenderedStealth && !e.RenderedChameleon
                         && unit.Kind != UnitKind.Ward
-                        && loadout != Loadouts.HitogamiRat;
+                        && loadout != Loadouts.HitogamiRat
+                        && loadout != Loadouts.KnifeTrap;
                     e.ContactShadow.enabled = showShadow;
                     if (showShadow)
                         UpdateContactShadow(e, unit);

@@ -44,6 +44,15 @@ namespace Fbt.Core
         bool IsExcludedFromCaptureZone(Unit caster);
     }
 
+    /// <summary>
+    /// Role interface for abilities that lock combatants out of normal capture-zone play (e.g. body-possession / execution),
+    /// suspending zone progress and holding overtime whenever an affected team has no other free live round heroes left to contest.
+    /// </summary>
+    internal interface ICaptureZoneIsolationAbility
+    {
+        bool TryGetCaptureZoneIsolatedUnits(Simulation sim, Unit owner, out Unit first, out Unit second);
+    }
+
     /// <summary>Role interface for 3D obstacle-anchoring grapple abilities (e.g. wire swing to roofs, walls, lamps, and trees).</summary>
     public interface IGrappleAnchorAbility
     {
@@ -317,8 +326,14 @@ namespace Fbt.Core
         float ItemCooldownPercent(Unit owner) => 0f;
         float IncomingDamageAmpPercent(Unit owner) => 0f;
         bool GrantsPersistentInvisibility(Unit owner) => false;
+        /// <summary>True while this ability shields <paramref name="owner"/>'s invisibility from True Sight (wards, Dust, reveal marks).</summary>
+        bool IgnoresTrueSight(Unit owner) => false;
         bool GrantsCamouflage(Unit owner) => false;
+        /// <summary>True when this camouflage source also evades non-direct AoE/skillshots (<see cref="Simulation.IsDirectOnlyFrom"/>). Defaults to <see cref="GrantsCamouflage"/>.</summary>
+        bool GrantsCamouflageDirectOnly(Unit owner) => GrantsCamouflage(owner);
         bool HidesHealthFromEnemies(Unit owner) => false;
+        /// <summary>Positive distance cap beyond which hostile unit-targeted abilities and items must walk closer before targeting <paramref name="owner"/>; negative means uncapped.</summary>
+        float MaxHostileUnitTargetRange(Unit owner) => -1f;
     }
 
     /// <summary>Role interface for abilities that open an item-projection picker instead of casting blind.</summary>
@@ -739,14 +754,32 @@ namespace Fbt.Core
             a != null && b != null
             && (a.SharesOwner(b) || (!a.InFreeForAll && !b.InFreeForAll && a.Team == b.Team));
 
-        public static bool IsSkillOpponent(this Unit caster, Unit target) =>
-            caster != null && target != null && !caster.SharesOwner(target)
-            && (caster.InFreeForAll || target.InFreeForAll || caster.Team != target.Team
+        public static bool IsSkillOpponent(this Unit caster, Unit target)
+        {
+            if (caster == null || target == null || caster.SharesOwner(target)) return false;
+            int casterPossessedTeam = caster.PossessedAttackTeam;
+            int targetPossessedTeam = target.PossessedAttackTeam;
+            if (casterPossessedTeam >= 0 || targetPossessedTeam >= 0)
+            {
+                int casterEffTeam = casterPossessedTeam >= 0 ? casterPossessedTeam : caster.Team;
+                int targetEffTeam = targetPossessedTeam >= 0 ? targetPossessedTeam : target.Team;
+                bool hostile = caster.InFreeForAll || target.InFreeForAll || casterEffTeam != targetEffTeam;
+                if (!hostile) return false;
+                if (casterPossessedTeam >= 0)
+                {
+                    return !(target.SharesOwnerHealth && target.OwnerUnitId == caster.Id)
+                        && target.Kind != UnitKind.Decoy
+                        && target.Kind != UnitKind.Ward;
+                }
+                return true;
+            }
+            return caster.InFreeForAll || target.InFreeForAll || caster.Team != target.Team
                 || (caster.HitsAllies()
                     && !(target.SharesOwnerHealth && target.OwnerUnitId == caster.Id)
                     && target.Kind != UnitKind.Master
                     && target.Kind != UnitKind.Decoy
-                    && target.Kind != UnitKind.Ward));
+                    && target.Kind != UnitKind.Ward);
+        }
     }
 
     public enum CommandBookSlotStatus : byte

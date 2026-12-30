@@ -29,6 +29,7 @@ namespace Fbt.Core
         internal bool activeDamageIsCombo;
         internal bool IsCurrentActionCombo => activeDamageIsCombo;
         internal DamageSourceKind activeDamageSource;
+        internal bool IsCurrentDamageOverTime => activeDamageSource == DamageSourceKind.DamageOverTime;
         internal bool activeDamageIsProjectile;
         internal Vector2? activeDamageTravelDir;
         readonly List<int> killAssisters = new List<int>(8);
@@ -265,9 +266,16 @@ namespace Fbt.Core
         }
 
         // A shared-health companion delivers skills for its owner. Neither half may hit its own HP pool.
-        bool SkillOpponent(Unit caster, Unit target) =>
-            caster != null && target != null && !caster.SharesOwner(target)
-            && (AreHostile(caster, target) || (caster.SharesOwnerHealth ? HealthPoolUnit(caster) : caster).IsSkillOpponent(target));
+        bool SkillOpponent(Unit caster, Unit target)
+        {
+            if (caster == null || target == null || caster.SharesOwner(target)) return false;
+            var effectiveCaster = caster.SharesOwnerHealth ? HealthPoolUnit(caster) : caster;
+            var effectiveTarget = target.SharesOwnerHealth ? HealthPoolUnit(target) : target;
+            if ((effectiveCaster != null && effectiveCaster.PossessedAttackTeam >= 0)
+                || (effectiveTarget != null && effectiveTarget.PossessedAttackTeam >= 0))
+                return (effectiveCaster ?? caster).IsSkillOpponent(effectiveTarget ?? target);
+            return AreHostile(caster, target) || (effectiveCaster ?? caster).IsSkillOpponent(target);
+        }
 
         /// <summary>
         /// Chance roll in [0, 1) of <paramref name="unit"/> on this tick: the same for the same <paramref name="salt"/>, unrelated for
@@ -335,11 +343,27 @@ namespace Fbt.Core
                     }
                 }
             }
+            float cleansed = 0f;
+            float remainingHeal = effAmount;
+            for (int i = target.modifiers.Count - 1; i >= 0 && remainingHeal > 1e-4f; i--)
+            {
+                float absorbed = target.modifiers[i].AbsorbIncomingHeal(this, target, remainingHeal);
+                if (absorbed > 0f)
+                {
+                    cleansed += absorbed;
+                    remainingHeal = Math.Max(0f, remainingHeal - absorbed);
+                    if (i < target.modifiers.Count && target.modifiers[i].Remaining <= 0f && !target.modifiers[i].InfiniteDuration)
+                        target.modifiers.RemoveAt(i);
+                }
+            }
             float before = target.Health;
-            float ceiling = Math.Max(before, target.MaxHealth);
-            target.Health = Math.Min(ceiling, target.Health + effAmount);
-            SyncSharedCompanionHealth(target);
-            return target.Health - before;
+            if (remainingHeal > 0f)
+            {
+                float ceiling = Math.Max(before, target.MaxHealth);
+                target.Health = Math.Min(ceiling, target.Health + remainingHeal);
+                SyncSharedCompanionHealth(target);
+            }
+            return (target.Health - before) + cleansed;
         }
 
         public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f,
@@ -898,7 +922,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || caster == null || ability == null || ability.IsCombo) return false;
             var defender = target.Unit;
-            if (defender == null || !defender.IsAlive || defender.Team == caster.Team) return false;
+            if (defender == null || !defender.IsAlive || !SkillOpponent(caster, defender)) return false;
             if (!ability.RequiresUnitTargetFor(caster)) return false;
 
             DefenseModifier parryDef = null;

@@ -109,6 +109,7 @@ namespace Fbt.View
         Material mysticEyesMaterial;
         Material mansionEchoWaveMaterial;
         Material chromaticSeverMaterial;
+        Material delusionDecayMaterial;
         Pass pass;
         TranslucentHeroPass translucentHeroPass;
         RendSpacePass rendSpacePass;
@@ -119,6 +120,7 @@ namespace Fbt.View
         VoidMansionVeilPass voidMansionVeilPass;
         MansionHeartbeatEchoPass mansionHeartbeatEchoPass;
         ChromaticSeverPass chromaticSeverPass;
+        DelusionDecayPass delusionDecayPass;
 
         internal static void SetTarget(Renderer[] renderers, Renderer skip, Color color)
         {
@@ -951,6 +953,15 @@ namespace Fbt.View
                 requiresIntermediateTexture = true,
                 Material = chromaticSeverMaterial,
             };
+            var delusionDecayShader = Resources.Load<Shader>("DelusionDecay") ?? Shader.Find("Fbt/DelusionDecay");
+            if (delusionDecayShader != null && delusionDecayMaterial == null)
+                delusionDecayMaterial = CoreUtils.CreateEngineMaterial(delusionDecayShader);
+            delusionDecayPass = new DelusionDecayPass
+            {
+                renderPassEvent = RenderPassEvent.AfterRenderingTransparents + 5,
+                requiresIntermediateTexture = true,
+                Material = delusionDecayMaterial,
+            };
         }
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
@@ -969,7 +980,8 @@ namespace Fbt.View
             bool runMysticEyes = HasMysticEyes;
             bool runMansionEchoes = !SuppressesWorldOverlays && HasMansionHeartbeatEchoes;
             bool runChromaticSever = HasChromaticSever;
-            if (!runOpaquePass && !runVoidMansionVeil && !runTranslucentHeroes && !runRendSpace && !runSumiE && !runNoirAim && !runMangaDraw && !runMysticEyes && !runMansionEchoes && !runChromaticSever) return;
+            bool runDelusionDecay = HasDelusionDecay;
+            if (!runOpaquePass && !runVoidMansionVeil && !runTranslucentHeroes && !runRendSpace && !runSumiE && !runNoirAim && !runMangaDraw && !runMysticEyes && !runMansionEchoes && !runChromaticSever && !runDelusionDecay) return;
             if (renderingData.cameraData.cameraType != CameraType.Game) return;
             if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
             if (runOpaquePass || runRendSpace || runSumiE)
@@ -1004,6 +1016,11 @@ namespace Fbt.View
             {
                 var chromaticShader = Resources.Load<Shader>("ChromaticSever") ?? Shader.Find("Fbt/ChromaticSever");
                 if (chromaticShader != null) chromaticSeverMaterial = CoreUtils.CreateEngineMaterial(chromaticShader);
+            }
+            if (runDelusionDecay && delusionDecayMaterial == null)
+            {
+                var delusionDecayShader = Resources.Load<Shader>("DelusionDecay") ?? Shader.Find("Fbt/DelusionDecay");
+                if (delusionDecayShader != null) delusionDecayMaterial = CoreUtils.CreateEngineMaterial(delusionDecayShader);
             }
             if (runOpaquePass && material != null)
             {
@@ -1059,6 +1076,11 @@ namespace Fbt.View
                 chromaticSeverPass.Material = chromaticSeverMaterial;
                 renderer.EnqueuePass(chromaticSeverPass);
             }
+            if (runDelusionDecay && delusionDecayMaterial != null)
+            {
+                delusionDecayPass.Material = delusionDecayMaterial;
+                renderer.EnqueuePass(delusionDecayPass);
+            }
         }
 
         protected override void Dispose(bool disposing)
@@ -1075,6 +1097,8 @@ namespace Fbt.View
             mansionEchoWaveMaterial = null;
             CoreUtils.Destroy(chromaticSeverMaterial);
             chromaticSeverMaterial = null;
+            CoreUtils.Destroy(delusionDecayMaterial);
+            delusionDecayMaterial = null;
             DisposeMysticEyesResources();
         }
     }
