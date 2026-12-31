@@ -463,6 +463,16 @@ namespace Fbt.Core
                 return false;
             }
         }
+        /// <summary>True while any active modifier prevents this unit from activating ground/world proximity objects (Strashilka, Squash, Hitogami Rat, traps, electrified props, dagger wires).</summary>
+        public bool IgnoresGroundObjectTriggers
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].IgnoresGroundObjectTriggers) return true;
+                return false;
+            }
+        }
         public bool IsAnchored =>
             IsComboAnchored || HasAnchorModifier || (Kind == UnitKind.Master && MasterState != MasterState.Active);
 

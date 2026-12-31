@@ -58,8 +58,16 @@ namespace Fbt.Core
         public const float DefaultZoneActivationDelay = 25f;
         /// <summary>Damage multiplier increase per full second of capture-zone overtime (+5% per second).</summary>
         public const float OvertimeDamageRampPerSecond = 0.05f;
-        /// <summary>Return-to-zone grace window (simulated seconds) once overtime is active and contest/trailing hold breaks.</summary>
-        public const float OvertimeGraceDuration = 1.5f;
+        /// <summary>Base return-to-zone grace window (simulated seconds) once overtime is active and contest/trailing hold breaks.</summary>
+        public const float OvertimeGraceDuration = 3.5f;
+        /// <summary>Minimum return-to-zone grace window (simulated seconds) in late overtime after full taper.</summary>
+        public const float OvertimeMinGraceDuration = 1.75f;
+        /// <summary>Overtime seconds elapsed before the grace window begins tapering down from <see cref="OvertimeGraceDuration"/>.</summary>
+        public const float OvertimeGraceTaperDelay = 20f;
+        /// <summary>Duration (simulated seconds) over which the grace window tapers smoothly from <see cref="OvertimeGraceDuration"/> to <see cref="OvertimeMinGraceDuration"/>.</summary>
+        public const float OvertimeGraceTaperDuration = 20f;
+        /// <summary>Pre-0:00 recent-contest buffer (simulated seconds) so a last-second knockback/exit before 0:00 still triggers overtime.</summary>
+        public const float OvertimeEntryBufferDuration = 3.0f;
         /// <summary>Overtime seconds elapsed before the capture zone starts shrinking.</summary>
         public const float OvertimeShrinkDelay = 10f;
         /// <summary>Capture-zone radius shrink fraction per second after <see cref="OvertimeShrinkDelay"/> (5% per second).</summary>
@@ -150,6 +158,27 @@ namespace Fbt.Core
         public bool OvertimeActive { get; internal set; }
         public float OvertimeElapsed { get; internal set; }
         public float OvertimeGraceRemaining { get; internal set; }
+        /// <summary>Pre-0:00 recent-contest entry buffer remaining (simulated seconds); if &gt; 0 when clock hits 0:00, overtime still triggers with that remaining grace.</summary>
+        public float OvertimeEntryGraceRemaining { get; internal set; }
+        /// <summary>Maximum return-to-zone grace window at the current overtime duration (3.5 s for first 20 s, tapering smoothly to 1.75 s by 40 s).</summary>
+        public float OvertimeMaxGraceDuration
+        {
+            get
+            {
+                if (!Enabled || !Active || !OvertimeActive || OvertimeElapsed <= OvertimeGraceTaperDelay)
+                    return OvertimeGraceDuration;
+                float t = Math.Clamp((OvertimeElapsed - OvertimeGraceTaperDelay) / OvertimeGraceTaperDuration, 0f, 1f);
+                return OvertimeGraceDuration - (OvertimeGraceDuration - OvertimeMinGraceDuration) * t;
+            }
+        }
+        /// <summary>Normalized remaining overtime grace wick (1.0 when held/full, 0.0 on expiry).</summary>
+        public float OvertimeGraceFraction =>
+            Enabled && Active && OvertimeActive
+                ? Math.Clamp(OvertimeGraceRemaining / MathF.Max(0.01f, OvertimeMaxGraceDuration), 0f, 1f)
+                : 0f;
+        /// <summary>True while overtime is active and the return-to-zone grace wick is actively burning down.</summary>
+        public bool IsOvertimeGraceBurning =>
+            Enabled && Active && OvertimeActive && OvertimeGraceRemaining < OvertimeMaxGraceDuration - 0.05f;
         /// <summary>Whole-percent overtime damage bonus (+5% per full second elapsed in overtime).</summary>
         public int OvertimeDamageBonusPercent =>
             Enabled && Active && OvertimeActive
@@ -619,6 +648,14 @@ namespace Fbt.Core
             return false;
         }
 
+        internal void ResetOvertime()
+        {
+            OvertimeActive = false;
+            OvertimeElapsed = 0f;
+            OvertimeGraceRemaining = 0f;
+            OvertimeEntryGraceRemaining = 0f;
+        }
+
         internal void Reset()
         {
             Enabled = false;
@@ -653,9 +690,7 @@ namespace Fbt.Core
             ZoneProgress1 = 0f;
             ZoneContested = false;
             ZoneCaptureSuspended = false;
-            OvertimeActive = false;
-            OvertimeElapsed = 0f;
-            OvertimeGraceRemaining = 0f;
+            ResetOvertime();
             Team0HadDeath = false;
             Team1HadDeath = false;
             DefeatRemaining0 = -1f;
@@ -737,6 +772,8 @@ namespace Fbt.Core
             if (writeContracts) head |= 1 << 2;
             bool writeAngra = AngraMainyu.HasSnapshotState;
             if (writeAngra) head |= 1 << 3;
+            bool writeOvertimeEntryGrace = Enabled && !OvertimeActive && OvertimeEntryGraceRemaining > 0f;
+            if (writeOvertimeEntryGrace) head |= 1 << 4;
             w.Write(head);
             if (writeWardStock) WriteWardStock(w);
             if (writeContracts) WritePendingContracts(w);
@@ -791,6 +828,10 @@ namespace Fbt.Core
                 w.Write(OvertimeElapsed);
                 w.Write(OvertimeGraceRemaining);
             }
+            else if (writeOvertimeEntryGrace)
+            {
+                w.Write(OvertimeEntryGraceRemaining);
+            }
             BlackMarket.Write(w);
             if (writeDuel) Duel.Write(w);
             if (writeBriefing) EventBriefing.Write(w);
@@ -806,11 +847,12 @@ namespace Fbt.Core
         internal void Read(BinaryReader r)
         {
             byte head = r.ReadByte();
-            if ((head & ~0x0F) != 0) throw new InvalidDataException("Bad round header.");
+            if ((head & ~0x1F) != 0) throw new InvalidDataException("Bad round header.");
             bool enabled = (head & (1 << 0)) != 0;
             bool hasWardStock = (head & (1 << 1)) != 0;
             bool hasContracts = (head & (1 << 2)) != 0;
             bool hasAngra = (head & (1 << 3)) != 0;
+            bool hasOvertimeEntryGrace = (head & (1 << 4)) != 0;
             if (!enabled)
             {
                 Reset();
@@ -888,11 +930,13 @@ namespace Fbt.Core
             {
                 OvertimeElapsed = r.ReadSingle();
                 OvertimeGraceRemaining = r.ReadSingle();
+                OvertimeEntryGraceRemaining = 0f;
             }
             else
             {
                 OvertimeElapsed = 0f;
                 OvertimeGraceRemaining = 0f;
+                OvertimeEntryGraceRemaining = hasOvertimeEntryGrace ? r.ReadSingle() : 0f;
             }
             BlackMarket.Read(r);
             if (hasDuel) Duel.Read(r); else Duel.Reset();
@@ -915,7 +959,8 @@ namespace Fbt.Core
                 || (hasDefeat0 && !(DefeatRemaining0 >= 0f && DefeatRemaining0 <= DefeatConfirmDuration + 0.1f))
                 || (hasDefeat1 && !(DefeatRemaining1 >= 0f && DefeatRemaining1 <= DefeatConfirmDuration + 0.1f))
                 || (OvertimeActive && (!(OvertimeElapsed >= 0f && OvertimeElapsed <= MaxOvertimeSeconds + 1f) || float.IsNaN(OvertimeElapsed)
-                    || !(OvertimeGraceRemaining >= 0f && OvertimeGraceRemaining <= OvertimeGraceDuration + 0.1f) || float.IsNaN(OvertimeGraceRemaining))))
+                    || !(OvertimeGraceRemaining >= 0f && OvertimeGraceRemaining <= OvertimeGraceDuration + 0.1f) || float.IsNaN(OvertimeGraceRemaining)))
+                || (!OvertimeActive && hasOvertimeEntryGrace && (!(OvertimeEntryGraceRemaining >= 0f && OvertimeEntryGraceRemaining <= OvertimeEntryBufferDuration + 0.1f) || float.IsNaN(OvertimeEntryGraceRemaining))))
                 throw new InvalidDataException("Bad round state.");
             LastEndReason = (RoundEndReason)endReasonByte;
             LastRoundWinner = lastWinner;

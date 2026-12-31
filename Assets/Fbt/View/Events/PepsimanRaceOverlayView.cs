@@ -31,17 +31,24 @@ namespace Fbt.View
         const float BreachTotalDuration = 4.4f;
         const float BreachOpenDuration = 0.22f;
         const float BreachCloseDuration = 0.30f;
+        const float DefaultStatusTop = 124f;
+        const float StatusBannerGap = 6f;
 
         static GameObject cachedPepsiCanPrefab;
         static GameObject cachedColaCanPrefab;
         static readonly Dictionary<string, AudioClip> ClipCache = new Dictionary<string, AudioClip>(12);
         static bool pendingBreachAlertFromCue;
 
-        // HUD top anomaly status strip
+        // HUD top anomaly status strip & layout anchors
+        readonly VisualElement hostRoot;
+        readonly VisualElement duelHeaderEl;
+        readonly VisualElement roundCountdownEl;
+        readonly VisualElement matchBannersEl;
         readonly VisualElement statusCard;
         readonly Label statusTitle;
         readonly Label statusState;
         readonly Label statusHint;
+        float shownStatusTop = DefaultStatusTop;
 
         // Lobotomy Corporation style containment breach overlay
         readonly VisualElement breachVignette;
@@ -92,10 +99,22 @@ namespace Fbt.View
 
         public PepsimanRaceOverlayView(VisualElement root)
         {
-            // 1. Compact top-center Containment Breach status strip
+            hostRoot = root.Q("hud-root") ?? root;
+            duelHeaderEl = root.Q("duel-header");
+            roundCountdownEl = root.Q("round-countdown");
+            matchBannersEl = root.Q("match-banners");
+
+            void AttachLayer(VisualElement el)
+            {
+                var lobbyEl = hostRoot.Q("lobby");
+                int idx = lobbyEl != null ? hostRoot.IndexOf(lobbyEl) : -1;
+                if (idx >= 0) hostRoot.Insert(idx, el); else hostRoot.Add(el);
+            }
+
+            // 1. Compact top-center Containment Breach status strip (positioned below capture-zone & round banners)
             statusCard = new VisualElement { name = "pepsiman-race-hud", pickingMode = PickingMode.Ignore };
             statusCard.style.position = Position.Absolute;
-            statusCard.style.top = 64;
+            statusCard.style.top = DefaultStatusTop;
             statusCard.style.left = Length.Percent(50);
             statusCard.style.marginLeft = -215;
             statusCard.style.width = 430;
@@ -144,7 +163,7 @@ namespace Fbt.View
             statusHint.style.marginTop = 2;
             statusHint.style.unityTextAlign = TextAnchor.MiddleCenter;
             statusCard.Add(statusHint);
-            root.Add(statusCard);
+            AttachLayer(statusCard);
 
             // 2. Lobotomy Corporation style containment breach overlay (non-blocking)
             breachVignette = new VisualElement { name = "pepsiman-breach-vignette", pickingMode = PickingMode.Ignore };
@@ -155,7 +174,7 @@ namespace Fbt.View
             breachVignette.style.bottom = 0;
             breachVignette.style.display = DisplayStyle.None;
             breachVignette.generateVisualContent += DrawBreachVignette;
-            root.Add(breachVignette);
+            AttachLayer(breachVignette);
 
             breachBanner = new VisualElement { name = "pepsiman-breach-banner", pickingMode = PickingMode.Ignore };
             breachBanner.style.position = Position.Absolute;
@@ -218,7 +237,7 @@ namespace Fbt.View
             breachBanner.Add(topAlertTag);
             breachBanner.Add(breachHeadline);
             breachBanner.Add(breachSubline);
-            root.Add(breachBanner);
+            AttachLayer(breachBanner);
 
             // 3. Bottom-center Big Pepsi Can riding banner
             bigCanCard = new VisualElement { name = "big-pepsi-can-hud", pickingMode = PickingMode.Ignore };
@@ -261,7 +280,7 @@ namespace Fbt.View
 
             bigCanCard.Add(bigTitle);
             bigCanCard.Add(bigCanStatsLabel);
-            root.Add(bigCanCard);
+            AttachLayer(bigCanCard);
         }
 
         public void Update(Simulation world, Unit own, bool suppressHud)
@@ -309,9 +328,13 @@ namespace Fbt.View
                 }
                 prevBreached = race.HasBreached;
 
-                statusCard.style.display = suppressHud ? DisplayStyle.None : DisplayStyle.Flex;
-                if (!suppressHud)
+                bool showStatus = !suppressHud && !world.IsEventBriefingPaused;
+                statusCard.style.display = showStatus ? DisplayStyle.Flex : DisplayStyle.None;
+                if (showStatus)
+                {
+                    UpdateStatusCardPosition();
                     UpdateStatusCard(world, race, own);
+                }
             }
 
             StepBreachAlert(Time.unscaledDeltaTime, suppressHud);
@@ -334,6 +357,30 @@ namespace Fbt.View
             {
                 bigCanCard.style.display = DisplayStyle.None;
             }
+        }
+
+        void UpdateStatusCardPosition()
+        {
+            float rootY = hostRoot != null && !float.IsNaN(hostRoot.worldBound.y) ? hostRoot.worldBound.y : 0f;
+            float desiredTop = DefaultStatusTop;
+            desiredTop = Mathf.Max(desiredTop, BottomOf(duelHeaderEl, rootY, StatusBannerGap));
+            desiredTop = Mathf.Max(desiredTop, BottomOf(roundCountdownEl, rootY, StatusBannerGap));
+            desiredTop = Mathf.Max(desiredTop, BottomOf(matchBannersEl, rootY, StatusBannerGap));
+            desiredTop = Mathf.Round(desiredTop);
+            if (Mathf.Abs(desiredTop - shownStatusTop) > 0.5f)
+            {
+                shownStatusTop = desiredTop;
+                statusCard.style.top = desiredTop;
+            }
+        }
+
+        static float BottomOf(VisualElement el, float rootY, float gap)
+        {
+            if (el == null || el.panel == null) return 0f;
+            if (el.style.display == DisplayStyle.None || el.resolvedStyle.display == DisplayStyle.None) return 0f;
+            var rect = el.worldBound;
+            if (rect.height <= 1f || float.IsNaN(rect.yMax)) return 0f;
+            return rect.yMax - rootY + gap;
         }
 
         void UpdateStatusCard(Simulation world, PepsimanRaceState race, Unit own)

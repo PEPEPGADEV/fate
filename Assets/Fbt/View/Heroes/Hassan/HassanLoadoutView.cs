@@ -2130,12 +2130,6 @@ namespace Fbt.View
         void StartUpperQThrow(Entry e, Unit unit, Vector3 aimDirWorld, bool fromCastStart, bool shotgunLeftHand = false)
         {
             if (e?.Animation == null || unit == null) return;
-            // Clear finished basic-attack recovery so kiting / weaving Q after a claw hit never locks legs!
-            if (unit.AttackSwingRemaining <= 0f
-                && (e.Clip == "atk_a01" || e.Clip == "atk_a02" || e.Clip == "atk_b01" || e.Clip == "atk_b02" || e.Clip == ShaytanBackhandClip))
-            {
-                e.ActionRemaining = 0f;
-            }
 
             qThrowToggle = !qThrowToggle;
             bool overhand = qThrowToggle;

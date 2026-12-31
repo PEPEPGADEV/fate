@@ -84,6 +84,8 @@ namespace Fbt.Core
         public virtual bool GrantsComboProtection => false;
         /// <summary>True when this modifier grants invulnerable protection like <see cref="ProtectionModifier"/>.</summary>
         public virtual bool GrantsProtection => false;
+        /// <summary>True when <see cref="Parent"/> must not activate ground/world proximity objects (Strashilka, Squash, Hitogami Rat, traps, electrified props, dagger wires).</summary>
+        public virtual bool IgnoresGroundObjectTriggers => false;
         public virtual bool Anchors => false;
         /// <summary>True when this modifier temporarily revokes both common seals and Master abilities on <see cref="Parent"/>.</summary>
         public virtual bool RevokesMasterAbilities => false;
@@ -1336,6 +1338,7 @@ namespace Fbt.Core
             Register<HassanSandCloudDebuffModifier>();
             Register<HassanDelusionStalkModifier>();
             Register<HassanDelusionPossessionModifier>();
+            Register<HassanComboRecoveryModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

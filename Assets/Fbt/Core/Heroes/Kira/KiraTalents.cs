@@ -24,7 +24,7 @@ namespace Fbt.Core
         public const int StrayCatMath = 11;        // Flying E bubbles pass walls, steer toward cursor & home on Heat Mark (no stealth buff); Alt+E wraps Kira in 2.5 s LVL 2 Air Shield with counter-blast
 
         // Red nodes (12..13, mutually exclusive; neither modifies G)
-        public const int NoWeaknesses = 12;        // SHA has no weaknesses: no left-hand slow, +400 HP, +5 s dur, ignores small dmg punts/interrupts (flips at >=200 dmg within 2 s), Heat Gauge (+55% dmg / +130 rad), chains mines, recast F command-pounce, 0.5x rearm on marked hit
+        public const int NoWeaknesses = 12;        // SHA has no weaknesses: no left-hand slow, +400 HP, +5 s dur, ignores small dmg punts/interrupts (flips at >=200 dmg within 2 s), Heat Gauge (+55% dmg / +100 rad), chains mines, recast F command-pounce, 0.5x rearm on marked hit
         public const int AlreadyTouched = 13;      // Killer Queen already touched it: +3 max mines, spacing 180->85, invisible mines (True Sight reveals), D chain cascade, Q ally/Master live bomb, pure-damage 3-stack / <15% HP vaporization execute
 
         // White tuning
@@ -105,7 +105,7 @@ namespace Fbt.Core
         public const float NoWeaknessesHeatEnemyCastRadius = 700f;
         public const float NoWeaknessesHeatPerMarkedHit = 10f;
         public const float NoWeaknessesMaxDamageBonusFraction = 0.55f;
-        public const float NoWeaknessesMaxRadiusBonus = 130f;
+        public const float NoWeaknessesMaxRadiusBonus = 100f;
         public const float NoWeaknessesPostBlastHeatKeepFraction = 0.40f;
         public const float NoWeaknessesCommandPounceRange = 450f;
         public const float NoWeaknessesCommandPounceCooldown = 3.0f;

@@ -155,6 +155,26 @@ namespace Fbt.View
             }
         }
 
+        void NotifyLocalRhythmPressIfMatched(Order order)
+        {
+            if (order.Kind != OrderKind.Cast || order.ForMaster || order.ForCompanion
+                || hud == null || net == null || net.Client == null || net.Client.UsesLocalTimeline)
+                return;
+            var world = net.Client.World;
+            if (world == null || world.IsSimulationPaused) return;
+            var hero = ResolveCommandHero(world);
+            if (hero == null || !hero.IsAlive) return;
+            if (world.Rounds.Duel.IsTriadFighting && hero.Kind == UnitKind.Hero
+                && world.Rounds.Duel.GetTriadRole(hero) == TriadRole.Head
+                && world.GetUnit(world.Rounds.Duel.DuelistOf(hero.Team)) is Unit triadDuelist)
+                hero = triadDuelist;
+            if ((uint)order.AbilityIndex >= (uint)hero.Abilities.Count) return;
+            float subTicks = net.Client.Remote.TicksPastWorld;
+            if (RhythmScaleState.TryMatchPress(hero, hero.Abilities[order.AbilityIndex], subTicks,
+                out var scaleState, out var matchedSlot, out bool inZone))
+                hud.NotifyLocalRhythmPress(hero.Id, in scaleState, matchedSlot, inZone, RemoteInputLeadSeconds() + 0.08f);
+        }
+
         public void QueueCommandOrder(Order order, bool continuous = false)
         {
             if (order.Kind != OrderKind.Aim)
@@ -162,6 +182,7 @@ namespace Fbt.View
             if (IsCommandingCompanion && !order.ForMaster && order.Kind != OrderKind.UseItem && order.Kind != OrderKind.None)
                 order = order.WithCompanion(true);
             RecordRemoteCastGrace(order, continuous);
+            NotifyLocalRhythmPressIfMatched(order);
             if (GameSettings.Current.CancelActionOnlyWithStop)
                 order = order.WithNoCancel();
             net?.QueueOrder(order, continuous, CanCommandInspected ? CommandHeroId : -1);

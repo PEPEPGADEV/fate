@@ -208,7 +208,7 @@ namespace Fbt.Core
                                 if (enemy.Kind != UnitKind.Hero && (enemy.Kind != UnitKind.Master || enemy.MasterState != MasterState.Active)) continue;
                                 float dSq = Vector2.DistanceSquared(enemy.Position, propPos);
                                 if (dSq > reachSq || dSq >= bestDistSq) continue;
-                                if (enemy.IsHiddenFromMap || enemy.IsProtected || enemy.IsComboProtected) continue;
+                                if (enemy.IsHiddenFromMap || enemy.IsProtected || enemy.IsComboProtected || enemy.IgnoresGroundObjectTriggers) continue;
                                 if (IsElectrifiedTargetOnCooldown(enemy.Id)) continue;
                                 if (IsCamouflagedFrom(enemy, caster)) continue;
                                 if (!CanAffect(caster, enemy)) continue;

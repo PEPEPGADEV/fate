@@ -28,7 +28,7 @@ namespace Fbt.Core
         public int BaseMaxCharges { get; private set; } = 2;
         public float BetweenChargeCooldown { get; private set; } = 1.0f;
         public float ChargeRestoreTime { get; private set; } = 15.0f;
-        public float BaseDistance { get; private set; } = 1000f;
+        public float BaseDistance { get; private set; } = 800f;
         public float Speed { get; private set; } = 2850f;
         public float HitRadius { get; private set; } = 125f;
         public float AgiMult { get; private set; } = 1.15f;
@@ -37,7 +37,7 @@ namespace Fbt.Core
         public float WallPerchDuration { get; private set; } = 3.0f;
         public float WallPerchHeight { get; private set; } = 240f;
         public float RecastWindow { get; private set; } = 3.0f;
-        public float WallReboundDistance { get; private set; } = 1000f;
+        public float WallReboundDistance { get; private set; } = 800f;
         public float ReboundSpeed { get; private set; } = 2950f;
         public float ReboundAgiMult { get; private set; } = 1.35f;
 
@@ -114,7 +114,7 @@ namespace Fbt.Core
                 BaseMaxCharges = maxCh,
                 BetweenChargeCooldown = betweenCd,
                 ChargeRestoreTime = restore,
-                BaseDistance = HeroData.Value(Name, "distance", 1000f),
+                BaseDistance = HeroData.Value(Name, "distance", 800f),
                 Speed = HeroData.Value(Name, "speed", 2850f),
                 HitRadius = HeroData.Value(Name, "hit_radius", 125f),
                 AgiMult = HeroData.Value(Name, "agi_mult", 1.15f),
@@ -123,7 +123,7 @@ namespace Fbt.Core
                 WallPerchDuration = perchDur,
                 WallPerchHeight = HeroData.Value(Name, "wall_perch_height", 240f),
                 RecastWindow = HeroData.Value(Name, "recast_window", perchDur),
-                WallReboundDistance = HeroData.Value(Name, "wall_rebound_distance", 1000f),
+                WallReboundDistance = HeroData.Value(Name, "wall_rebound_distance", 800f),
                 ReboundSpeed = HeroData.Value(Name, "rebound_speed", 2950f),
                 ReboundAgiMult = HeroData.Value(Name, "rebound_agi_mult", 1.35f),
                 charges = new ChargePool(maxCh, restore),

@@ -197,7 +197,7 @@ namespace Fbt.Core
             PressGolden = JudgePress(sim, caster, ValencinaRhythmChain.Cervo);
             OnSkillStart(sim, caster, this);
             Stage = ValencinaCervoStage.Windup;
-            StageRemaining = HitWindup(CervoHit);
+            StageRemaining = CompressWindup(caster, HitWindup(CervoHit));
             caster.MoveTarget = null;
             caster.AttackWardId = -1;
             caster.AttackSwingRemaining = 0f;

@@ -316,6 +316,50 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void TeamEliminationDuringPepsimanEvent_TriggersDefeatCountdownAndEndsRound()
+        {
+            var sim = CreateMatchSim(2, cachedNav);
+            sim.StartMatch(sim.Rounds.Team0Spawn, sim.Rounds.Team1Spawn, buyTime: 0f, zoneActivationDelay: 25f);
+            sim.StartPepsimanEventRound(showBriefing: false);
+            sim.SkipPepsimanStartDelay();
+            StepSeconds(sim, 0.2f);
+
+            var h0a = sim.Units[0];
+            var h1a = sim.Units[1];
+            var h0b = sim.Units[2];
+            var h1b = sim.Units[3];
+            var anomaly = sim.GetUnit(sim.Rounds.PepsimanRace.AnomalyUnitId);
+
+            // Keep Team 0 away from anomaly so Pepsiman does not interrupt the defeat window.
+            h0a.Position = sim.Rounds.Team0Spawn;
+            h0b.Position = sim.Rounds.Team0Spawn + new Vector2(120f, 0f);
+            h1a.Position = sim.Rounds.Team1Spawn;
+            h1b.Position = sim.Rounds.Team1Spawn + new Vector2(-120f, 0f);
+
+            Assert.IsTrue(sim.TryAddItem(h0a, ItemId.PepsiCan));
+
+            // First kill leaves one enemy alive: no defeat countdown yet.
+            sim.ApplyDamage(h0a, h1a, h1a.MaxHealth + 100f);
+            Assert.IsFalse(h1a.IsAlive);
+            Assert.Less(sim.Rounds.DefeatRemaining1, 0f, "Partial kills must not start defeat countdown.");
+
+            // Final Team 1 kill (even via Pepsiman anomaly) wipes Team 1 and starts the defeat confirmation countdown.
+            sim.ApplyDamage(anomaly, h1b, h1b.MaxHealth + 100f);
+            Assert.IsFalse(h1b.IsAlive);
+            Assert.Greater(sim.Rounds.DefeatRemaining1, 0f, "Team wipe during Pepsiman event must start defeat countdown.");
+
+            // After the confirmation window, Round 12 ends by Elimination, awards Big Pepsi Can to MVP, and cleans up.
+            StepSeconds(sim, RoundState.DefeatConfirmDuration + 0.5f);
+            Assert.IsFalse(sim.Rounds.PepsimanRace.IsActive, "Pepsiman event must clean up after elimination round end.");
+            Assert.AreEqual(RoundEndReason.Elimination, sim.Rounds.LastEndReason);
+            Assert.AreEqual(0, sim.Rounds.LastRoundWinner);
+            Assert.AreEqual(1, sim.Rounds.Team0Score);
+            Assert.AreEqual(13, sim.Rounds.RoundNumber);
+            Assert.IsTrue(HasItem(h0a, ItemId.BigPepsiCan), "Winning team MVP must receive Big Pepsi Can on elimination win.");
+            Assert.IsFalse(HasItem(h0a, ItemId.PepsiCan), "Event cans must be stripped after elimination round end.");
+        }
+
+        [Test]
         public void HeroDamage200Within3Seconds_DropsRandomCanFromInventory_AndSkipsWhenEmpty()
         {
             var sim = CreateMatchSim(2);

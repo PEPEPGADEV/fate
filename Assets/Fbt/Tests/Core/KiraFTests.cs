@@ -680,5 +680,102 @@ namespace Fbt.Core.Tests
             kiraF.CooldownRemaining = 0f;
             Assert.IsFalse(sim.Apply(kira, Order.Cast(fIdx, enemy.Position)), "KiraF must not deploy while Bites the Dust seals Killer Queen");
         }
+
+        [Test]
+        public void SafetyLock_OnKiraAndOnSha_RespectsHarmPrevention_AllowsDeployAndRecall_AndChecksCommandAreaFromSha()
+        {
+            // 1. Safety Lock on Kira (with Rohan right beside Kira inside 388 u):
+            //    deploying SHA and recalling SHA (normal F & Alt+F) must NOT be blocked;
+            //    SHA skips Rohan, aborts unlocked Windup on Rohan, and NoWeaknesses F command checks blast area from SHA.
+            {
+                var sim = new Simulation();
+                var kira = SpawnKira(sim, 0, Vector2.Zero);
+                var rohan = sim.Spawn(1, new Vector2(180f, 0f), 2500f, 330f, Loadouts.Rohan);
+                var otherEnemy = SpawnEnemy(sim, 1, new Vector2(0f, 760f));
+                int fIdx = SimTest.AbilityIndex<KiraF>(kira);
+                var kiraF = KiraF.Of(kira);
+
+                Assert.IsNotNull(RohanSafetyLockModifier.Apply(sim, kira, rohan, rohan.Id, 8.0f, isDirect: true));
+
+                Assert.IsTrue(sim.Apply(kira, Order.Cast(fIdx, otherEnemy.Position)),
+                    "Safety Lock on Kira must NOT block deploying SHA even when Rohan stands next to Kira");
+                SimTest.StepSeconds(sim, 0.60f);
+                var sha = kiraF.GetActiveSha(sim);
+                Assert.IsNotNull(sha);
+                var ab = SheerHeartAttackAbility.Of(sha);
+                Assert.AreEqual(otherEnemy.Id, ab.TargetUnitId, "SHA must ignore Safety-Locked Rohan and hunt other enemy");
+
+                // Manual recall without NoWeaknesses must NOT be blocked even with Rohan right beside Kira.
+                Assert.IsTrue(sim.Apply(kira, Order.Cast(fIdx, kira.Position)),
+                    "Safety Lock on Kira must NOT block recalling SHA");
+                sim.Step();
+                Assert.IsNull(kiraF.GetActiveSha(sim));
+
+                // With NoWeaknesses: deploy again, verify command F checks area from SHA (not Kira) & Alt+F recall works.
+                Assert.IsTrue(sim.AddTalentCurrency(kira, TalentTier.Red, 1));
+                Assert.IsTrue(sim.UnlockTalent(kira, KiraTalents.NoWeaknesses));
+                kiraF.CooldownRemaining = 0f;
+                var (sha2, ab2) = DeploySha(sim, kira, new Vector2(0f, 600f));
+                SimTest.StepSeconds(sim, 0.40f);
+                Assert.AreEqual(ShaStage.Chasing, ab2.Stage);
+
+                // Commanding SHA to pounce directly onto Rohan must be blocked by Safety Lock.
+                Assert.IsFalse(sim.Apply(kira, Order.Cast(fIdx, rohan.Position)),
+                    "NoWeaknesses F command aiming SHA blast onto Safety-Locked Rohan must be blocked");
+
+                // Commanding SHA to pounce far away from Rohan (toward otherEnemy) must succeed even though Rohan stands next to Kira.
+                Assert.IsTrue(sim.Apply(kira, Order.Cast(fIdx, otherEnemy.Position)),
+                    "NoWeaknesses F command aiming SHA away from Rohan must succeed");
+                Assert.AreEqual(ShaStage.Windup, ab2.Stage);
+
+                // Alt+F self-recall must NEVER be blocked by Safety Lock even with Rohan next to Kira.
+                Assert.IsTrue(sim.Apply(kira, Order.CastOn(fIdx, kira.Id, kira.Position)),
+                    "Alt+F recall with NoWeaknesses must NOT be blocked by Safety Lock");
+                Assert.IsNull(kiraF.GetActiveSha(sim));
+
+                // Early unlocked Windup targeting Rohan must abort back to Chasing if Safety Lock lands on Kira.
+                kira.modifiers.Clear();
+                kiraF.CooldownRemaining = 0f;
+                otherEnemy.Position = new Vector2(3000f, 3000f);
+                var (sha3, ab3) = DeploySha(sim, kira, rohan.Position);
+                for (int i = 0; i < TestTime.Ticks(1.5f); i++)
+                {
+                    sim.Step();
+                    if (ab3.Stage == ShaStage.Windup && !ab3.TrajectoryLocked)
+                        break;
+                }
+                Assert.AreEqual(ShaStage.Windup, ab3.Stage);
+                Assert.IsFalse(ab3.TrajectoryLocked);
+                Assert.IsNotNull(RohanSafetyLockModifier.Apply(sim, kira, rohan, rohan.Id, 6.0f, isDirect: true));
+                sim.Step();
+                Assert.AreEqual(ShaStage.Chasing, ab3.Stage, "Unlocked Windup tracking a newly Safety-Locked target must abort to Chasing");
+            }
+
+            // 2. Safety Lock applied directly to SHA (e.g. Rohan R hits SHA instead of Kira):
+            //    SHA must stop targeting Rohan AND deal zero damage/stun to Rohan if detonated next to him.
+            {
+                var sim = new Simulation();
+                var kira = SpawnKira(sim, 0, Vector2.Zero);
+                var rohan = sim.Spawn(1, new Vector2(520f, 0f), 2500f, 330f, Loadouts.Rohan);
+                var (sha, ab) = DeploySha(sim, kira, rohan.Position);
+                SimTest.StepSeconds(sim, 0.30f);
+                Assert.AreEqual(rohan.Id, ab.TargetUnitId);
+
+                Assert.IsNotNull(RohanSafetyLockModifier.Apply(sim, sha, rohan, rohan.Id, 6.0f, isDirect: true));
+                Assert.IsTrue(sim.IsHarmPrevented(sha, rohan));
+                sim.Step();
+                Assert.AreEqual(-1, ab.TargetUnitId, "SHA carrying Safety Lock directly must stop targeting protected Rohan");
+
+                // Force a Fuse detonation right beside Rohan -> must deal 0 damage and 0 stun to Rohan!
+                sha.Position = rohan.Position + new Vector2(-40f, 0f);
+                ab.Stage = ShaStage.Fuse;
+                ab.StageElapsed = 0f;
+                ab.StageDuration = 0.05f;
+                float rohanHpBefore = rohan.Health;
+                SimTest.StepSeconds(sim, 0.12f);
+                Assert.AreEqual(rohanHpBefore, rohan.Health, 1e-3f, "Safety Lock on SHA must prevent SHA blast from damaging protected Rohan");
+                Assert.IsFalse(rohan.IsStunned, "Safety Lock on SHA must prevent SHA blast from stunning protected Rohan");
+            }
+        }
     }
 }

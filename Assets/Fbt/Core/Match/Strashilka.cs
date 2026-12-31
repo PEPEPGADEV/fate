@@ -111,7 +111,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!sim.CanHitEnemy(mine, u, isDirect: false)) continue;
+                if (u.IgnoresGroundObjectTriggers || !sim.CanHitEnemy(mine, u, isDirect: false)) continue;
                 float d2 = Vector2.DistanceSquared(u.Position, mine.Position);
                 if (d2 <= radiusSq && d2 < closestDistSq)
                 {
@@ -133,7 +133,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!sim.CanHitEnemy(mine, u, isDirect: false)) continue;
+                if (u.IgnoresGroundObjectTriggers || !sim.CanHitEnemy(mine, u, isDirect: false)) continue;
                 if (Vector2.DistanceSquared(u.Position, mine.Position) > radiusSq) continue;
                 ApplyStrashilkaStunAndRevoke(sim, u, ownerHero, stunDur, HasSquashPayload ? ItemId.MegaStrashilkaSquash : ItemId.Strashilka);
             }

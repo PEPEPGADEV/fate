@@ -138,6 +138,37 @@ namespace Fbt.Core
             target.Unit == null || (caster != null && target.Unit == caster && AllowsSelfTarget(caster));
         public override bool CanBypassCooldownForSelfCast(Unit caster) =>
             ShaRemaining > 0f && caster != null && caster.HasTalent(KiraTalents.NoWeaknesses);
+
+        internal override bool WouldThreatenProtectedUnit(Simulation sim, Unit caster, CastTarget target, Unit protectedUnit)
+        {
+            if (sim == null || caster == null || protectedUnit == null || !protectedUnit.IsAlive)
+                return false;
+            // Deploying SHA (autonomous summon) and recalling SHA (recast without NoWeaknesses or Alt+F with NoWeaknesses)
+            // never directly threaten a protected unit; SHA itself skips harm-prevented targets.
+            if (ShaRemaining <= 0f || target.Unit == caster || !caster.HasTalent(KiraTalents.NoWeaknesses))
+                return false;
+
+            var shaUnit = GetActiveSha(sim);
+            var shaAb = SheerHeartAttackAbility.Of(shaUnit);
+            if (shaUnit == null || shaAb == null)
+                return false;
+
+            bool immediatePounce = shaAb.Stage == ShaStage.Windup
+                || (shaAb.Stage != ShaStage.DeployHop && shaAb.Stage != ShaStage.RecoilHop && shaAb.RearmRemaining <= Simulation.Epsilon);
+            Vector2 landCenter;
+            if (immediatePounce)
+            {
+                var dir = Simulation.SafeDirection(shaUnit.Position, target.Point, Simulation.SafeForward(shaUnit), out _);
+                var clamped = Simulation.ClampPointInRange(shaUnit.Position, target.Point, dir, KiraTalents.NoWeaknessesCommandPounceRange);
+                landCenter = sim.ClampBlink(shaUnit.Position, clamped);
+            }
+            else
+            {
+                landCenter = sim.Nav != null && sim.Nav.IsLoaded ? sim.ClampBlink(shaUnit.Position, target.Point) : target.Point;
+            }
+            float r = shaAb.EffectiveBlastRadius(caster, this) + Simulation.HullRadius;
+            return Vector2.DistanceSquared(landCenter, protectedUnit.Position) <= r * r;
+        }
         internal override bool CanInterceptCast(Simulation sim, Unit caster) =>
             ShaRemaining > 0f
             && caster != null
@@ -944,6 +975,15 @@ namespace Fbt.Core
             {
                 if (curTarget != null && curTarget.IsAlive && sim.IsVisibleTo(curTarget, ownerHero))
                 {
+                    if (sim.IsHarmPrevented(shaUnit, curTarget))
+                    {
+                        Stage = ShaStage.Chasing;
+                        StageElapsed = 0f;
+                        StageDuration = 0f;
+                        TargetUnitId = -1;
+                        kiraF.FocusedTargetId = -1;
+                        return;
+                    }
                     LandPosition = ClampPounceLand(sim, StartPosition, curTarget.Position, kiraF.MaxPounceRange);
                     if (Simulation.TryDirection(StartPosition, LandPosition, out var aimDir, out _))
                         Simulation.Face(shaUnit, aimDir, instant: false);
@@ -1462,7 +1502,7 @@ namespace Fbt.Core
                 var enemy = sim.Units[i];
                 if (!enemy.IsAlive || enemy.IsHiddenFromMap || enemy.SharesOwnerHealth) continue;
                 if (enemy.Kind == UnitKind.Ward || enemy.Kind == UnitKind.Objective) continue;
-                if (!sim.CanHitEnemy(ownerHero, enemy, isDirect: false)) continue;
+                if (!sim.CanHitEnemy(ownerHero, enemy, isDirect: false) || sim.IsHarmPrevented(shaUnit, enemy)) continue;
                 if (!sim.IsVisibleTo(enemy, ownerHero)) continue;
 
                 float dSq = Vector2.DistanceSquared(shaUnit.Position, enemy.Position);
@@ -1524,11 +1564,14 @@ namespace Fbt.Core
                     var enemy = sim.Units[i];
                     if (!enemy.IsAlive || enemy.IsHiddenFromMap || enemy.SharesOwnerHealth) continue;
                     if (enemy.IsProtected || enemy.IsComboProtected) continue;
-                    if (!sim.CanHitEnemy(ownerHero, enemy, isDirect: false)) continue;
+                    if (!sim.CanHitEnemy(ownerHero, enemy, isDirect: false) || sim.IsHarmPrevented(shaUnit, enemy)) continue;
                     if (Vector2.DistanceSquared(shaUnit.Position, enemy.Position) > blastSq) continue;
 
                     bool hasHeatMark = KiraHeatMarkModifier.Of(enemy) != null;
-                    float rawDmg = (baseMult + (hasHeatMark ? kiraF.MarkedBonusMultiplier : 0f)) * heatDmgScale * ownerHero.Intelligence;
+                    float rawDmg = (baseMult + (hasHeatMark ? kiraF.MarkedBonusMultiplier : 0f))
+                        * heatDmgScale
+                        * ownerHero.Intelligence
+                        * shaUnit.OutgoingDamageMultiplierFor(enemy);
                     var travel = Simulation.SafeDirection(shaUnit.Position, enemy.Position, Simulation.SafeForward(shaUnit), out _);
                     float estBlocked = sim.EstimateHitDamage(ownerHero, enemy, rawDmg, magical: true);
                     var def = sim.ResolveDefense(

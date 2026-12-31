@@ -1759,6 +1759,13 @@ namespace Fbt.Core
         /// <summary>False at rest; the length, the rounds and the streak are filled anyway.</summary>
         bool TryGetRhythmScale(Unit owner, out RhythmScaleState state);
         Ability StrikingOnBeat(Unit owner);
+        /// <summary>Matches a local slot press against the running scale (for instant remote HUD feedback).</summary>
+        bool TryMatchScalePress(Unit owner, Ability pressed, in RhythmScaleState state, out Ability matchedSlot, out bool inZone)
+        {
+            matchedSlot = null;
+            inZone = false;
+            return false;
+        }
     }
 
     /// <summary>

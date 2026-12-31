@@ -437,6 +437,7 @@ namespace Fbt.Core.Tests
             sim.Heal(enemy, enemy.MaxHealth * 3f);
             enemy.Health = enemy.MaxHealth;
             hq.RefillCharges(hassan);
+            float enemyHpBeforeFan = enemy.Health;
             Assert.IsTrue(hd.IsCloakEmpowered(hassan));
             Assert.IsTrue(sim.Apply(hassan, Order.Cast(qIdx, enemy.Position)));
             SimTest.StepSeconds(sim, hq.CastTime + Simulation.TickDt);
@@ -455,7 +456,12 @@ namespace Fbt.Core.Tests
             SimTest.StepSeconds(sim, 0.25f);
             var pm = HassanPoisonModifier.Of(enemy);
             Assert.IsNotNull(pm);
-            Assert.AreEqual(hq.FanMaxHitsPerTarget, pm.Stacks, "Nearby enemy overlapping 4+ fan dirks must be capped strictly at FanMaxHitsPerTarget hits.");
+            Assert.AreEqual(1, pm.Stacks, "A single multi-dirk volley must apply 1 poison stack without stacking extra slow/DoT from repeat blades.");
+            float singleDirkMagDmg = sim.EstimateHitDamage(hassan, enemy, hq.DirectAgiMult * hassan.Agility, magical: true);
+            float expectedFanMult = 1f + (hq.FanMaxHitsPerTarget - 1) * (hq.VolleyRepeatDamagePct * 0.01f);
+            float fanDmgDealt = enemyHpBeforeFan - enemy.Health;
+            Assert.GreaterOrEqual(fanDmgDealt, singleDirkMagDmg * (expectedFanMult - 0.1f), "Nearby enemy must take FanMaxHitsPerTarget direct dirk hits with repeat scaling.");
+            Assert.LessOrEqual(fanDmgDealt, singleDirkMagDmg * (expectedFanMult + 0.1f), "Nearby enemy overlapping 4+ fan dirks must be capped strictly at FanMaxHitsPerTarget hits.");
 
             // 5. Moving out of cloak-hide immediately reclaims cloak; returning to dropped cloak after 1 s empowers W (+500 range) and reclaims cloak on cast.
             hd.CooldownRemaining = 0f;
@@ -702,11 +708,14 @@ namespace Fbt.Core.Tests
             Assert.Greater(hassan.Health, woundedHp + 10f, "Shaytan claw basic attack must carve PoisonedHp and heal wounded Hassan.");
             Assert.Less(enemy.Health, enemyHpBeforeClaw - hassan.Agility - 10f, "Shaytan claw basic attack must deal carved pure damage on top of basic attack damage.");
 
-            // 4. Shotgun Q in Transplant stance: fires ShotgunDirkCount LVL 2 dirks (VariantTransplantShotgun) capped at ShotgunMaxHitsPerTarget hits per target.
+            // 4. Shotgun Q in Transplant stance: fires ShotgunDirkCount LVL 2 dirks (VariantTransplantShotgun) capped at ShotgunMaxHitsPerTarget hits per target,
+            //    with diminished repeat-blade poison (still strictly stronger than single Q) and 1 poison stack per volley.
             hq.RefillCharges(hassan);
             sim.Heal(enemy, enemy.MaxHealth * 3f);
             hassan.SnapPosition(fightOrigin, sim.Tick);
             enemy.SnapPosition(fightOrigin + new Vector2(180f, 0f), sim.Tick);
+            Simulation.Face(enemy, -Vector2.UnitX, instant: true); // face Hassan directly so flank bonus is 0 for exact poison comparison
+            float hpBeforeShotgun = enemy.Health;
 
             Assert.IsTrue(sim.Apply(hassan, Order.Cast(qIdx, enemy.Position)));
             SimTest.StepSeconds(sim, hq.CastTime + Simulation.TickDt);
@@ -727,7 +736,16 @@ namespace Fbt.Core.Tests
             SimTest.StepSeconds(sim, 0.18f);
             var shotgunPm = HassanPoisonModifier.Of(enemy);
             Assert.IsNotNull(shotgunPm);
-            Assert.AreEqual(he.ShotgunMaxHitsPerTarget, shotgunPm.Stacks, "Point-blank Transplant Q shotgun must cap hits per target at ShotgunMaxHitsPerTarget.");
+            Assert.AreEqual(1, shotgunPm.Stacks, "Point-blank Transplant Q shotgun must apply 1 poison stack per volley.");
+            float singleShotgunDirkDmg = sim.EstimateHitDamage(hassan, enemy, hq.DirectAgiMult * hassan.Agility, magical: true);
+            float expectedShotgunDmg = singleShotgunDirkDmg * (1f + (he.ShotgunMaxHitsPerTarget - 1) * (hq.VolleyRepeatDamagePct * 0.01f));
+            float shotgunDmg = hpBeforeShotgun - enemy.Health;
+            Assert.AreEqual(expectedShotgunDmg, shotgunDmg, 2f, "Point-blank Transplant Q shotgun must cap hits per target at ShotgunMaxHitsPerTarget with diminished repeat damage.");
+            float singleQPoison = hq.PoisonAgiMult * hassan.Agility;
+            float expectedShotgunPoison = singleQPoison * (1f + (he.ShotgunMaxHitsPerTarget - 1) * (hq.VolleyRepeatPoisonPct * 0.01f));
+            Assert.AreEqual(expectedShotgunPoison, shotgunPm.EffectivePoisonedHp, 2f, "Shotgun repeat blades must apply diminished VolleyRepeatPoisonPct poison.");
+            Assert.Greater(shotgunPm.EffectivePoisonedHp, singleQPoison, "Multi-hit shotgun must remain strictly stronger than a single Q dirk.");
+            Assert.Less(shotgunPm.EffectivePoisonedHp, singleQPoison * he.ShotgunMaxHitsPerTarget - 5f, "Multi-hit shotgun must apply substantially less poison than full un-diminished hits.");
 
             // 5. E2 Finisher («Рваный шов»): cleaves enemy, carves PoisonedHp, heals Hassan, refunds 1 Q charge, closes stance, and backhops along -dir while keeping forward facing.
             Assert.IsTrue(he.CanRecast(hassan));
@@ -2135,6 +2153,240 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(HassanComboStage.None, hg1v1.Stage);
             sim1v1.Step();
             Assert.IsFalse(sim1v1.Rounds.ZoneCaptureSuspended, "Capture zone must resume once 1v1 Delusional Illusion finishes.");
+
+            // 6. Combat levels of Hassan Q variants: base Q is LVL 0 (blocked by LVL 1 shield), W-Q wall fan & F trap dirks are LVL 1.
+            hg.CancelActive(sim, hassan);
+            hd.CancelActive(sim, hassan);
+            he.CancelActive(sim, hassan);
+            hw.CancelActive(sim, hassan);
+            hassan.modifiers.Clear();
+            hq.RefillCharges(hassan);
+            foe2.SnapPosition(CellPos(2, 2), sim.Tick);
+            hassan.SnapPosition(CellPos(6, 16), sim.Tick);
+            enemy.SnapPosition(CellPos(12, 16), sim.Tick);
+            Assert.AreEqual(0, hq.BaseCombatLevel);
+            Assert.IsTrue(hq.HasCombatLevel);
+            Assert.AreEqual(0, hq.EffectiveCombatLevel(hassan));
+
+            Assert.IsTrue(sim.Apply(hassan, Order.Cast(qIdx, enemy.Position)));
+            SimTest.StepSeconds(sim, hq.CastTime + Simulation.TickDt);
+            Projectile baseQProj = null;
+            for (int i = 0; i < sim.Projectiles.Count; i++)
+                if (sim.Projectiles[i].SourceId == hassan.Id) { baseQProj = sim.Projectiles[i]; break; }
+            Assert.IsNotNull(baseQProj);
+            Assert.AreEqual(0, baseQProj.Params.Level, "Base Q dirk must be LVL 0.");
+            Assert.IsTrue(baseQProj.Params.CollideWithAttacks, "Base LVL 0 Q dirk must still collide with attacks/shields.");
+
+            // LVL 1 shield blocks base LVL 0 Q dirk cleanly.
+            sim.ApplyDefense(enemy, enemy, 1, 1.5f, 360f, ParryKind.None);
+            float hpBeforeBlockedBaseQ = enemy.Health;
+            SimTest.StepSeconds(sim, 0.30f);
+            Assert.AreEqual(hpBeforeBlockedBaseQ, enemy.Health, 1e-3f, "LVL 1 shield must block base LVL 0 Q dirk.");
+
+            // W-Q wall fan is LVL 1.
+            hq.RefillCharges(hassan);
+            hw.EnterWallPerchAndOpenRebound(sim, hassan, -Vector2.UnitX);
+            Assert.AreEqual(1, hq.EffectiveCombatLevel(hassan), "Wall-perched W-Q must report LVL 1.");
+            Assert.IsTrue(sim.Apply(hassan, Order.Cast(qIdx, enemy.Position)));
+            SimTest.StepSeconds(sim, hq.CastTime + Simulation.TickDt);
+            int checkedWallDirks = 0;
+            for (int i = 0; i < sim.Projectiles.Count; i++)
+            {
+                if (sim.Projectiles[i].SourceId == hassan.Id && HassanQ.TryDecodeAerialVariant(sim.Projectiles[i].Variant, out bool wf, out _, out _) && wf)
+                {
+                    Assert.AreEqual(1, sim.Projectiles[i].Params.Level, "W-Q wall fan dirks must be LVL 1.");
+                    checkedWallDirks++;
+                }
+            }
+            Assert.Greater(checkedWallDirks, 0);
+            hw.CancelActive(sim, hassan);
+            SimTest.StepSeconds(sim, 0.6f);
+
+            // F trap dirks (both base and AmbushWeb) are LVL 1.
+            hq.FireTrapDirk(sim, hassan, CellPos(12, 16), Vector2.UnitX);
+            Projectile trapProj = null;
+            for (int i = 0; i < sim.Projectiles.Count; i++)
+                if (sim.Projectiles[i].SourceId == hassan.Id) { trapProj = sim.Projectiles[i]; break; }
+            Assert.IsNotNull(trapProj);
+            Assert.AreEqual(1, trapProj.Params.Level, "F trap dirks must be LVL 1.");
+        }
+
+        [Test]
+        public void ThrowingDirkQ_NeverResetsOrShortensBasicAttackTimer_BaseAndUnderTransplantE()
+        {
+            void AssertQDoesNotAccelerateBasicAttack(bool underTransplantE)
+            {
+                var sim = new Simulation();
+                var hassan = SpawnHassan(sim, 0, Vector2.Zero);
+                var enemy = SpawnDummy(sim, 1, new Vector2(120f, 0f), hp: 20000f);
+
+                int qIdx = SimTest.AbilityIndex<HassanQ>(hassan);
+                int eIdx = SimTest.AbilityIndex<HassanE>(hassan);
+                var hq = HassanQ.Of(hassan);
+                var hd = HassanD.Of(hassan);
+
+                if (underTransplantE)
+                {
+                    // Cast E out of unseal knockback range, then place Hassan and dummy in claw reach away from dropped cloak.
+                    enemy.SnapPosition(new Vector2(1020f, 0f), sim.Tick);
+                    Assert.IsTrue(sim.Apply(hassan, Order.Cast(eIdx, hassan.Position)));
+                    sim.Step();
+                    Assert.IsTrue(HassanE.Of(hassan).IsTransplantActive);
+                    hassan.SnapPosition(new Vector2(900f, 0f), sim.Tick);
+                }
+
+                float rate = hd.BasicAttackRate(hassan);
+                float hitPoint = hd.BasicHitAt(0);
+                float expectedCd = (Simulation.HeroAttackInterval - hitPoint) / rate;
+
+                Assert.IsTrue(sim.Apply(hassan, Order.AttackUnit(enemy.Id, enemy.Position)));
+                long firstStartTick = hassan.LastAttackTick;
+                Assert.GreaterOrEqual(firstStartTick, 0);
+
+                // Step until the first basic attack lands and starts WardAttackCooldown.
+                int safety = 0;
+                while (hassan.WardAttackCooldown <= 0f && safety++ < 60)
+                    sim.Step();
+                Assert.Greater(hassan.WardAttackCooldown, expectedCd - Simulation.TickDt * 2f,
+                    $"First basic attack must start full WardAttackCooldown (underE={underTransplantE}).");
+
+                float cdBeforeQ = hassan.WardAttackCooldown;
+                long tickBeforeQ = sim.Tick;
+
+                // Cast Q immediately after the basic attack lands, then spam AttackUnit right after Q finishes.
+                Assert.IsTrue(sim.Apply(hassan, Order.Cast(qIdx, enemy.Position)));
+                SimTest.StepSeconds(sim, hq.CastTime + Simulation.TickDt);
+                float elapsed = (sim.Tick - tickBeforeQ) * Simulation.TickDt;
+                Assert.AreEqual(Math.Max(0f, cdBeforeQ - elapsed), hassan.WardAttackCooldown, Simulation.TickDt * 1.5f,
+                    $"Casting Q must never reset or shorten WardAttackCooldown (underE={underTransplantE}).");
+
+                Assert.IsTrue(sim.Apply(hassan, Order.AttackUnit(enemy.Id, enemy.Position)));
+                Assert.AreEqual(firstStartTick, hassan.LastAttackTick,
+                    $"AttackUnit immediately after Q must not start a second swing while WardAttackCooldown remains (underE={underTransplantE}).");
+
+                // Keep stepping until the second basic attack actually starts and confirm full HeroAttackInterval / rate elapsed.
+                safety = 0;
+                while (hassan.LastAttackTick == firstStartTick && safety++ < 180)
+                    sim.Step();
+                Assert.Greater(hassan.LastAttackTick, firstStartTick);
+                float betweenStarts = (hassan.LastAttackTick - firstStartTick) * Simulation.TickDt;
+                Assert.GreaterOrEqual(betweenStarts, Simulation.HeroAttackInterval / rate - Simulation.TickDt * 2f,
+                    $"Weaving Q between basic attacks must never accelerate attack interval (underE={underTransplantE}).");
+            }
+
+            AssertQDoesNotAccelerateBasicAttack(underTransplantE: false);
+            AssertQDoesNotAccelerateBasicAttack(underTransplantE: true);
+        }
+
+        [Test]
+        public void DelusionalIllusion_GrantsPostComboInvulnerability_AndBlocksGroundObjectsDuringFinaleAndRecovery()
+        {
+            var sim = new Simulation();
+            var hassan = SpawnHassan(sim, 0, Vector2.Zero);
+            var victim = SpawnDummy(sim, 1, new Vector2(400f, 0f), hp: 20000f);
+
+            Assert.IsTrue(sim.GiveHeroRelic(hassan));
+            Assert.IsTrue(sim.TryAddItem(hassan, ItemId.Strashilka, preferMain: true));
+            Assert.IsTrue(sim.TryAddItem(hassan, ItemId.Squash, preferMain: true));
+
+            int FindSlot(Unit u, ItemId id)
+            {
+                for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
+                    if (u.Inventory[s].Id == id) return s;
+                return -1;
+            }
+
+            // Plant Hassan's Strashilka & Squash at a trap killbox away from the victim first.
+            Vector2 trapPos = new Vector2(-120f, 0f);
+            Simulation.Face(hassan, new Vector2(-1f, 0f), instant: true);
+            int strashSlot = FindSlot(hassan, ItemId.Strashilka);
+            int squashSlot = FindSlot(hassan, ItemId.Squash);
+            Assert.IsTrue(sim.Apply(hassan, Order.UseItem(strashSlot, trapPos)));
+            SimTest.StepSeconds(sim, 0.25f);
+            Assert.IsTrue(sim.Apply(hassan, Order.UseItem(squashSlot, trapPos)));
+            SimTest.StepSeconds(sim, 0.25f);
+
+            Unit mineUnit = null;
+            Unit squashUnit = null;
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                if (sim.Units[i].Loadout == Loadouts.StrashilkaMine && sim.Units[i].IsAlive) mineUnit = sim.Units[i];
+                if (sim.Units[i].Loadout == Loadouts.Squash && sim.Units[i].IsAlive) squashUnit = sim.Units[i];
+            }
+            Assert.IsNotNull(mineUnit);
+            Assert.IsNotNull(squashUnit);
+            var mine = StrashilkaMineAbility.Of(mineUnit);
+            var squash = SquashAbility.Of(squashUnit);
+            Assert.AreEqual(StrashilkaMineStage.Armed, mine.Stage);
+            Assert.AreEqual(SquashStage.Armed, squash.Stage);
+
+            // Start Hassan G -> touch victim -> move victim straight onto the Strashilka + Squash killbox during Phase 2.
+            int gIdx = SimTest.AbilityIndex<HassanCombo>(hassan);
+            var hg = HassanCombo.Of(hassan);
+            Assert.IsTrue(sim.Apply(hassan, Order.Cast(gIdx, hassan.Position)));
+            sim.Step();
+            hassan.SnapPosition(victim.Position + new Vector2(-36f, 0f), sim.Tick);
+            sim.Step();
+            Assert.AreEqual(HassanComboStage.Possessing, hg.Stage);
+            Assert.IsTrue(victim.IgnoresGroundObjectTriggers, "Possessed victim must not activate ground traps during Phase 2.");
+
+            victim.SnapPosition(trapPos, sim.Tick);
+            SimTest.StepSeconds(sim, hg.PossessDuration + Simulation.TickDt * 2f);
+            Assert.AreEqual(HassanComboStage.Finale, hg.Stage);
+            Assert.IsTrue(victim.IgnoresGroundObjectTriggers, "Victim must not activate ground objects during Phase 3 Finale.");
+
+            // Throughout the entire Phase 3 Finale cutscene standing directly on Strashilka & Squash, neither activates.
+            SimTest.StepSeconds(sim, hg.FinaleDuration * 0.6f);
+            Assert.AreEqual(StrashilkaMineStage.Armed, mine.Stage, "Strashilka must NOT trigger during Hassan G Finale cutscene.");
+            Assert.AreEqual(SquashStage.Armed, squash.Stage, "Squash must NOT trigger during Hassan G Finale cutscene.");
+
+            // Finish Phase 3 Finale -> victim gets post-combo invulnerability + ground-object trigger immunity (no post-stun).
+            SimTest.StepSeconds(sim, hg.StageRemaining + Simulation.TickDt * 2f);
+            Assert.AreEqual(HassanComboStage.None, hg.Stage);
+            Assert.IsFalse(victim.IsStunned, "Victim must not be stunned after Hassan G so post-combo invulnerability is actionable.");
+            var rec = HassanComboRecoveryModifier.Of(victim);
+            Assert.IsNotNull(rec, "Surviving victim must receive HassanComboRecoveryModifier after Finale.");
+            Assert.IsTrue(victim.IsProtected, "Victim must be invulnerable immediately after Hassan G Finale.");
+            Assert.IsTrue(victim.IgnoresGroundObjectTriggers, "Victim must ignore ground objects during post-combo recovery.");
+
+            // Snapshot round-trip of HassanComboRecoveryModifier.
+            var mirror = SimTest.RoundTrip(sim);
+            var mVictim = mirror.GetUnit(victim.Id);
+            var mRec = HassanComboRecoveryModifier.Of(mVictim);
+            Assert.IsNotNull(mRec);
+            Assert.AreEqual(rec.InvulnRemaining, mRec.InvulnRemaining, 1e-3f);
+            Assert.AreEqual(rec.TrapImmunityRemaining, mRec.TrapImmunityRemaining, 1e-3f);
+            Assert.IsTrue(mVictim.IsProtected);
+            Assert.IsTrue(mVictim.IgnoresGroundObjectTriggers);
+
+            // During the invulnerability window, incoming enemy damage & stun are blocked.
+            float hpDuringInvuln = victim.Health;
+            using (sim.Acting(hassan, 0))
+            {
+                sim.ApplyDamage(hassan, victim, 500f, isDirect: true);
+                sim.ApplyModifier<StunModifier>(victim, hassan, 1.0f, isDirect: true);
+            }
+            Assert.AreEqual(hpDuringInvuln, victim.Health, 1e-3f, "Post-combo invulnerability must block incoming enemy damage.");
+            Assert.IsFalse(victim.IsStunned, "Post-combo invulnerability must block incoming enemy stuns.");
+
+            // After PostInvulnDuration expires, victim loses invulnerability but STILL ignores ground objects until PostGroundTrapImmunityDuration ends.
+            SimTest.StepSeconds(sim, hg.PostInvulnDuration + 0.15f);
+            Assert.IsFalse(victim.IsProtected, "Post-combo invulnerability must end after PostInvulnDuration.");
+            Assert.IsTrue(victim.IgnoresGroundObjectTriggers, "Ground-object trigger immunity must persist past invulnerability.");
+            Assert.AreEqual(StrashilkaMineStage.Armed, mine.Stage, "Strashilka must NOT trigger while post-combo trap immunity is active.");
+            Assert.AreEqual(SquashStage.Armed, squash.Stage, "Squash must NOT trigger while post-combo trap immunity is active.");
+
+            // Step to just before trap immunity expires -> still unarmed; step past expiry -> Strashilka & Squash finally trigger!
+            float remainImmunity = rec.TrapImmunityRemaining;
+            SimTest.StepSeconds(sim, Math.Max(0f, remainImmunity - 0.15f));
+            Assert.IsTrue(victim.IgnoresGroundObjectTriggers);
+            Assert.AreEqual(StrashilkaMineStage.Armed, mine.Stage);
+            Assert.AreEqual(SquashStage.Armed, squash.Stage);
+
+            SimTest.StepSeconds(sim, 0.45f);
+            Assert.IsFalse(victim.IgnoresGroundObjectTriggers, "Ground-object trigger immunity must expire after PostGroundTrapImmunityDuration.");
+            Assert.AreEqual(StrashilkaMineStage.Opening, mine.Stage, "Strashilka must trigger normally once post-combo trap immunity expires.");
+            Assert.AreNotEqual(SquashStage.Armed, squash.Stage, "Squash must trigger normally once post-combo trap immunity expires.");
         }
     }
 }

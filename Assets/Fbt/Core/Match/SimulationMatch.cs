@@ -97,9 +97,7 @@ namespace Fbt.Core
             Rounds.Team1HadDeath = false;
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
-            Rounds.OvertimeActive = false;
-            Rounds.OvertimeElapsed = 0f;
-            Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.ResetOvertime();
             Rounds.BaseZoneRadius = RoundState.ComputeZoneRadiusForTeamSize(MaxTeamHeroCount());
             Rounds.SelectZoneForCurrentScore();
             ClearPendingClashOutcomes();
@@ -151,9 +149,7 @@ namespace Fbt.Core
             Rounds.MatchWinner = -1;
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
-            Rounds.OvertimeActive = false;
-            Rounds.OvertimeElapsed = 0f;
-            Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.ResetOvertime();
             if (Rounds.Duel.IsActive)
             {
                 RestoreDuelZoneOverrides();
@@ -351,9 +347,7 @@ namespace Fbt.Core
             Rounds.DefeatRemaining1 = -1f;
             Rounds.ZoneContested = false;
             Rounds.ZoneCaptureSuspended = false;
-            Rounds.OvertimeActive = false;
-            Rounds.OvertimeElapsed = 0f;
-            Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.ResetOvertime();
 
             for (int i = 0; i < units.Count; i++)
             {
@@ -419,9 +413,7 @@ namespace Fbt.Core
             Rounds.ZoneProgress1 = 0f;
             Rounds.ZoneContested = false;
             Rounds.ZoneCaptureSuspended = false;
-            Rounds.OvertimeActive = false;
-            Rounds.OvertimeElapsed = 0f;
-            Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.ResetOvertime();
             Rounds.BlackMarket.Reset();
             Rounds.Duel.Reset();
             Rounds.EventBriefing.Reset();
@@ -710,7 +702,7 @@ namespace Fbt.Core
 
         bool IsTeamDefeated(int team)
         {
-            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || Rounds.PepsimanRace.IsActive || Rounds.TohnoMansionEvent.Active) return false;
+            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || Rounds.TohnoMansionEvent.Active) return false;
             if (Rounds.Duel.IsFighting)
             {
                 int duelistId = Rounds.Duel.DuelistOf(team);
@@ -730,7 +722,7 @@ namespace Fbt.Core
         void NotifyRoundHeroKilled(Unit killed)
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !IsRoundHero(killed)) return;
-            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || Rounds.PepsimanRace.IsActive || Rounds.TohnoMansionEvent.Active) return;
+            if (Rounds.Duel.IsPreFight || IsCombatFrozenByRoundEvent || Rounds.TohnoMansionEvent.Active) return;
             if (Rounds.Duel.IsFighting && !Rounds.Duel.IsDuelist(killed)) return;
             int team = killed.Team;
             if (team == 0) Rounds.Team0HadDeath = true;
@@ -923,18 +915,25 @@ namespace Fbt.Core
 
             if (!Rounds.NoTimeLimit && Rounds.DefeatRemaining0 < 0f && Rounds.DefeatRemaining1 < 0f)
             {
+                bool holdOvertime = Rounds.ZoneCaptureSuspended || Rounds.ShouldHoldOvertime(zoneTeam0, zoneTeam1, Epsilon);
                 if (Rounds.Remaining > Epsilon)
                 {
                     Rounds.Remaining = Math.Max(0f, Rounds.Remaining - globalDt);
+                    if (holdOvertime)
+                        Rounds.OvertimeEntryGraceRemaining = RoundState.OvertimeEntryBufferDuration;
+                    else if (Rounds.OvertimeEntryGraceRemaining > 0f)
+                        Rounds.OvertimeEntryGraceRemaining = Math.Max(0f, Rounds.OvertimeEntryGraceRemaining - globalDt);
                     if (Rounds.Remaining > Epsilon) return;
                 }
-                bool holdOvertime = Rounds.ZoneCaptureSuspended || Rounds.ShouldHoldOvertime(zoneTeam0, zoneTeam1, Epsilon);
                 if (!Rounds.OvertimeActive)
                 {
-                    if (holdOvertime)
+                    if (holdOvertime || Rounds.OvertimeEntryGraceRemaining > Epsilon)
                     {
                         Rounds.OvertimeActive = true;
-                        Rounds.OvertimeGraceRemaining = RoundState.OvertimeGraceDuration;
+                        Rounds.OvertimeGraceRemaining = holdOvertime
+                            ? RoundState.OvertimeGraceDuration
+                            : Math.Min(RoundState.OvertimeGraceDuration, Rounds.OvertimeEntryGraceRemaining);
+                        Rounds.OvertimeEntryGraceRemaining = 0f;
                         return;
                     }
                     ResolveRoundTimeout();
@@ -942,12 +941,13 @@ namespace Fbt.Core
                 }
 
                 Rounds.OvertimeElapsed = Math.Min(RoundState.MaxOvertimeSeconds, Rounds.OvertimeElapsed + globalDt);
+                float maxGrace = Rounds.OvertimeMaxGraceDuration;
                 if (holdOvertime)
                 {
-                    Rounds.OvertimeGraceRemaining = RoundState.OvertimeGraceDuration;
+                    Rounds.OvertimeGraceRemaining = maxGrace;
                     return;
                 }
-                Rounds.OvertimeGraceRemaining = Math.Max(0f, Rounds.OvertimeGraceRemaining - globalDt);
+                Rounds.OvertimeGraceRemaining = Math.Max(0f, Math.Min(Rounds.OvertimeGraceRemaining, maxGrace) - globalDt);
                 if (Rounds.OvertimeGraceRemaining <= Epsilon)
                     ResolveRoundTimeout();
             }

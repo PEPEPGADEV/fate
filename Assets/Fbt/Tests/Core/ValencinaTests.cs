@@ -495,6 +495,89 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void PingCompensation_WindupCompression_LateEGuard_AndGStaggerGrace()
+        {
+            // 1. Chain follow-up windup compresses on remote PressLag, bounded to >= 50% (and >= 0.08 s) while openers stay full.
+            var q1 = ValencinaQ.Of(v);
+            var q2 = v.FindAbility<ValencinaQRecast>();
+            v.PressLag = 12f; // 200 ms lag
+            Press(Q);
+            Assert.AreEqual(q1.CastTime, v.CastRemaining, 1e-4f, "Opener windup must never compress.");
+            Until(() => q1.RecastRemaining > 0f);
+            Until(() => d.InRhythmZone);
+            double viewTick = sim.Tick;
+            for (int i = 0; i < 12; i++) sim.Step();
+            Assert.IsTrue(sim.Apply(v, new InputFrame(1, Order.Cast(Q, East), viewTick)));
+            Assert.AreSame(q2, v.Casting);
+            Assert.Less(v.CastRemaining, q2.CastTime, "Remote follow-up windup should compress to offset arrival lag.");
+            Assert.GreaterOrEqual(v.CastRemaining, 0.08f - 1e-4f, "Compressed windup must preserve minimum opponent telegraph.");
+
+            // Cervo follow-up windup also compresses with the same >= 0.08 s floor and zero change on local host (PressLag = 0).
+            SetUp();
+            v.PressLag = 0f;
+            Press(D);
+            Until(() => d.Stage == ValencinaCervoStage.Open);
+            Until(() => d.InRhythmZone);
+            Press(D);
+            Assert.AreEqual(d.HitWindup(1), d.StageRemaining, 1e-4f, "Local host Cervo windup must stay unchanged.");
+
+            SetUp();
+            v.PressLag = 12f;
+            Press(D);
+            Until(() => d.Stage == ValencinaCervoStage.Open);
+            Until(() => d.InRhythmZone);
+            double cervoViewTick = sim.Tick;
+            for (int i = 0; i < 12; i++) sim.Step();
+            Assert.IsTrue(sim.Apply(v, new InputFrame(2, Order.Cast(D, East), cervoViewTick)));
+            Assert.AreEqual(ValencinaCervoStage.Windup, d.Stage);
+            Assert.Less(d.StageRemaining, d.HitWindup(1), "Remote Cervo windup should compress.");
+            Assert.GreaterOrEqual(d.StageRemaining, 0.08f - 1e-4f, "Remote Cervo windup must keep >= 0.08 s floor.");
+
+            // 2. Standalone E pressed on a ViewTick before a readable enemy hit landed waives the -3 Eye miss penalty (no double punishment).
+            SetUp();
+            double beforeHitViewTick = sim.Tick;
+            sim.Step(); // hit lands on a later tick than the player's ViewTick
+            PokeNow(1); // lands at sim.Tick; costs -1 Eye (30 -> 29)
+            Assert.AreEqual(29, d.Eye);
+            sim.Step();
+            Assert.IsTrue(sim.Apply(v, new InputFrame(3, Order.Cast(E, East), beforeHitViewTick)));
+            Run(0.5);
+            Assert.AreEqual(29, d.Eye, "Late standalone E after an already-landed readable hit must not double-punish with -3 Eye.");
+
+            // An empty E pressed AFTER the hit was already seen still pays the normal miss penalty.
+            v.FindAbility<ValencinaE>().CooldownRemaining = 0f;
+            double afterHitViewTick = sim.Tick;
+            sim.Step();
+            sim.Step();
+            Assert.IsTrue(sim.Apply(v, new InputFrame(4, Order.Cast(E, East), afterHitViewTick)));
+            Run(0.5);
+            Assert.AreEqual(26, d.Eye, "Empty E pressed after the hit must still pay MissEye.");
+
+            // 3. G1-G3 stagger extends modestly with remote PressLag (0 on host, capped at +0.12 s).
+            SetUp();
+            var g = ValencinaG.Of(v);
+            g.Open = true;
+            enemy.Position = new Vector2(220f, 0f);
+            v.PressLag = 0f;
+            int gSlot = SimTest.AbilityIndex<ValencinaG>(v);
+            Assert.IsTrue(sim.Apply(v, Order.Cast(gSlot, enemy.Position)));
+            Until(() => enemy.IsStunned);
+            float hostStagger = enemy.Modifiers.OfType<StunModifier>().Max(m => m.Remaining);
+
+            SetUp();
+            g = ValencinaG.Of(v);
+            g.Open = true;
+            enemy.Position = new Vector2(220f, 0f);
+            for (int i = 0; i < 20; i++) sim.Step();
+            gSlot = SimTest.AbilityIndex<ValencinaG>(v);
+            Assert.IsTrue(sim.Apply(v, new InputFrame(5, Order.Cast(gSlot, enemy.Position), sim.Tick - 12)));
+            Until(() => enemy.IsStunned);
+            float remoteStagger = enemy.Modifiers.OfType<StunModifier>().Max(m => m.Remaining);
+            Assert.Greater(remoteStagger, hostStagger + 0.05f, "Remote G1 stagger should extend slightly for lag.");
+            Assert.LessOrEqual(remoteStagger, g.Stagger + 0.12f + 1e-3f, "G stagger grace must stay strictly capped.");
+        }
+
+        [Test]
         public void GoldenStrike_AlwaysFires_WithItsDamageAndBurn_AndAMissedReadCostsEye()
         {
             Press(Q);

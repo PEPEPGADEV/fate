@@ -311,7 +311,8 @@ namespace Fbt.Core
                     if (IsPrivateHallucination)
                     {
                         var privTarget = sim.GetUnit(PrivateTargetUnitId);
-                        if (privTarget != null && privTarget.IsAlive && !privTarget.IsHiddenFromMap && !privTarget.IsInvisible
+                        if (privTarget != null && privTarget.IsAlive && !privTarget.IgnoresGroundObjectTriggers
+                            && !privTarget.IsHiddenFromMap && !privTarget.IsInvisible
                             && !sim.IsBenchedInDuel(privTarget) && !privTarget.IsComboAnchored
                             && (privTarget.Casting == null || !privTarget.Casting.IsComboFor(privTarget))
                             && IsSamePlayZone(sim, privTarget.Position, squash.Position)
@@ -328,7 +329,7 @@ namespace Fbt.Core
                         for (int i = 0; i < sim.Units.Count; i++)
                         {
                             var u = sim.Units[i];
-                            if (!u.IsAlive || !sim.AreHostile(squash, u) || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
+                            if (!u.IsAlive || u.IgnoresGroundObjectTriggers || !sim.AreHostile(squash, u) || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
                             float d2 = Vector2.DistanceSquared(u.Position, squash.Position);
                             if (d2 > detR2 || d2 >= bestD2) continue;
                             if (!sim.CanHitEnemy(squash, u, isDirect: false)) continue;
@@ -445,7 +446,7 @@ namespace Fbt.Core
         Unit FindPrivateBigBobTarget(Simulation sim, Unit squash)
         {
             var priv = sim.GetUnit(PrivateTargetUnitId);
-            if (priv == null || !priv.IsAlive || priv.IsHiddenFromMap || sim.IsBenchedInDuel(priv))
+            if (priv == null || !priv.IsAlive || priv.IgnoresGroundObjectTriggers || priv.IsHiddenFromMap || sim.IsBenchedInDuel(priv))
                 return null;
             if (!IsSamePlayZone(sim, priv.Position, squash.Position))
                 return null;
@@ -459,7 +460,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsAlive || !sim.AreHostile(squash, u) || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
+                if (!u.IsAlive || u.IgnoresGroundObjectTriggers || !sim.AreHostile(squash, u) || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
                 if (u.IsHiddenFromMap || sim.IsBenchedInDuel(u)) continue;
                 float d2 = Vector2.DistanceSquared(u.Position, squash.Position);
                 if (d2 >= bestD2) continue;

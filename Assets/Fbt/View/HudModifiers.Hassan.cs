@@ -161,9 +161,46 @@ namespace Fbt.View
                         Fraction = ch.TotalDuration > 0f ? Mathf.Clamp01(ch.Remaining / ch.TotalDuration) : 1f,
                         Title = "Обманчивая иллюзия · Удар в сердце",
                         Description = includeTooltipText
-                            ? "Иллюзия рассеялась: Хассан появляется прямо за спиной и пробивает сердце проклятой рукой."
+                            ? "Иллюзия рассеялась: Хассан появляется прямо за спиной и пробивает сердце проклятой рукой. На время сцены цель не активирует ловушки и объекты на земле."
                             : null,
                     });
+                    return true;
+
+                case HassanComboRecoveryModifier rec:
+                    if (rec.InvulnRemaining > 0.01f)
+                    {
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "hassan-combo-post-invuln",
+                            Kind = HudBuffKind.Parry,
+                            Icon = AbilityVisual.HassanGIcon,
+                            Glyph = "НЕУЯЗ",
+                            Badge = "НЕУЯЗ",
+                            Remaining = rec.InvulnRemaining,
+                            Fraction = rec.InvulnTotal > 0f ? Mathf.Clamp01(rec.InvulnRemaining / rec.InvulnTotal) : 1f,
+                            Title = "Защита после иллюзии · Неуязвимость",
+                            Description = includeTooltipText
+                                ? "Кратковременная неуязвимость к вражескому урону и контролю после завершения комбо Хассана."
+                                : null,
+                        });
+                    }
+                    if (rec.TrapImmunityRemaining > 0.01f)
+                    {
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "hassan-combo-trap-immunity",
+                            Kind = HudBuffKind.Buff,
+                            Icon = AbilityVisual.HassanGIcon,
+                            Glyph = "ИММУН",
+                            Badge = "ЛОВУШКИ",
+                            Remaining = rec.TrapImmunityRemaining,
+                            Fraction = rec.TrapImmunityTotal > 0f ? Mathf.Clamp01(rec.TrapImmunityRemaining / rec.TrapImmunityTotal) : 1f,
+                            Title = "Защита после иллюзии · Обход ловушек",
+                            Description = includeTooltipText
+                                ? "Герой временно не активирует объекты и ловушки на земле (Страшилка, Кабачок, Апостол Хитогами, ловушки с ножами и подобные)."
+                                : null,
+                        });
+                    }
                     return true;
 
                 case HassanCloakHideModifier chm:

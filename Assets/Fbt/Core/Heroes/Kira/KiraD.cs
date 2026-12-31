@@ -1753,7 +1753,7 @@ namespace Fbt.Core
                     {
                         var u = sim.Units[uIdx];
                         if (!sim.CanHitEnemy(caster, u, isDirect: false) || !sim.IsVisibleTo(u, caster)) continue;
-                        if (u.IsProtected || u.IsComboProtected) continue;
+                        if (u.IsProtected || u.IsComboProtected || u.IgnoresGroundObjectTriggers) continue;
                         float dSq = Vector2.DistanceSquared(m.Position, u.Position);
                         if (dSq < bestEnemySq)
                         {
@@ -1883,7 +1883,7 @@ namespace Fbt.Core
                     for (int uIdx = 0; uIdx < sim.Units.Count; uIdx++)
                     {
                         var u = sim.Units[uIdx];
-                        if (!sim.CanHitEnemy(caster, u)) continue;
+                        if (u.IgnoresGroundObjectTriggers || !sim.CanHitEnemy(caster, u)) continue;
                         if (Vector2.DistanceSquared(m.Position, u.Position) <= alertRadiusSq)
                         {
                             m.AlertTriggered = true;

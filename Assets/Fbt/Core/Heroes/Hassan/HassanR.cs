@@ -29,8 +29,8 @@ namespace Fbt.Core
         public float ArmDelay { get; private set; } = 1.0f;
         public float RecastWindow { get; private set; } = 6.0f;
         public float CrushWindup { get; private set; } = 1.25f;
-        public float CrushAgiMult { get; private set; } = 2.40f;
-        public float CrushMaxHpPct { get; private set; } = 16f;
+        public float CrushAgiMult { get; private set; } = 1.90f;
+        public float CrushMaxHpPct { get; private set; } = 13f;
         public float PoisonDetonatePct { get; private set; } = 100f;
         public float CrushStun { get; private set; } = 0.35f;
         public float DevourHealPct { get; private set; } = 10f;
@@ -99,8 +99,8 @@ namespace Fbt.Core
             ArmDelay = HeroData.Value(Name, "arm_delay", 1.0f),
             RecastWindow = HeroData.Value(Name, "recast_window", 6.0f),
             CrushWindup = HeroData.Value(Name, "crush_windup", 1.25f),
-            CrushAgiMult = HeroData.Value(Name, "crush_agi_mult", 2.40f),
-            CrushMaxHpPct = HeroData.Value(Name, "crush_max_hp_pct", 16f),
+            CrushAgiMult = HeroData.Value(Name, "crush_agi_mult", 1.90f),
+            CrushMaxHpPct = HeroData.Value(Name, "crush_max_hp_pct", 13f),
             PoisonDetonatePct = HeroData.Value(Name, "poison_detonate_pct", 100f),
             CrushStun = HeroData.Value(Name, "crush_stun", 0.35f),
             DevourHealPct = HeroData.Value(Name, "devour_heal_pct", 10f),

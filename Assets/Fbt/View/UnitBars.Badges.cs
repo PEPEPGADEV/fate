@@ -7,6 +7,7 @@ namespace Fbt.View
     public sealed partial class UnitBars
     {
         const int MaxSwordPipIcons = 6;
+        const int MaxOverheadTimers = 2;
         static Texture2D swordPipFilledTex;
         static Texture2D swordPipEmptyTex;
 
@@ -16,7 +17,7 @@ namespace Fbt.View
             public PersonalMarkBadge PersonalMark;
             public TargetBlinkBadge TargetBlink;
             public TeamHostBadge TeamHost;
-            public OverheadTimerBadge OverheadTimer;
+            public OverheadTimerBadge[] OverheadTimers;
             public Label CounterPill;
             public VisualElement LightningPill;
             public VisualElement LightningIconLeft, LightningIconRight;
@@ -26,6 +27,10 @@ namespace Fbt.View
             public string ShownCounterPrefix;
             public int ShownCounterCount = -1;
             public int ShownCounterMax = -1;
+            public int ShownSwordCount = -1;
+            public int ShownSwordMax = -1;
+            public int ShownLightningCount = -1;
+            public bool LightningIconsBound;
         }
 
         sealed class PersonalMarkBadge
@@ -288,45 +293,12 @@ namespace Fbt.View
 
             public OverheadTimerBadge(VisualElement row)
             {
-                root.style.flexDirection = FlexDirection.Column;
-                root.style.alignItems = Align.Center;
-                root.style.paddingLeft = 5f;
-                root.style.paddingRight = 5f;
-                root.style.paddingTop = 1f;
-                root.style.paddingBottom = 2f;
-                root.style.marginLeft = 2f;
-                root.style.marginRight = 2f;
-                root.style.backgroundColor = new Color(0.05f, 0.11f, 0.12f, 0.90f);
-                HudChrome.Border(root, 1f, new Color(0.28f, 0.84f, 0.72f, 0.90f), 4f);
+                root.AddToClassList("world-timer");
                 root.style.display = DisplayStyle.None;
 
-                text.style.color = new Color(0.84f, 1.00f, 0.92f, 1f);
-                text.style.fontSize = 10f;
-                text.style.unityFontStyleAndWeight = FontStyle.Bold;
-                text.style.marginLeft = 0f;
-                text.style.marginRight = 0f;
-                text.style.marginTop = 0f;
-                text.style.marginBottom = 1f;
-                text.style.paddingLeft = 0f;
-                text.style.paddingRight = 0f;
-                text.style.paddingTop = 0f;
-                text.style.paddingBottom = 0f;
-                text.style.unityTextAlign = TextAnchor.MiddleCenter;
-
-                track.style.width = Length.Percent(100f);
-                track.style.minWidth = 46f;
-                track.style.height = 3f;
-                track.style.backgroundColor = new Color(0.08f, 0.18f, 0.19f, 0.95f);
-                track.style.overflow = Overflow.Hidden;
-                track.style.borderBottomLeftRadius = 2f;
-                track.style.borderBottomRightRadius = 2f;
-                track.style.borderTopLeftRadius = 2f;
-                track.style.borderTopRightRadius = 2f;
-
-                fill.style.width = Length.Percent(100f);
-                fill.style.height = Length.Percent(100f);
-                fill.style.backgroundColor = new Color(0.32f, 0.94f, 0.76f, 1f);
-                fill.style.transformOrigin = new TransformOrigin(0f, Length.Percent(50f));
+                text.AddToClassList("world-timer-text");
+                track.AddToClassList("world-timer-track");
+                fill.AddToClassList("world-timer-fill");
                 track.Add(fill);
 
                 root.Add(text);
@@ -363,24 +335,39 @@ namespace Fbt.View
             }
         }
 
-        static bool UpdateOverheadTimerBadge(Bar bar, Unit unit, Unit own)
+        static void HideOverheadTimers(Bar bar)
         {
+            var timers = bar.OverheadTimers;
+            if (timers == null) return;
+            for (int i = 0; i < timers.Length; i++)
+                timers[i]?.Hide();
+        }
+
+        static bool UpdateOverheadTimerBadges(Bar bar, Unit unit, Unit own)
+        {
+            int shown = 0;
             if (unit != null && unit.IsAlive)
             {
                 var abilities = unit.Abilities;
-                for (int i = 0; i < abilities.Count; i++)
+                for (int i = 0; i < abilities.Count && shown < MaxOverheadTimers; i++)
                 {
                     if (abilities[i].TryGetOverheadTimer(unit, out string label, out float rem, out float dur, out bool ownerOnly)
                         && rem > 0f && (!ownerOnly || (own != null && own.Id == unit.Id)))
                     {
-                        bar.OverheadTimer ??= new OverheadTimerBadge(bar.BadgesRow);
-                        bar.OverheadTimer.Sync(label, rem, dur);
-                        return true;
+                        bar.OverheadTimers ??= new OverheadTimerBadge[MaxOverheadTimers];
+                        var badge = bar.OverheadTimers[shown] ??= new OverheadTimerBadge(bar.BadgesRow);
+                        badge.Sync(label, rem, dur);
+                        shown++;
                     }
                 }
             }
-            bar.OverheadTimer?.Hide();
-            return false;
+            var timers = bar.OverheadTimers;
+            if (timers != null)
+            {
+                for (int i = shown; i < timers.Length; i++)
+                    timers[i]?.Hide();
+            }
+            return shown > 0;
         }
 
         static void InitCounterBadge(Bar bar)
@@ -394,50 +381,28 @@ namespace Fbt.View
 
             var boltPill = new VisualElement { pickingMode = PickingMode.Ignore };
             boltPill.AddToClassList("world-pill");
-            boltPill.style.flexDirection = FlexDirection.Row;
-            boltPill.style.alignItems = Align.Center;
-            boltPill.style.justifyContent = Justify.Center;
-            boltPill.style.paddingLeft = 3f;
-            boltPill.style.paddingRight = 3f;
-            boltPill.style.paddingTop = 1f;
-            boltPill.style.paddingBottom = 1f;
-            boltPill.style.backgroundColor = new Color(0.05f, 0.10f, 0.20f, 0.92f);
-            HudChrome.Border(boltPill, 1f, new Color(1.00f, 0.84f, 0.28f, 0.94f), 4f);
+            boltPill.AddToClassList("world-lightning");
             boltPill.style.display = DisplayStyle.None;
 
             var iconL = new VisualElement { pickingMode = PickingMode.Ignore };
-            iconL.style.width = 11f;
-            iconL.style.height = 15f;
-            iconL.style.marginRight = 2f;
-            iconL.style.flexShrink = 0f;
+            iconL.AddToClassList("world-lightning-icon");
+            iconL.AddToClassList("world-lightning-icon-left");
             boltPill.Add(iconL);
 
             var lbl = new Label { pickingMode = PickingMode.Ignore };
-            lbl.style.color = new Color(1.00f, 0.94f, 0.62f, 1f);
-            lbl.style.fontSize = 11f;
-            lbl.style.unityFontStyleAndWeight = FontStyle.Bold;
-            lbl.style.marginLeft = 0f;
-            lbl.style.marginRight = 0f;
-            lbl.style.marginTop = 0f;
-            lbl.style.marginBottom = 0f;
-            lbl.style.paddingLeft = 0f;
-            lbl.style.paddingRight = 0f;
-            lbl.style.paddingTop = 0f;
-            lbl.style.paddingBottom = 0f;
+            lbl.AddToClassList("world-lightning-label");
             boltPill.Add(lbl);
 
             var iconR = new VisualElement { pickingMode = PickingMode.Ignore };
-            iconR.style.width = 11f;
-            iconR.style.height = 15f;
-            iconR.style.marginLeft = 2f;
-            iconR.style.flexShrink = 0f;
+            iconR.AddToClassList("world-lightning-icon");
+            iconR.AddToClassList("world-lightning-icon-right");
             boltPill.Add(iconR);
 
             bar.LightningPill = boltPill;
             bar.LightningIconLeft = iconL;
             bar.LightningIconRight = iconR;
             bar.LightningLabel = lbl;
-            bar.BadgesRow.Add(boltPill);
+            bar.StacksRow.Add(boltPill);
 
             var strip = new VisualElement { pickingMode = PickingMode.Ignore };
             strip.AddToClassList("world-sword-strip");
@@ -455,95 +420,127 @@ namespace Fbt.View
             bar.BadgesRow.Add(strip);
         }
 
-        static bool UpdateCounterBadge(Bar bar, Unit unit)
+        static void UpdateCounterBadge(Bar bar, Unit unit, out bool hasBanner, out bool hasStack)
         {
-            string prefix = null;
-            int count = 0, max = 0;
-            bool found = false;
+            bool foundSwords = false;
+            int swordCount = 0, swordMax = 0;
+            bool foundLightning = false;
+            int lightningCount = 0;
+            bool foundText = false;
+            string textPrefix = null;
+            int textCount = 0, textMax = 0;
+
             if (unit != null)
             {
                 var mods = unit.Modifiers;
                 for (int i = 0; i < mods.Count; i++)
                 {
-                    if (mods[i].TryGetOverheadBadge(out prefix, out count, out max))
+                    if (!mods[i].TryGetOverheadBadge(out string prefix, out int count, out int max))
+                        continue;
+
+                    if (prefix == "МЕЧИ" && max > 0)
                     {
-                        found = true;
-                        break;
+                        if (!foundSwords)
+                        {
+                            foundSwords = true;
+                            swordCount = count;
+                            swordMax = max;
+                        }
+                    }
+                    else if (prefix == "РАЗРЯД" && max <= 0)
+                    {
+                        if (!foundLightning || count > lightningCount)
+                        {
+                            foundLightning = true;
+                            lightningCount = count;
+                        }
+                    }
+                    else if (!foundText)
+                    {
+                        foundText = true;
+                        textPrefix = prefix;
+                        textCount = count;
+                        textMax = max;
                     }
                 }
             }
 
-            if (found)
+            if (foundSwords)
             {
-                bool useSwordStrip = prefix == "МЕЧИ" && max > 0;
-                if (useSwordStrip)
+                int shownMax = Mathf.Clamp(swordMax, 1, MaxSwordPipIcons);
+                if (bar.ShownSwordCount != swordCount || bar.ShownSwordMax != shownMax)
                 {
-                    HudChrome.SetDisplay(bar.CounterPill, DisplayStyle.None);
-                    HudChrome.SetDisplay(bar.LightningPill, DisplayStyle.None);
-                    int shownMax = Mathf.Clamp(max, 1, MaxSwordPipIcons);
-                    if (bar.ShownCounterPrefix != prefix || bar.ShownCounterCount != count || bar.ShownCounterMax != shownMax)
+                    EnsureSwordPipTextures();
+                    bar.ShownSwordCount = swordCount;
+                    bar.ShownSwordMax = shownMax;
+                    for (int i = 0; i < MaxSwordPipIcons; i++)
                     {
-                        EnsureSwordPipTextures();
-                        bar.ShownCounterPrefix = prefix;
-                        bar.ShownCounterCount = count;
-                        bar.ShownCounterMax = shownMax;
-                        for (int i = 0; i < MaxSwordPipIcons; i++)
+                        var pip = bar.SwordPips[i];
+                        if (i < shownMax)
                         {
-                            var pip = bar.SwordPips[i];
-                            if (i < shownMax)
-                            {
-                                bool filled = i < count;
-                                pip.style.backgroundImage = new StyleBackground(filled ? swordPipFilledTex : swordPipEmptyTex);
-                                HudChrome.SetDisplay(pip, DisplayStyle.Flex);
-                            }
-                            else
-                            {
-                                HudChrome.SetDisplay(pip, DisplayStyle.None);
-                            }
+                            bool filled = i < swordCount;
+                            pip.style.backgroundImage = new StyleBackground(filled ? swordPipFilledTex : swordPipEmptyTex);
+                            HudChrome.SetDisplay(pip, DisplayStyle.Flex);
+                        }
+                        else
+                        {
+                            HudChrome.SetDisplay(pip, DisplayStyle.None);
                         }
                     }
-                    HudChrome.SetDisplay(bar.SwordStrip, DisplayStyle.Flex);
-                    return true;
                 }
-
-                bool useLightningBadge = prefix == "РАЗРЯД" && max <= 0;
-                if (useLightningBadge)
-                {
-                    HudChrome.SetDisplay(bar.CounterPill, DisplayStyle.None);
-                    HudChrome.SetDisplay(bar.SwordStrip, DisplayStyle.None);
-                    if (bar.ShownCounterPrefix != prefix || bar.ShownCounterCount != count || bar.ShownCounterMax != max)
-                    {
-                        EnsureConditionBoltTextures();
-                        if (bar.ShownCounterPrefix != prefix)
-                        {
-                            var boltBg = new StyleBackground(condBoltMax);
-                            bar.LightningIconLeft.style.backgroundImage = boltBg;
-                            bar.LightningIconRight.style.backgroundImage = boltBg;
-                        }
-                        bar.ShownCounterPrefix = prefix;
-                        bar.ShownCounterCount = count;
-                        bar.ShownCounterMax = max;
-                        bar.LightningLabel.text = HudFormat.Int(count);
-                    }
-                    HudChrome.SetDisplay(bar.LightningPill, DisplayStyle.Flex);
-                    return true;
-                }
-
+                HudChrome.SetDisplay(bar.SwordStrip, DisplayStyle.Flex);
+            }
+            else
+            {
+                bar.ShownSwordCount = -1;
+                bar.ShownSwordMax = -1;
                 HudChrome.SetDisplay(bar.SwordStrip, DisplayStyle.None);
-                HudChrome.SetDisplay(bar.LightningPill, DisplayStyle.None);
-                if (bar.ShownCounterPrefix != prefix || bar.ShownCounterCount != count || bar.ShownCounterMax != max)
+            }
+
+            if (foundLightning)
+            {
+                if (!bar.LightningIconsBound)
                 {
-                    bar.ShownCounterPrefix = prefix;
-                    bar.ShownCounterCount = count;
-                    bar.ShownCounterMax = max;
-                    bar.CounterPill.text = max > 0 ? $"{prefix} {count}/{max}" : $"{prefix} {count}";
+                    EnsureConditionBoltTextures();
+                    var boltBg = new StyleBackground(condBoltMax);
+                    bar.LightningIconLeft.style.backgroundImage = boltBg;
+                    bar.LightningIconRight.style.backgroundImage = boltBg;
+                    bar.LightningIconsBound = true;
+                }
+                if (bar.ShownLightningCount != lightningCount)
+                {
+                    bar.ShownLightningCount = lightningCount;
+                    bar.LightningLabel.text = HudFormat.Int(lightningCount);
+                }
+                HudChrome.SetDisplay(bar.LightningPill, DisplayStyle.Flex);
+            }
+            else
+            {
+                bar.ShownLightningCount = -1;
+                HudChrome.SetDisplay(bar.LightningPill, DisplayStyle.None);
+            }
+
+            if (foundText)
+            {
+                if (bar.ShownCounterPrefix != textPrefix || bar.ShownCounterCount != textCount || bar.ShownCounterMax != textMax)
+                {
+                    bar.ShownCounterPrefix = textPrefix;
+                    bar.ShownCounterCount = textCount;
+                    bar.ShownCounterMax = textMax;
+                    bar.CounterPill.text = textMax > 0 ? $"{textPrefix} {textCount}/{textMax}" : $"{textPrefix} {textCount}";
                 }
                 HudChrome.SetDisplay(bar.CounterPill, DisplayStyle.Flex);
-                return true;
+            }
+            else
+            {
+                bar.ShownCounterPrefix = null;
+                bar.ShownCounterCount = -1;
+                bar.ShownCounterMax = -1;
+                HudChrome.SetDisplay(bar.CounterPill, DisplayStyle.None);
             }
 
-            HideCounterBadge(bar);
-            return false;
+            hasBanner = foundSwords || foundText;
+            hasStack = foundLightning;
         }
 
         static void HideCounterBadge(Bar bar)
@@ -551,6 +548,9 @@ namespace Fbt.View
             bar.ShownCounterPrefix = null;
             bar.ShownCounterCount = -1;
             bar.ShownCounterMax = -1;
+            bar.ShownSwordCount = -1;
+            bar.ShownSwordMax = -1;
+            bar.ShownLightningCount = -1;
             HudChrome.SetDisplay(bar.CounterPill, DisplayStyle.None);
             HudChrome.SetDisplay(bar.LightningPill, DisplayStyle.None);
             HudChrome.SetDisplay(bar.SwordStrip, DisplayStyle.None);

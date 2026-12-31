@@ -35,6 +35,8 @@ namespace Fbt.Core
         public float SlashRemaining { get; internal set; }
         /// <summary>The unit the running slash was aimed at, or -1. Everyone else in its way is hit too.</summary>
         internal int SlashTargetId { get; private set; } = -1;
+        // Authority only: standalone E arrived right after a readable enemy hit that happened after the player's ViewTick.
+        bool forgiveEmptyRead;
 
         public bool WindowOpen => WindowRemaining > 0f;
         public override bool IsDefensiveAbility(Unit caster) => true;
@@ -82,11 +84,13 @@ namespace Fbt.Core
             if (chain != ValencinaRhythmChain.None && d.StrikeFromRead(sim, caster, chain, target, out bool golden))
             {
                 if (!golden) return; // a missed press has its own price and reads nothing
+                forgiveEmptyRead = false;
                 Chain = chain;
                 WindowRemaining = Window;
                 d.TakeReadCredit(sim, caster, this); // her last strike has already broken something: that is the read
                 return;
             }
+            forgiveEmptyRead = d != null && d.WasHitAfterPress(sim, caster);
             WindowRemaining = Window;
         }
 
@@ -97,6 +101,7 @@ namespace Fbt.Core
             if (Chain != ValencinaRhythmChain.None) CooldownRemaining = 0f;
             WindowRemaining = 0f;
             Chain = ValencinaRhythmChain.None;
+            forgiveEmptyRead = false;
             if (sim.IsAuthority) Empower();
         }
 
@@ -169,12 +174,14 @@ namespace Fbt.Core
         void Miss(Simulation sim, Unit caster)
         {
             var chain = Chain;
+            bool forgiveEye = forgiveEmptyRead && chain == ValencinaRhythmChain.None;
+            forgiveEmptyRead = false;
             WindowRemaining = 0f;
             Chain = ValencinaRhythmChain.None;
             if (!sim.IsAuthority || !(ValencinaD.Of(caster) is ValencinaD d)) return;
             d.Cue(sim, caster, ValencinaCue.ReadMiss);
             if (chain != ValencinaRhythmChain.None && !d.Overheated) d.CutChain(sim, caster, chain);
-            d.LoseEyeInFight(sim, caster, MissEye);
+            if (!forgiveEye) d.LoseEyeInFight(sim, caster, MissEye);
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
@@ -216,6 +223,7 @@ namespace Fbt.Core
             WindowRemaining = SlashRemaining = 0f;
             Chain = ValencinaRhythmChain.None;
             SlashTargetId = -1;
+            forgiveEmptyRead = false;
         }
     }
 }

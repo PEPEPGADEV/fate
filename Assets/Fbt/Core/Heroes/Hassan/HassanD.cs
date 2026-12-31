@@ -608,14 +608,14 @@ namespace Fbt.Core
             float sense = (hd?.HeartbeatSenseRadius ?? 1600f)
                 + (HassanTalents.Has(caster, HassanTalents.ArteryPulse) ? HassanTalents.ArteryPulseSenseRadiusBonus : 0f);
 
-            int addStacks = Math.Max(1, stacks);
+            int addStacks = Math.Max(0, stacks);
             var pm = HassanPoisonModifier.Of(target);
             if (pm == null)
             {
                 pm = sim.ApplyModifier<HassanPoisonModifier>(target, caster, 999f, isDirect: true);
                 if (pm == null) return;
                 pm.TickTimer = HassanPoisonModifier.TickInterval;
-                pm.Stacks = Math.Clamp(addStacks, 1, HassanPoisonModifier.MaxStacks);
+                pm.Stacks = Math.Clamp(Math.Max(1, addStacks), 1, HassanPoisonModifier.MaxStacks);
             }
             else
             {

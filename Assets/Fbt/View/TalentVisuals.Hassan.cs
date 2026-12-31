@@ -72,7 +72,7 @@ namespace Fbt.View
                 HassanTalents.WindAcrobat => DescriptionBlocks.Create()
                     .AbilityIcon("W", "Hud/hassan_w", "Полёт с ветром")
                     .Summary("Увеличивает дальность прыжков и отскоков от стен, а также ускоряет восстановление зарядов «Полёта с ветром».")
-                    .Stat("Дальность W и отскока", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(HassanTalents.WindAcrobatDistanceBonus, "0")}")} {DescriptionBlocks.Muted("(1000 → 1140)")}")
+                    .Stat("Дальность W и отскока", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(HassanTalents.WindAcrobatDistanceBonus, "0")}")} {DescriptionBlocks.Muted("(800 → 900)")}")
                     .Stat("Восстановление заряда W", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(HassanTalents.WindAcrobatRestoreReduction, "0.#")}")} {DescriptionBlocks.Muted("(15 → 13\u00A0с)")}")
                     .ToString(),
 
@@ -80,12 +80,12 @@ namespace Fbt.View
                     .AbilityIcon("E", "Hud/hassan_e", "Перестройка тела")
                     .Summary("Продлевает боевую стойку Шайтана, сокращает её перезарядку и усиливает вспарывание яда завершающим ударом.")
                     .Stat("Длительность и перезарядка E", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(HassanTalents.SandstormShroudStanceDurationBonus, "0.#")}")} стойки · {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(HassanTalents.SandstormShroudCooldownReduction, "0.#")}")} перезарядки")
-                    .Stat("Вспарывание «Рваным швом»", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(HassanTalents.SandstormShroudFinisherCarveBonusPct, "0")}%")} {DescriptionBlocks.Muted("(38% → 45%)")}")
+                    .Stat("Вспарывание «Рваным швом»", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(HassanTalents.SandstormShroudFinisherCarveBonusPct, "0")}%")} {DescriptionBlocks.Muted("(28% → 33%)")}")
                     .ToString(),
 
                 HassanTalents.StitchedFlesh => DescriptionBlocks.Create()
                     .Summary("Постоянно укрепляет выносливость и Ловкость модифицированного тела Хассана.")
-                    .Stat("Макс. здоровье", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(HassanTalents.StitchedFleshHealthBonus, "0")}")} {DescriptionBlocks.Muted($"(1650 → {1650 + Mathf.RoundToInt(HassanTalents.StitchedFleshHealthBonus)})")}")
+                    .Stat("Макс. здоровье", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(HassanTalents.StitchedFleshHealthBonus, "0")}")} {DescriptionBlocks.Muted($"(1500 → {1500 + Mathf.RoundToInt(HassanTalents.StitchedFleshHealthBonus)})")}")
                     .Stat("Ловкость", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(HassanTalents.StitchedFleshAgilityBonus, "0")}")} {DescriptionBlocks.Muted($"(70 → {70 + Mathf.RoundToInt(HassanTalents.StitchedFleshAgilityBonus)})")}")
                     .ToString(),
 

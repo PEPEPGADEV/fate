@@ -116,5 +116,33 @@ namespace Fbt.Core
                     if (ability is IRhythmScale scale && scale.StrikingOnBeat(unit) is Ability slot) return slot;
             return null;
         }
+
+        /// <summary>Checks whether pressing <paramref name="pressed"/> consumes the running rhythm scale at <paramref name="subTicks"/>.</summary>
+        public static bool TryMatchPress(Unit unit, Ability pressed, float subTicks, out RhythmScaleState state, out Ability matchedSlot, out bool inZone)
+        {
+            if (unit != null && pressed != null)
+            {
+                foreach (var ability in unit.abilities)
+                {
+                    if (ability is IRhythmScale scale)
+                    {
+                        bool running = scale.TryGetRhythmScale(unit, out state);
+                        if (!running) break;
+                        if (subTicks > 0f)
+                        {
+                            state = state.Advance(subTicks, out running);
+                            if (!running) break;
+                        }
+                        if (scale.TryMatchScalePress(unit, pressed, in state, out matchedSlot, out inZone))
+                            return true;
+                        break;
+                    }
+                }
+            }
+            state = default;
+            matchedSlot = null;
+            inZone = false;
+            return false;
+        }
     }
 }

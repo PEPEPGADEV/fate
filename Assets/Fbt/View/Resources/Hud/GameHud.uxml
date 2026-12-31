@@ -71,6 +71,9 @@
 
         <ui:VisualElement name="round-countdown-wrap" class="round-countdown-wrap" picking-mode="Ignore">
             <ui:Label name="round-countdown" class="round-countdown" picking-mode="Ignore" />
+            <ui:VisualElement name="overtime-wick" class="overtime-wick" picking-mode="Ignore">
+                <ui:VisualElement name="overtime-wick-fill" class="overtime-wick-fill" picking-mode="Ignore" />
+            </ui:VisualElement>
         </ui:VisualElement>
 
         <!-- Bottom-left Minimap -->

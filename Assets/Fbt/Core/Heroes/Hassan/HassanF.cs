@@ -1028,7 +1028,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!u.IsAlive || u.Kind == UnitKind.Ward || u.Kind == UnitKind.Objective) continue;
+                if (!u.IsAlive || u.IgnoresGroundObjectTriggers || u.Kind == UnitKind.Ward || u.Kind == UnitKind.Objective) continue;
                 if (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active) continue;
                 if (!sim.CanHitEnemy(ownerHero, u, isDirect: false)) continue;
 

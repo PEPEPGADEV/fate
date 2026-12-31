@@ -903,7 +903,7 @@ namespace Fbt.Core
             for (int uIdx = 0; uIdx < units.Count; uIdx++)
             {
                 var u = units[uIdx];
-                if (u == null || !u.IsAlive || u.IsHiddenFromMap)
+                if (u == null || !u.IsAlive || u.IsHiddenFromMap || u.IgnoresGroundObjectTriggers)
                     continue;
                 bool validKind = u.Kind == UnitKind.Hero
                     || (u.Kind == UnitKind.Master && (u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand));

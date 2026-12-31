@@ -67,7 +67,7 @@ namespace Fbt.View
         UnityEngine.TextCore.Text.FontAsset cjkFallbackFontAsset;
         UnitViews views;
         PlayerInput playerInput;
-        VisualElement root, hudRootEl, duelHeader, clockBox, sessionBar, controlsPanel, worldStaticOverlay, worldOverlay, screenFlash, memeFlashOverlay, roundZoneBar, bottomDock, spectatorColorBar, storyDrawBanner;
+        VisualElement root, hudRootEl, duelHeader, clockBox, sessionBar, controlsPanel, worldStaticOverlay, worldOverlay, screenFlash, memeFlashOverlay, roundZoneBar, overtimeWick, overtimeWickFill, bottomDock, spectatorColorBar, storyDrawBanner;
         Label storyDrawLabel;
         string shownStoryDrawText;
         int shownStoryDrawBrush = int.MinValue;
@@ -124,7 +124,7 @@ namespace Fbt.View
         bool lastMansionSky;
         bool lastVoidMansionSky;
         bool lastAbandonedMansionSky;
-        int shownDefeatSec = -1, shownDefeatTeam = -1, shownOvertimePct = -1, shownOvertimeGraceTenths = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
+        int shownDefeatSec = -1, shownDefeatTeam = -1, shownOvertimePct = -1, shownOvertimeGraceTenths = -1, shownOvertimeWickHalfPct = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
         string shownDuelBannerText;
         int shownDuelBannerKind; // 0 = none, 1 = selection, 2 = fight intrusion, 3 = result
         int shownDuelSelRound = -1;
@@ -316,6 +316,8 @@ namespace Fbt.View
             zoneDivider = root.Q<Label>("zone-divider");
             zoneEnemy = root.Q<Label>("zone-enemy");
             roundCountdown = root.Q<Label>("round-countdown");
+            overtimeWick = root.Q("overtime-wick");
+            overtimeWickFill = root.Q("overtime-wick-fill");
             connection = root.Q<Label>("connection");
             speedBadge = root.Q<Label>("speed-badge");
             perfStats = root.Q<Label>("perf-stats");
@@ -1452,7 +1454,7 @@ namespace Fbt.View
             UpdateRoundHud(world, own);
             UpdateSpectatorColorBar(world, own, hideBar: LobbyBlocking || hideHudChrome);
             podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
-            pepsimanOverlay?.Update(world, own, suppressHud: LobbyBlocking || hideHudChrome || victoryShown);
+            pepsimanOverlay?.Update(world, own, suppressHud: LobbyBlocking || hideHudChrome || hideTopHud || victoryShown);
             angraOverlay?.Update(LobbyBlocking || victoryShown ? null : world);
             qteTrialOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown);
             standoffDuelOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown || qteTrialOverlay?.IsActive == true);
@@ -1790,6 +1792,7 @@ namespace Fbt.View
                 }
                 HudChrome.SetDisplay(roundZoneBar, DisplayStyle.None);
                 HudChrome.SetDisplay(roundCountdown, DisplayStyle.None);
+                HideOvertimeWick();
                 shownZoneMode = -1;
                 shownZoneActSec = -1;
                 shownOvertimeActive = false;
@@ -2033,6 +2036,7 @@ namespace Fbt.View
                     int sec = Mathf.Max(1, Mathf.CeilToInt(defeatRem));
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
                     HudChrome.SetClass(roundCountdown, "overtime", false);
+                    HideOvertimeWick();
                     if (sec != shownDefeatSec || losingTeam != shownDefeatTeam || shownOvertimePct >= 0 || shownDuelBannerKind != 0)
                     {
                         shownDefeatSec = sec;
@@ -2046,10 +2050,30 @@ namespace Fbt.View
                 else if (rounds.OvertimeActive && rounds.Active && !rounds.MatchEnded)
                 {
                     int bonusPct = rounds.OvertimeDamageBonusPercent;
-                    bool burning = rounds.OvertimeGraceRemaining < RoundState.OvertimeGraceDuration - 0.05f;
-                    int graceTenths = burning ? Mathf.Clamp(Mathf.CeilToInt(rounds.OvertimeGraceRemaining * 10f), 0, 15) : -1;
+                    bool burning = rounds.IsOvertimeGraceBurning;
+                    int maxTenths = Mathf.CeilToInt(RoundState.OvertimeGraceDuration * 10f);
+                    int graceTenths = burning ? Mathf.Clamp(Mathf.CeilToInt(rounds.OvertimeGraceRemaining * 10f), 0, maxTenths) : -1;
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
                     HudChrome.SetClass(roundCountdown, "overtime", true);
+                    HudChrome.SetClass(roundCountdown, "overtime-burning", burning);
+                    if (burning)
+                    {
+                        HudChrome.SetDisplay(overtimeWick, DisplayStyle.Flex);
+                        int halfPct = Mathf.Clamp(Mathf.RoundToInt(rounds.OvertimeGraceFraction * 200f), 0, 200);
+                        if (overtimeWickFill != null)
+                        {
+                            if (halfPct != shownOvertimeWickHalfPct)
+                            {
+                                shownOvertimeWickHalfPct = halfPct;
+                                overtimeWickFill.style.width = Length.Percent(halfPct * 0.5f);
+                            }
+                            HudChrome.SetClass(overtimeWickFill, "urgent", rounds.OvertimeGraceRemaining <= 1.25f);
+                        }
+                    }
+                    else
+                    {
+                        HideOvertimeWick();
+                    }
                     if (bonusPct != shownOvertimePct || graceTenths != shownOvertimeGraceTenths || shownDefeatSec >= 0 || shownDuelBannerKind != 0)
                     {
                         shownOvertimePct = bonusPct;
@@ -2075,6 +2099,7 @@ namespace Fbt.View
                 {
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
                     HudChrome.SetClass(roundCountdown, "overtime", true);
+                    HideOvertimeWick();
                     int selOwnTeam = own != null ? own.Team : -1;
                     int selRound = own == null ? rounds.RoundNumber : 0;
                     int selC0 = own == null ? duel.Candidate0Id : duel.CandidateOf(own.Team);
@@ -2114,6 +2139,7 @@ namespace Fbt.View
                     // Handled cleanly by ScoreboardPanel's "ДУЭЛЬ 1×1 · СТАРТ ЧЕРЕЗ X с" banner (matching Buy Phase).
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.None);
                     HudChrome.SetClass(roundCountdown, "overtime", false);
+                    HideOvertimeWick();
                     shownDefeatSec = -1;
                     shownOvertimePct = -1;
                     shownOvertimeGraceTenths = -1;
@@ -2124,6 +2150,7 @@ namespace Fbt.View
                     // Never overlap ScoreboardPanel center banners (e.g. "ДУЭЛЬ 1×1 — БОЙ!" or round-end banner).
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.None);
                     HudChrome.SetClass(roundCountdown, "overtime", false);
+                    HideOvertimeWick();
                     shownDefeatSec = -1;
                     shownOvertimePct = -1;
                     shownOvertimeGraceTenths = -1;
@@ -2131,6 +2158,7 @@ namespace Fbt.View
                 }
                 else if (duel.IsFighting && rounds.Active && !rounds.MatchEnded)
                 {
+                    HideOvertimeWick();
                     var intr = own != null ? DuelIntrusionModifier.Of(own) : null;
                     if (intr != null)
                     {
@@ -2166,6 +2194,7 @@ namespace Fbt.View
                 {
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
                     HudChrome.SetClass(roundCountdown, "overtime", true);
+                    HideOvertimeWick();
                     if (shownDuelBannerKind != 3 || duelResultBannerText != shownDuelBannerText || shownDefeatSec >= 0 || shownOvertimePct >= 0)
                     {
                         shownDefeatSec = -1;
@@ -2181,12 +2210,20 @@ namespace Fbt.View
                 {
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.None);
                     HudChrome.SetClass(roundCountdown, "overtime", false);
+                    HideOvertimeWick();
                     shownDefeatSec = -1;
                     shownOvertimePct = -1;
                     shownOvertimeGraceTenths = -1;
                     ResetDuelBannerCache();
                 }
             }
+        }
+
+        void HideOvertimeWick()
+        {
+            HudChrome.SetClass(roundCountdown, "overtime-burning", false);
+            HudChrome.SetDisplay(overtimeWick, DisplayStyle.None);
+            shownOvertimeWickHalfPct = -1;
         }
 
         void ResetDuelBannerCache()

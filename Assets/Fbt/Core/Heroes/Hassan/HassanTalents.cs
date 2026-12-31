@@ -40,12 +40,12 @@ namespace Fbt.Core
         public const float SwiftWristRangeBonus = 150f;
 
         // White 3: Акробат ветра (W)
-        public const float WindAcrobatDistanceBonus = 140f;
+        public const float WindAcrobatDistanceBonus = 100f;
         public const float WindAcrobatRestoreReduction = 2.0f;
 
         // White 4: Живые швы (E)
         public const float SandstormShroudStanceDurationBonus = 1.0f;
-        public const float SandstormShroudFinisherCarveBonusPct = 7f;
+        public const float SandstormShroudFinisherCarveBonusPct = 5f;
         public const float SandstormShroudCooldownReduction = 1.5f;
 
         // White 5: Сшитая плоть (характеристики)
@@ -84,7 +84,7 @@ namespace Fbt.Core
         public const int PhantomCloakBurstPoisonStacks = 2;
 
         // Yellow 11: Голод Шайтана (E + Q в стойке)
-        public const float DjinnGaleUnsealCarvePct = 20f;
+        public const float DjinnGaleUnsealCarvePct = 12f;
         public const int DjinnGaleBonusShotgunDirks = 1;
         public const int DjinnGaleBonusShotgunHitCap = 1;
         public const float DjinnGaleFinisherCamoDuration = 1.8f;
@@ -112,7 +112,7 @@ namespace Fbt.Core
         public const float VesselZabaniyaSpeedMult = 1.20f;
         public const float VesselZabaniyaCrushWindup = 0.95f;
         public const float VesselZabaniyaCrushDamageReductionPct = 25f;
-        public const float VesselZabaniyaMaxHpPctBonus = 3f;
+        public const float VesselZabaniyaMaxHpPctBonus = 2f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.Hassan && unit.HasTalent(index);

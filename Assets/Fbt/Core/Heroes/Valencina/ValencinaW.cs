@@ -218,6 +218,7 @@ namespace Fbt.Core
         {
             var back = Primary != null && Primary.ReturnDirection != default ? Primary.ReturnDirection : Simulation.SafeForward(caster);
             Primary?.CloseRecast();
+            caster.CastRemaining = ValencinaD.CompressWindup(caster, caster.CastRemaining);
             var dir = Simulation.TryDirection(caster.Position, caster.CastTarget.Point, out var wanted, out _)
                 ? ValencinaD.TurnToward(back, wanted, TurnDeg) : back;
             Simulation.Face(caster, dir, instant: true);

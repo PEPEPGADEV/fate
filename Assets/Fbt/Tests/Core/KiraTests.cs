@@ -708,13 +708,13 @@ namespace Fbt.Core.Tests
             float expectedPureA = enemyA.MaxHealth * (combo.FatedAssistMaxHpPercent / 100f);
             float expectedPureB = enemyB.MaxHealth * (combo.FatedBlastMaxHpPercent / 100f);
 
-            // Step through the FateLoop until the fated timestamp arrives -> killer takes full blast, assister takes reduced blast, and Stand unlocks!
+            // Step through the FateLoop until the fated timestamp arrives -> killer and assisters both take full pure MaxHP% blast, and Stand unlocks!
             SimTest.StepSeconds(sim, fatedA.TotalLoopDuration + 0.15f);
             Assert.IsNull(KiraFatedExplosionModifier.Of(enemyA));
             Assert.IsNull(KiraFatedExplosionModifier.Of(enemyB));
             Assert.AreEqual(KiraBtdStage.None, combo.Stage, "BTD must return to None after detonation");
             Assert.IsFalse(combo.LocksStand, "Killer Queen Stand must unlock immediately after fated detonation");
-            Assert.AreEqual(expectedPureA, enemyAHpBeforeBlast - enemyA.Health, 2.0f, "Fated assist blast must deal reduced pure MaxHP% ignoring magic resistance");
+            Assert.AreEqual(expectedPureA, enemyAHpBeforeBlast - enemyA.Health, 2.0f, "Fated assist blast must deal pure MaxHP% ignoring magic resistance");
             Assert.AreEqual(expectedPureB, enemyBHpBeforeBlast - enemyB.Health, 2.0f, "Host killer must take full pure MaxHP% blast");
             Assert.IsTrue(enemyA.IsStunned && enemyB.IsStunned, "Fated blast must stun doomed enemies");
 

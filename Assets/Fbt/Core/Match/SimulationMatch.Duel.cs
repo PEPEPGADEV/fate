@@ -43,9 +43,7 @@ namespace Fbt.Core
             Rounds.MatchWinner = -1;
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
-            Rounds.OvertimeActive = false;
-            Rounds.OvertimeElapsed = 0f;
-            Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.ResetOvertime();
             ReturnRoundHeroes();
             for (int i = 0; i < units.Count; i++)
             {
@@ -163,9 +161,7 @@ namespace Fbt.Core
             ClearPendingClashOutcomes();
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
-            Rounds.OvertimeActive = false;
-            Rounds.OvertimeElapsed = 0f;
-            Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.ResetOvertime();
 
             if (Rounds.Duel.IsActive)
             {
@@ -477,9 +473,7 @@ namespace Fbt.Core
             Rounds.ZoneProgress1 = 0f;
             Rounds.ZoneContested = false;
             Rounds.ZoneCaptureSuspended = false;
-            Rounds.OvertimeActive = false;
-            Rounds.OvertimeElapsed = 0f;
-            Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.ResetOvertime();
 
             bool isTriad = Rounds.RoundNumber == DuelState.RepeatEventRound && CanStartTriadDuel();
             Rounds.Duel.BeginSelection(DuelState.SelectionDuration, isTriad ? DuelMode.Triad : DuelMode.Classic);
@@ -615,9 +609,7 @@ namespace Fbt.Core
             Rounds.ZoneContested = false;
             Rounds.ZoneCaptureSuspended = false;
             Rounds.HasCaptureZone = false;
-            Rounds.OvertimeActive = false;
-            Rounds.OvertimeElapsed = 0f;
-            Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.ResetOvertime();
 
             for (int i = 0; i < units.Count; i++)
             {
@@ -695,9 +687,7 @@ namespace Fbt.Core
             Rounds.Team1HadDeath = false;
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
-            Rounds.OvertimeActive = false;
-            Rounds.OvertimeElapsed = 0f;
-            Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.ResetOvertime();
 
             for (int i = 0; i < units.Count; i++)
             {
@@ -914,9 +904,7 @@ namespace Fbt.Core
             Rounds.Team1HadDeath = false;
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
-            Rounds.OvertimeActive = false;
-            Rounds.OvertimeElapsed = 0f;
-            Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.ResetOvertime();
 
             // Ensure full 60 s / 30 s durations run from the exact start of Fighting.
             for (int team = 0; team < 2; team++)

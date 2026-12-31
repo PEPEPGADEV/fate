@@ -133,7 +133,8 @@ namespace Fbt.View
             if (abilityIndex < 0 || abilityIndex >= unit.Abilities.Count) return;
             var ability = unit.Abilities[abilityIndex];
             audio.OnCastStart(owner, e, unit, ability, hidden);
-            float cast = ability.CastTimeFor(unit);
+            float baseCast = ability.CastTimeFor(unit);
+            float cast = unit.Casting == ability && unit.CastRemaining > 0f ? Mathf.Min(baseCast, unit.CastRemaining) : baseCast;
             if (ability is ValencinaQ)
             {
                 float rate = SpinHit / Mathf.Max(0.05f, cast);

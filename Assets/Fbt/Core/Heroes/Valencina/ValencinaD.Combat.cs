@@ -34,6 +34,7 @@ namespace Fbt.Core
         Vector2 arcDirection;
         int arcLevel, arcClampDelta;
         int performingLevel;
+        long lastReadableHitTick = -1;
 
         /// <summary>Damage scale of the next strike after an unbreakable one lost its clash in the windup.</summary>
         internal float PendingScale { get; set; } = 1f;
@@ -87,9 +88,27 @@ namespace Fbt.Core
         // Items meet E alone: they are not countered and cost no eye.
         bool ReadsItem(Simulation sim, Unit owner, in IncomingHit hit)
         {
-            if (hit.Level < 0 || !TryRead(sim, owner, hit.Source, hit.Level)) return false;
+            if (hit.Level < 0 || !TryRead(sim, owner, hit.Source, hit.Level))
+            {
+                if (sim.IsAuthority && hit.Level >= 0 && hit.Level < UnreadableLevel && hit.Source != null && hit.Source.Kind != UnitKind.Master)
+                    lastReadableHitTick = sim.Tick;
+                return false;
+            }
             Remember(sim, hit.Source.Id, hit.AbilityIndex, hit.Cast, Verdict.Read); // its stun and push are dropped too
             return true;
+        }
+
+        /// <summary>
+        /// True when a readable enemy hit landed on the server AFTER the frame this remote player pressed E on:
+        /// prevents double-punishing a late-arriving standalone E with -3 Eye on top of the hit already eaten.
+        /// </summary>
+        internal bool WasHitAfterPress(Simulation sim, Unit owner)
+        {
+            if (sim == null || !sim.IsAuthority || owner == null || !(owner.PressLag > 0f) || lastReadableHitTick < 0)
+                return false;
+            if (sim.Tick - lastReadableHitTick > Simulation.MaxPressLag) return false;
+            double viewTick = sim.Tick - (double)owner.PressLag;
+            return viewTick < lastReadableHitTick - 1e-4;
         }
 
         bool TryRead(Simulation sim, Unit owner, Unit source, int level)
@@ -145,6 +164,8 @@ namespace Fbt.Core
             var strike = FindActiveStrike(sim, owner, hit.Source);
             if (strike.Found) return Counter(sim, owner, hit.Source, level, strike);
 
+            if (sim.IsAuthority && hit.Source != null && hit.Source.Kind != UnitKind.Master)
+                lastReadableHitTick = sim.Tick;
             LoseEye(sim, owner, HitTakenEye);
             return Verdict.Taken;
         }
@@ -345,6 +366,7 @@ namespace Fbt.Core
             bursts.Clear();
             arcRemaining = 0f;
             performingLevel = 0;
+            lastReadableHitTick = -1;
             PendingScale = 1f;
             critRoll = CritRoll.None;
             futureGiven = MissPending = CutPending = false;

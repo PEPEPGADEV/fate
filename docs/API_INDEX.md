@@ -931,6 +931,7 @@ virtual bool GrantsProtection { get; }
 virtual bool GrantsUncancelableInvisibility { get; }
 virtual int HardCombatLevelCap { get; }
 virtual bool HidesFromMap { get; }
+virtual bool IgnoresGroundObjectTriggers { get; }
 virtual bool IgnoresMoveSpeedSlows { get; }
 virtual bool IgnoresTrueSight { get; }
 virtual float IncomingDamageAmpPercent { get; }
@@ -1067,6 +1068,7 @@ Order WithNoCancel(bool noCancel = true)
 static Ability StrikingOnBeat(Unit unit)
 static bool TryFind(Unit unit, out RhythmScaleState state, out bool running, float subTicks = 0f)
 static bool TryGet(Unit unit, out RhythmScaleState state, float subTicks = 0f)
+static bool TryMatchPress(Unit unit, Ability pressed, float subTicks, out RhythmScaleState state, out Ability matchedSlot, out bool inZone)
 readonly bool InSecond
 readonly bool InZone
 readonly float Length
@@ -1106,8 +1108,12 @@ const int MasterSealShopCost = 3000
 const float MaxOvertimeSeconds = 3600f
 const int MaxPendingContracts = 16
 const float OvertimeDamageRampPerSecond = 0.05f
-const float OvertimeGraceDuration = 1.5f
+const float OvertimeEntryBufferDuration = 3f
+const float OvertimeGraceDuration = 3.5f
+const float OvertimeGraceTaperDelay = 20f
+const float OvertimeGraceTaperDuration = 20f
 const float OvertimeMaxShrinkFraction = 0.75f
+const float OvertimeMinGraceDuration = 1.75f
 const float OvertimeShrinkDelay = 10f
 const float OvertimeShrinkRatePerSecond = 0.05f
 const float RemoteShopPriceMultiplier = 1.5f
@@ -1131,9 +1137,12 @@ static int ZoneSlotIndex(int column, int row)
 bool HasNoBuyPhase { get; }
 bool InBuyPhase { get; }
 bool IsCaptureZoneActive { get; }
+bool IsOvertimeGraceBurning { get; }
 bool MatchEnded { get; }
 int OvertimeDamageBonusPercent { get; }
 float OvertimeDamageMultiplier { get; }
+float OvertimeGraceFraction { get; }
+float OvertimeMaxGraceDuration { get; }
 float OvertimeZoneScale { get; }
 IReadOnlyList<PendingContract> PendingContracts { get; }
 float ZoneRadius { get; }
@@ -1912,6 +1921,7 @@ bool HealingDisabled { get; }
 float HealingMultiplier { get; }
 float Health { get; set; }
 bool HidesHealthFromEnemies { get; }
+bool IgnoresGroundObjectTriggers { get; }
 bool IgnoresTrueSight { get; }
 bool InFreeForAll { get; }
 float IncomingDamageMultiplier { get; }

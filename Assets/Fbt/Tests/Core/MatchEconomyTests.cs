@@ -305,11 +305,12 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(115f, sim.ApplyDamage(ikki, zen, 100f), 0.05f);
             Assert.AreEqual(115f, sim.EstimateHitDamage(ikki, zen, 100f, magical: false), 0.05f);
 
-            // Trailing Team 1 steps out for 1.0 s (< 1.5 s grace wick) -> wick burns, then refills on return!
+            // Trailing Team 1 steps out for 2.0 s (< 3.5 s grace wick) -> wick burns, then refills on return!
             zen.Position = s1;
-            Run(1.0);
-            Assert.IsTrue(sim.Rounds.Active, "1.5 s return grace keeps overtime alive after brief knockback/exit");
-            Assert.AreEqual(0.5f, sim.Rounds.OvertimeGraceRemaining, 0.1f);
+            Run(2.0);
+            Assert.IsTrue(sim.Rounds.Active, "3.5 s return grace keeps overtime alive after brief knockback/exit");
+            Assert.IsTrue(sim.Rounds.IsOvertimeGraceBurning);
+            Assert.AreEqual(RoundState.OvertimeGraceDuration - 2.0f, sim.Rounds.OvertimeGraceRemaining, 0.1f);
 
             var snap = Snapshot(sim);
             var mirror = new Simulation(isAuthority: false);
@@ -321,11 +322,12 @@ namespace Fbt.Core.Tests
 
             zen.Position = Vector2.Zero;
             sim.Step();
-            Assert.AreEqual(RoundState.OvertimeGraceDuration, sim.Rounds.OvertimeGraceRemaining, 0.05f, "Returning to zone refills 1.5 s grace");
+            Assert.AreEqual(RoundState.OvertimeGraceDuration, sim.Rounds.OvertimeGraceRemaining, 0.05f, "Returning to zone refills 3.5 s grace");
+            Assert.IsFalse(sim.Rounds.IsOvertimeGraceBurning);
 
-            // Trailing Team 1 stays outside for > 1.5 s -> grace expires and Team 0 (still ahead 5 s vs ~4 s) wins via TimeoutZone.
+            // Trailing Team 1 stays outside for > 3.5 s -> grace expires and Team 0 (still ahead 5 s vs ~4 s) wins via TimeoutZone.
             zen.Position = s1;
-            Run(1.6);
+            Run(RoundState.OvertimeGraceDuration + 0.15);
             Assert.AreEqual(RoundEndReason.TimeoutZone, sim.Rounds.LastEndReason);
             Assert.AreEqual(0, sim.Rounds.LastRoundWinner);
             Assert.AreEqual(1, sim.Rounds.Team0Score);
@@ -334,7 +336,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, sim.Rounds.OvertimeGraceRemaining, 1e-4f);
 
             // Round 2: Team 0 leads (4 s vs 0 s) and hides outside; Team 1 enters zone 1 s before 0:00 -> overtime triggers,
-            // Team 1 overtakes past 4 s, then 1.5 s later Team 1 wins via TimeoutZone!
+            // Team 1 overtakes past 4 s, then 3.5 s later Team 1 wins via TimeoutZone!
             sim.Step(); // PendingNextRound -> Round 2
             Assert.AreEqual(2, sim.Rounds.RoundNumber);
             Run(RoundState.DefaultZoneActivationDelay + 0.1);
@@ -348,8 +350,8 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Rounds.Active, "Trailing team alone in zone at 0:00 must trigger overtime");
             Assert.IsTrue(sim.Rounds.OvertimeActive);
 
-            // Wait for Team 1 to surpass 4 s (3 s more) + 1.5 s grace -> Team 1 wins!
-            Run(4.8);
+            // Wait for Team 1 to surpass 4 s (3 s more) + 3.5 s grace -> Team 1 wins!
+            Run(3.0 + RoundState.OvertimeGraceDuration + 0.3);
             Assert.AreEqual(RoundEndReason.TimeoutZone, sim.Rounds.LastEndReason);
             Assert.AreEqual(1, sim.Rounds.LastRoundWinner);
             Assert.AreEqual(1, sim.Rounds.Team1Score);
@@ -370,6 +372,71 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, sim.Rounds.LastRoundWinner);
             Assert.AreEqual(2, sim.Rounds.Team1Score);
             Assert.AreEqual(4, sim.Rounds.RoundNumber);
+            Assert.IsFalse(sim.Rounds.OvertimeActive);
+        }
+
+        [Test]
+        public void ZoneOvertime_PreZeroRecentContestTriggersEntryBuffer_AndLateOvertimeGraceTapers()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu, maxHp: 5000f);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin, maxHp: 5000f);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            // Round 1: Team 0 builds a lead (5 s vs 0 s); Team 1 contests until 1.0 s before 0:00, then is knocked out.
+            Run(RoundState.DefaultZoneActivationDelay + 0.1);
+            ikki.Position = Vector2.Zero;
+            Run(5.0);
+            ikki.Position = s0;
+            Run(RoundState.RoundDuration - RoundState.DefaultZoneActivationDelay - 7.1);
+            zen.Position = Vector2.Zero;
+            Run(1.0); // clock ~1.0 s left, entry buffer armed at 3.0 s
+            zen.Position = s1;
+            Run(0.5); // clock ~0.5 s left, entry buffer ~2.5 s -> verify snapshot round-trips
+            Assert.IsFalse(sim.Rounds.OvertimeActive);
+            Assert.AreEqual(RoundState.OvertimeEntryBufferDuration - 0.5f, sim.Rounds.OvertimeEntryGraceRemaining, 0.15f);
+            var preSnap = Snapshot(sim);
+            var preMirror = new Simulation(isAuthority: false);
+            Restore(preMirror, preSnap);
+            CollectionAssert.AreEqual(preSnap, Snapshot(preMirror));
+            Assert.AreEqual(sim.Rounds.OvertimeEntryGraceRemaining, preMirror.Rounds.OvertimeEntryGraceRemaining, 1e-4f);
+
+            // Clock hits 0:00 while Team 1 is outside -> overtime MUST still start with ~2.0 s remaining on the burning wick!
+            Run(0.6);
+            Assert.IsTrue(sim.Rounds.Active, "Recent zone contest before 0:00 must trigger overtime instead of instant timeout");
+            Assert.IsTrue(sim.Rounds.OvertimeActive);
+            Assert.IsTrue(sim.Rounds.IsOvertimeGraceBurning);
+            Assert.AreEqual(0f, sim.Rounds.OvertimeEntryGraceRemaining, 1e-4f);
+            Assert.AreEqual(RoundState.OvertimeEntryBufferDuration - 1.1f, sim.Rounds.OvertimeGraceRemaining, 0.2f);
+
+            // Team 1 re-enters within the entry wick -> refills to full 3.5 s, then both contest into late overtime (40 s).
+            zen.Position = Vector2.Zero;
+            ikki.Position = Vector2.Zero;
+            sim.Step();
+            Assert.AreEqual(RoundState.OvertimeGraceDuration, sim.Rounds.OvertimeGraceRemaining, 0.05f);
+            Assert.IsFalse(sim.Rounds.IsOvertimeGraceBurning);
+
+            // Advance 30 s into overtime (midway through 20..40 s taper) -> max grace halfway between 3.5 s and 1.75 s.
+            Run(30.0);
+            Assert.IsTrue(sim.Rounds.OvertimeActive);
+            float expectedMid = 0.5f * (RoundState.OvertimeGraceDuration + RoundState.OvertimeMinGraceDuration);
+            Assert.AreEqual(expectedMid, sim.Rounds.OvertimeMaxGraceDuration, 0.05f);
+            Assert.AreEqual(expectedMid, sim.Rounds.OvertimeGraceRemaining, 0.05f);
+
+            // Advance past 40 s of overtime -> max grace clamps to OvertimeMinGraceDuration (1.75 s).
+            Run(12.0);
+            Assert.AreEqual(RoundState.OvertimeMinGraceDuration, sim.Rounds.OvertimeMaxGraceDuration, 0.02f);
+            Assert.AreEqual(RoundState.OvertimeMinGraceDuration, sim.Rounds.OvertimeGraceRemaining, 0.05f);
+
+            // Leaving zone at 42 s expires after ~1.75 s (well before base 3.5 s).
+            zen.Position = s1;
+            Run(1.0);
+            Assert.IsTrue(sim.Rounds.Active);
+            Assert.IsTrue(sim.Rounds.OvertimeActive);
+            Run(0.95);
+            Assert.AreEqual(RoundEndReason.TimeoutZone, sim.Rounds.LastEndReason);
+            Assert.AreEqual(0, sim.Rounds.LastRoundWinner);
             Assert.IsFalse(sim.Rounds.OvertimeActive);
         }
 
@@ -465,9 +532,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.25f, sim.Rounds.OvertimeZoneScale, 1e-4f);
             Assert.AreEqual(RoundState.DefaultZoneRadius * 0.25f, sim.Rounds.ZoneRadius, 0.5f);
 
-            // Hero pushed to 400 u (inside original 1400 u, outside shrunk 350 u) leaves zone -> 1.5 s grace expires -> Team 0 wins!
+            // Hero pushed to 400 u (inside original 1400 u, outside shrunk 350 u) leaves zone -> current grace expires -> Team 0 wins!
             zen.Position = new Vector2(400f, 0f);
-            Run(1.6);
+            Run(sim.Rounds.OvertimeMaxGraceDuration + 0.15);
             Assert.AreEqual(RoundEndReason.TimeoutZone, sim.Rounds.LastEndReason);
             Assert.AreEqual(0, sim.Rounds.LastRoundWinner);
             sim.Step(); // Next round restores full 1400 u radius.

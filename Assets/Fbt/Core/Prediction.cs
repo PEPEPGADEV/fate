@@ -175,17 +175,8 @@ namespace Fbt.Core
         {
             if (IsLocalHost || World.Tick <= 0) return -1.0;
             double viewTick = World.Tick;
-            if (!World.IsSimulationPaused && OwnUnit is Unit own)
-            {
-                var timingUnit = World.Rounds.Duel.IsTriadFighting
-                    && own.Kind == UnitKind.Hero
-                    && World.Rounds.Duel.GetTriadRole(own) == TriadRole.Head
-                    && World.GetUnit(World.Rounds.Duel.DuelistOf(own.Team)) is Unit duelist
-                    ? duelist
-                    : own;
-                if (timingUnit.IsAlive && RhythmScaleState.TryGet(timingUnit, out var scale) && scale.RatePerTick > 0f)
-                    viewTick += Remote.TicksPastWorld;
-            }
+            if (!World.IsSimulationPaused)
+                viewTick += Remote.TicksPastWorld;
             return viewTick;
         }
 

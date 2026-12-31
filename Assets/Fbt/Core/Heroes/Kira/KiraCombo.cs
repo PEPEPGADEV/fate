@@ -33,11 +33,11 @@ namespace Fbt.Core
 
         public int CombatLevel { get; set; } = 3;
         public float ImplantCastRange { get; private set; } = 850f;
-        public float ImplantDuration { get; private set; } = 8.0f;
+        public float ImplantDuration { get; private set; } = 10.0f;
         public float MinFateLoopDuration { get; private set; } = 5.5f;
         public float CinematicDuration { get; private set; } = DefaultCinematicDuration;
         public float FatedBlastMaxHpPercent { get; private set; } = 50.0f;
-        public float FatedAssistMaxHpPercent { get; private set; } = 30.0f;
+        public float FatedAssistMaxHpPercent { get; private set; } = 50.0f;
         public float FatedBlastStunDuration { get; private set; } = 2.0f;
         public float FatedAssistStunDuration { get; private set; } = 1.2f;
         public float MinDoomDamagePercent { get; private set; } = 5.0f;
@@ -78,7 +78,7 @@ namespace Fbt.Core
             var kv = HeroData.Ability(Name);
             var v = Kv1.Block(kv, "AbilityValues");
             float F(string key, float def) => Kv1.Float(v, key, def);
-            float implantDur = Math.Clamp(F("implant_duration", 8.0f), 1.0f, 30.0f);
+            float implantDur = Math.Clamp(F("implant_duration", 10.0f), 1.0f, 30.0f);
             float minLoopDur = Math.Clamp(F("min_fate_loop_duration", 5.5f), 0.5f, implantDur);
             return new KiraCombo
             {
@@ -90,7 +90,7 @@ namespace Fbt.Core
                 MinFateLoopDuration = minLoopDur,
                 CinematicDuration = Math.Clamp(F("cinematic_duration", DefaultCinematicDuration), 1.5f, 22.0f),
                 FatedBlastMaxHpPercent = Math.Clamp(F("fated_blast_max_hp_percent", 50.0f), 1f, 100f),
-                FatedAssistMaxHpPercent = Math.Clamp(F("fated_assist_max_hp_percent", 30.0f), 1f, 100f),
+                FatedAssistMaxHpPercent = Math.Clamp(F("fated_assist_max_hp_percent", 50.0f), 1f, 100f),
                 FatedBlastStunDuration = Math.Clamp(F("fated_blast_stun_duration", 2.0f), 0f, 6.0f),
                 FatedAssistStunDuration = Math.Clamp(F("fated_assist_stun_duration", 1.2f), 0f, 6.0f),
                 MinDoomDamagePercent = Math.Clamp(F("min_doom_damage_percent", 5.0f), 0f, 100f),

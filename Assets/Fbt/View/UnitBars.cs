@@ -99,6 +99,7 @@ namespace Fbt.View
             public VisualElement Anchor;
             public VisualElement Root;
             public VisualElement BadgesRow;
+            public VisualElement StacksRow;
             public Label MarkPill, StatusPill;
             public StackPill TremorPill, BleedPill, BurnPill, ShredPill, PagesPill;
             public VisualElement HeaderRow;
@@ -530,7 +531,9 @@ namespace Fbt.View
             bar.PersonalMark?.Hide();
             bar.TargetBlink?.Hide();
             bar.TeamHost?.Hide();
-            bar.OverheadTimer?.Hide();
+            HideOverheadTimers(bar);
+            SetDisplay(bar.BadgesRow, DisplayStyle.None);
+            SetDisplay(bar.StacksRow, DisplayStyle.None);
             HideConditionBar(bar);
             HideFirstPersonEffects(bar);
             bar.Eye?.Sync(null, null);
@@ -724,6 +727,7 @@ namespace Fbt.View
             }
             SetDisplay(bar.HeaderRow, DisplayStyle.Flex);
             SetDisplay(bar.BadgesRow, DisplayStyle.None);
+            SetDisplay(bar.StacksRow, DisplayStyle.None);
 
             SetDisplay(bar.StunTrack, DisplayStyle.None);
 
@@ -965,9 +969,11 @@ namespace Fbt.View
                 out int pageStacks, out int pageMax, out var pageIcon, out int pageTier);
             hasPages = bar.PagesPill.SyncRatio(hasPages ? pageStacks : 0, pageMax, pageIcon, pageTier);
 
-            bool hasCounter = UpdateCounterBadge(bar, unit);
-            bool hasTimer = UpdateOverheadTimerBadge(bar, unit, own);
-            SetDisplay(bar.BadgesRow, hasMark || statusKind != 0 || hasTremor || hasBleed || hasBurn || hasShred || hasPages || hasCounter || hasTimer
+            UpdateCounterBadge(bar, unit, out bool hasCounterBanner, out bool hasCounterStack);
+            bool hasTimer = UpdateOverheadTimerBadges(bar, unit, own);
+            SetDisplay(bar.BadgesRow, hasMark || statusKind != 0 || hasCounterBanner || hasTimer
+                ? DisplayStyle.Flex : DisplayStyle.None);
+            SetDisplay(bar.StacksRow, hasTremor || hasBleed || hasBurn || hasShred || hasPages || hasCounterStack
                 ? DisplayStyle.Flex : DisplayStyle.None);
         }
 
@@ -1555,14 +1561,19 @@ namespace Fbt.View
             status.AddToClassList("world-pill");
             status.AddToClassList("world-status");
             status.style.display = DisplayStyle.None;
+            badges.Add(mark);
+            badges.Add(status);
+            badges.style.display = DisplayStyle.None;
+
+            var stacks = new VisualElement { pickingMode = PickingMode.Ignore };
+            stacks.AddToClassList("world-stacks");
             var tremorPill = new StackPill("world-tremor");
             var bleedPill = new StackPill("world-bleed");
             var burnPill = new StackPill("world-burn");
             var shredPill = new StackPill("world-shred");
             var pagesPill = new StackPill("world-pages");
-            badges.Add(mark); badges.Add(status);
-            badges.Add(tremorPill.Root); badges.Add(bleedPill.Root); badges.Add(burnPill.Root); badges.Add(shredPill.Root); badges.Add(pagesPill.Root);
-            badges.style.display = DisplayStyle.None;
+            stacks.Add(tremorPill.Root); stacks.Add(bleedPill.Root); stacks.Add(burnPill.Root); stacks.Add(shredPill.Root); stacks.Add(pagesPill.Root);
+            stacks.style.display = DisplayStyle.None;
 
             var header = new VisualElement { pickingMode = PickingMode.Ignore };
             header.AddToClassList("world-bar-header");
@@ -1596,6 +1607,7 @@ namespace Fbt.View
             subTrack.Add(subFill);
 
             root.Add(badges);
+            root.Add(stacks);
             root.Add(header);
             root.Add(stunTrack);
             root.Add(hpTrack);
@@ -1608,6 +1620,7 @@ namespace Fbt.View
                 Anchor = anchor,
                 Root = root,
                 BadgesRow = badges,
+                StacksRow = stacks,
                 MarkPill = mark,
                 StatusPill = status,
                 TremorPill = tremorPill,

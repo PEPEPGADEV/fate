@@ -30,6 +30,7 @@ namespace Fbt.View
         System.Numerics.Vector2 cachedCapCenter;
         float cachedCapRadius;
         float displayedCapRadius;
+        float cachedCapStroke;
         Color32 cachedCapColor;
         static readonly Color RouteLineColor = new Color(1f, 0.82f, 0.28f, 0.88f);
         const ulong OverlayHashOffset = 14695981039346656037UL;
@@ -365,6 +366,17 @@ namespace Fbt.View
                         : enemyProg > ownProg + 0.01f
                             ? new Color(0.98f, 0.42f, 0.38f, 0.62f)
                             : new Color(0.86f, 0.82f, 0.68f, 0.44f);
+            bool graceBurning = capActive && world.Rounds.IsOvertimeGraceBurning;
+            float capStroke = !capActive ? 1.9f : graceBurning ? 3.2f : 2.4f;
+            if (graceBurning)
+            {
+                float urgency = 1f - world.Rounds.OvertimeGraceFraction;
+                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * Mathf.Lerp(9f, 18f, urgency));
+                zoneColor = Color.Lerp(
+                    new Color(1f, 0.58f, 0.24f, 0.78f),
+                    new Color(1f, 0.26f, 0.20f, 0.94f),
+                    Mathf.Clamp01(0.25f + 0.75f * pulse));
+            }
             Color32 capColor32 = zoneColor;
 
             var worldToCam = cam.worldToCameraMatrix;
@@ -378,6 +390,7 @@ namespace Fbt.View
                 || cachedOverlaySize != overlaySize || cachedScreenW != sw || cachedScreenH != sh
                 || cachedMapWorld != mw || !cachedHasCap || cachedCapActive != capActive
                 || cachedCapCenter != capCenter || cachedCapRadius != capRadius
+                || cachedCapStroke != capStroke
                 || cachedCapColor.r != capColor32.r || cachedCapColor.g != capColor32.g
                 || cachedCapColor.b != capColor32.b || cachedCapColor.a != capColor32.a)
             {
@@ -393,14 +406,15 @@ namespace Fbt.View
                 cachedCapActive = capActive;
                 cachedCapCenter = capCenter;
                 cachedCapRadius = capRadius;
+                cachedCapStroke = capStroke;
                 cachedCapColor = capColor32;
 
                 cachedStaticZoneArcs.Clear();
                 cachedStaticZonePoints.Clear();
                 if (capActive)
-                    ProjectClippedCircleInto(cam, capCenter, capRadius, 64, zoneColor, 2.4f, cachedStaticZoneArcs, cachedStaticZonePoints, worldStaticOverlay);
+                    ProjectClippedCircleInto(cam, capCenter, capRadius, 64, zoneColor, capStroke, cachedStaticZoneArcs, cachedStaticZonePoints, worldStaticOverlay);
                 else
-                    ProjectClippedDashedCircleInto(cam, capCenter, capRadius, 32, zoneColor, 1.9f, cachedStaticZoneArcs, cachedStaticZonePoints, worldStaticOverlay);
+                    ProjectClippedDashedCircleInto(cam, capCenter, capRadius, 32, zoneColor, capStroke, cachedStaticZoneArcs, cachedStaticZonePoints, worldStaticOverlay);
             }
 
             return true;
@@ -1717,5 +1731,8 @@ namespace Fbt.View
             }
             if (rounds.ZoneContested != shownZoneContested) { shownZoneContested = rounds.ZoneContested; HudChrome.SetClass(roundZoneBar, "contested", shownZoneContested); }
         }
+
+        internal void NotifyLocalRhythmPress(int unitId, in RhythmScaleState state, Ability matchedSlot, bool inZone, float holdSeconds) =>
+            hero?.NotifyLocalRhythmPress(unitId, in state, matchedSlot, inZone, holdSeconds);
     }
 }

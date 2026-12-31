@@ -461,6 +461,43 @@ namespace Fbt.Core
             return null;
         }
 
+        bool IRhythmScale.TryMatchScalePress(Unit owner, Ability pressed, in RhythmScaleState state, out Ability matchedSlot, out bool inZone)
+        {
+            matchedSlot = null;
+            inZone = false;
+            if (NoRhythm || Rhythm == ValencinaRhythmChain.None || owner == null || pressed == null) return false;
+            var primary = SlotOf(owner, Rhythm);
+            if (MatchesSlot(primary, pressed))
+            {
+                matchedSlot = primary;
+                inZone = state.InZone;
+                return true;
+            }
+            if (RhythmSecond != ValencinaRhythmChain.None)
+            {
+                var second = SlotOf(owner, RhythmSecond);
+                if (MatchesSlot(second, pressed))
+                {
+                    matchedSlot = second;
+                    inZone = state.InSecond;
+                    return true;
+                }
+            }
+            if (pressed is ValencinaE && !Overheated && Rhythm != ValencinaRhythmChain.G && ValencinaTalents.HasContrappunto(owner))
+            {
+                matchedSlot = primary;
+                inZone = state.InZone;
+                return true;
+            }
+            return false;
+        }
+
+        static bool MatchesSlot(Ability slot, Ability pressed) =>
+            slot != null && (pressed == slot
+                || (pressed is ValencinaPass { CastFrom: Ability castFrom } && castFrom == slot)
+                || (pressed is ValencinaQRecast qr && qr.Primary == slot)
+                || (pressed is ValencinaWRecast wr && wr.Primary == slot));
+
         internal void StopRhythm()
         {
             Rhythm = ValencinaRhythmChain.None;

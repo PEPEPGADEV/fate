@@ -44,6 +44,10 @@ namespace Fbt.View
         bool running, visibleNow, idle;
         int shownStreak = -1;
         float flash = -1f; // seconds since the press on the beat, -1 = none
+        int pendingUnitId = -1;
+        float pendingRemaining;
+        bool pendingInZone, localFlashActive;
+        RhythmScaleState pendingState;
 
         public RhythmBar(VisualElement host)
         {
@@ -84,21 +88,124 @@ namespace Fbt.View
         // A backward needle is the same scale in a mirror.
         float X(float at) => TrackFrom + TrackLength * Mathf.Clamp01((shown.Reversed ? shown.Length - at : at) / shown.Length);
 
+        public void NotifyLocalPress(int unitId, in RhythmScaleState state, Ability matchedSlot, bool inZone, float holdSeconds)
+        {
+            pendingUnitId = unitId;
+            pendingState = state;
+            pendingInZone = inZone;
+            pendingRemaining = Mathf.Clamp(holdSeconds, 0.08f, 0.65f);
+            shown = state;
+            if (inZone)
+            {
+                flash = 0f;
+                flashSlot = matchedSlot;
+                localFlashActive = true;
+            }
+            else
+            {
+                flash = -1f;
+                localFlashActive = false;
+            }
+            if (visibleNow)
+            {
+                idle = false;
+                picture.EnableInClassList(IdleClass, false);
+                picture.MarkDirtyRepaint();
+            }
+        }
+
+        static bool IsSameScale(in RhythmScaleState a, in RhythmScaleState b) =>
+            a.Slot == b.Slot && a.SecondSlot == b.SecondSlot
+            && a.Reversed == b.Reversed
+            && Mathf.Abs(a.ZoneStart - b.ZoneStart) <= 1e-3f
+            && Mathf.Abs(a.SecondStart - b.SecondStart) <= 1e-3f
+            && Mathf.Abs(a.Length - b.Length) <= 1e-3f
+            && b.Position >= a.Position - 0.04f;
+
         public void Sync(Unit hero, bool hidden, Func<Ability, string> keyOf, bool paused = false, float subTicks = 0f)
         {
             bool show = RhythmScaleState.TryFind(hero, out var state, out bool runs, paused ? 0f : subTicks) && !hidden && state.Length > 0f;
             bool alive = show && hero.IsAlive;
             runs &= alive;
-            if (runs) flash = -1f; // the next scale matters more than the last press
+
+            if (pendingRemaining > 0f)
+            {
+                if (!alive || hero.Id != pendingUnitId)
+                {
+                    pendingRemaining = 0f;
+                    pendingUnitId = -1;
+                    localFlashActive = false;
+                }
+                else
+                {
+                    if (!paused) pendingRemaining = Mathf.Max(0f, pendingRemaining - Time.deltaTime);
+                    if (!runs)
+                    {
+                        pendingRemaining = 0f;
+                        // Server confirmed the scale closed: drop speculative golden flash only if server registered a miss.
+                        if (localFlashActive && RhythmScaleState.StrikingOnBeat(hero) == null && state.Streak == 0)
+                        {
+                            flash = -1f;
+                            localFlashActive = false;
+                        }
+                    }
+                    else if (!IsSameScale(pendingState, state))
+                    {
+                        pendingRemaining = 0f;
+                        localFlashActive = false;
+                    }
+                }
+            }
+
+            if (pendingRemaining > 0f)
+            {
+                if (pendingInZone && flash >= 0f)
+                {
+                    if (!paused) flash += Time.deltaTime;
+                    if (flash >= FlashSeconds)
+                    {
+                        flash = -1f;
+                        localFlashActive = false;
+                    }
+                }
+                running = false;
+                if (show != visibleNow)
+                {
+                    visibleNow = show;
+                    host?.EnableInClassList(ShownClass, show);
+                }
+                if (!show) return;
+                idle = false;
+                picture.EnableInClassList(IdleClass, false);
+                shown = pendingState;
+                SyncKey(key, shown.Slot, shown.ZoneStart, shown.ZoneEnd, keyOf);
+                SyncKey(secondKey, shown.SecondSlot, shown.SecondStart, shown.SecondEnd, keyOf);
+                picture.MarkDirtyRepaint();
+                return;
+            }
+
+            if (runs)
+            {
+                flash = -1f; // the next scale matters more than the last press
+                localFlashActive = false;
+            }
             else if (running && alive && RhythmScaleState.StrikingOnBeat(hero) is Ability struck)
             {
-                flash = 0f;
-                flashSlot = struck;
+                if (!localFlashActive || flash < 0f)
+                {
+                    flash = 0f;
+                    flashSlot = struck;
+                }
+                localFlashActive = false;
             }
             else if (flash >= 0f)
             {
                 if (!paused) flash += Time.deltaTime;
-                if (!alive || flash >= FlashSeconds) flash = -1f;
+                if (!alive || flash >= FlashSeconds)
+                {
+                    flash = -1f;
+                    localFlashActive = false;
+                }
             }
             running = runs;
 

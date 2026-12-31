@@ -17,6 +17,7 @@ namespace Fbt.View
     /// </summary>
     internal sealed class DuelMerchantPanel : IHudModal
     {
+        const float OpenPurchaseLockSeconds = 0.5f;
         static readonly int[] BetAmounts = { 500, 1000, 2500, 5000, -1 };
         static readonly string[] BetAmountLabels = { "+500", "+1 000", "+2 500", "+5 000", "ВА-БАНК" };
 
@@ -64,12 +65,15 @@ namespace Fbt.View
         int selectedBetTeam = -1;
 
         bool isOpen;
+        int openedFrame = -1;
+        float purchaseUnlockAt;
         int lastSig = int.MinValue;
         int lastSec = -1;
         Simulation currentWorld;
         Unit currentHero;
 
         public bool IsOpen => isOpen;
+        bool IsPurchaseLocked => Time.unscaledTime < purchaseUnlockAt;
 
         public DuelMerchantPanel(VisualElement root, GameNet net)
         {
@@ -141,7 +145,7 @@ namespace Fbt.View
             backdrop.style.display = DisplayStyle.None;
             backdrop.RegisterCallback<PointerDownEvent>(e =>
             {
-                if (e.target == backdrop)
+                if (e.target == backdrop && Time.frameCount != openedFrame)
                 {
                     Close();
                     e.StopPropagation();
@@ -299,7 +303,7 @@ namespace Fbt.View
                 out horseStatusLabel,
                 out _,
                 out horseBuyBtn,
-                () => net?.RequestBuyDuelOffer(DuelMerchantOffer.HorseMotivation));
+                () => TryBuyOffer(DuelMerchantOffer.HorseMotivation));
             c1.style.marginRight = 10;
 
             var c2 = BuildOfferCard(
@@ -312,7 +316,7 @@ namespace Fbt.View
                 out disrespectStatusLabel,
                 out _,
                 out disrespectBuyBtn,
-                () => net?.RequestBuyDuelOffer(DuelMerchantOffer.HorseDisrespect));
+                () => TryBuyOffer(DuelMerchantOffer.HorseDisrespect));
             c2.style.marginRight = 10;
 
             assassinCard = BuildOfferCard(
@@ -325,7 +329,7 @@ namespace Fbt.View
                 out assassinOwnerBadge,
                 out assassinPriceLabel,
                 out assassinBuyBtn,
-                () => net?.RequestBuyDuelOffer(DuelMerchantOffer.TrainedAssassin));
+                () => TryBuyOffer(DuelMerchantOffer.TrainedAssassin));
 
             row1.Add(c1);
             row1.Add(c2);
@@ -351,7 +355,7 @@ namespace Fbt.View
                 out tagInCountLabel,
                 out _,
                 out tagInBuyBtn,
-                () => net?.RequestBuyDuelOffer(DuelMerchantOffer.TagInItem));
+                () => TryBuyOffer(DuelMerchantOffer.TagInItem));
             c4.style.marginRight = 10;
 
             var c5 = BuildOfferCard(
@@ -364,7 +368,7 @@ namespace Fbt.View
                 out squashRainStatusLabel,
                 out _,
                 out squashRainBuyBtn,
-                () => net?.RequestBuyDuelOffer(DuelMerchantOffer.SquashRain));
+                () => TryBuyOffer(DuelMerchantOffer.SquashRain));
 
             row2a.Add(c4);
             row2a.Add(c5);
@@ -386,7 +390,7 @@ namespace Fbt.View
                 out squashSquadStatusLabel,
                 out _,
                 out squashSquadBuyBtn,
-                () => net?.RequestBuyDuelOffer(DuelMerchantOffer.SquashSquad));
+                () => TryBuyOffer(DuelMerchantOffer.SquashSquad));
             c6.style.marginRight = 10;
 
             var c7 = BuildOfferCard(
@@ -399,7 +403,7 @@ namespace Fbt.View
                 out bigBobStatusLabel,
                 out _,
                 out bigBobBuyBtn,
-                () => net?.RequestBuyDuelOffer(DuelMerchantOffer.BigBob));
+                () => TryBuyOffer(DuelMerchantOffer.BigBob));
 
             row2b.Add(c6);
             row2b.Add(c7);
@@ -409,7 +413,7 @@ namespace Fbt.View
             var tomatoStrip = BuildTomatoStrip(
                 out tomatoStatusLabel,
                 out tomatoBuyBtn,
-                () => net?.RequestBuyDuelOffer(DuelMerchantOffer.TomatoPack));
+                () => TryBuyOffer(DuelMerchantOffer.TomatoPack));
             tomatoStrip.style.marginBottom = 11;
             scroll.Add(tomatoStrip);
 
@@ -611,11 +615,7 @@ namespace Fbt.View
             extraPriceLabel.style.display = DisplayStyle.None;
             footer.Add(extraPriceLabel);
 
-            buyBtn = new Button(() =>
-            {
-                GameAudioManager.PlayUiClick();
-                onBuy?.Invoke();
-            });
+            buyBtn = new Button(() => onBuy?.Invoke());
             buyBtn.style.height = 31;
             buyBtn.style.fontSize = 12;
             buyBtn.style.letterSpacing = 0.5f;
@@ -715,11 +715,7 @@ namespace Fbt.View
             textCol.Add(desc);
             left.Add(textCol);
 
-            buyBtn = new Button(() =>
-            {
-                GameAudioManager.PlayUiClick();
-                onClick?.Invoke();
-            })
+            buyBtn = new Button(() => onClick?.Invoke())
             {
                 text = $"КУПИТЬ · {FormatGold(DuelState.TomatoCost)}",
             };
@@ -793,6 +789,7 @@ namespace Fbt.View
                 out betTeam0Bank,
                 () =>
                 {
+                    if (Time.frameCount == openedFrame) return;
                     selectedBetTeam = 0;
                     GameAudioManager.PlayUiClick();
                     RefreshModal();
@@ -807,6 +804,7 @@ namespace Fbt.View
                 out betTeam1Bank,
                 () =>
                 {
+                    if (Time.frameCount == openedFrame) return;
                     selectedBetTeam = 1;
                     GameAudioManager.PlayUiClick();
                     RefreshModal();
@@ -894,8 +892,16 @@ namespace Fbt.View
             return btn;
         }
 
+        void TryBuyOffer(DuelMerchantOffer offer)
+        {
+            if (!isOpen || IsPurchaseLocked) return;
+            GameAudioManager.PlayUiClick();
+            net?.RequestBuyDuelOffer(offer);
+        }
+
         void PlaceBetClick(int rawAmount)
         {
+            if (!isOpen || IsPurchaseLocked) return;
             if (currentWorld == null || currentHero == null || !currentHero.IsAlive) return;
             var duel = currentWorld.Rounds.Duel;
             int targetTeam = ResolveActiveBetTeam(duel, currentHero);
@@ -919,6 +925,9 @@ namespace Fbt.View
         {
             if (isOpen) return;
             isOpen = true;
+            openedFrame = Time.frameCount;
+            purchaseUnlockAt = Time.unscaledTime + OpenPurchaseLockSeconds;
+            lastSig = int.MinValue;
             HudChrome.SetDisplay(backdrop, DisplayStyle.Flex);
             RefreshModal();
         }
@@ -927,6 +936,8 @@ namespace Fbt.View
         {
             if (!isOpen) return;
             isOpen = false;
+            openedFrame = -1;
+            purchaseUnlockAt = 0f;
             HudChrome.SetDisplay(backdrop, DisplayStyle.None);
         }
 
@@ -998,6 +1009,7 @@ namespace Fbt.View
                 sig = sig * 31 + bank0 + bank1 * 3 + ownBetTeam * 5 + ownBetAmt * 11;
                 sig = sig * 31 + gold;
                 sig = sig * 31 + (hero != null && hero.IsAlive ? 1 : 0);
+                sig = sig * 31 + (isOpen && IsPurchaseLocked ? 1 : 0);
 
                 if (sig != lastSig)
                 {
@@ -1034,24 +1046,25 @@ namespace Fbt.View
             int team = hero != null ? hero.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
             int gold = hero != null ? hero.Gold : 0;
             bool canAct = hero != null && hero.Kind == UnitKind.Hero && hero.IsAlive;
+            bool canPurchase = canAct && !IsPurchaseLocked;
 
             goldLabel.text = $"{FormatGold(gold)} з.";
 
             // 1. Horse Motivation
             RefreshTeamOnceCard(
-                duel.HasHorseBuff(team), DuelState.HorseCost, canAct, gold, hasSpace: true,
+                duel.HasHorseBuff(team), DuelState.HorseCost, canPurchase, gold, hasSpace: true,
                 horseStatusLabel, horseBuyBtn);
 
             // 2. Horse Disrespect
             RefreshTeamOnceCard(
-                duel.HasHorseDisrespect(team), DuelState.HorseCost, canAct, gold, hasSpace: true,
+                duel.HasHorseDisrespect(team), DuelState.HorseCost, canPurchase, gold, hasSpace: true,
                 disrespectStatusLabel, disrespectBuyBtn);
 
             // 3. Trained Assassin (once per team, no buyouts)
             HudChrome.SetDisplay(assassinPriceLabel, DisplayStyle.None);
             bool ownAssassin = duel.HasAssassin(team);
             RefreshTeamOnceCard(
-                ownAssassin, DuelState.AssassinCost, canAct, gold, hasSpace: true,
+                ownAssassin, DuelState.AssassinCost, canPurchase, gold, hasSpace: true,
                 assassinOwnerBadge, assassinBuyBtn);
             if (ownAssassin)
             {
@@ -1075,22 +1088,22 @@ namespace Fbt.View
             tagInCountLabel.style.color = heldTag > 0 ? HudTheme.Health : HudTheme.Muted;
             bool hasTagSpace = hero != null && HasItemRoom(hero, ItemId.DuelTagIn);
             tagInBuyBtn.text = hasTagSpace ? $"КУПИТЬ · {FormatGold(DuelState.TagInCost)}" : "НЕТ МЕСТА";
-            SetBuyButtonStyle(tagInBuyBtn, canAct && hasTagSpace && gold >= DuelState.TagInCost, isUrgent: false);
+            SetBuyButtonStyle(tagInBuyBtn, canPurchase && hasTagSpace && gold >= DuelState.TagInCost, isUrgent: false);
 
             // 5. Squash Rain (1 per team, disposable item)
             bool hasRainSpace = hero != null && HasItemRoom(hero, ItemId.DuelSquashRain);
             RefreshTeamOnceCard(
-                duel.HasBoughtSquashRain(team), DuelState.SquashRainCost, canAct, gold, hasRainSpace,
+                duel.HasBoughtSquashRain(team), DuelState.SquashRainCost, canPurchase, gold, hasRainSpace,
                 squashRainStatusLabel, squashRainBuyBtn);
 
             // 6. Squash Squad (1 per team, auto-spawns at duel fight start)
             RefreshTeamOnceCard(
-                duel.HasBoughtSquashSquad(team), DuelState.SquashSquadCost, canAct, gold, hasSpace: true,
+                duel.HasBoughtSquashSquad(team), DuelState.SquashSquadCost, canPurchase, gold, hasSpace: true,
                 squashSquadStatusLabel, squashSquadBuyBtn);
 
             // 6b. Big Bob (1 per team, auto-spawns at duel fight start)
             RefreshTeamOnceCard(
-                duel.HasBoughtBigBob(team), DuelState.BigBobCost, canAct, gold, hasSpace: true,
+                duel.HasBoughtBigBob(team), DuelState.BigBobCost, canPurchase, gold, hasSpace: true,
                 bigBobStatusLabel, bigBobBuyBtn);
 
             // 7. Spectator Tomatoes (500 g, 10 charges, 1 per hero)
@@ -1108,11 +1121,11 @@ namespace Fbt.View
                 tomatoStatusLabel.text = "ФАН · 1 РАЗ НА ИГРОКА · 10 ШТ.";
                 tomatoStatusLabel.style.color = new Color(1.00f, 0.66f, 0.60f, 0.96f);
                 tomatoBuyBtn.text = hasTomatoSpace ? $"КУПИТЬ · {FormatGold(DuelState.TomatoCost)}" : "НЕТ МЕСТА";
-                SetBuyButtonStyle(tomatoBuyBtn, canAct && hasTomatoSpace && gold >= DuelState.TomatoCost, isUrgent: false);
+                SetBuyButtonStyle(tomatoBuyBtn, canPurchase && hasTomatoSpace && gold >= DuelState.TomatoCost, isUrgent: false);
             }
 
             // 8. Betting desk
-            RefreshBettingSection(duel, hero, canAct, gold);
+            RefreshBettingSection(duel, hero, canPurchase, gold);
         }
 
         static void RefreshTeamOnceCard(

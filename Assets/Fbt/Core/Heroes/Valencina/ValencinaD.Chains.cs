@@ -77,6 +77,24 @@ namespace Fbt.Core
             return Math.Clamp(seconds / ((d?.ChainSeconds(overheatWindow) ?? overheatWindow) - grace), 0f, 1f);
         }
 
+        const float MinCompressedWindup = 0.08f;
+        const float MaxWindupCompressionShare = 0.50f;
+
+        /// <summary>
+        /// Compresses a chain follow-up windup for remote clients to offset the idle gap already spent waiting
+        /// for the press packet to arrive. Bounded so opponents always keep >= 50% of the windup (min 0.08 s)
+        /// and total strike-to-strike cadence is never faster than a 0-ping local host.
+        /// </summary>
+        internal static float CompressWindup(Unit caster, float baseWindup)
+        {
+            if (caster == null || !(caster.PressLag > 0f) || !(baseWindup > 0f)) return baseWindup;
+            float effectiveRate = Math.Max(0.01f, CastRate(caster) * caster.TimeScale);
+            float realWindup = baseWindup / effectiveRate;
+            float minReal = Math.Min(realWindup, Math.Max(MinCompressedWindup, realWindup * (1f - MaxWindupCompressionShare)));
+            float shaveReal = Math.Min(caster.PressLag * Simulation.TickDt, Math.Max(0f, realWindup - minReal));
+            return Math.Max(0f, baseWindup - shaveReal * effectiveRate);
+        }
+
         internal static float ChainRateOf(Unit owner) => Of(owner)?.RhythmRate ?? 1f;
         /// <summary>The longest window a snapshot may hold.</summary>
         internal static float LongestWindow(Unit owner, float overheatWindow) => Math.Max(overheatWindow, Of(owner) is ValencinaD d ? d.RhythmLength + d.MaxGrace : 0f);

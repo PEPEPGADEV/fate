@@ -1208,5 +1208,8 @@ namespace Fbt.View
                 statTurn.EnableInClassList("debuffed", turn < baseTurn - 1);
             }
         }
+
+        internal void NotifyLocalRhythmPress(int unitId, in RhythmScaleState state, Ability matchedSlot, bool inZone, float holdSeconds) =>
+            rhythmBar?.NotifyLocalPress(unitId, in state, matchedSlot, inZone, holdSeconds);
     }
 }

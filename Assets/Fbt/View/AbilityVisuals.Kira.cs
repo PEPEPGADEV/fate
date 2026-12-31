@@ -437,10 +437,10 @@ namespace Fbt.View
         static string DescribeKiraCombo(Ability a, Unit u)
         {
             float range = KiraKv("kira_g", "cast_range", 850f);
-            float implantDur = KiraKv("kira_g", "implant_duration", 8.0f);
+            float implantDur = KiraKv("kira_g", "implant_duration", 10.0f);
             float minLoopDur = KiraKv("kira_g", "min_fate_loop_duration", 5.5f);
             float maxHpPct = KiraKv("kira_g", "fated_blast_max_hp_percent", 50.0f);
-            float assistMaxHpPct = KiraKv("kira_g", "fated_assist_max_hp_percent", 30.0f);
+            float assistMaxHpPct = KiraKv("kira_g", "fated_assist_max_hp_percent", 50.0f);
             float finalStun = KiraKv("kira_g", "fated_blast_stun_duration", 2.0f);
             float assistStun = KiraKv("kira_g", "fated_assist_stun_duration", 1.2f);
             float minDoomPct = KiraKv("kira_g", "min_doom_damage_percent", 5.0f);

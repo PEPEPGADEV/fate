@@ -153,7 +153,7 @@ namespace Fbt.Core
                     for (int i = 0; i < sim.Units.Count; i++)
                     {
                         var u = sim.Units[i];
-                        if (!u.IsAlive || !sim.AreHostile(rat, u) || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
+                        if (!u.IsAlive || u.IgnoresGroundObjectTriggers || !sim.AreHostile(rat, u) || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
                         if (u.IsHiddenFromMap || sim.IsBenchedInDuel(u)) continue;
                         if (!sim.CanHitEnemy(rat, u, isDirect: false)) continue;
                         if (u.IsInvisible && !(sim.IsFreeForAll ? sim.HasTrueSightFor(u, ratViewer) : sim.HasTrueSight(u, rat.Team))) continue;
@@ -341,7 +341,8 @@ namespace Fbt.Core
         }
 
         static bool CanLatchOnto(Simulation sim, Unit rat, Unit target) =>
-            target != null && target.IsAlive && !target.IsHiddenFromMap && !sim.IsBenchedInDuel(target)
+            target != null && target.IsAlive && !target.IgnoresGroundObjectTriggers
+            && !target.IsHiddenFromMap && !sim.IsBenchedInDuel(target)
             && !target.IsProtected && !target.IsComboProtected
             && sim.CanHitEnemy(rat, target, isDirect: false);
 
@@ -350,7 +351,7 @@ namespace Fbt.Core
             if (TargetUnitId >= 0)
             {
                 var cur = sim.GetUnit(TargetUnitId);
-                if (cur != null && cur.IsAlive && sim.AreHostile(rat, cur)
+                if (cur != null && cur.IsAlive && !cur.IgnoresGroundObjectTriggers && sim.AreHostile(rat, cur)
                     && !cur.IsHiddenFromMap && !sim.IsBenchedInDuel(cur)
                     && (cur.Kind == UnitKind.Hero || cur.Kind == UnitKind.Decoy))
                     return cur;
@@ -363,7 +364,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsAlive || !sim.AreHostile(rat, u) || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
+                if (!u.IsAlive || u.IgnoresGroundObjectTriggers || !sim.AreHostile(rat, u) || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
                 if (u.IsHiddenFromMap || sim.IsBenchedInDuel(u)) continue;
                 if (u.IsInvisible && !(sim.IsFreeForAll ? sim.HasTrueSightFor(u, ratViewer) : sim.HasTrueSight(u, rat.Team))) continue;
                 float d2 = Vector2.DistanceSquared(u.Position, rat.Position);

@@ -173,13 +173,15 @@ namespace Fbt.View
             int wallFanCount = q?.WallFanDirkCount ?? Mathf.RoundToInt(HassanKv("hassan_q", "wall_fan_dirk_count", 6f));
             int fanCount = q?.FanDirkCount ?? Mathf.RoundToInt(HassanKv("hassan_q", "fan_dirk_count", 12f));
             int fanCap = q?.FanMaxHitsPerTarget ?? Mathf.RoundToInt(HassanKv("hassan_q", "fan_max_hits_per_target", 3f));
+            float repeatDmgPct = q?.VolleyRepeatDamagePct ?? HassanKv("hassan_q", "volley_repeat_damage_pct", 40f);
+            float repeatPoisonPct = q?.VolleyRepeatPoisonPct ?? HassanKv("hassan_q", "volley_repeat_poison_pct", 25f);
 
             var desc = DescriptionBlocks.Create()
-                .Summary($"Метает отравленный кинжал Дирка по прямой сквозь стены и здания без остановки движения, нанося небольшой магический урон и накладывая стаки яда. Со стены (зацеп W) выпускает веер из {wallFanCount} кинжалов вперёд, из сброшенного плаща D — круговой веер вокруг себя, а попадание со спины или фланга усиливает отравление.")
+                .Summary($"Метает отравленный кинжал Дирка (LVL 0) по прямой сквозь стены и здания без остановки движения, нанося небольшой магический урон и накладывая стаки яда. Со стены (зацеп W) выпускает веер LVL 1 из {wallFanCount} кинжалов вперёд, из сброшенного плаща D — круговой веер вокруг себя, а попадание со спины или фланга усиливает отравление.")
                 .Stat("Заряды и ритм", $"{DescriptionBlocks.Val($"{maxCharges}")} зарядов · пауза {DescriptionBlocks.Sec(interCd, "0.##")} · восстановление {DescriptionBlocks.Sec(restore, "0.#")}")
-                .Stat("Урон кинжала", DescriptionBlocks.Damage(HassanAgiDmg(u, directMult), $"{DescriptionBlocks.Num(directMult, "0.##")} × ЛОВ", isPure: false))
-                .Stat("Яд и стаки", $"+1 стак яда · {DescriptionBlocks.Val(u != null ? $"{Mathf.RoundToInt(HassanAgiDmg(u, poisonMult))}" : $"{DescriptionBlocks.Num(poisonMult, "0.##")} × ЛОВ")} отравленного здоровья {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Num(flankPct, "0")}% со спины и фланга)")}")
-                .Stat("Веер со стены W", $"{DescriptionBlocks.Val($"{wallFanCount}")} кинжалов вперёд ({wallThrows} {(wallThrows == 1 ? "бросок" : "броска")} за зацеп) · не более {DescriptionBlocks.Val($"{fanCap}")} попаданий по одной цели")
+                .Stat("Урон кинжала", $"{DescriptionBlocks.Damage(HassanAgiDmg(u, directMult), $"{DescriptionBlocks.Num(directMult, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted($"(повторные ножи одного веера — {DescriptionBlocks.Num(repeatDmgPct, "0")}% урона)")}")
+                .Stat("Яд и стаки", $"+1 стак яда · {DescriptionBlocks.Val(u != null ? $"{Mathf.RoundToInt(HassanAgiDmg(u, poisonMult))}" : $"{DescriptionBlocks.Num(poisonMult, "0.##")} × ЛОВ")} отравленного здоровья {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Num(flankPct, "0")}% со спины и фланга; повторные ножи одного веера — {DescriptionBlocks.Num(repeatPoisonPct, "0")}% яда без доп. стаков)")}")
+                .Stat("Веер со стены W", $"{DescriptionBlocks.Val($"{wallFanCount}")} кинжалов {DescriptionBlocks.Val("LVL 1")} вперёд ({wallThrows} {(wallThrows == 1 ? "бросок" : "броска")} за зацеп) · не более {DescriptionBlocks.Val($"{fanCap}")} попаданий по одной цели")
                 .Stat("Веер из плаща D", $"{DescriptionBlocks.Val($"{fanCount}")} кинжалов вокруг себя · не более {DescriptionBlocks.Val($"{fanCap}")} попаданий по одной цели · сразу возвращает плащ")
                 .Stat("Дальность и стойка E", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(range, "0"))} · в «Перестройке тела» (E) — ближний веер {DescriptionBlocks.Val("LVL 2")} из {DescriptionBlocks.Val($"{shotgunCount}")} кинжалов на дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(shotgunRange, "0"))} (до {DescriptionBlocks.Val($"{shotgunCap}")} попаданий по одной цели)");
 
@@ -213,7 +215,7 @@ namespace Fbt.View
             int maxCharges = w?.BaseMaxCharges ?? Mathf.RoundToInt(HassanKv("hassan_w", "max_charges", 2f));
             float betweenCd = w?.BetweenChargeCooldown ?? HassanKv("hassan_w", "between_charge_cooldown", 1.0f);
             float restore = w != null ? w.EffectiveChargeRestoreTime(u) : HassanKv("hassan_w", "charge_restore_time", 15.0f);
-            float dist = w != null ? w.EffectiveDistance(u) : HassanKv("hassan_w", "distance", 1000f);
+            float dist = w != null ? w.EffectiveDistance(u) : HassanKv("hassan_w", "distance", 800f);
             float rad = w?.HitRadius ?? HassanKv("hassan_w", "hit_radius", 125f);
             float mult = w?.AgiMult ?? HassanKv("hassan_w", "agi_mult", 1.15f);
             float poisonMult = w?.PoisonAgiMult ?? HassanKv("hassan_w", "poison_agi_mult", 1.05f);
@@ -221,7 +223,7 @@ namespace Fbt.View
                 poisonMult *= HassanTalents.VirulentBladePoisonMult;
             float perchDur = w?.WallPerchDuration ?? HassanKv("hassan_w", "wall_perch_duration", 3.0f);
             int wallFanCount = HassanQ.Of(u)?.WallFanDirkCount ?? Mathf.RoundToInt(HassanKv("hassan_q", "wall_fan_dirk_count", 6f));
-            float wallRebound = (w?.WallReboundDistance ?? HassanKv("hassan_w", "wall_rebound_distance", 1000f))
+            float wallRebound = (w?.WallReboundDistance ?? HassanKv("hassan_w", "wall_rebound_distance", 800f))
                 + (HassanTalents.Has(u, HassanTalents.WindAcrobat) ? HassanTalents.WindAcrobatDistanceBonus : 0f);
             float reboundMult = w?.ReboundAgiMult ?? HassanKv("hassan_w", "rebound_agi_mult", 1.35f);
             float empowerW = HassanD.Of(u)?.CloakEmpowerWRangeBonus ?? HassanKv("hassan_d_passive", "cloak_empower_w_range_bonus", 500f);
@@ -248,7 +250,7 @@ namespace Fbt.View
         static string DescribeHassanWRecast(Ability a, Unit u)
         {
             var w = HassanW.Of(u);
-            float dist = (w?.WallReboundDistance ?? HassanKv("hassan_w", "wall_rebound_distance", 1000f))
+            float dist = (w?.WallReboundDistance ?? HassanKv("hassan_w", "wall_rebound_distance", 800f))
                 + (HassanTalents.Has(u, HassanTalents.WindAcrobat) ? HassanTalents.WindAcrobatDistanceBonus : 0f);
             float mult = w?.ReboundAgiMult ?? HassanKv("hassan_w", "rebound_agi_mult", 1.35f);
             float poisonMult = w?.PoisonAgiMult ?? HassanKv("hassan_w", "poison_agi_mult", 1.05f);
@@ -286,7 +288,7 @@ namespace Fbt.View
                 : (HassanKv("hassan_e", "stance_duration", 5.0f)
                     + (HassanTalents.Has(u, HassanTalents.SandstormShroud) ? HassanTalents.SandstormShroudStanceDurationBonus : 0f));
             float unsealRad = e?.UnsealRadius ?? HassanKv("hassan_e", "unseal_radius", 265f);
-            float unsealMult = e?.UnsealAgiMult ?? HassanKv("hassan_e", "unseal_agi_mult", 0.85f);
+            float unsealMult = e?.UnsealAgiMult ?? HassanKv("hassan_e", "unseal_agi_mult", 0.65f);
             float unsealPoison = e?.UnsealPoisonAgiMult ?? HassanKv("hassan_e", "unseal_poison_agi_mult", 0.95f);
             if (HassanTalents.Has(u, HassanTalents.VirulentBlade))
                 unsealPoison *= HassanTalents.VirulentBladePoisonMult;
@@ -296,7 +298,7 @@ namespace Fbt.View
                 ? Mathf.Max(e?.TransplantAttackRange ?? HassanKv("hassan_e", "attack_range", 285f), HassanTalents.VesselTransplantAttackRange)
                 : (e?.TransplantAttackRange ?? HassanKv("hassan_e", "attack_range", 285f));
             float atkRateMult = e?.TransplantAttackRateMult ?? HassanKv("hassan_e", "attack_rate_mult", 1.35f);
-            float clawCarvePct = e?.ClawCarvePoisonPct ?? HassanKv("hassan_e", "claw_carve_poison_pct", 20f);
+            float clawCarvePct = e?.ClawCarvePoisonPct ?? HassanKv("hassan_e", "claw_carve_poison_pct", 14f);
             int shotgunCount = e != null ? e.EffectiveShotgunDirkCount(u)
                 : (Mathf.RoundToInt(HassanKv("hassan_e", "shotgun_dirk_count", 3f))
                     + (HassanTalents.Has(u, HassanTalents.DjinnGale) ? HassanTalents.DjinnGaleBonusShotgunDirks : 0));
@@ -307,10 +309,10 @@ namespace Fbt.View
                     + (HassanTalents.Has(u, HassanTalents.DjinnGale) ? HassanTalents.DjinnGaleBonusShotgunHitCap : 0));
             float finRange = e?.FinisherRange ?? HassanKv("hassan_e", "finisher_range", 300f);
             float finRad = e?.FinisherRadius ?? HassanKv("hassan_e", "finisher_radius", 175f);
-            float finMult = e?.FinisherAgiMult ?? HassanKv("hassan_e", "finisher_agi_mult", 1.55f);
+            float finMult = e?.FinisherAgiMult ?? HassanKv("hassan_e", "finisher_agi_mult", 1.20f);
             float finCarvePct = e != null
                 ? e.EffectiveFinisherCarvePct(u)
-                : (HassanKv("hassan_e", "finisher_carve_poison_pct", 38f)
+                : (HassanKv("hassan_e", "finisher_carve_poison_pct", 28f)
                     + (HassanTalents.Has(u, HassanTalents.SandstormShroud) ? HassanTalents.SandstormShroudFinisherCarveBonusPct : 0f));
             float finHealMult = e?.FinisherBaseHealAgiMult ?? HassanKv("hassan_e", "finisher_base_heal_agi_mult", 0.65f);
             float backhopDist = e?.BackhopDistance ?? HassanKv("hassan_e", "backhop_distance", 250f);
@@ -340,10 +342,10 @@ namespace Fbt.View
             var e = (a as HassanERecast)?.Primary ?? HassanE.Of(u);
             float finRange = e?.FinisherRange ?? HassanKv("hassan_e", "finisher_range", 300f);
             float finRad = e?.FinisherRadius ?? HassanKv("hassan_e", "finisher_radius", 175f);
-            float finMult = e?.FinisherAgiMult ?? HassanKv("hassan_e", "finisher_agi_mult", 1.55f);
+            float finMult = e?.FinisherAgiMult ?? HassanKv("hassan_e", "finisher_agi_mult", 1.20f);
             float finCarvePct = e != null
                 ? e.EffectiveFinisherCarvePct(u)
-                : (HassanKv("hassan_e", "finisher_carve_poison_pct", 38f)
+                : (HassanKv("hassan_e", "finisher_carve_poison_pct", 28f)
                     + (HassanTalents.Has(u, HassanTalents.SandstormShroud) ? HassanTalents.SandstormShroudFinisherCarveBonusPct : 0f));
             float finHealMult = e?.FinisherBaseHealAgiMult ?? HassanKv("hassan_e", "finisher_base_heal_agi_mult", 0.65f);
             float backhopDist = e?.BackhopDistance ?? HassanKv("hassan_e", "backhop_distance", 250f);
@@ -409,8 +411,8 @@ namespace Fbt.View
                 .Stat("Слоты и перезарядка", $"{DescriptionBlocks.Val($"{availSlots}/{maxTraps}")} доступно {DescriptionBlocks.Muted($"(на карте: {activeTraps})")} · личная перезарядка слота после срабатывания или поломки {DescriptionBlocks.Sec(slotCd, "0.#")}")
                 .Stat("Установка и дистанция", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(range, "0"))} · минимум {DescriptionBlocks.Val(DescriptionBlocks.Num(minSpace, "0"))} между ловушками")
                 .Stat("Срабатывание", ambushWeb
-                    ? $"любой враг для скрытой ловушки (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(trigRad, "0"))}) · веер из {DescriptionBlocks.Val($"{HassanTalents.AmbushWebTrapDirkCount}")} кинжалов Q (до {HassanTalents.AmbushWebTrapMaxHitsPerTarget} по цели) и {DescriptionBlocks.Ctrl($"обездвиживание {DescriptionBlocks.Sec(HassanTalents.AmbushWebRootDuration, "0.##")}")}"
-                    : $"отравленный враг в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(trigRad, "0"))} · выстрел кинжалом «Броска кинжала» (Q) без расхода заряда")
+                    ? $"любой враг для скрытой ловушки (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(trigRad, "0"))}) · веер из {DescriptionBlocks.Val($"{HassanTalents.AmbushWebTrapDirkCount}")} кинжалов Q ({DescriptionBlocks.Val("LVL 1")}, до {HassanTalents.AmbushWebTrapMaxHitsPerTarget} по цели) и {DescriptionBlocks.Ctrl($"обездвиживание {DescriptionBlocks.Sec(HassanTalents.AmbushWebRootDuration, "0.##")}")}"
+                    : $"отравленный враг в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(trigRad, "0"))} · выстрел кинжалом «Броска кинжала» (Q, {DescriptionBlocks.Val("LVL 1")}) без расхода заряда")
                 .Stat("Скрытность и прочность", $"видна {DescriptionBlocks.Sec(visDur, "0.#")} после установки, затем обычная невидимость · разрушается от любого урона")
                 .Note("Если все доступные ловушки уже расставлены, повторное применение переставляет самую старую несработавшую ловушку без штрафа.");
 
@@ -486,8 +488,8 @@ namespace Fbt.View
             float recastWin = r?.RecastWindow ?? HassanKv("hassan_r", "recast_window", 6.0f);
             float crushWindup = r != null ? r.EffectiveCrushWindup(u)
                 : (HassanTalents.Has(u, HassanTalents.VesselOfShaytan) ? HassanTalents.VesselZabaniyaCrushWindup : HassanKv("hassan_r", "crush_windup", 1.25f));
-            float crushMult = r?.CrushAgiMult ?? HassanKv("hassan_r", "crush_agi_mult", 2.40f);
-            float maxHpPct = r != null ? r.EffectiveCrushMaxHpPct(u) : HassanKv("hassan_r", "crush_max_hp_pct", 16f);
+            float crushMult = r?.CrushAgiMult ?? HassanKv("hassan_r", "crush_agi_mult", 1.90f);
+            float maxHpPct = r != null ? r.EffectiveCrushMaxHpPct(u) : HassanKv("hassan_r", "crush_max_hp_pct", 13f);
             float detonatePct = r?.PoisonDetonatePct ?? HassanKv("hassan_r", "poison_detonate_pct", 100f);
             float stun = r?.CrushStun ?? HassanKv("hassan_r", "crush_stun", 0.35f);
             float healPct = r?.DevourHealPct ?? HassanKv("hassan_r", "devour_heal_pct", 10f);
@@ -520,8 +522,8 @@ namespace Fbt.View
             var r = (a as HassanRRecast)?.Primary ?? HassanR.Of(u);
             float armDelay = r != null ? r.EffectiveArmDelay(u) : HassanKv("hassan_r", "arm_delay", 1.0f);
             float crushWindup = r != null ? r.EffectiveCrushWindup(u) : HassanKv("hassan_r", "crush_windup", 1.25f);
-            float crushMult = r?.CrushAgiMult ?? HassanKv("hassan_r", "crush_agi_mult", 2.40f);
-            float maxHpPct = r != null ? r.EffectiveCrushMaxHpPct(u) : HassanKv("hassan_r", "crush_max_hp_pct", 16f);
+            float crushMult = r?.CrushAgiMult ?? HassanKv("hassan_r", "crush_agi_mult", 1.90f);
+            float maxHpPct = r != null ? r.EffectiveCrushMaxHpPct(u) : HassanKv("hassan_r", "crush_max_hp_pct", 13f);
             float detonatePct = r?.PoisonDetonatePct ?? HassanKv("hassan_r", "poison_detonate_pct", 100f);
             float stun = r?.CrushStun ?? HassanKv("hassan_r", "crush_stun", 0.35f);
             float healPct = r?.DevourHealPct ?? HassanKv("hassan_r", "devour_heal_pct", 10f);
@@ -557,13 +559,15 @@ namespace Fbt.View
             float pierceMult = g?.PierceAgiMult ?? HassanKv("hassan_g", "pierce_agi_mult", 6.80f);
             float soloPierceMult = g?.SoloPierceAgiMult ?? HassanKv("hassan_g", "solo_pierce_agi_mult", 9.80f);
             float detonatePct = g?.PoisonDetonatePct ?? HassanKv("hassan_g", "poison_detonate_pct", 100f);
-            float postStun = g?.PostStunDuration ?? HassanKv("hassan_g", "post_stun_duration", 0.35f);
+            float postInvuln = g?.PostInvulnDuration ?? HassanKv("hassan_g", "post_invuln_duration", 0.5f);
+            float trapImmunity = g?.PostGroundTrapImmunityDuration ?? HassanKv("hassan_g", "post_ground_trap_immunity_duration", 3.0f);
 
             return DescriptionBlocks.Create()
                 .Summary($"Трёхэтапное комбо: беззвучно для врагов Хассан уходит в истинную невидимость на {DescriptionBlocks.Sec(stalkDur, "0.#")} с ускорением +{DescriptionBlocks.Num(msBonus, "0")}. Коснувшись вражеского героя, он на {DescriptionBlocks.Sec(possessDur, "0.#")} перехватывает управление его телом, пока жертве кажется, что бой идёт как обычно, а в финале появляется у неё за спиной и пробивает сердце проклятой рукой.")
                 .Stat("Этап 1 · Сближение", $"истинная невидимость на {DescriptionBlocks.Sec(stalkDur, "0.#")} · {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(msBonus, "0")}")} к скорости (выше лимита) · беззвучно для врагов · переход при касании")
                 .Stat("Этап 2 · Подмена", $"контроль тела жертвы на {DescriptionBlocks.Sec(possessDur, "0.#")} · доступны все способности кроме G и только Свиные кирпичи · жертва сражается на стороне команды Хассана: её атаки поражают только своих союзников, команда Хассана не может бить одержимого, а союзники жертвы могут атаковать его в ответ (полоска здоровья жертвы остаётся для них союзной)")
-                .Stat("Этап 3 · Пробитие сердца", $"{DescriptionBlocks.Damage(HassanAgiDmg(u, pierceMult), $"{DescriptionBlocks.Num(pierceMult, "0.##")} × ЛОВ", isPure: true)} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(soloPierceMult, "0.##")} × ЛОВ в бою 1 на 1)")} + {DescriptionBlocks.Val($"{DescriptionBlocks.Num(detonatePct, "0")}%")} отравленного здоровья · {DescriptionBlocks.Ctrl($"оглушение {DescriptionBlocks.Sec(postStun, "0.##")}")}")
+                .Stat("Этап 3 · Пробитие сердца", $"{DescriptionBlocks.Damage(HassanAgiDmg(u, pierceMult), $"{DescriptionBlocks.Num(pierceMult, "0.##")} × ЛОВ", isPure: true)} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(soloPierceMult, "0.##")} × ЛОВ в бою 1 на 1)")} + {DescriptionBlocks.Val($"{DescriptionBlocks.Num(detonatePct, "0")}%")} отравленного здоровья")
+                .Stat("Защита цели", $"после финала цель получает {DescriptionBlocks.Guard($"неуязвимость на {DescriptionBlocks.Sec(postInvuln, "0.##")}")} · всё время финала и ещё {DescriptionBlocks.Guard(DescriptionBlocks.Sec(trapImmunity, "0.#"))} после него цель не активирует ловушки и объекты на земле (Страшилка, Кабачок и подобные)")
                 .Note("Доступно 1 раз за раунд при наличии личной реликвии «Рука Шайтана». Во время подмены и финала в бою 1 на 1 (или когда у команды не осталось свободных живых героев) захват зоны приостанавливается, а овертайм продлевается.")
                 .ToString();
         }

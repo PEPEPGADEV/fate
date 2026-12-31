@@ -211,6 +211,8 @@ namespace Fbt.Core
         /// <summary>Share of the base damage that G has with this eye and AF: 130% on a whole eye, as right after an overheat, and more with AF.</summary>
         public float PowerShare(int eye, int future) => (EyeBasePct + eye * EyePct) * 0.01f * (1f + future * FuturePct * 0.01f);
 
+        const float MaxStaggerLagGrace = 0.12f;
+
         // Weakened strikes keep their control: a lost clash and a press under control cost damage only.
         internal override bool OnStrikeLanded(Simulation sim, Unit caster, Unit target, ValencinaPass strike)
         {
@@ -240,7 +242,11 @@ namespace Fbt.Core
                 return true;
             }
             if (strike.Push > 0f) sim.ApplyKnockback(target, caster, Simulation.SafeForward(caster), strike.Push, strike.PushDuration, source: strike);
-            if (Stagger > 0f) sim.ApplyModifier<StunModifier>(target, caster, Stagger);
+            if (Stagger > 0f)
+            {
+                float lagGrace = caster.PressLag > 0f ? Math.Min(MaxStaggerLagGrace, caster.PressLag * Simulation.TickDt * 0.5f) : 0f;
+                sim.ApplyModifier<StunModifier>(target, caster, Stagger + lagGrace);
+            }
             return true;
         }
 

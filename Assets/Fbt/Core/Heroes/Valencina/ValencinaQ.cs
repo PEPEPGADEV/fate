@@ -140,6 +140,7 @@ namespace Fbt.Core
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             if (Primary != null) Primary.RecastRemaining = 0f;
+            caster.CastRemaining = ValencinaD.CompressWindup(caster, caster.CastRemaining);
             Simulation.Face(caster, Simulation.SafeDirection(caster.Position, caster.CastTarget.Point, caster.Facing, out _), instant: true);
         }
 

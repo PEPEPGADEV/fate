@@ -380,6 +380,7 @@ namespace Fbt.Core
         public override float DelusionDecayLeadTime => DecayLeadSeconds;
         public override bool BlocksComboAbilities => true;
         public override bool BlocksItemUse(ItemId id) => id != ItemId.PigBrick && id != ItemId.PigBrickPoint;
+        public override bool IgnoresGroundObjectTriggers => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
         internal override bool RemovedOnCasterLoadoutChange => true;
 
@@ -435,6 +436,7 @@ namespace Fbt.Core
         public override bool Disarms => true;
         public override bool DisablesTeleport => true;
         public override bool Anchors => true;
+        public override bool IgnoresGroundObjectTriggers => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
         public static HassanComboHoldModifier Of(Unit unit) => unit?.FindModifier<HassanComboHoldModifier>();
@@ -446,6 +448,56 @@ namespace Fbt.Core
             TotalDuration = r.ReadSingle();
             if (!(TotalDuration > 0f && TotalDuration <= 30f))
                 throw new InvalidDataException("Bad HassanComboHoldModifier.");
+        }
+    }
+
+    /// <summary>
+    /// Hassan G post-combo safety recovery on the surviving victim:
+    /// grants brief post-combo invulnerability (<see cref="InvulnRemaining"/>, default 0.5 s) and
+    /// extended immunity to activating ground/world proximity objects (<see cref="TrapImmunityRemaining"/>,
+    /// default 3.0 s) so victims walked onto Strashilkas, Squashes, or traps during possession can safely escape.
+    /// </summary>
+    public sealed class HassanComboRecoveryModifier : Modifier
+    {
+        public float InvulnRemaining = 0.5f;
+        public float InvulnTotal = 0.5f;
+        public float TrapImmunityRemaining = 3.0f;
+        public float TrapImmunityTotal = 3.0f;
+
+        public override bool GrantsProtection => InvulnRemaining > Simulation.Epsilon;
+        public override bool IgnoresGroundObjectTriggers => TrapImmunityRemaining > Simulation.Epsilon;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public static HassanComboRecoveryModifier Of(Unit unit) => unit?.FindModifier<HassanComboRecoveryModifier>();
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            if (InvulnRemaining > 0f)
+                InvulnRemaining = Math.Max(0f, InvulnRemaining - dt);
+            if (TrapImmunityRemaining > 0f)
+                TrapImmunityRemaining = Math.Max(0f, TrapImmunityRemaining - dt);
+            return base.StepModifier(sim, unit, dt, ref syncTime);
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(InvulnRemaining);
+            w.Write(InvulnTotal);
+            w.Write(TrapImmunityRemaining);
+            w.Write(TrapImmunityTotal);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            InvulnRemaining = r.ReadSingle();
+            InvulnTotal = r.ReadSingle();
+            TrapImmunityRemaining = r.ReadSingle();
+            TrapImmunityTotal = r.ReadSingle();
+            if (!(InvulnRemaining >= 0f && InvulnRemaining <= 30f)
+                || !(InvulnTotal >= 0f && InvulnTotal <= 30f)
+                || !(TrapImmunityRemaining >= 0f && TrapImmunityRemaining <= 30f)
+                || !(TrapImmunityTotal >= 0f && TrapImmunityTotal <= 30f))
+                throw new InvalidDataException("Bad HassanComboRecoveryModifier.");
         }
     }
 

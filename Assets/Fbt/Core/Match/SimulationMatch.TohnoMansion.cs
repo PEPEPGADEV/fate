@@ -661,9 +661,7 @@ namespace Fbt.Core
             Rounds.BuyTimeRemaining = 0f;
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
-            Rounds.OvertimeActive = false;
-            Rounds.OvertimeElapsed = 0f;
-            Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.ResetOvertime();
 
             for (int i = 0; i < units.Count; i++)
             {

@@ -110,7 +110,9 @@ namespace Fbt.Core
         public float DirkSpeed { get; private set; } = 2700f;
         public float DirkRadius { get; private set; } = 50f;
         public float DirectAgiMult { get; private set; } = 0.65f;
+        public float VolleyRepeatDamagePct { get; private set; } = 40f;
         public float PoisonAgiMult { get; private set; } = 0.90f;
+        public float VolleyRepeatPoisonPct { get; private set; } = 25f;
         public float FlankBonusPoisonPct { get; private set; } = 30f;
 
         // Snapshot-serialized state
@@ -120,18 +122,19 @@ namespace Fbt.Core
         readonly List<DirkFlight> flights = new List<DirkFlight>(MaxTrackedFlights);
         readonly List<FanTargetHit> fanHits = new List<FanTargetHit>(MaxTrackedFanHits);
 
-        public override int BaseCombatLevel => 1;
+        public override int BaseCombatLevel => 0;
+        public override bool HasCombatLevel => true;
 
         public override int EffectiveCombatLevel(Unit caster)
         {
-            if (caster != null
-                && !(HassanD.Of(caster)?.IsCloakEmpoweredForQ(caster) == true)
-                && !(HassanW.Of(caster)?.IsWallPerched(caster) == true)
-                && HassanE.Of(caster) is HassanE he && he.IsTransplantActive)
+            if (caster != null && !(HassanD.Of(caster)?.IsCloakEmpoweredForQ(caster) == true))
             {
-                return 2;
+                if (HassanW.Of(caster)?.IsWallPerched(caster) == true)
+                    return Simulation.BoostCombatLevel(caster, 1);
+                if (HassanE.Of(caster) is HassanE he && he.IsTransplantActive)
+                    return Simulation.BoostCombatLevel(caster, 2);
             }
-            return BaseCombatLevel;
+            return Simulation.BoostWeakCombatLevel(caster, BaseCombatLevel);
         }
 
         public override DamageKind DamageKind => DamageKind.Magical;
@@ -177,7 +180,9 @@ namespace Fbt.Core
                 DirkSpeed = HeroData.Value(Name, "speed", 2700f),
                 DirkRadius = HeroData.Value(Name, "radius", 50f),
                 DirectAgiMult = HeroData.Value(Name, "direct_agi_mult", 0.65f),
+                VolleyRepeatDamagePct = Math.Clamp(HeroData.Value(Name, "volley_repeat_damage_pct", 40f), 0f, 100f),
                 PoisonAgiMult = HeroData.Value(Name, "poison_agi_mult", 0.90f),
+                VolleyRepeatPoisonPct = Math.Clamp(HeroData.Value(Name, "volley_repeat_poison_pct", 25f), 0f, 100f),
                 FlankBonusPoisonPct = HeroData.Value(Name, "flank_bonus_poison_pct", 30f),
                 charges = new ChargePool(maxCh, restore),
             };
@@ -408,7 +413,9 @@ namespace Fbt.Core
             }
 
             float maxRange = EffectiveRange(caster);
-            int lvl = Simulation.BoostCombatLevel(caster, BaseCombatLevel);
+            int lvl = wallFan
+                ? Simulation.BoostCombatLevel(caster, 1)
+                : Simulation.BoostWeakCombatLevel(caster, BaseCombatLevel);
             float projDur = maxRange / Math.Max(1f, DirkSpeed) + 0.35f;
 
             int count = wallFan ? Math.Max(2, WallFanDirkCount) : DirkCount;
@@ -460,7 +467,7 @@ namespace Fbt.Core
             float maxRange = EffectiveRange(caster);
             Vector2 origin = caster.Position;
             Vector2 baseDir = Simulation.SafeForwardOr(launchDir, caster.Facing);
-            int lvl = Simulation.BoostCombatLevel(caster, BaseCombatLevel);
+            int lvl = Simulation.BoostWeakCombatLevel(caster, BaseCombatLevel);
             float projDur = maxRange / Math.Max(1f, DirkSpeed) + 0.35f;
 
             byte baseFlags = 0;
@@ -503,7 +510,7 @@ namespace Fbt.Core
 
             Vector2 dir = Simulation.SafeForwardOr(aimDir, caster.Facing);
             float maxRange = EffectiveRange(caster);
-            int lvl = Simulation.BoostCombatLevel(caster, BaseCombatLevel);
+            int lvl = Simulation.BoostCombatLevel(caster, 1);
             float projDur = maxRange / Math.Max(1f, DirkSpeed) + 0.35f;
 
             bool ambushVolley = HassanTalents.Has(caster, HassanTalents.AmbushWeb);
@@ -593,15 +600,17 @@ namespace Fbt.Core
             if (sim == null || source == null || projectile == null || target == null)
                 return 0f;
             int idx = FindFlightIndex(projectile.Id);
+            int volleyHitNumber = 1;
             if (idx >= 0 && flights[idx].FanVolleyId != 0)
             {
                 byte cap = flights[idx].FanHitCap > 0
                     ? flights[idx].FanHitCap
                     : (byte)Math.Clamp(FanMaxHitsPerTarget, 1, 15);
-                if (!TryConsumeFanHitQuota(flights[idx].FanVolleyId, target.Id, cap))
+                if (!TryConsumeFanHitQuota(flights[idx].FanVolleyId, target.Id, cap, out volleyHitNumber))
                     return 0f;
             }
-            return sim.EstimateHitDamage(source, target, DirectAgiMult * source.Agility * projectile.DamageScale, magical: true);
+            float repeatDmgScale = volleyHitNumber > 1 ? VolleyRepeatDamagePct * 0.01f : 1f;
+            return sim.EstimateHitDamage(source, target, DirectAgiMult * source.Agility * repeatDmgScale * projectile.DamageScale, magical: true);
         }
 
         public override bool IsProjectileHiddenFromEnemies(Simulation sim, Unit source, Projectile projectile, Vector2 position) =>
@@ -618,7 +627,8 @@ namespace Fbt.Core
                 ? flights[idx].FanHitCap
                 : (byte)Math.Clamp(FanMaxHitsPerTarget, 1, 16);
 
-            if (fanVolleyId != 0 && !TryConsumeFanHitQuota(fanVolleyId, target.Id, fanCap))
+            int volleyHitNumber = 1;
+            if (fanVolleyId != 0 && !TryConsumeFanHitQuota(fanVolleyId, target.Id, fanCap, out volleyHitNumber))
                 return;
 
             Vector2 incomingFrom = -Simulation.SafeForwardOr(projectile.Direction, target.Position - source.Position);
@@ -626,7 +636,8 @@ namespace Fbt.Core
             // Outside target's frontal 120-degree sector (half-angle 60 deg => cos 60 = 0.5).
             bool isFlank = Vector2.Dot(targetFwd, incomingFrom) < 0.5f;
 
-            sim.ApplyMagicalDamage(source, target, DirectAgiMult * source.Agility * projectile.DamageScale);
+            float repeatDmgScale = volleyHitNumber > 1 ? VolleyRepeatDamagePct * 0.01f : 1f;
+            sim.ApplyMagicalDamage(source, target, DirectAgiMult * source.Agility * repeatDmgScale * projectile.DamageScale);
             if (sim.WasHitIntercepted(source, target) || !target.IsAlive)
                 return;
 
@@ -636,7 +647,9 @@ namespace Fbt.Core
             if (isFlank)
                 poisonMult += FlankBonusPoisonPct * 0.01f;
 
-            HassanD.ApplyPoison(sim, source, target, PoisonAgiMult * source.Agility * poisonMult * projectile.DamageScale, stacks: 1);
+            float repeatPoisonScale = volleyHitNumber > 1 ? VolleyRepeatPoisonPct * 0.01f : 1f;
+            int poisonStacks = volleyHitNumber > 1 ? 0 : 1;
+            HassanD.ApplyPoison(sim, source, target, PoisonAgiMult * source.Agility * poisonMult * repeatPoisonScale * projectile.DamageScale, stacks: poisonStacks);
 
             if ((flags & FlagFromTrap) != 0 && HassanTalents.Has(source, HassanTalents.AmbushWeb))
             {
@@ -723,7 +736,7 @@ namespace Fbt.Core
             }
         }
 
-        bool TryConsumeFanHitQuota(byte volleyId, int targetId, byte cap)
+        bool TryConsumeFanHitQuota(byte volleyId, int targetId, byte cap, out int hitNumber)
         {
             int effectiveCap = Math.Clamp((int)cap, 1, 15);
             for (int i = 0; i < fanHits.Count; i++)
@@ -731,10 +744,15 @@ namespace Fbt.Core
                 if (fanHits[i].VolleyId == volleyId && fanHits[i].TargetId == targetId)
                 {
                     int limit = fanHits[i].Cap > 0 ? fanHits[i].Cap : effectiveCap;
-                    if (fanHits[i].Hits >= limit) return false;
+                    if (fanHits[i].Hits >= limit)
+                    {
+                        hitNumber = 0;
+                        return false;
+                    }
                     var entry = fanHits[i];
                     entry.Hits++;
                     fanHits[i] = entry;
+                    hitNumber = entry.Hits;
                     return true;
                 }
             }
@@ -747,6 +765,7 @@ namespace Fbt.Core
                 Hits = 1,
                 Cap = (byte)effectiveCap,
             });
+            hitNumber = 1;
             return true;
         }
 

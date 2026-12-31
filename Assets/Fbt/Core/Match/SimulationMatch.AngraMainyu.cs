@@ -171,9 +171,7 @@ namespace Fbt.Core
             Rounds.MatchWinner = -1;
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
-            Rounds.OvertimeActive = false;
-            Rounds.OvertimeElapsed = 0f;
-            Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.ResetOvertime();
             if (Rounds.Duel.IsActive)
             {
                 RestoreDuelZoneOverrides();

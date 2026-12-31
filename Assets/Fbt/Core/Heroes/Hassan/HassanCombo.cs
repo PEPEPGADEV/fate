@@ -42,7 +42,9 @@ namespace Fbt.Core
         public float PierceAgiMult { get; private set; } = 6.80f;
         public float SoloPierceAgiMult { get; private set; } = 9.80f;
         public float PoisonDetonatePct { get; private set; } = 100f;
-        public float PostStunDuration { get; private set; } = 0.35f;
+        public float PostStunDuration { get; private set; } = 0.0f;
+        public float PostInvulnDuration { get; private set; } = 0.5f;
+        public float PostGroundTrapImmunityDuration { get; private set; } = 3.0f;
         public int CombatLevel { get; private set; } = 4;
 
         // Snapshot-serialized runtime state
@@ -101,7 +103,9 @@ namespace Fbt.Core
             PierceAgiMult = HeroData.Value(Name, "pierce_agi_mult", 6.80f),
             SoloPierceAgiMult = HeroData.Value(Name, "solo_pierce_agi_mult", 9.80f),
             PoisonDetonatePct = HeroData.Value(Name, "poison_detonate_pct", 100f),
-            PostStunDuration = HeroData.Value(Name, "post_stun_duration", 0.35f),
+            PostStunDuration = HeroData.Value(Name, "post_stun_duration", 0.0f),
+            PostInvulnDuration = HeroData.Value(Name, "post_invuln_duration", 0.5f),
+            PostGroundTrapImmunityDuration = HeroData.Value(Name, "post_ground_trap_immunity_duration", 3.0f),
         };
 
         public static HassanCombo Of(Unit u) => u?.FindAbility<HassanCombo>();
@@ -480,9 +484,9 @@ namespace Fbt.Core
 
                         if (StageRemaining <= Simulation.Epsilon)
                         {
-                            if (sim.IsAuthority && victim != null && victim.IsAlive && PostStunDuration > 0f)
+                            if (sim.IsAuthority && victim != null && victim.IsAlive && PostStunDuration > 0f && PostInvulnDuration <= 0f)
                                 sim.ApplyModifier<StunModifier>(victim, caster, PostStunDuration, isDirect: true);
-                            ClearAll(sim, caster);
+                            ClearAll(sim, caster, grantPostComboRecovery: true);
                         }
                         break;
                     }
@@ -514,17 +518,18 @@ namespace Fbt.Core
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
             if (Active)
-                ClearAll(sim, caster);
+                ClearAll(sim, caster, grantPostComboRecovery: true);
         }
 
         internal override void StepWhileDead(Simulation sim, Unit caster, float dt)
         {
             if (Active)
-                ClearAll(sim, caster);
+                ClearAll(sim, caster, grantPostComboRecovery: true);
         }
 
-        void ClearAll(Simulation sim, Unit caster)
+        void ClearAll(Simulation sim, Unit caster, bool grantPostComboRecovery = false)
         {
+            var prevStage = Stage;
             var victim = TargetUnitId >= 0 ? sim?.GetUnit(TargetUnitId) : null;
             ClearStalkModifier(caster);
             ClearPossessionModifier(victim);
@@ -535,6 +540,30 @@ namespace Fbt.Core
             StageRemaining = 0f;
             PierceDealt = false;
             FinaleVictimFacing = Vector2.UnitX;
+
+            if (grantPostComboRecovery && prevStage == HassanComboStage.Finale
+                && sim != null && sim.IsAuthority && victim != null && victim.IsAlive)
+            {
+                ApplyPostComboRecovery(sim, victim);
+            }
+        }
+
+        void ApplyPostComboRecovery(Simulation sim, Unit victim)
+        {
+            float invulnDur = Math.Max(0f, PostInvulnDuration);
+            float trapDur = Math.Max(0f, PostGroundTrapImmunityDuration);
+            float totalDur = Math.Max(invulnDur, trapDur);
+            if (!(totalDur > 0f)) return;
+
+            var recovery = sim.ApplyModifier<HassanComboRecoveryModifier>(
+                victim, victim, totalDur, isDirect: true, bypassInvulnerability: true);
+            if (recovery != null)
+            {
+                recovery.InvulnRemaining = Math.Max(recovery.InvulnRemaining, invulnDur);
+                recovery.InvulnTotal = Math.Max(recovery.InvulnTotal, invulnDur);
+                recovery.TrapImmunityRemaining = Math.Max(recovery.TrapImmunityRemaining, trapDur);
+                recovery.TrapImmunityTotal = Math.Max(recovery.TrapImmunityTotal, trapDur);
+            }
         }
 
         static void ClearStalkModifier(Unit caster)
@@ -561,13 +590,13 @@ namespace Fbt.Core
                     victim.modifiers.RemoveAt(i);
         }
 
-        internal override void ForceEndCombo(Simulation sim, Unit caster) => ClearAll(sim, caster);
+        internal override void ForceEndCombo(Simulation sim, Unit caster) => ClearAll(sim, caster, grantPostComboRecovery: true);
 
-        internal override void CancelActive(Simulation sim, Unit caster) => ClearAll(sim, caster);
+        internal override void CancelActive(Simulation sim, Unit caster) => ClearAll(sim, caster, grantPostComboRecovery: true);
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
-            ClearAll(sim, caster);
+            ClearAll(sim, caster, grantPostComboRecovery: false);
             UsedThisRound = false;
         }
 
